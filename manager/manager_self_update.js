@@ -332,13 +332,17 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
       try { fs.unlinkSync(failedFile); } catch (e) {}
       persist();
       status.pending = [];
-      status.webBuild = webBuildOf(snapshot());
       if (files.some(f => f.kind === 'server')) {
-        // The supervisor restores these backups if the updated server fails to start
+        // The supervisor restores these backups if the updated server fails to start.
+        // Do NOT mutate status.webBuild on the dying child before it exits, so the browser
+        // waits for the restarted child (new serverStartedAt + new webBuild) and reloads only ONCE!
         fs.writeFileSync(pendingMarker, JSON.stringify({ backupDir, files: backedUp, sha: status.latest.treeSha || sha, at: Date.now() }));
         scheduleRestart(`update ${sha.slice(0, 7)}`);
       }
-      else status.note = 'อัปเดตหน้าเว็บแล้ว (ไม่ต้องรีสตาร์ท)';
+      else {
+        status.webBuild = webBuildOf(snapshot());
+        status.note = 'อัปเดตหน้าเว็บแล้ว (ไม่ต้องรีสตาร์ท)';
+      }
       return { success: true, files: files.length };
     } catch (e) {
       status.lastError = `อัปเดตไม่สำเร็จ: ${e.message}`;
@@ -362,9 +366,9 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
 
   function start() {
     // Server came up fine after an update: drop the rollback marker once it has been stable for a bit
-    setTimeout(() => { try { fs.unlinkSync(pendingMarker); } catch (e) {} }, 20000);
+    setTimeout(() => { try { fs.unlinkSync(pendingMarker); } catch (e) {} }, 12000);
     if (gitMode) setInterval(scanLocal, LOCAL_SCAN_MS);
-    else { setTimeout(tick, 90 * 1000); setInterval(tick, CHECK_MS); }
+    else { setTimeout(tick, 2500); setInterval(tick, CHECK_MS); }
   }
 
   async function handleRoute(req, res, pathname, sendJSON) {

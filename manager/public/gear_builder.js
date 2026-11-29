@@ -223,10 +223,10 @@
     const p = plan();
     if (!p) return null;
     if (!p.gearPlan || typeof p.gearPlan !== 'object') {
-      p.gearPlan = { enabled: true, startClass: 'traveler', reserveCoins: 50000, steps: [], sets: [] };
+      p.gearPlan = { enabled: true, startClass: 'traveler', reserveCoins: 10000, steps: [], sets: [] };
     }
     if (p.gearPlan.enabled === undefined) p.gearPlan.enabled = true;
-    if (p.gearPlan.reserveCoins === undefined) p.gearPlan.reserveCoins = 50000;
+    if (p.gearPlan.reserveCoins === undefined) p.gearPlan.reserveCoins = 10000;
     if (!Array.isArray(p.gearPlan.steps)) p.gearPlan.steps = [];
     if (!Array.isArray(p.gearPlan.sets) || p.gearPlan.sets.length === 0) {
       p.gearPlan.sets = [
@@ -405,7 +405,7 @@
         <div class="gb-head">
           <div>
             <h3>🛡️ จัดเซ็ตอุปกรณ์อัตโนมัติ (Nightcamp Set Gear)</h3>
-            <small>🔒 ล็อกเฉพาะช่องที่ตั้งค่าไว้ (ช่องอื่นยังใช้ Smart Gear อัตโนมัติ) · 🏦 เบิกเงินจากคลังร่วมให้อัตโนมัติโดยเหลือเงินสำรองไว้เสมอ · 🔍 สแกนตลาดกลางก่อนวาร์ปกลับค่าย ไม่เสียเวลาเดินฟรี</small>
+            <small>🔒 ล็อกเฉพาะช่องที่ตั้งค่าไว้ (ช่องอื่นยังใช้ Smart Gear อัตโนมัติ) · 💰 คำนวณราคาของในตลาดรวมกับเงินเหลือติดตัวก่อนซื้อเสมอ (เช่น ตั้งเงินติดตัว 10,000 + ของราคา 15,000 = ต้องมีในตัว 25,000 ถึงจะซื้อมาใส่)</small>
           </div>
           <button type="button" class="gb-x" id="gb-close-x">✕</button>
         </div>
@@ -415,8 +415,8 @@
           <label>เริ่มทำงานเมื่อ:
             <select id="gb-start-class"></select>
           </label>
-          <label>🏦 กันเงินสำรอง (ตัว+คลัง):
-            <input type="number" id="gb-reserve-coins" min="0" step="5000" value="50000" class="nc-gb-num"> g
+          <label title="คำนวณจากราคาตลาดก่อนซื้อ: เช่น ตั้งเงินเหลือติดตัว 10,000 + ของในตลาดราคา 15,000 ➔ ตัวละครต้องมีเงินในตัว ≥ 25,000 ถึงจะซื้อมาใส่">💰 เงินต้องเหลือติดตัว:
+            <input type="number" id="gb-reserve-coins" min="0" step="1000" value="10000" class="nc-gb-num"> g
           </label>
           <div class="nc-gb-presets">
             <select id="gb-preset-select">

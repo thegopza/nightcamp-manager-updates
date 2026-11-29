@@ -53,6 +53,13 @@ if (process.env.PELICAN_SERVER_CHILD !== "1") {
 }
 // Child: exit together with the supervisor if it is killed (e.g. PelicanManager.exe "Restart")
 process.on("disconnect", () => process.exit(0));
+process.on("unhandledRejection", (reason) => {
+  console.error("[Manager] Unhandled Rejection:", reason && reason.stack ? reason.stack : reason);
+});
+process.on("uncaughtException", (err) => {
+  if (err && err.code === "EADDRINUSE") return;
+  console.error("[Manager] Uncaught Exception:", err && err.stack ? err.stack : err);
+});
 
 const http = require("http");
 const https = require("https");
@@ -17365,6 +17372,18 @@ async function pollForcedScreenAnnouncementInBackground() {
     forcedScreenPollBusy = false;
   }
 }
+
+let __listenRetries = 0;
+server.on("error", (err) => {
+  if (err && err.code === "EADDRINUSE" && __listenRetries < 12) {
+    __listenRetries++;
+    setTimeout(() => {
+      try { server.listen(PORT, "127.0.0.1"); } catch (_) {}
+    }, 450);
+    return;
+  }
+  console.error("[Manager] Server listen error:", err && err.message ? err.message : err);
+});
 
 server.listen(PORT, "127.0.0.1", () => {
   scriptCoordinator.start();

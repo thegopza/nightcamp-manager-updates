@@ -7549,6 +7549,10 @@ function syncPlanSkillResetRounds(plan) {
     const rawQ = Array.isArray(prev?.skillPointQueue) ? prev.skillPointQueue : [];
     const autoOff = Array.isArray(prev?.autoOff) ? prev.autoOff : [];
     const facets = (prev?.facets && typeof prev.facets === 'object') ? prev.facets : {};
+    const runeQueue = Array.isArray(prev?.runeQueue) ? prev.runeQueue : [];
+    const runeReserveCoins = (prev?.runeReserveCoins !== undefined && prev?.runeReserveCoins !== null)
+      ? Math.max(0, Number(prev.runeReserveCoins) || 0)
+      : (sb.runeReserveCoins !== undefined ? Math.max(0, Number(sb.runeReserveCoins) || 0) : 10000);
     const levels = {};
     rawQ.forEach(id => { levels[id] = (levels[id] || 0) + 1; });
     return {
@@ -7559,7 +7563,9 @@ function syncPlanSkillResetRounds(plan) {
       skillPointQueue: rawQ,
       plannedLevels: levels,
       autoOff,
-      facets
+      facets,
+      runeQueue,
+      runeReserveCoins
     };
   });
   sb.resetRounds = newRounds;
@@ -7598,16 +7604,18 @@ function copySkillRoundFromPrevious() {
   const prevSb = getActiveRoundSkillBuild(activeEditingPlan, currentSkillResetRound - 1);
   const curSb = getActiveRoundSkillBuild(activeEditingPlan, currentSkillResetRound);
   if (!prevSb || !curSb) return;
-  if ((curSb.skillPointQueue || []).length > 0) {
+  if ((curSb.skillPointQueue || []).length > 0 || (curSb.runeQueue || []).length > 0) {
     const prevName = currentSkillResetRound === 1 ? 'รอบเริ่มต้น (ก่อนรีสกิล)' : `รีสกิล #${currentSkillResetRound - 1}`;
-    if (!confirm(`แทนที่คิวสกิลของ "รีสกิล #${currentSkillResetRound}" ด้วยคิวจาก "${prevName}" หรือไม่?`)) return;
+    if (!confirm(`แทนที่คิวสกิลและรูนสกิลของ "รีสกิล #${currentSkillResetRound}" ด้วยคิวจาก "${prevName}" หรือไม่?`)) return;
   }
   curSb.skillPointQueue = [...(prevSb.skillPointQueue || [])];
   const levels = {};
   curSb.skillPointQueue.forEach(id => { levels[id] = (levels[id] || 0) + 1; });
   curSb.plannedLevels = levels;
   curSb.autoOff = [...(prevSb.autoOff || [])];
-  skillBuilderNotice = `📋 คัดลอกลำดับสกิลมาจาก ${currentSkillResetRound === 1 ? 'รอบเริ่มต้น' : 'รีสกิล #' + (currentSkillResetRound - 1)} แล้ว (${curSb.skillPointQueue.length} แต้ม) สามารถปรับแก้ต่อได้เลย`;
+  curSb.runeQueue = JSON.parse(JSON.stringify(prevSb.runeQueue || []));
+  curSb.runeReserveCoins = prevSb.runeReserveCoins !== undefined ? Number(prevSb.runeReserveCoins) : 10000;
+  skillBuilderNotice = `📋 คัดลอกลำดับสกิลและรูนมาจาก ${currentSkillResetRound === 1 ? 'รอบเริ่มต้น' : 'รีสกิล #' + (currentSkillResetRound - 1)} แล้ว (${curSb.skillPointQueue.length} แต้ม · ${(curSb.runeQueue || []).length} รูน) สามารถปรับแก้ต่อได้เลย`;
   renderSkillBuilderUI();
 }
 window.copySkillRoundFromPrevious = copySkillRoundFromPrevious;
@@ -7615,13 +7623,16 @@ window.copySkillRoundFromPrevious = copySkillRoundFromPrevious;
 function normalizePlanSkillBuild(plan) {
   if (!plan) return;
   if (!plan.skillBuild || typeof plan.skillBuild !== 'object') {
-    plan.skillBuild = { skillPointQueue: [], plannedLevels: {}, facets: {}, resetRounds: [] };
+    plan.skillBuild = { skillPointQueue: [], plannedLevels: {}, facets: {}, runeQueue: [], runeReserveCoins: 10000, resetRounds: [] };
     return;
   }
   const sb = plan.skillBuild;
   if (!Array.isArray(sb.skillPointQueue)) sb.skillPointQueue = [];
   if (!sb.plannedLevels || typeof sb.plannedLevels !== 'object') sb.plannedLevels = {};
   if (!sb.facets || typeof sb.facets !== 'object') sb.facets = {};
+  if (!Array.isArray(sb.runeQueue)) sb.runeQueue = [];
+  if (sb.runeReserveCoins === undefined || sb.runeReserveCoins === null) sb.runeReserveCoins = 10000;
+  else sb.runeReserveCoins = Math.max(0, Number(sb.runeReserveCoins) || 0);
   if (!Array.isArray(sb.resetRounds)) sb.resetRounds = [];
   if (sb.skillPointQueue.length === 0) {
     const c1 = plan.class1Target || 'archer';
@@ -7747,15 +7758,19 @@ function updatePlanEditorBadges() {
 
   if (skillBadge) {
     const queue = activeEditingPlan.skillBuild?.skillPointQueue || [];
+    const runeCount = (activeEditingPlan.skillBuild?.runeQueue || []).length;
     const rounds = syncPlanSkillResetRounds(activeEditingPlan);
     if (rounds.length > 0) {
       const roundParts = [`เริ่ม ${queue.length}`].concat(rounds.map((r, idx) => `รี#${idx + 1} ${(r.skillPointQueue || []).length}`));
-      skillBadge.innerText = `${roundParts.join(' · ')} แต้ม`;
+      skillBadge.innerText = `${roundParts.join(' · ')} แต้ม${runeCount > 0 ? ` · 🔮${runeCount} รูน` : ''}`;
       skillBadge.style.background = 'rgba(168, 85, 247, 0.45)';
     } else {
       const facetCount = countPlannedFacets(activeEditingPlan);
-      skillBadge.innerText = facetCount > 0 ? `${queue.length} แต้ม · ✨${facetCount}` : `${queue.length} แต้ม`;
-      skillBadge.style.background = (queue.length > 0 || facetCount > 0) ? 'rgba(168, 85, 247, 0.4)' : 'rgba(168, 85, 247, 0.2)';
+      const parts = [`${queue.length} แต้ม`];
+      if (runeCount > 0) parts.push(`🔮${runeCount} รูน`);
+      if (facetCount > 0) parts.push(`✨${facetCount}`);
+      skillBadge.innerText = parts.join(' · ');
+      skillBadge.style.background = (queue.length > 0 || runeCount > 0 || facetCount > 0) ? 'rgba(168, 85, 247, 0.4)' : 'rgba(168, 85, 247, 0.2)';
     }
   }
 
@@ -7789,11 +7804,143 @@ function updatePlanEditorBadges() {
   }
 }
 
+// ============================================================================
+// SKILL RUNE INSCRIPTION & SEPARATE RUNE QUEUE (🔮 รูนจารึกสกิล · ช่อง 1 / ช่อง 2)
+// ============================================================================
+let __skillRuneCatalog = null;
+let __skillRuneCatalogPromise = null;
+
+function ensureSkillRuneCatalogLoaded() {
+  if (__skillRuneCatalog) return Promise.resolve(__skillRuneCatalog);
+  if (!__skillRuneCatalogPromise) {
+    __skillRuneCatalogPromise = fetch('nightcamp_gear_catalog.json?v=nc2.3.52', { cache: 'no-cache' })
+      .then(r => r.ok ? r.json() : null)
+      .catch(() => null)
+      .then(data => {
+        __skillRuneCatalog = data || { runes: [], skills: [], atlas: {} };
+        return __skillRuneCatalog;
+      });
+  }
+  return __skillRuneCatalogPromise;
+}
+
+function getSkillRuneCatalogSkill(skillId) {
+  const cat = __skillRuneCatalog;
+  if (!cat || !Array.isArray(cat.skills)) return null;
+  return cat.skills.find(s => s && s.id === skillId) || null;
+}
+
+function getSkillRuneCatalogRune(runeKind) {
+  const cat = __skillRuneCatalog;
+  if (!cat || !Array.isArray(cat.runes)) return null;
+  return cat.runes.find(r => r && r.k === runeKind) || null;
+}
+
+function renderSkillRuneAtlasIcon(ic, size = 20, fallback = '🔮') {
+  const cat = __skillRuneCatalog;
+  if (!ic || !Array.isArray(ic) || ic.length < 2 || !cat || !cat.atlas) return fallback;
+  const kind = ic[0];
+  const idx = Number(ic[1]);
+  const m = cat.atlas[kind];
+  if (!m || !Number.isFinite(idx) || idx < 0) return fallback;
+  const k = size / m.cell;
+  const rows = Math.ceil(m.n / m.cols);
+  const v = cat.atlasV ? `?v=${encodeURIComponent(cat.atlasV)}` : '';
+  const file = `wiki/atlases/wiki_${kind === 'h128' ? 'hats128' : kind}.webp${v}`;
+  const bx = -((idx % m.cols) * m.cell * k);
+  const by = -(Math.floor(idx / m.cols) * m.cell * k);
+  const bw = m.cols * m.cell * k;
+  const bh = rows * m.cell * k;
+  return `<i style="display:inline-block;width:${size}px;height:${size}px;flex-shrink:0;vertical-align:middle;background:url('${file}') ${bx}px ${by}px/${bw}px ${bh}px no-repeat;"></i>`;
+}
+
+function getSkillRuneTierIcon(runeObj, tier = 1) {
+  if (!runeObj || !runeObj.ic) return null;
+  if (Array.isArray(runeObj.ic) && Array.isArray(runeObj.ic[0])) {
+    const idx = Math.max(0, Math.min(runeObj.ic.length - 1, (Number(tier) || 1) - 1));
+    return runeObj.ic[idx] || runeObj.ic[0] || null;
+  }
+  return Array.isArray(runeObj.ic) ? runeObj.ic : null;
+}
+
+function renderSkillCardRunesBoxHtml(skill, activeRoundSb, curPlannedLv) {
+  const catSk = getSkillRuneCatalogSkill(skill.id);
+  const fits = Array.isArray(catSk?.fits) ? catSk.fits : [];
+  if (fits.length === 0 && skill.kind === 'passive') return '';
+  if (__skillRuneCatalog && fits.length === 0) return '';
+
+  const slot0Lv = Math.max(1, Number(catSk?.slot0Lv) || 5);
+  const slot1Lv = Math.max(1, Number(catSk?.slot1Lv) || 10);
+  const runeQueue = Array.isArray(activeRoundSb?.runeQueue) ? activeRoundSb.runeQueue : [];
+  const defaultReserve = Math.max(0, Number(activeRoundSb?.runeReserveCoins ?? 10000));
+  const kindText = skill.kind === 'buff' ? 'บัฟ · ทุกสกิล' : (skill.ult ? 'ท่าใหญ่ · ทุกสกิล' : 'แอคทีฟ · ทุกสกิล');
+
+  const renderSlotRow = (slotIdx, unlockLv) => {
+    const qIdx = runeQueue.findIndex(r => r && r.skillId === skill.id && Number(r.skillSlot) === slotIdx);
+    const entry = qIdx >= 0 ? runeQueue[qIdx] : null;
+    if (!entry) {
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 6px;border-radius:6px;background:rgba(15,23,42,0.55);border:1px dashed rgba(148,163,184,0.22);">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <span style="font-size:10px;font-weight:700;color:#cbd5e1;background:rgba(51,65,85,0.65);padding:1px 6px;border-radius:4px;white-space:nowrap;">ช่อง ${slotIdx + 1} <small style="color:#94a3b8;">(Lv.${unlockLv})</small></span>
+            <span style="font-size:10.5px;color:#64748b;">ว่าง</span>
+          </div>
+          <button type="button" onclick="openSkillRunePicker('${skill.id}', ${slotIdx})" style="padding:2px 8px;font-size:10px;font-weight:700;border-radius:5px;border:1px solid rgba(168,85,247,0.45);background:rgba(168,85,247,0.16);color:#e9d5ff;cursor:pointer;white-space:nowrap;">+ ใส่รูน</button>
+        </div>
+      `;
+    }
+    const rMeta = getSkillRuneCatalogRune(entry.runeKind);
+    const rName = rMeta?.name || entry.runeName || entry.runeKind;
+    const tier = Math.max(1, Math.min(3, Number(entry.tier) || 1));
+    const minSkLv = Math.max(unlockLv, Number(entry.minSkillLv) || unlockLv);
+    const resCoins = (entry.reserveCoins !== undefined && entry.reserveCoins !== null) ? Math.max(0, Number(entry.reserveCoins)) : defaultReserve;
+    const rDesc = (rMeta?.t && rMeta.t[tier - 1]) || '';
+    const icHtml = renderSkillRuneAtlasIcon(getSkillRuneTierIcon(rMeta, tier), 18, '🔮');
+    const lvReady = curPlannedLv >= minSkLv;
+    return `
+      <div style="display:flex;flex-direction:column;gap:2px;padding:4px 6px;border-radius:6px;background:rgba(88,28,135,0.28);border:1px solid rgba(192,132,252,0.42);" title="${escapeHTML(`${rName} ขั้น ${'I'.repeat(tier)} — ${rDesc}\nเงื่อนไข: รอสกิล Lv.≥${minSkLv} และมีเงินในตัว ≥ (ราคารูนในตลาด + เงินติดตัว ${resCoins.toLocaleString()}g)`)}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;">
+          <div style="display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden;">
+            <span style="font-size:9.5px;font-weight:800;color:#fde047;background:rgba(161,98,7,0.45);border:1px solid rgba(250,204,21,0.45);padding:0 5px;border-radius:4px;white-space:nowrap;">รูน #${qIdx + 1}</span>
+            <span style="font-size:9.5px;color:#cbd5e1;white-space:nowrap;">ช่อง ${slotIdx + 1}</span>
+            ${icHtml}
+            <span style="font-size:10.5px;font-weight:800;color:#f3e8ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(rName)} ${'I'.repeat(tier)}+</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:3px;flex-shrink:0;">
+            <button type="button" onclick="openSkillRunePicker('${skill.id}', ${slotIdx})" title="เปลี่ยนรูนหรือตั้งเงื่อนไขเลเวลสกิล/เงินติดตัว" style="padding:1px 5px;font-size:10px;border-radius:4px;border:1px solid rgba(192,132,252,0.4);background:rgba(15,23,42,0.7);color:#e9d5ff;cursor:pointer;">⚙️</button>
+            <button type="button" onclick="removeSkillRuneSlot('${skill.id}', ${slotIdx})" title="เอารูนออกจากช่องนี้" style="padding:1px 5px;font-size:10px;border-radius:4px;border:1px solid rgba(244,63,94,0.4);background:rgba(244,63,94,0.15);color:#fda4af;cursor:pointer;">&times;</button>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:9.5px;color:#cbd5e1;">
+          <span style="color:${lvReady ? '#86efac' : '#fbbf24'};">${lvReady ? '✔' : '⏳'} รอสกิล Lv.≥${minSkLv}</span>
+          <span style="color:#fde68a;">💰 เหลือติดตัว ${resCoins.toLocaleString()}g</span>
+        </div>
+      </div>
+    `;
+  };
+
+  return `
+    <div style="margin-top:6px;padding:6px 7px;border-radius:7px;background:rgba(15,23,42,0.52);border:1px solid rgba(168,85,247,0.25);display:flex;flex-direction:column;gap:4px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#d8b4fe;font-weight:700;">
+        <span>🔮 รูนจารึก · <small style="color:#94a3b8;font-weight:500;">ใส่รูนชนิด: ${kindText}</small></span>
+      </div>
+      ${renderSlotRow(0, slot0Lv)}
+      ${renderSlotRow(1, slot1Lv)}
+    </div>
+  `;
+}
+
 // 3. Open Skill Builder Modal
 function openSkillBuilderModal() {
   if (!activeEditingPlan) return;
   normalizePlanSkillBuild(activeEditingPlan);
   skillMetaCache = null;
+  ensureSkillRuneCatalogLoaded().then(() => {
+    const modalEl = document.getElementById("skill-builder-modal");
+    if (modalEl && modalEl.style.display !== 'none') {
+      renderSkillBuilderUI();
+    }
+  });
 
   // Update Tab Names
   const c1NameEl = document.getElementById("skill-tab-class1-name");
@@ -8102,6 +8249,8 @@ function renderSkillBuilderUI() {
 
           ${facetsHtml}
 
+          ${renderSkillCardRunesBoxHtml(skill, activeRoundSb, curLv)}
+
           ${stepIndexes.length > 0 ? `
             <div style="display: flex; gap: 3px; flex-wrap: wrap; margin-top: 2px;">
               ${stepIndexes.map(st => `<span class="badge" style="background: rgba(168, 85, 247, 0.25); color: #d8b4fe; font-size: 9px; padding: 0 4px;">#${st}</span>`).join('')}
@@ -8135,7 +8284,340 @@ function renderSkillBuilderUI() {
       }).join('');
     }
   }
+
+  // Render Separate Skill Rune Queue Chips & Global Reserve Coins
+  renderSkillRuneQueueChipsUI(activeRoundSb);
 }
+
+function renderSkillRuneQueueChipsUI(activeRoundSb) {
+  const sb = activeRoundSb || getActiveRoundSkillBuild(activeEditingPlan, currentSkillResetRound);
+  if (!sb) return;
+  if (!Array.isArray(sb.runeQueue)) sb.runeQueue = [];
+  const rQueue = sb.runeQueue;
+  const defaultReserve = Math.max(0, Number(sb.runeReserveCoins ?? 10000));
+
+  const resInput = document.getElementById('skill-rune-reserve-coins-input');
+  if (resInput && document.activeElement !== resInput) {
+    resInput.value = String(defaultReserve);
+  }
+  const rqTotal = document.getElementById('skill-rune-queue-total-count');
+  if (rqTotal) rqTotal.innerText = String(rQueue.length);
+
+  const rqContainer = document.getElementById('skill-rune-queue-chips-container');
+  if (!rqContainer) return;
+
+  if (rQueue.length === 0) {
+    rqContainer.innerHTML = '<span style="font-size: 11px; color: #94a3b8; font-style: italic;">ยังไม่มีรูนสกิลในคิว — คลิกปุ่ม "+ ใส่รูน" ที่ช่อง 1 หรือ ช่อง 2 ของการ์ดสกิลด้านบนเพื่อจัดลำดับใส่รูนได้เลย</span>';
+    return;
+  }
+
+  rqContainer.innerHTML = rQueue.map((entry, idx) => {
+    const skMeta = getSkillMeta(entry.skillId);
+    const sName = skMeta ? (skMeta.name || skMeta.thai) : entry.skillId;
+    const slotNo = (Number(entry.skillSlot) || 0) + 1;
+    const rMeta = getSkillRuneCatalogRune(entry.runeKind);
+    const rName = rMeta?.name || entry.runeName || entry.runeKind;
+    const tier = Math.max(1, Math.min(3, Number(entry.tier) || 1));
+    const minSkLv = Math.max(1, Number(entry.minSkillLv) || (slotNo === 2 ? 10 : 5));
+    const resCoins = (entry.reserveCoins !== undefined && entry.reserveCoins !== null) ? Math.max(0, Number(entry.reserveCoins)) : defaultReserve;
+    return `
+      <span class="skill-queue-chip" style="background:rgba(88,28,135,0.38);border:1px solid rgba(192,132,252,0.45);display:inline-flex;align-items:center;gap:4px;padding:2px 6px;" title="${escapeHTML(`รูนลำดับที่ #${idx + 1}: ใส่ "${rName} ขั้น ${'I'.repeat(tier)}+" ลงสกิล "${sName}" ช่อง ${slotNo}\nเงื่อนไข: สกิล Lv.≥${minSkLv} · เงินต้องเหลือติดตัว ${resCoins.toLocaleString()}g (ต้องมีเงินในตัว ≥ ราคารูนในตลาด + ${resCoins.toLocaleString()}g)`)}">
+        <span style="cursor:pointer;color:#cbd5e1;font-size:10px;padding:0 2px;opacity:${idx === 0 ? '0.3' : '0.9'};" onclick="${idx === 0 ? '' : `moveSkillRuneQueueItem(${idx}, -1)`}" title="เลื่อนลำดับขึ้น">&lsaquo;</span>
+        <span class="chip-step" style="background:rgba(161,98,7,0.55);color:#fde047;">รูน #${idx + 1}</span>
+        <span class="chip-name" style="cursor:pointer;color:#f3e8ff;" onclick="openSkillRunePicker('${entry.skillId}', ${Number(entry.skillSlot) || 0})">
+          <b>${escapeHTML(sName)}</b> (ช่อง ${slotNo}): <span style="color:#d8b4fe;">${escapeHTML(rName)} ${'I'.repeat(tier)}+</span>
+          <small style="color:#86efac;">[Lv.≥${minSkLv}]</small>
+          <small style="color:#fde68a;">[เหลือ ${resCoins.toLocaleString()}g]</small>
+        </span>
+        <span style="cursor:pointer;color:#cbd5e1;font-size:10px;padding:0 2px;opacity:${idx === rQueue.length - 1 ? '0.3' : '0.9'};" onclick="${idx === rQueue.length - 1 ? '' : `moveSkillRuneQueueItem(${idx}, 1)`}" title="เลื่อนลำดับลง">&rsaquo;</span>
+        <span class="chip-del" onclick="removeSkillRuneAtIndex(${idx})" title="ลบรูนนี้ออกจากคิว">&times;</span>
+      </span>
+    `;
+  }).join('');
+}
+
+function updateGlobalSkillRuneReserveCoins(val) {
+  const sb = getActiveRoundSkillBuild(activeEditingPlan, currentSkillResetRound);
+  if (!sb) return;
+  const num = Math.max(0, Math.floor(Number(val) || 0));
+  sb.runeReserveCoins = num;
+  if (Array.isArray(sb.runeQueue)) {
+    sb.runeQueue.forEach(r => { if (r) r.reserveCoins = num; });
+  }
+  renderSkillBuilderUI();
+}
+window.updateGlobalSkillRuneReserveCoins = updateGlobalSkillRuneReserveCoins;
+
+function moveSkillRuneQueueItem(idx, dir) {
+  const sb = getActiveRoundSkillBuild(activeEditingPlan, currentSkillResetRound);
+  if (!sb || !Array.isArray(sb.runeQueue)) return;
+  const j = idx + dir;
+  if (idx < 0 || idx >= sb.runeQueue.length || j < 0 || j >= sb.runeQueue.length) return;
+  const tmp = sb.runeQueue[idx];
+  sb.runeQueue[idx] = sb.runeQueue[j];
+  sb.runeQueue[j] = tmp;
+  renderSkillBuilderUI();
+}
+window.moveSkillRuneQueueItem = moveSkillRuneQueueItem;
+
+function removeSkillRuneAtIndex(idx) {
+  const sb = getActiveRoundSkillBuild(activeEditingPlan, currentSkillResetRound);
+  if (!sb || !Array.isArray(sb.runeQueue)) return;
+  if (idx < 0 || idx >= sb.runeQueue.length) return;
+  sb.runeQueue.splice(idx, 1);
+  renderSkillBuilderUI();
+}
+window.removeSkillRuneAtIndex = removeSkillRuneAtIndex;
+
+function removeSkillRuneSlot(skillId, slotIdx) {
+  const sb = getActiveRoundSkillBuild(activeEditingPlan, currentSkillResetRound);
+  if (!sb || !Array.isArray(sb.runeQueue)) return;
+  sb.runeQueue = sb.runeQueue.filter(r => !(r && r.skillId === skillId && Number(r.skillSlot) === Number(slotIdx)));
+  renderSkillBuilderUI();
+}
+window.removeSkillRuneSlot = removeSkillRuneSlot;
+
+function clearSkillRuneQueue() {
+  const sb = getActiveRoundSkillBuild(activeEditingPlan, currentSkillResetRound);
+  if (!sb || !Array.isArray(sb.runeQueue) || sb.runeQueue.length === 0) return;
+  if (!confirm('ต้องการล้างลำดับการใส่รูนสกิลทั้งหมดในรอบนี้ใช่หรือไม่?')) return;
+  sb.runeQueue = [];
+  renderSkillBuilderUI();
+}
+window.clearSkillRuneQueue = clearSkillRuneQueue;
+
+async function openSkillRunePicker(skillId, slotIdx = 0) {
+  const sb = getActiveRoundSkillBuild(activeEditingPlan, currentSkillResetRound);
+  if (!sb) return;
+  if (!Array.isArray(sb.runeQueue)) sb.runeQueue = [];
+  const cat = await ensureSkillRuneCatalogLoaded();
+  const skMeta = getSkillMeta(skillId);
+  const catSk = getSkillRuneCatalogSkill(skillId);
+  const sName = skMeta?.name || catSk?.name || skillId;
+  const maxSkLv = Number(skMeta?.maxLevel || catSk?.max || 10);
+  const slotNo = (Number(slotIdx) || 0) === 1 ? 1 : 0;
+  const unlockLv = slotNo === 0 ? Math.max(1, Number(catSk?.slot0Lv) || 5) : Math.max(1, Number(catSk?.slot1Lv) || 10);
+  const fitSet = new Set(Array.isArray(catSk?.fits) ? catSk.fits : []);
+  const existingIdx = sb.runeQueue.findIndex(r => r && r.skillId === skillId && Number(r.skillSlot) === slotNo);
+  const existing = existingIdx >= 0 ? sb.runeQueue[existingIdx] : null;
+  const defaultReserve = Math.max(0, Number(sb.runeReserveCoins ?? 10000));
+
+  let overlay = document.getElementById('skill-rune-picker-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'skill-rune-picker-overlay';
+    overlay.className = 'modal-overlay';
+    overlay.style.zIndex = '10080';
+    document.body.appendChild(overlay);
+  }
+
+  let pickTier = existing ? Math.max(1, Math.min(3, Number(existing.tier) || 1)) : 1;
+  let pickMinSkLv = existing ? Math.max(unlockLv, Math.min(maxSkLv, Number(existing.minSkillLv) || unlockLv)) : unlockLv;
+  let pickReserve = existing && existing.reserveCoins !== undefined ? Math.max(0, Number(existing.reserveCoins)) : defaultReserve;
+  let pickMaxPrice = existing ? Math.max(0, Number(existing.maxBuyPrice) || 0) : 0;
+  let searchQ = '';
+
+  const nextOrderNo = existingIdx >= 0 ? (existingIdx + 1) : (sb.runeQueue.length + 1);
+
+  overlay.innerHTML = `
+    <div class="modal-card" style="max-width: 660px; width: 95%; max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(192, 132, 252, 0.45); box-shadow: 0 22px 60px rgba(0,0,0,0.75);">
+      <div class="modal-header" style="background: rgba(88, 28, 135, 0.25); border-bottom: 1px solid rgba(192, 132, 252, 0.25);">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div style="width:34px;height:34px;border-radius:8px;background:rgba(168,85,247,0.22);border:1px solid rgba(192,132,252,0.45);display:flex;align-items:center;justify-content:center;font-size:18px;">🔮</div>
+          <div>
+            <h3 style="margin:0;font-size:14.5px;font-weight:800;color:#f3e8ff;">
+              ตั้งค่าใส่รูนสกิล: <span style="color:#fde047;">${escapeHTML(sName)}</span> · ช่อง ${slotNo + 1}
+              <span style="font-size:11px;background:rgba(161,98,7,0.5);color:#fde047;border:1px solid rgba(250,204,21,0.45);padding:1px 7px;border-radius:5px;margin-left:4px;">คิวรูน #${nextOrderNo}</span>
+            </h3>
+            <span style="font-size:11px;color:#cbd5e1;">ช่องที่ ${slotNo + 1} ปลดล็อกเมื่ออัปสกิลถึง <b>Lv.${unlockLv}</b> · บอทจะเช็คเลเวลสกิลและคำนวณราคารูนในตลาดรวมเงินติดตัวก่อนซื้อ</span>
+          </div>
+        </div>
+        <button type="button" class="modal-close" id="srp-close-btn">&times;</button>
+      </div>
+
+      <div style="padding:10px 14px;background:rgba(15,23,42,0.85);border-bottom:1px solid rgba(148,163,184,0.16);display:flex;flex-direction:column;gap:8px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;">
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:#cbd5e1;font-weight:700;margin:0;">
+            <span>⚡ รอเลเวลสกิลถึง (Lv.${unlockLv}–${maxSkLv}):</span>
+            <input type="number" id="srp-min-sklv" min="${unlockLv}" max="${maxSkLv}" value="${pickMinSkLv}" style="padding:5px 8px;border-radius:6px;border:1px solid rgba(134,239,172,0.45);background:rgba(15,23,42,0.95);color:#86efac;font-weight:800;font-size:12px;">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:#fde68a;font-weight:700;margin:0;">
+            <span>💰 เงินต้องเหลือติดตัว (g):</span>
+            <input type="number" id="srp-reserve-coins" min="0" step="1000" value="${pickReserve}" style="padding:5px 8px;border-radius:6px;border:1px solid rgba(251,191,36,0.45);background:rgba(15,23,42,0.95);color:#fde68a;font-weight:800;font-size:12px;">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:#e9d5ff;font-weight:700;margin:0;">
+            <span>🏷️ ขั้นรูนขั้นต่ำ:</span>
+            <select id="srp-tier" style="padding:5px 8px;border-radius:6px;border:1px solid rgba(192,132,252,0.45);background:rgba(15,23,42,0.95);color:#f3e8ff;font-weight:700;font-size:12px;">
+              <option value="1" ${pickTier === 1 ? 'selected' : ''}>ขั้น I ขึ้นไป</option>
+              <option value="2" ${pickTier === 2 ? 'selected' : ''}>ขั้น II ขึ้นไป</option>
+              <option value="3" ${pickTier === 3 ? 'selected' : ''}>ขั้น III เท่านั้น</option>
+            </select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:#93c5fd;font-weight:700;margin:0;">
+            <span>🛒 เพดานราคาซื้อ (0 = ไม่จำกัด):</span>
+            <input type="number" id="srp-max-price" min="0" step="1000" value="${pickMaxPrice}" placeholder="0 = ดูราคาตลาดจริง" style="padding:5px 8px;border-radius:6px;border:1px solid rgba(147,197,253,0.35);background:rgba(15,23,42,0.95);color:#93c5fd;font-weight:700;font-size:12px;">
+          </label>
+        </div>
+
+        <div id="srp-calc-preview" style="font-size:10.5px;color:#cbd5e1;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:6px;padding:5px 9px;"></div>
+
+        <div style="display:flex;align-items:center;gap:8px;">
+          <input type="text" id="srp-search" placeholder="🔍 ค้นหารูนที่ใส่สกิลนี้ได้ (เช่น รูนหนัก, รูนประหาร, รูนเร่ง, รูนก้อง...)" style="flex:1;padding:6px 10px;border-radius:6px;border:1px solid rgba(148,163,184,0.3);background:rgba(15,23,42,0.95);color:#f8fafc;font-size:12px;">
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#c4b5fd;white-space:nowrap;margin:0;cursor:pointer;">
+            <input type="checkbox" id="srp-auto-raise-sk" checked> อัปสกิลในคิวให้ถึง Lv.ปลดรูนอัตโนมัติ
+          </label>
+        </div>
+      </div>
+
+      <div id="srp-runes-list" style="flex:1 1 auto;min-height:0;overflow-y:auto;padding:10px 14px;display:flex;flex-direction:column;gap:6px;"></div>
+
+      <div class="modal-footer" style="padding:8px 14px;border-top:1px solid rgba(148,163,184,0.15);display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          ${existing ? `<button type="button" class="btn btn-danger btn-sm" id="srp-remove-btn">🗑️ เอารูนออกจากช่องนี้</button>` : ''}
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="srp-cancel-btn">ปิด</button>
+      </div>
+    </div>
+  `;
+
+  overlay.style.display = 'flex';
+
+  const updateCalcPreview = () => {
+    const prevEl = overlay.querySelector('#srp-calc-preview');
+    if (!prevEl) return;
+    const exMarket = 15000;
+    const needTotal = pickReserve + exMarket;
+    prevEl.innerHTML = `💡 <b>ตัวอย่างการคำนวณ:</b> ตั้งรอสกิล <b>${escapeHTML(sName)} Lv.≥${pickMinSkLv}</b> และเงินเหลือติดตัว <b style="color:#fde68a;">${pickReserve.toLocaleString()}g</b> ➔ ถ้ารูนในตลาดราคา <b style="color:#7dd3fc;">${exMarket.toLocaleString()}g</b> ตัวละครต้องมีเงินในตัว <b style="color:#4ade80;">≥ ${needTotal.toLocaleString()}g</b> จึงจะซื้อมาใส่`;
+  };
+
+  const renderRunesList = () => {
+    const listEl = overlay.querySelector('#srp-runes-list');
+    if (!listEl) return;
+    const qLow = searchQ.trim().toLowerCase();
+    const allRunes = Array.isArray(cat?.runes) ? cat.runes : [];
+    const compatible = allRunes.filter(r => {
+      if (!r || !r.k) return false;
+      if (fitSet.size > 0 && !fitSet.has(r.k)) return false;
+      if (qLow && !(`${r.name} ${r.k} ${(r.t || []).join(' ')}`).toLowerCase().includes(qLow)) return false;
+      return true;
+    });
+
+    if (compatible.length === 0) {
+      listEl.innerHTML = `<div style="text-align:center;padding:24px;color:#94a3b8;font-size:12px;">ไม่พบรูนที่ค้นหาสำหรับสกิลนี้</div>`;
+      return;
+    }
+
+    listEl.innerHTML = compatible.map(r => {
+      const isSelected = existing && existing.runeKind === r.k;
+      const effText = (r.t && r.t[Math.max(0, pickTier - 1)]) || '';
+      const icHtml = renderSkillRuneAtlasIcon(getSkillRuneTierIcon(r, pickTier), 28, '🔮');
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-radius:8px;background:${isSelected ? 'rgba(126,34,206,0.32)' : 'rgba(30,41,59,0.75)'};border:1px solid ${isSelected ? 'rgba(216,180,254,0.65)' : 'rgba(148,163,184,0.18)'};">
+          <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+            <div style="width:34px;height:34px;border-radius:7px;background:rgba(15,23,42,0.8);border:1px solid rgba(192,132,252,0.3);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              ${icHtml}
+            </div>
+            <div style="min-width:0;">
+              <div style="font-size:12px;font-weight:800;color:#f3e8ff;">
+                ${escapeHTML(r.name)} <span style="color:#fde047;">ขั้น ${'I'.repeat(pickTier)}+</span>
+                <small style="color:#94a3b8;font-weight:500;">(${escapeHTML(r.k)})</small>
+                ${isSelected ? '<span style="font-size:10px;color:#86efac;margin-left:4px;">✔ เลือกอยู่</span>' : ''}
+              </div>
+              <div style="font-size:11px;color:#cbd5e1;">${escapeHTML(effText)}</div>
+            </div>
+          </div>
+          <button type="button" class="btn ${isSelected ? 'btn-success' : 'btn-primary'} btn-sm" data-pick-rune="${escapeHTML(r.k)}" style="white-space:nowrap;font-size:11px;font-weight:800;padding:5px 11px;">
+            ${isSelected ? '💾 อัปเดตช่องนี้' : `+ ใส่ช่อง ${slotNo + 1} (รูน #${nextOrderNo})`}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('[data-pick-rune]').forEach(btn => {
+      btn.onclick = () => {
+        const rk = btn.getAttribute('data-pick-rune');
+        const rMeta = allRunes.find(x => x && x.k === rk);
+        const minSkInp = overlay.querySelector('#srp-min-sklv');
+        const resInp = overlay.querySelector('#srp-reserve-coins');
+        const tierSel = overlay.querySelector('#srp-tier');
+        const maxPInp = overlay.querySelector('#srp-max-price');
+        const autoRaiseCb = overlay.querySelector('#srp-auto-raise-sk');
+
+        const finalTier = Math.max(1, Math.min(3, Number(tierSel?.value) || 1));
+        const finalMinSkLv = Math.max(unlockLv, Math.min(maxSkLv, Math.floor(Number(minSkInp?.value) || unlockLv)));
+        const finalReserve = Math.max(0, Math.floor(Number(resInp?.value) || 0));
+        const finalMaxPrice = Math.max(0, Math.floor(Number(maxPInp?.value) || 0));
+
+        const itemObj = {
+          id: existing?.id || ('sr_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6)),
+          skillId,
+          skillSlot: slotNo,
+          runeKind: rk,
+          runeName: rMeta?.name || rk,
+          tier: finalTier,
+          minSkillLv: finalMinSkLv,
+          reserveCoins: finalReserve,
+          maxBuyPrice: finalMaxPrice
+        };
+
+        if (existingIdx >= 0) {
+          sb.runeQueue[existingIdx] = itemObj;
+        } else {
+          sb.runeQueue.push(itemObj);
+        }
+
+        // If user checked auto-raise skill level and skill's planned effective level is below finalMinSkLv, add missing skill points!
+        if (autoRaiseCb && autoRaiseCb.checked) {
+          const freeLv = Number(skMeta?.freeLevel) || 0;
+          let curEffLv = freeLv + (Number(sb.plannedLevels?.[skillId]) || 0);
+          while (curEffLv < finalMinSkLv) {
+            const beforeLen = (sb.skillPointQueue || []).length;
+            addSkillPoint(skillId, true);
+            if ((sb.skillPointQueue || []).length <= beforeLen) break;
+            curEffLv = freeLv + (Number(sb.plannedLevels?.[skillId]) || 0);
+          }
+        }
+
+        overlay.style.display = 'none';
+        renderSkillBuilderUI();
+      };
+    });
+  };
+
+  overlay.querySelector('#srp-min-sklv').onchange = e => {
+    pickMinSkLv = Math.max(unlockLv, Math.min(maxSkLv, Math.floor(Number(e.target.value) || unlockLv)));
+    e.target.value = String(pickMinSkLv);
+    updateCalcPreview();
+  };
+  overlay.querySelector('#srp-reserve-coins').oninput = e => {
+    pickReserve = Math.max(0, Math.floor(Number(e.target.value) || 0));
+    updateCalcPreview();
+  };
+  overlay.querySelector('#srp-tier').onchange = e => {
+    pickTier = Math.max(1, Math.min(3, Number(e.target.value) || 1));
+    renderRunesList();
+  };
+  overlay.querySelector('#srp-max-price').oninput = e => {
+    pickMaxPrice = Math.max(0, Math.floor(Number(e.target.value) || 0));
+  };
+  overlay.querySelector('#srp-search').oninput = e => {
+    searchQ = e.target.value || '';
+    renderRunesList();
+  };
+  overlay.querySelector('#srp-close-btn').onclick = () => { overlay.style.display = 'none'; };
+  overlay.querySelector('#srp-cancel-btn').onclick = () => { overlay.style.display = 'none'; };
+  const remBtn = overlay.querySelector('#srp-remove-btn');
+  if (remBtn) {
+    remBtn.onclick = () => {
+      removeSkillRuneSlot(skillId, slotNo);
+      overlay.style.display = 'none';
+    };
+  }
+
+  updateCalcPreview();
+  renderRunesList();
+}
+window.openSkillRunePicker = openSkillRunePicker;
 
 // 5. Skill rules: every change goes through repairSkillQueue so the queue always matches Nightcamp Online (skilltree.js):
 //    - Shared cumulative pool of 156 points (Traveler 9 + Class 1 49 + Class 2 49 + Class 3 49)

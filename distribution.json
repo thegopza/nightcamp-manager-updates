@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "1c130c12b407b3336a926de54fd9d3be311043ec",
+  "sourceCommit": "504d0747c968c0616aae9854c817b98a211d951e",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -109,8 +109,8 @@
     },
     {
       "path": "manager/manager_self_update.js",
-      "sha": "5f51ab43f55ea5bbb52efd41df780d987847b4dc",
-      "sha256": "f8da5fe212d3b8f5360d9f37b9373b24238e5bc117e55032f1fe3771318bc7fe"
+      "sha": "6b05a0a6ae42e02bce54436c89597c5f13026ea7",
+      "sha256": "4a9f80b0ab58051812e71825f6ddacf30ae2eb879bbc91ebf9d59f3220fdf764"
     },
     {
       "path": "manager/market_sniper_api.js",
@@ -234,8 +234,8 @@
     },
     {
       "path": "manager/public/builder_module.js",
-      "sha": "810fa1d5fd0da32b7579a4ea6cd2dbb08a059fae",
-      "sha256": "ced8041a0df6b2e5d23ced5bbcc211611046be02a1211e72eaad79ff0a99106f"
+      "sha": "0c0fff5d4985e8fdf2a608a26e82aacf4990adc4",
+      "sha256": "f0ae31cc08bb18fdcf0e14546894ee90e1e4cdf9573f93d537e4a3713c468a37"
     },
     {
       "path": "manager/public/card_manager.css",
@@ -284,8 +284,8 @@
     },
     {
       "path": "manager/public/gear_builder.js",
-      "sha": "acefb69726207abeadea1879522f59733a055647",
-      "sha256": "8a028062e726638aed6ff02c2f6665517ab46444a61978a23fe8fe67e7993df2"
+      "sha": "2a32436531f07a276b03d055afb0d37474c4359c",
+      "sha256": "dd9010383ae39f5bebbdfa6056eac3df8a528109081ce5d7746d6c3e8569b96b"
     },
     {
       "path": "manager/public/nightcamp_gear_catalog.json",
@@ -414,8 +414,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "5513ad3034343c31d5ca1009ddb806ba64c07e6a",
-      "sha256": "32e68a03ba5b6493d1ef95f2213da2a9e491f9c4685f37114815f4766b1a382b"
+      "sha": "c3b102e268e6dbad2fecd2c6ce91002fdccaa155",
+      "sha256": "38cce4d84dec7625f528c838db7ace4e6fbb55d79ddfa18bdecabe0fef6ecffe"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -499,8 +499,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "ae5052acd7022a0f5a8bda7c991c032e5a3f47f3",
-      "sha256": "44568a8486e00923e1dd1c15d3d564e6fe5eaaf750df28288b38dda201df6b0a"
+      "sha": "f2fa367b63e31cb299e0112bf4b8285eb9d20aba",
+      "sha256": "5554197d073130362743cd841bac9ef49a57266e01a7e7b9496fa4aa23af50e6"
     },
     {
       "path": "manager/sim_api.js",
