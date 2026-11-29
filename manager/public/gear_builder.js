@@ -106,63 +106,94 @@
 
   const PRESETS = {
     puppeteer_lv40: {
-      label: '🎎 นักเชิดหุ่น (Lv.40+ ฟาร์มคุ้ม)',
+      label: '🎎 นักเชิดหุ่น (Lv.35+ คอมโบธาตุ ไฟ-พิษ-สายฟ้า)',
       startClass: 'puppeteer',
-      reserveCoins: 50000,
+      reserveCoins: 15000,
       steps: [
-        { id: 'sg_pp_wpn1', type: 'buy_equip', slot: 'weapon', mode: 'exact', itemId: 'pp_foxtails', itemName: 'ไม้เชิดหุ่นหางจิ้งจอก', minGrade: 1, minRefine: 0, requiredOpt: '', minLevel: 44, minCoins: 0, maxBuyPrice: 2500 },
-        { id: 'sg_pp_hat1', type: 'buy_equip', slot: 'hat', mode: 'exact', itemId: 'hat_hc_misc_cat', itemName: 'แมวดำหลับบนหัว', minGrade: 0, minRefine: 0, requiredOpt: '', minLevel: 38, minCoins: 0, maxBuyPrice: 1800 },
-        { id: 'sg_pp_top1', type: 'buy_equip', slot: 'top', mode: 'exact', itemId: 'top_of_rg_courier', itemName: 'เสื้อบุรุษไปรษณีย์ป่า', minGrade: 0, minRefine: 0, requiredOpt: '', minLevel: 42, minCoins: 0, maxBuyPrice: 1500 },
-        { id: 'sg_pp_pants1', type: 'buy_equip', slot: 'pants', mode: 'exact', itemId: 'pants_of_rg_courier', itemName: 'กางเกงบุรุษไปรษณีย์ป่า', minGrade: 0, minRefine: 0, requiredOpt: '', minLevel: 42, minCoins: 0, maxBuyPrice: 1500 },
-        { id: 'sg_pp_rune1', type: 'buy_rune', runeKind: 'execute', tier: 1, skillId: 'pp_dance', skillSlot: 0, minQualityPct: 0, minLevel: 20, minCoins: 0, maxBuyPrice: 8000 },
-        { id: 'sg_pp_rune2', type: 'buy_rune', runeKind: 'heavy', tier: 1, skillId: 'pp_dance', skillSlot: 1, minQualityPct: 0, minLevel: 20, minCoins: 0, maxBuyPrice: 9000 },
-        { id: 'sg_pp_rune3', type: 'buy_rune', runeKind: 'apierce', tier: 1, skillId: 'pp_theatre', skillSlot: 0, minQualityPct: 0, minLevel: 20, minCoins: 0, maxBuyPrice: 9000 },
-        { id: 'sg_pp_card1', type: 'buy_card', monType: 'skeleton', cardName: 'การ์ดโครงกระดูกทหาร', equipMode: 'pas', slotIndex: 0, minLevel: 20, minCoins: 0, maxBuyPrice: 15000 },
-        { id: 'sg_pp_card2', type: 'buy_card', monType: 'ghost', cardName: 'การ์ดผีดวงไฟ', equipMode: 'pas', slotIndex: 1, minLevel: 20, minCoins: 0, maxBuyPrice: 15000 },
-        { id: 'sg_pp_card3', type: 'buy_card', monType: 'hedgehog', cardName: 'การ์ดเม่นแตกตัว', equipMode: 'act', slotIndex: 0, minLevel: 20, minCoins: 0, maxBuyPrice: 15000 },
-        { id: 'sg_pp_wpn2', type: 'buy_equip', slot: 'weapon', mode: 'exact', itemId: 'pp_antqueen', itemName: 'ไม้เชิดหุ่นนางพญามด (Legend)', minGrade: 1, minRefine: 0, requiredOpt: '', minLevel: 46, minCoins: 0, maxBuyPrice: 45000 }
-      ]
-    },
-    archmage_lv40: {
-      label: '🔮 อาร์คเมจ (Lv.40+ สายสายฟ้า/สามธาตุ)',
-      startClass: 'archmage',
-      reserveCoins: 50000,
-      steps: [
-        { id: 'sg_am_wpn', type: 'buy_equip', slot: 'weapon', mode: 'flex', wtype: 'staff', itemName: 'คทา Lv.40+ (หายากขึ้นไป)', minItemLv: 40, minRarity: 'rare', minGrade: 1, minRefine: 0, minLevel: 40, minCoins: 0, maxBuyPrice: 8000 },
-        { id: 'sg_am_top', type: 'buy_equip', slot: 'top', mode: 'flex', itemName: 'เสื้อเกราะ Lv.38+ (หายากขึ้นไป)', minItemLv: 38, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 38, minCoins: 0, maxBuyPrice: 3000 },
-        { id: 'sg_am_pants', type: 'buy_equip', slot: 'pants', mode: 'flex', itemName: 'กางเกง Lv.38+ (หายากขึ้นไป)', minItemLv: 38, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 38, minCoins: 0, maxBuyPrice: 3000 },
-        { id: 'sg_am_rune1', type: 'buy_rune', runeKind: 'heavy', tier: 1, skillId: 'am_chain', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 10000 },
-        { id: 'sg_am_rune2', type: 'buy_rune', runeKind: 'wpierce', tier: 1, skillId: 'am_chain', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 12000 }
+        { id: 'sg_pp_wpn1', type: 'buy_equip', slot: 'weapon', mode: 'exact', itemId: 'pp_foxtails,pp_snakes,pp_salamander,pp_lavadragon', itemName: 'ไม้เชิดหุ่นหางจิ้งจอก (ธาตุไฟ · ระบำหุ่น+15%) / ไม้เชิดงูไขว้ (ธาตุพิษ)', minGrade: 2, minRefine: 3, requiredOpt: '', minLevel: 35, minCoins: 0, maxBuyPrice: 55000 },
+        { id: 'sg_pp_sh1', type: 'buy_equip', slot: 'shield', mode: 'exact', itemId: 'sh_owlstone,sh_geode,sh_hollowcrest', itemName: 'โล่นกฮูกศิลา / โล่จีโอดผลึก', minGrade: 2, minRefine: 3, requiredOpt: '', minLevel: 35, minCoins: 0, maxBuyPrice: 35000 },
+        { id: 'sg_pp_top1', type: 'buy_equip', slot: 'top', mode: 'exact', itemId: 'top_of_lt_snake,top_of_lt_panther,top_of_mg_puppeteer', itemName: 'เสื้อหนังงูเขียว (ติดพิษ 8% & ตีมอนติดพิษ+15%) / เสื้อนักเชิดร้อยสาย (ทุกธาตุ+18.4%)', minGrade: 2, minRefine: 3, requiredOpt: '', minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_pp_pants1', type: 'buy_equip', slot: 'pants', mode: 'exact', itemId: 'pants_of_lt_snake,pants_of_lt_panther,pants_of_mg_puppeteer', itemName: 'กางเกงหนังงูเขียว / กางเกงนักเชิดร้อยสาย', minGrade: 2, minRefine: 3, requiredOpt: '', minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_pp_acc1', type: 'buy_equip', slot: 'acc1', mode: 'exact', itemId: 'acc_of_lt_snake,acc_of_lt_panther,acc_of_mg_puppeteer', itemName: 'กำไลงูพัน (ครบเซ็ตงูเขียว 3/3) / กระดิ่งร้อยสาย', minGrade: 2, minRefine: 0, requiredOpt: '', minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_pp_hat1', type: 'buy_equip', slot: 'hat', mode: 'exact', itemId: 'hat_hc_bg_puppethood,hat_hc_boss_antcrown,hat_hc_boss_batcrown', itemName: 'ฮู้ดนักเชิดหุ่นเงา / มงกุฎราชินีมด', minGrade: 2, minRefine: 3, requiredOpt: '', minLevel: 35, minCoins: 0, maxBuyPrice: 45000 },
+        { id: 'sg_pp_rune1', type: 'buy_rune', runeKind: 'burn', tier: 1, skillId: 'pp_dance', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 20000 },
+        { id: 'sg_pp_rune2', type: 'buy_rune', runeKind: 'arc', tier: 1, skillId: 'pp_dance', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_pp_rune3', type: 'buy_rune', runeKind: 'apierce', tier: 1, skillId: 'pp_theatre', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_pp_rune4', type: 'buy_rune', runeKind: 'corrode', tier: 1, skillId: 'pp_theatre', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 20000 },
+        { id: 'sg_pp_rune5', type: 'buy_rune', runeKind: 'curse', tier: 1, skillId: 'pp_control', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_pp_rune6', type: 'buy_rune', runeKind: 'execute', tier: 1, skillId: 'pp_control', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_pp_card1', type: 'buy_card', monType: 'zombie', cardName: 'การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)', equipMode: 'pas', slotIndex: 0, minLevel: 30, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_pp_card2', type: 'buy_card', monType: 'mosquito', cardName: 'การ์ดยุงยักษ์ (ดาเมจธาตุพิษ+9% & ดูดเลือด 1.7%)', equipMode: 'pas', slotIndex: 1, minLevel: 35, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_pp_card3', type: 'buy_card', monType: 'sb_morrow', cardName: 'การ์ดหมอมอร์โรว์ (ดาเมจพิษ+8% & ปฏิกิริยาธาตุ+8%)', equipMode: 'pas', slotIndex: 2, minLevel: 40, minCoins: 0, maxBuyPrice: 45000 },
+        { id: 'sg_pp_card4', type: 'buy_card', monType: 'ghost', cardName: 'การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจ+25%)', equipMode: 'act', slotIndex: 0, minLevel: 35, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_pp_card5', type: 'buy_card', monType: 'bone_knight', cardName: 'การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)', equipMode: 'act', slotIndex: 1, minLevel: 40, minCoins: 0, maxBuyPrice: 35000 }
       ]
     },
     paladin_lv40: {
-      label: '🛡️ พาลาดิน (Lv.40+ แทงก์/ดาบโล่)',
+      label: '🛡️ พาลาดินสายปาโล่ (Lv.35+ คอมโบธาตุ ไฟ-พิษ-สายฟ้า)',
       startClass: 'paladin',
-      reserveCoins: 50000,
+      reserveCoins: 15000,
       steps: [
-        { id: 'sg_pal_wpn', type: 'buy_equip', slot: 'weapon', mode: 'flex', wtype: 'sword', itemName: 'ดาบมือเดียว Lv.40+ (หายากขึ้นไป)', minItemLv: 40, minRarity: 'rare', minGrade: 1, minRefine: 0, minLevel: 40, minCoins: 0, maxBuyPrice: 8000 },
-        { id: 'sg_pal_top', type: 'buy_equip', slot: 'top', mode: 'flex', itemName: 'เสื้อเกราะ Lv.38+ (หายากขึ้นไป)', minItemLv: 38, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 38, minCoins: 0, maxBuyPrice: 3000 },
-        { id: 'sg_pal_pants', type: 'buy_equip', slot: 'pants', mode: 'flex', itemName: 'กางเกง Lv.38+ (หายากขึ้นไป)', minItemLv: 38, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 38, minCoins: 0, maxBuyPrice: 3000 }
+        { id: 'sg_pal_wpn', type: 'buy_equip', slot: 'weapon', mode: 'exact', itemId: 'mc_mushcap,aw_rock_armadillo,aw_tar_blob,ax_charcoal,mc_ashwisp', itemName: 'กระบองหมวกเห็ดราชา (ธาตุพิษ · โล่พิฆาต+25%) / กระบองเกราะตัวนิ่ม (โล่พิฆาต+10%)', minGrade: 2, minRefine: 3, minLevel: 38, minCoins: 0, maxBuyPrice: 55000 },
+        { id: 'sg_pal_sh', type: 'buy_equip', slot: 'shield', mode: 'exact', itemId: 'sh_owlstone,sh_geode,sh_hollowcrest,kiteshield', itemName: 'โล่นกฮูกศิลา / โล่จีโอดผลึก / โล่หอคอยเมืองร้าง', minGrade: 2, minRefine: 3, minLevel: 35, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_pal_top', type: 'buy_equip', slot: 'top', mode: 'exact', itemId: 'top_of_lt_snake,top_of_hv_turtle,top_of_hv_wyrmmother', itemName: 'เสื้อหนังงูเขียว (ติดพิษ 8% & ตีมอนติดพิษ+15%) / เกราะกระดองเต่ายักษ์', minGrade: 2, minRefine: 3, minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_pal_pants', type: 'buy_equip', slot: 'pants', mode: 'exact', itemId: 'pants_of_lt_snake,pants_of_hv_turtle,pants_of_hv_wyrmmother', itemName: 'กางเกงหนังงูเขียว / กางเกงกระดองเต่ายักษ์', minGrade: 2, minRefine: 3, minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_pal_acc1', type: 'buy_equip', slot: 'acc1', mode: 'exact', itemId: 'acc_of_lt_snake,acc_of_hv_turtle,acc_of_hv_wyrmmother', itemName: 'กำไลงูพัน (ครบเซ็ตงูเขียว 3/3) / จี้กระดองเต่า', minGrade: 2, minRefine: 0, minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_pal_r1', type: 'buy_rune', runeKind: 'arc', tier: 1, skillId: 'pal_shieldchain', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_pal_r2', type: 'buy_rune', runeKind: 'curse', tier: 1, skillId: 'pal_shieldchain', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_pal_r3', type: 'buy_rune', runeKind: 'burn', tier: 1, skillId: 'pal_cross', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 20000 },
+        { id: 'sg_pal_r4', type: 'buy_rune', runeKind: 'corrode', tier: 1, skillId: 'pal_cross', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 20000 },
+        { id: 'sg_pal_r5', type: 'buy_rune', runeKind: 'pull', tier: 1, skillId: 'kn_provoke', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 20000 },
+        { id: 'sg_pal_r6', type: 'buy_rune', runeKind: 'share', tier: 1, skillId: 'pal_devotion', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_pal_c1', type: 'buy_card', monType: 'zombie', cardName: 'การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)', equipMode: 'pas', slotIndex: 0, minLevel: 30, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_pal_c2', type: 'buy_card', monType: 'mosquito', cardName: 'การ์ดยุงยักษ์ (ดาเมจธาตุพิษ+9% & ดูดเลือด 1.7%)', equipMode: 'pas', slotIndex: 1, minLevel: 35, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_pal_c3', type: 'buy_card', monType: 'maneater', cardName: 'การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุ+9% & ลดดาเมจมอน 15%)', equipMode: 'pas', slotIndex: 2, minLevel: 38, minCoins: 0, maxBuyPrice: 35000 },
+        { id: 'sg_pal_c4', type: 'buy_card', monType: 'ghost', cardName: 'การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจ+25%)', equipMode: 'act', slotIndex: 0, minLevel: 35, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_pal_c5', type: 'buy_card', monType: 'bone_knight', cardName: 'การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)', equipMode: 'act', slotIndex: 1, minLevel: 40, minCoins: 0, maxBuyPrice: 35000 }
+      ]
+    },
+    archmage_lv40: {
+      label: '🔮 อาร์คเมจ (Lv.35+ คอมโบธาตุ ไฟ-พิษ-สายฟ้า)',
+      startClass: 'archmage',
+      reserveCoins: 15000,
+      steps: [
+        { id: 'sg_am_wpn', type: 'buy_equip', slot: 'weapon', mode: 'exact', itemId: 'st_charcoal,st_ashwisp,st_salamander,st_lavadragon', itemName: 'คทาถ่านคุ (ธาตุไฟ) / คทาภูตเถ้าถ่าน / คทามังกรลาวา', minGrade: 2, minRefine: 3, minLevel: 38, minCoins: 0, maxBuyPrice: 55000 },
+        { id: 'sg_am_top', type: 'buy_equip', slot: 'top', mode: 'exact', itemId: 'top_of_lt_snake,top_of_mg_rune,top_of_mg_puppeteer', itemName: 'เสื้อหนังงูเขียว / เสื้อจารึกรูน / เสื้อนักเชิดร้อยสาย (ทุกธาตุ+18.4%)', minGrade: 2, minRefine: 3, minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_am_pants', type: 'buy_equip', slot: 'pants', mode: 'exact', itemId: 'pants_of_lt_snake,pants_of_mg_rune,pants_of_mg_puppeteer', itemName: 'กางเกงหนังงูเขียว / กางเกงจารึกรูน / กางเกงนักเชิดร้อยสาย', minGrade: 2, minRefine: 3, minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_am_acc1', type: 'buy_equip', slot: 'acc1', mode: 'exact', itemId: 'acc_of_lt_snake,acc_of_mg_rune,acc_of_mg_puppeteer', itemName: 'กำไลงูพัน / จี้รูนโบราณ / กระดิ่งร้อยสาย', minGrade: 2, minRefine: 0, minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_am_rune1', type: 'buy_rune', runeKind: 'wpierce', tier: 1, skillId: 'am_chain', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_am_rune2', type: 'buy_rune', runeKind: 'corrode', tier: 1, skillId: 'am_chain', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 20000 },
+        { id: 'sg_am_rune3', type: 'buy_rune', runeKind: 'burn', tier: 1, skillId: 'am_lordthunder', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 20000 },
+        { id: 'sg_am_rune4', type: 'buy_rune', runeKind: 'curse', tier: 1, skillId: 'am_lordthunder', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 }
       ]
     },
     bishop_lv40: {
-      label: '✨ บิชอป (Lv.40+ พระซัพพอร์ต)',
+      label: '✨ บิชอป (Lv.35+ พระซัพพอร์ต รูนแบ่งปัน+เปลือก)',
       startClass: 'bishop',
-      reserveCoins: 50000,
+      reserveCoins: 15000,
       steps: [
-        { id: 'sg_bi_wpn', type: 'buy_equip', slot: 'weapon', mode: 'flex', wtype: 'book', itemName: 'คัมภีร์ Lv.40+ (หายากขึ้นไป)', minItemLv: 40, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 40, minCoins: 0, maxBuyPrice: 6000 },
-        { id: 'sg_bi_top', type: 'buy_equip', slot: 'top', mode: 'flex', itemName: 'เสื้อ Lv.38+ (หายากขึ้นไป)', minItemLv: 38, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 38, minCoins: 0, maxBuyPrice: 3000 },
-        { id: 'sg_bi_pants', type: 'buy_equip', slot: 'pants', mode: 'flex', itemName: 'กางเกง Lv.38+ (หายากขึ้นไป)', minItemLv: 38, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 38, minCoins: 0, maxBuyPrice: 3000 }
+        { id: 'sg_bi_wpn', type: 'buy_equip', slot: 'weapon', mode: 'flex', wtype: 'book', itemName: 'คัมภีร์ Lv.40+ (หายากขึ้นไป)', minItemLv: 40, minRarity: 'rare', minGrade: 1, minRefine: 3, minLevel: 40, minCoins: 0, maxBuyPrice: 35000 },
+        { id: 'sg_bi_sh', type: 'buy_equip', slot: 'shield', mode: 'exact', itemId: 'sh_owlstone,sh_geode', itemName: 'โล่นกฮูกศิลา / โล่จีโอดผลึก', minGrade: 1, minRefine: 3, minLevel: 35, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_bi_top', type: 'buy_equip', slot: 'top', mode: 'exact', itemId: 'top_of_mg_bloom,top_of_mg_ink', itemName: 'เสื้อดอกไม้ราตรี (เซ็ตฮีล+30%)', minGrade: 1, minRefine: 3, minLevel: 45, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_bi_pants', type: 'buy_equip', slot: 'pants', mode: 'exact', itemId: 'pants_of_mg_bloom,pants_of_mg_ink', itemName: 'กางเกงดอกไม้ราตรี (เซ็ตฮีล+30%)', minGrade: 1, minRefine: 3, minLevel: 45, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_bi_acc1', type: 'buy_equip', slot: 'acc1', mode: 'exact', itemId: 'acc_of_mg_bloom,acc_of_mg_ink', itemName: 'เข็มกลัดดอกจันทร์ (ครบเซ็ตฮีล+30%)', minGrade: 1, minRefine: 0, minLevel: 45, minCoins: 0, maxBuyPrice: 30000 },
+        { id: 'sg_bi_r1', type: 'buy_rune', runeKind: 'share', tier: 1, skillId: 'bi_barrier', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_bi_r2', type: 'buy_rune', runeKind: 'shell', tier: 1, skillId: 'bi_barrier', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 }
       ]
     },
     bard_lv40: {
-      label: '🎵 นักกวี (Lv.40+ บัฟ+ดาเมจ)',
+      label: '🎵 นักกวี (Lv.35+ บัฟเพลง+คอมโบธาตุ ไฟ-พิษ-สายฟ้า)',
       startClass: 'bard',
-      reserveCoins: 50000,
+      reserveCoins: 15000,
       steps: [
-        { id: 'sg_bd_wpn', type: 'buy_equip', slot: 'weapon', mode: 'flex', wtype: 'instrument', itemName: 'เครื่องดนตรี Lv.40+ (หายากขึ้นไป)', minItemLv: 40, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 40, minCoins: 0, maxBuyPrice: 8000 },
-        { id: 'sg_bd_top', type: 'buy_equip', slot: 'top', mode: 'flex', itemName: 'เสื้อ Lv.38+ (หายากขึ้นไป)', minItemLv: 38, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 38, minCoins: 0, maxBuyPrice: 3000 },
-        { id: 'sg_bd_pants', type: 'buy_equip', slot: 'pants', mode: 'flex', itemName: 'กางเกง Lv.38+ (หายากขึ้นไป)', minItemLv: 38, minRarity: 'rare', minGrade: 0, minRefine: 0, minLevel: 38, minCoins: 0, maxBuyPrice: 3000 }
+        { id: 'sg_bd_wpn', type: 'buy_equip', slot: 'weapon', mode: 'exact', itemId: 'wp_puppetstorm,in_lavadragon,in_salamander,in_charcoal,in_crystal', itemName: 'แส้เชือกเชิดพายุ / พิณซาลาแมนเดอร์ (ธาตุไฟ)', minGrade: 2, minRefine: 3, minLevel: 38, minCoins: 0, maxBuyPrice: 55000 },
+        { id: 'sg_bd_top', type: 'buy_equip', slot: 'top', mode: 'exact', itemId: 'top_of_lt_snake,top_of_mg_puppeteer,top_of_rg_starweb', itemName: 'เสื้อหนังงูเขียว / เสื้อนักเชิดร้อยสาย (ทุกธาตุ+18.4%)', minGrade: 2, minRefine: 3, minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_bd_pants', type: 'buy_equip', slot: 'pants', mode: 'exact', itemId: 'pants_of_lt_snake,pants_of_mg_puppeteer,pants_of_rg_starweb', itemName: 'กางเกงหนังงูเขียว / กางเกงนักเชิดร้อยสาย', minGrade: 2, minRefine: 3, minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_bd_acc1', type: 'buy_equip', slot: 'acc1', mode: 'exact', itemId: 'acc_of_lt_snake,acc_of_mg_puppeteer,acc_of_rg_starweb', itemName: 'กำไลงูพัน / กระดิ่งร้อยสาย', minGrade: 2, minRefine: 0, minLevel: 32, minCoins: 0, maxBuyPrice: 40000 },
+        { id: 'sg_bd_r1', type: 'buy_rune', runeKind: 'share', tier: 1, skillId: 'bd_tempo', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 },
+        { id: 'sg_bd_r2', type: 'buy_rune', runeKind: 'burn', tier: 1, skillId: 'bd_noterain', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 20000 },
+        { id: 'sg_bd_r3', type: 'buy_rune', runeKind: 'corrode', tier: 1, skillId: 'bd_noterain', skillSlot: 1, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 20000 },
+        { id: 'sg_bd_r4', type: 'buy_rune', runeKind: 'arc', tier: 1, skillId: 'bd_note', skillSlot: 0, minQualityPct: 0, minLevel: 25, minCoins: 0, maxBuyPrice: 25000 }
       ]
     }
   };

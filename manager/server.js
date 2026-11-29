@@ -1285,13 +1285,14 @@ function buildDefaultNightcampParty5Slot1PaladinPlan() {
   return {
     ...base,
     id: "plan_nc_party5_slot1_tank_paladin",
-    name: "👑 [ตี้ 5 คน · ช่อง 1 หัวตี้แทงค์กางโล่] อัศวิน ➔ พาลาดิน ➔ ผู้พิทักษ์รุ่งอรุณ (สร้างตี้ TEAM1 + ตะโกนดึงมอน + สายใยพิทักษ์ลดดาเมจทีม + ฮีลหมู่)",
-    description: "แผนปาร์ตี้ 5 คน (ช่อง 1 หัวตี้): สร้างปาร์ตี้ [TEAM1] อัตโนมัติตั้งแต่ Lv.1 · ตะโกนท้าทายดึงมอนรอบตัวให้หันมาตีแทงค์ + กางสายใยพิทักษ์ลดดาเมจให้เพื่อนทั้งตี้ + มือแห่งแสงฮีลหมู่เสริม + กางเขนแสงเผาผลาญกวาดมอนรอบตัว",
+    name: "👑 [ตี้ 5 คน · ช่อง 1 หัวตี้พาราสายปาโล่ คอมโบธาตุ ไฟ-พิษ-สายฟ้า] อัศวิน ➔ พาลาดิน ➔ ผู้พิทักษ์รุ่งสาง (สร้างตี้ TEAM1 + โล่พิฆาตชิ่ง 6 ตัว 0 วิ + กางเขนไฟ-พิษ + สายฟ้าแตก + สายใยพิทักษ์)",
+    description: "แผนปาร์ตี้ 5 คน (ช่อง 1 หัวตี้แทงค์สายปาโล่ คอมโบธาตุ ไฟ-พิษ-สายฟ้า): สร้างปาร์ตี้ [TEAM1] อัตโนมัติตั้งแต่ Lv.1 · พอเปลี่ยนพาลาดินรีสกิลเทแต้มลง โล่พิฆาต Lv.10 ทันที (คูลดาวน์ 0 วิ ปาโล่ชิ่ง 6 ตัว 500% ATK ใส่รูนสายฟ้าแตก+รูนสาป รับธาตุอาวุธพิษ/ไฟเต็มๆ) + แสงกากบาทเผาผลาญ Lv.10 (รูนเผา+รูนกัดกร่อน จุดระเบิดพิษลุกไหม้ 8x ➔ ไฟลามทุ่ง ➔ โอเวอร์โหลด) + ตะโกนท้าทายรูนดูดรวบมอน + สายใยพิทักษ์รูนแบ่งปันบัฟทั้งตี้ + คลาส 3 โล่ตะวันพิฆาตปล่อยสายฟ้าทองชิ่งซ้ำ!",
     class1Target: "knight",
     class1JobLevel: 10,
     class2Target: "paladin",
     class2JobLevel: 50,
     class3Target: "dawnwarden",
+    preferredWeaponType: "mace",
     partyConfig: {
       enabled: true,
       role: "leader",
@@ -1305,30 +1306,23 @@ function buildDefaultNightcampParty5Slot1PaladinPlan() {
     },
     statBuild: {
       queue: [
-        { stat: "VIT", to: 30 }, { stat: "STR", to: 28 }, { stat: "DEX", to: 22 },
-        { stat: "VIT", to: 50 }, { stat: "STR", to: 45 }, { stat: "INT", to: 25 },
-        { stat: "VIT", to: 70 }, { stat: "STR", to: 60 }, { stat: "DEX", to: 35 },
-        { stat: "VIT", to: 80 }, { stat: "STR", to: 70 }, { stat: "DEX", to: 45 }, { stat: "INT", to: 35 }
+        { stat: "STR", to: 28 }, { stat: "VIT", to: 30 }, { stat: "DEX", to: 22 },
+        { stat: "STR", to: 48 }, { stat: "VIT", to: 48 }, { stat: "DEX", to: 32 }, { stat: "INT", to: 22 },
+        { stat: "STR", to: 68 }, { stat: "VIT", to: 65 }, { stat: "DEX", to: 40 },
+        { stat: "STR", to: 78 }, { stat: "VIT", to: 78 }, { stat: "DEX", to: 45 }, { stat: "INT", to: 30 }
       ],
-      targets: { STR: 70, AGI: 15, VIT: 80, INT: 35, DEX: 45, LUK: 1 },
-      priorityOrder: ["VIT", "STR", "DEX", "INT", "AGI", "LUK"]
+      targets: { STR: 78, AGI: 15, VIT: 78, INT: 30, DEX: 45, LUK: 1 },
+      priorityOrder: ["STR", "VIT", "DEX", "INT", "AGI", "LUK"]
     },
     skillBuild: {
       skillPointQueue: [
-        ...rep("body", 5), ...rep("mastery", 4),
-        ...rep("kn_provoke", 5), ...rep("kn_ironskin", 10), ...rep("guard", 9), ...rep("judgment", 5),
-        ...rep("kn_swordmastery", 10), ...rep("kn_aurablade", 5), ...rep("kn_quicken", 5),
-        ...rep("pal_strike", 2), ...rep("pal_faith", 10), ...rep("pal_cross", 10), ...rep("pal_heaven", 5),
-        ...rep("pal_devotion", 5), ...rep("pal_layhands", 10), ...rep("pal_aegis", 5), ...rep("pal_shieldchain", 2),
-        ...rep("dw_dawn", 9), ...rep("dw_awaken", 5), ...rep("dw_cross", 10), ...rep("dw_hands", 10), ...rep("dw_chain", 10), ...rep("dw_strike", 5)
+        ...rep("kn_swordmastery", 10), ...rep("kn_quicken", 10), ...rep("kn_cleave", 10),
+        ...rep("kn_ironskin", 10), ...rep("guard", 9), ...rep("kn_provoke", 5), ...rep("magnum", 4)
       ],
       plannedLevels: {
-        body: 5, mastery: 4,
-        kn_provoke: 5, kn_ironskin: 10, guard: 9, judgment: 5, kn_swordmastery: 10, kn_aurablade: 5, kn_quicken: 5,
-        pal_strike: 2, pal_faith: 10, pal_cross: 10, pal_heaven: 5, pal_devotion: 5, pal_layhands: 10, pal_aegis: 5, pal_shieldchain: 2,
-        dw_dawn: 9, dw_awaken: 5, dw_cross: 10, dw_hands: 10, dw_chain: 10, dw_strike: 5
+        kn_swordmastery: 10, kn_quicken: 10, kn_cleave: 10, kn_ironskin: 10, guard: 9, kn_provoke: 5, magnum: 4
       },
-      autoOff: [],
+      autoOff: ["kn_berserk"],
       facets: {}
     },
     triggers: base.triggers.map(t => {
@@ -1597,14 +1591,14 @@ const BUILTIN_PLAN_V209_SPECS = {
   "plan_nc_priest_bishop_1_50": {"c1w":"staff","c2w":"book","r0":[["holylight",9],["pr_demonbane",10],["magnus",5],["pr_heal",9],["blessing",9],["pr_agi",10],["pr_protect",3],["pr_angelus",3]],"r0Off":["pr_resurrect"],"r1":[["pr_heal",9],["blessing",9],["holylight",4],["pr_protect",3],["pr_angelus",3],["bi_heal",9],["bi_barrier",10],["bi_meditatio",5],["bi_magnificat",5],["bi_turnundead",10],["bi_sanctuary",10],["bi_miracle",5],["bi_assumptio",5],["bi_lexdivina",5],["pr_demonbane",10],["body",5],["ss_faith",9],["ss_awaken",5],["ss_heal",10],["ss_turn",10],["ss_sanct",10],["ss_lex",5]],"r1Off":["pr_resurrect"]},
   "plan_nc_priest_wisp_1_50": {"c1w":"staff","c2w":"bell","r0":[["holylight",9],["pr_demonbane",10],["magnus",5],["pr_heal",9],["blessing",9],["pr_agi",10],["pr_protect",6]],"r0Off":["pr_resurrect"],"r1":[["pr_macemastery",1],["ws_flock",9],["ws_swarm",10],["ws_swift",10],["ws_heart",5],["ws_call",10],["ws_rush",10],["ws_mark",5],["ws_latch",9],["ws_embrace",10],["ws_burst",5],["ws_night",5],["blessing",9],["pr_protect",9],["st_merge",9],["st_awaken",5],["st_rush",10],["st_mark",10],["st_latch",10],["st_burst",5]],"r1Off":["pr_resurrect"]},
   "plan_nc_priest_monk_1_50": {"c1w":"mace","c2w":"knuckle","r0":[["pr_macemastery",10],["pr_duple",10],["blessing",9],["pr_heal",9],["pr_agi",10],["pr_protect",10]],"r0Off":["pr_resurrect"],"r1":[["pr_macemastery",3],["mo_triple",10],["mo_ironfist",10],["mo_ironbody",5],["mo_fury",5],["mo_spheres",5],["mo_chi",9],["mo_palms",10],["mo_combo",10],["mo_impact",10],["mo_asura",5],["mo_dodge",10],["pr_duple",10],["body",5],["mf_combo",9],["mf_awaken",5],["mf_storm",10],["mf_palms",10],["mf_impact",10],["mf_crush",5]],"r1Off":["pr_resurrect"]},
-  "plan_1795450519812_17": {"c1w":"dagger","c2w":"puppet","r0":[["ro_dagger",10],["ro_double",10],["ro_vital",10],["sonic",5],["envenom",9],["ro_venomheart",10],["body",4]],"r0Off":["ro_hide"],"r1":[["pp_puppet",9],["pp_strings",10],["pp_dance",10],["pp_theatre",5],["shadowstep",2],["ro_hide",1],["pp_control",10],["pp_soulstring",5],["pp_guide",10],["pp_swap",5],["body",10],["mastery",10],["ro_venomheart",10],["mind",10],["so_acts",9],["so_awaken",5],["so_dance",10],["so_swap",10],["envenom",9],["venomdust",6]],"r1Off":["ro_hide","shadowstep","pp_stretch","pp_bind"]},
-  "plan_nc_rogue_puppeteer_1_50": {"c1w":"dagger","c2w":"puppet","r0":[["ro_dagger",10],["ro_double",10],["ro_vital",10],["sonic",5],["envenom",9],["ro_venomheart",10],["body",4]],"r0Off":["ro_hide"],"r1":[["pp_puppet",9],["pp_strings",10],["pp_dance",10],["pp_theatre",5],["shadowstep",2],["ro_hide",1],["pp_control",10],["pp_soulstring",5],["pp_guide",10],["pp_swap",5],["body",10],["mastery",10],["ro_venomheart",10],["mind",10],["so_acts",9],["so_awaken",5],["so_dance",10],["so_swap",10],["envenom",9],["venomdust",6]],"r1Off":["ro_hide","shadowstep","pp_stretch","pp_bind"]},
+  "plan_1795450519812_17": {"c1w":"dagger","c2w":"puppet","r0":[["ro_dagger",10],["ro_double",10],["ro_vital",10],["sonic",5],["envenom",9],["ro_venomheart",10],["body",4]],"r0Off":["ro_hide"],"r1":[["pp_puppet",9],["pp_strings",10],["pp_dance",10],["pp_theatre",5],["shadowstep",2],["ro_hide",1],["pp_control",10],["pp_soulstring",5],["envenom",9],["ro_venomheart",10],["venomdust",6],["pp_guide",10],["pp_swap",5],["body",10],["mastery",5],["so_acts",9],["so_awaken",5],["so_dance",10],["so_swap",10],["mastery",5],["mind",10]],"r1Off":["ro_hide","shadowstep","pp_stretch","pp_bind"]},
+  "plan_nc_rogue_puppeteer_1_50": {"c1w":"dagger","c2w":"puppet","r0":[["ro_dagger",10],["ro_double",10],["ro_vital",10],["sonic",5],["envenom",9],["ro_venomheart",10],["body",4]],"r0Off":["ro_hide"],"r1":[["pp_puppet",9],["pp_strings",10],["pp_dance",10],["pp_theatre",5],["shadowstep",2],["ro_hide",1],["pp_control",10],["pp_soulstring",5],["envenom",9],["ro_venomheart",10],["venomdust",6],["pp_guide",10],["pp_swap",5],["body",10],["mastery",5],["so_acts",9],["so_awaken",5],["so_dance",10],["so_swap",10],["mastery",5],["mind",10]],"r1Off":["ro_hide","shadowstep","pp_stretch","pp_bind"]},
   "plan_nc_priest_lightkeeper_1_50": {"c1w":"staff","c2w":"torch","r0":[["holylight",9],["pr_demonbane",10],["magnus",5],["pr_heal",9],["blessing",9],["pr_agi",10],["pr_protect",6]],"r0Off":["pr_resurrect"],"r1":[["pr_macemastery",1],["holylight",2],["lk_radiance",10],["lk_lighthouse",5],["lk_torchmastery",10],["lk_swing",9],["lk_plant",5],["lk_faith",10],["lk_lamp",9],["lk_flare",10],["lk_wick",10],["lk_flash",10],["lk_dawn",5],["pr_demonbane",10],["body",1],["bc_beam",9],["bc_awaken",5],["bc_swing",10],["bc_flare",10],["bc_dawn",10],["bc_flash",5]],"r1Off":["pr_resurrect"]},
   "plan_nc_knight_berserker_1_50": {"c1w":"gsword","c2w":"gaxe","r0":[["kn_swordmastery",10],["kn_quicken",10],["kn_cleave",10],["kn_aurablade",5],["kn_ironskin",10],["bash",9],["kn_bowling",4]],"r0Off":["kn_berserk"],"r1":[["kn_swordmastery",3],["kn_quicken",1],["bk_smash",9],["bk_leap",10],["bk_hurl",10],["bk_frenzy",10],["bk_pact",5],["bk_titan",5],["bk_warcry",10],["bk_roar",5],["kn_ironskin",10],["body",10],["mastery",10],["mind",9],["bm_moon",9],["bm_awaken",5],["bm_smash",10],["bm_leap",10],["bk_crosscut",1],["bm_cross",10],["mind",1],["kn_provoke",3]],"r1Off":["kn_berserk"]},
   "plan_nc_mage_archmage_1_50": {"c1w":"staff","c2w":"staff","r0":[["thunder",9],["mg_stormheart",10],["meteor",5],["mg_staffmastery",10],["mg_autospell",10],["mg_sprecovery",9],["mg_memorize",5]],"r0Off":[],"r1":[["thunder",4],["mg_stormheart",10],["mg_staffmastery",5],["mg_autospell",5],["am_chain",10],["am_lordthunder",10],["am_overcharge",1],["am_orbfire",5],["am_orbwater",5],["am_chainreact",3],["am_trinity",5],["am_chainreact",2],["am_orbwind",1],["am_arcaneflux",10],["mg_fireheart",5],["am_convergence",5],["am_doublecast",10],["am_orbfire",5],["am_orbwater",5],["am_orbwind",1],["ax_planets",9],["ax_awaken",5],["ax_chain",10],["ax_lord",10],["ax_orbs",10],["ax_recall",5]],"r1Off":[]},
-  "plan_nc_party5_slot1_tank_paladin": {"c1w":"sword","c2w":"mace","r0":[["kn_swordmastery",10],["kn_quicken",10],["kn_cleave",10],["kn_ironskin",10],["guard",9],["kn_provoke",5],["judgment",4]],"r0Off":["kn_berserk"],"r1":[["guard",9],["kn_ironskin",10],["kn_provoke",5],["judgment",1],["pal_strike",9],["pal_faith",10],["pal_cross",10],["pal_devotion",5],["pal_layhands",5],["pal_heaven",5],["pal_layhands",5],["pal_aegis",5],["pal_reflect",5],["pal_shieldchain",10],["body",10],["mind",3],["dw_dawn",9],["dw_awaken",5],["dw_cross",10],["dw_hands",10],["dw_chain",10],["dw_strike",5]],"r1Off":["kn_berserk"]},
+  "plan_nc_party5_slot1_tank_paladin": {"c1w":"sword","c2w":"mace","r0":[["kn_swordmastery",10],["kn_quicken",10],["kn_cleave",10],["kn_ironskin",10],["guard",9],["kn_provoke",5],["magnum",4]],"r0Off":["kn_berserk"],"r1":[["guard",5],["pal_strike",4],["pal_shieldchain",10],["pal_cross",10],["pal_heaven",5],["kn_provoke",5],["kn_ironskin",10],["pal_faith",9],["pal_faith",1],["pal_aegis",5],["pal_devotion",5],["pal_layhands",10],["pal_reflect",5],["magnum",4],["guard",4],["kn_swordmastery",10],["pal_holyblade",5],["dw_chain",10],["dw_dawn",9],["dw_awaken",5],["dw_cross",10],["dw_hands",10],["dw_strike",5]],"r1Off":["kn_berserk"]},
   "plan_nc_party5_slot2_support_bishop": {"c1w":"staff","c2w":"book","r0":[["holylight",9],["pr_heal",9],["pr_resurrect",5],["blessing",9],["pr_agi",10],["pr_protect",5],["pr_angelus",5],["pr_demonbane",3],["magnus",3]],"r0Off":[],"r1":[["pr_heal",9],["pr_resurrect",5],["blessing",9],["pr_agi",10],["pr_protect",3],["pr_angelus",3],["bi_heal",9],["bi_barrier",5],["bi_magnificat",5],["bi_barrier",5],["bi_assumptio",5],["bi_sanctuary",10],["bi_miracle",5],["bi_meditatio",5],["bi_clementia",10],["bi_canto",5],["holylight",4],["bi_turnundead",3],["bi_lexdivina",1],["ss_faith",9],["ss_awaken",5],["ss_heal",10],["ss_sanct",10],["ss_turn",10],["ss_lex",1]],"r1Off":[]},
-  "plan_nc_party5_slot3_dps_puppeteer": {"c1w":"dagger","c2w":"puppet","r0":[["ro_dagger",10],["ro_double",10],["ro_vital",10],["sonic",5],["envenom",9],["ro_venomheart",10],["body",4]],"r0Off":["ro_hide"],"r1":[["pp_puppet",9],["pp_strings",10],["pp_dance",10],["pp_theatre",5],["shadowstep",2],["ro_hide",1],["pp_control",10],["pp_soulstring",5],["pp_guide",10],["pp_swap",5],["body",10],["mastery",10],["ro_venomheart",10],["mind",10],["so_acts",9],["so_awaken",5],["so_dance",10],["so_swap",10],["envenom",9],["venomdust",6]],"r1Off":["ro_hide","shadowstep","pp_stretch","pp_bind"]},
+  "plan_nc_party5_slot3_dps_puppeteer": {"c1w":"dagger","c2w":"puppet","r0":[["ro_dagger",10],["ro_double",10],["ro_vital",10],["sonic",5],["envenom",9],["ro_venomheart",10],["body",4]],"r0Off":["ro_hide"],"r1":[["pp_puppet",9],["pp_strings",10],["pp_dance",10],["pp_theatre",5],["shadowstep",2],["ro_hide",1],["pp_control",10],["pp_soulstring",5],["envenom",9],["ro_venomheart",10],["venomdust",6],["pp_guide",10],["pp_swap",5],["body",10],["mastery",5],["so_acts",9],["so_awaken",5],["so_dance",10],["so_swap",10],["mastery",5],["mind",10]],"r1Off":["ro_hide","shadowstep","pp_stretch","pp_bind"]},
   "plan_nc_party5_slot4_dps_archmage": {"c1w":"staff","c2w":"staff","r0":[["thunder",9],["mg_stormheart",10],["meteor",5],["mg_staffmastery",10],["mg_autospell",10],["mg_sprecovery",9],["mg_memorize",5]],"r0Off":[],"r1":[["thunder",4],["mg_stormheart",10],["mg_staffmastery",5],["mg_autospell",5],["am_chain",10],["am_lordthunder",10],["am_overcharge",1],["am_orbfire",5],["am_orbwater",5],["am_chainreact",3],["am_trinity",5],["am_chainreact",2],["am_orbwind",1],["am_arcaneflux",10],["mg_fireheart",5],["am_convergence",5],["am_doublecast",10],["am_orbfire",5],["am_orbwater",5],["am_orbwind",1],["ax_planets",9],["ax_awaken",5],["ax_chain",10],["ax_lord",10],["ax_orbs",10],["ax_recall",5]],"r1Off":[]},
   "plan_nc_party5_slot5_bard_maestro": {"c1w":"bow","c2w":"instrument","r0":[["ar_bowmastery",10],["ar_doubleshot",10],["double",9],["shower",9],["ar_owl",10],["ar_concentrate",5],["starshot",5]],"r0Off":[],"r1":[["double",2],["bd_tempo",9],["bd_warm",10],["bd_band",5],["bd_stars",10],["bd_note",10],["bd_noterain",7],["bd_festival",5],["bd_noterain",3],["bd_groove",5],["ar_owl",10],["ar_concentrate",5],["body",10],["mind",10],["mastery",6],["mt_band",9],["mt_awaken",5],["mt_note",10],["mt_rain",10],["mastery",4],["bd_twirl",1],["mt_twirl",10]],"r1Off":[]},
   "plan_nc_party5_slot5_aura_lightkeeper": {"c1w":"staff","c2w":"torch","r0":[["holylight",9],["pr_demonbane",10],["magnus",5],["pr_heal",9],["blessing",9],["pr_agi",10],["pr_protect",6]],"r0Off":["pr_resurrect"],"r1":[["pr_macemastery",1],["holylight",2],["lk_radiance",10],["lk_lighthouse",5],["lk_torchmastery",10],["lk_swing",9],["lk_plant",5],["lk_faith",10],["lk_lamp",9],["lk_flare",10],["lk_wick",10],["lk_flash",10],["lk_dawn",5],["pr_demonbane",10],["body",1],["bc_beam",9],["bc_awaken",5],["bc_swing",10],["bc_flare",10],["bc_dawn",10],["bc_flash",5]],"r1Off":["pr_resurrect"]}
@@ -1777,19 +1771,338 @@ function applyV218ArchmagePaladinSkillUpgrade(p) {
   return true;
 }
 
+// v2.3.54: Elemental Combo (`ไฟ - พิษ - สายฟ้า`) + Paladin Shield Throw (`พารา สายปาโล่`) + Puppeteer Elemental Build Upgrade
+const V2354_PALADIN_SHIELD_THROW_RUNE_QUEUE = [
+  { id: "rq_pal_chain_0_arc", skillId: "pal_shieldchain", skillName: "โล่พิฆาต", skillSlot: 0, minSkillLv: 5, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_chain_1_curse", skillId: "pal_shieldchain", skillName: "โล่พิฆาต", skillSlot: 1, minSkillLv: 10, runeKind: "curse", runeName: "รูนสาป", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_cross_0_burn", skillId: "pal_cross", skillName: "แสงกากบาทเผาผลาญ", skillSlot: 0, minSkillLv: 5, runeKind: "burn", runeName: "รูนเผา", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_cross_1_corrode", skillId: "pal_cross", skillName: "แสงกากบาทเผาผลาญ", skillSlot: 1, minSkillLv: 10, runeKind: "corrode", runeName: "รูนกัดกร่อน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_provoke_0_pull", skillId: "kn_provoke", skillName: "ตะโกนท้าทาย", skillSlot: 0, minSkillLv: 5, runeKind: "pull", runeName: "รูนดูด", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_heaven_0_spthunder", skillId: "pal_heaven", skillName: "ดาบสวรรค์พิพากษา", skillSlot: 0, minSkillLv: 3, runeKind: "spthunder", runeName: "รูนสายฟ้าฟาด", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_heaven_1_wildfire", skillId: "pal_heaven", skillName: "ดาบสวรรค์พิพากษา", skillSlot: 1, minSkillLv: 5, runeKind: "wildfire", runeName: "รูนไฟลาม", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_aegis_0_shell", skillId: "pal_aegis", skillName: "โล่อีจิส", skillSlot: 0, minSkillLv: 5, runeKind: "shell", runeName: "รูนเปลือก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_devotion_0_share", skillId: "pal_devotion", skillName: "สายใยพิทักษ์", skillSlot: 0, minSkillLv: 5, runeKind: "share", runeName: "รูนแบ่งปัน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_basic_0_arc", skillId: "bl_basic", skillName: "ตีปกติ (Lv.40)", skillSlot: 0, minSkillLv: 40, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_basic_1_skillrhythm", skillId: "bl_basic", skillName: "ตีปกติ (Lv.70)", skillSlot: 1, minSkillLv: 70, runeKind: "skillrhythm", runeName: "รูนจังหวะสกิล", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pal_basic_2_charge", skillId: "bl_basic", skillName: "ตีปกติ (Lv.90)", skillSlot: 2, minSkillLv: 90, runeKind: "charge", runeName: "รูนสะสมพลัง", tier: 1, reserveCoins: 10000 }
+];
+
+const V2354_PUPPETEER_ELEMENTAL_RUNE_QUEUE = [
+  { id: "rq_pp_dance_0_burn", skillId: "pp_dance", skillName: "ระบำหุ่น", skillSlot: 0, minSkillLv: 5, runeKind: "burn", runeName: "รูนเผา", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_dance_1_arc", skillId: "pp_dance", skillName: "ระบำหุ่น", skillSlot: 1, minSkillLv: 10, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_theatre_0_apierce", skillId: "pp_theatre", skillName: "โรงละครหุ่นเชิด", skillSlot: 0, minSkillLv: 3, runeKind: "apierce", runeName: "รูนเจาะเกราะ", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_theatre_1_corrode", skillId: "pp_theatre", skillName: "โรงละครหุ่นเชิด", skillSlot: 1, minSkillLv: 5, runeKind: "corrode", runeName: "รูนกัดกร่อน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_control_0_curse", skillId: "pp_control", skillName: "เชิดมอน", skillSlot: 0, minSkillLv: 5, runeKind: "curse", runeName: "รูนสาป", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_control_1_execute", skillId: "pp_control", skillName: "เชิดมอน", skillSlot: 1, minSkillLv: 10, runeKind: "execute", runeName: "รูนประหาร", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_envenom_0_arc", skillId: "envenom", skillName: "ฟันพิษ", skillSlot: 0, minSkillLv: 5, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_venomdust_0_wildfire", skillId: "venomdust", skillName: "ม่านควันพิษ", skillSlot: 0, minSkillLv: 5, runeKind: "wildfire", runeName: "รูนไฟลาม", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_puppet_0_shell", skillId: "pp_puppet", skillName: "สร้างหุ่นรบ", skillSlot: 0, minSkillLv: 5, runeKind: "shell", runeName: "รูนเปลือก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_basic_0_arc", skillId: "bl_basic", skillName: "ตีปกติ (Lv.40)", skillSlot: 0, minSkillLv: 40, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_basic_1_venom", skillId: "bl_basic", skillName: "ตีปกติ (Lv.70)", skillSlot: 1, minSkillLv: 70, runeKind: "venom", runeName: "รูนพิษซ้อน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_pp_basic_2_charge", skillId: "bl_basic", skillName: "ตีปกติ (Lv.90)", skillSlot: 2, minSkillLv: 90, runeKind: "charge", runeName: "รูนสะสมพลัง", tier: 1, reserveCoins: 10000 }
+];
+
+const V2354_ARCHMAGE_ELEMENTAL_RUNE_QUEUE = [
+  { id: "rq_am_chain_0_wpierce", skillId: "am_chain", skillName: "สายฟ้าลูกโซ่", skillSlot: 0, minSkillLv: 5, runeKind: "wpierce", runeName: "รูนเจาะเวท", tier: 1, reserveCoins: 10000 },
+  { id: "rq_am_chain_1_corrode", skillId: "am_chain", skillName: "สายฟ้าลูกโซ่", skillSlot: 1, minSkillLv: 10, runeKind: "corrode", runeName: "รูนกัดกร่อน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_am_lord_0_burn", skillId: "am_lordthunder", skillName: "เจ้าแห่งอสนี", skillSlot: 0, minSkillLv: 5, runeKind: "burn", runeName: "รูนเผา", tier: 1, reserveCoins: 10000 },
+  { id: "rq_am_lord_1_curse", skillId: "am_lordthunder", skillName: "เจ้าแห่งอสนี", skillSlot: 1, minSkillLv: 10, runeKind: "curse", runeName: "รูนสาป", tier: 1, reserveCoins: 10000 },
+  { id: "rq_am_trinity_0_wildfire", skillId: "am_trinity", skillName: "มหาเวทสามธาตุ", skillSlot: 0, minSkillLv: 3, runeKind: "wildfire", runeName: "รูนไฟลาม", tier: 1, reserveCoins: 10000 },
+  { id: "rq_am_trinity_1_echo", skillId: "am_trinity", skillName: "มหาเวทสามธาตุ", skillSlot: 1, minSkillLv: 5, runeKind: "echo", runeName: "รูนก้อง", tier: 1, reserveCoins: 10000 },
+  { id: "rq_am_basic_0_arc", skillId: "bl_basic", skillName: "ตีปกติ (Lv.40)", skillSlot: 0, minSkillLv: 40, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_am_basic_1_venom", skillId: "bl_basic", skillName: "ตีปกติ (Lv.70)", skillSlot: 1, minSkillLv: 70, runeKind: "venom", runeName: "รูนพิษซ้อน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_am_basic_2_charge", skillId: "bl_basic", skillName: "ตีปกติ (Lv.90)", skillSlot: 2, minSkillLv: 90, runeKind: "charge", runeName: "รูนสะสมพลัง", tier: 1, reserveCoins: 10000 }
+];
+
+const V2354_BISHOP_ELEMENTAL_RUNE_QUEUE = [
+  { id: "rq_bi_barrier_0_share", skillId: "bi_barrier", skillName: "ม่านแสงคุ้มภัย", skillSlot: 0, minSkillLv: 5, runeKind: "share", runeName: "รูนแบ่งปัน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bi_barrier_1_shell", skillId: "bi_barrier", skillName: "ม่านแสงคุ้มภัย", skillSlot: 1, minSkillLv: 10, runeKind: "shell", runeName: "รูนเปลือก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bi_mag_0_share", skillId: "bi_magnificat", skillName: "บทสวดฟื้นมานา", skillSlot: 0, minSkillLv: 3, runeKind: "share", runeName: "รูนแบ่งปัน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bi_heal_0_haste", skillId: "bi_heal", skillName: "วงแสงเยียวยา", skillSlot: 0, minSkillLv: 5, runeKind: "haste", runeName: "รูนเร็ว", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bi_basic_0_arc", skillId: "bl_basic", skillName: "ตีปกติ (Lv.40)", skillSlot: 0, minSkillLv: 40, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bi_basic_1_wildfire", skillId: "bl_basic", skillName: "ตีปกติ (Lv.70)", skillSlot: 1, minSkillLv: 70, runeKind: "wildfire", runeName: "รูนไฟลาม", tier: 1, reserveCoins: 10000 }
+];
+
+const V2354_BARD_ELEMENTAL_RUNE_QUEUE = [
+  { id: "rq_bd_tempo_0_share", skillId: "bd_tempo", skillName: "เพลงเร่งจังหวะ", skillSlot: 0, minSkillLv: 5, runeKind: "share", runeName: "รูนแบ่งปัน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bd_stars_0_shell", skillId: "bd_stars", skillName: "เพลงดาวค้างฟ้า", skillSlot: 0, minSkillLv: 5, runeKind: "shell", runeName: "รูนเปลือก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bd_rain_0_burn", skillId: "bd_noterain", skillName: "ฝนโน้ตดนตรี", skillSlot: 0, minSkillLv: 5, runeKind: "burn", runeName: "รูนเผา", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bd_rain_1_corrode", skillId: "bd_noterain", skillName: "ฝนโน้ตดนตรี", skillSlot: 1, minSkillLv: 10, runeKind: "corrode", runeName: "รูนกัดกร่อน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bd_note_0_arc", skillId: "bd_note", skillName: "โน้ตเด้ง", skillSlot: 0, minSkillLv: 5, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bd_note_1_curse", skillId: "bd_note", skillName: "โน้ตเด้ง", skillSlot: 1, minSkillLv: 10, runeKind: "curse", runeName: "รูนสาป", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bd_basic_0_arc", skillId: "bl_basic", skillName: "ตีปกติ (Lv.40)", skillSlot: 0, minSkillLv: 40, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bd_basic_1_venom", skillId: "bl_basic", skillName: "ตีปกติ (Lv.70)", skillSlot: 1, minSkillLv: 70, runeKind: "venom", runeName: "รูนพิษซ้อน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_bd_basic_2_skillrhythm", skillId: "bl_basic", skillName: "ตีปกติ (Lv.90)", skillSlot: 2, minSkillLv: 90, runeKind: "skillrhythm", runeName: "รูนจังหวะสกิล", tier: 1, reserveCoins: 10000 }
+];
+
+const V2354_LIGHTKEEPER_ELEMENTAL_RUNE_QUEUE = [
+  { id: "rq_lk_faith_0_share", skillId: "lk_faith", skillName: "ไฟศรัทธา", skillSlot: 0, minSkillLv: 5, runeKind: "share", runeName: "รูนแบ่งปัน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_lk_faith_1_shell", skillId: "lk_faith", skillName: "ไฟศรัทธา", skillSlot: 1, minSkillLv: 10, runeKind: "shell", runeName: "รูนเปลือก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_lk_swing_0_burn", skillId: "lk_swing", skillName: "เหวี่ยงคบเพลิง", skillSlot: 0, minSkillLv: 5, runeKind: "burn", runeName: "รูนเผา", tier: 1, reserveCoins: 10000 },
+  { id: "rq_lk_swing_1_corrode", skillId: "lk_swing", skillName: "เหวี่ยงคบเพลิง", skillSlot: 1, minSkillLv: 10, runeKind: "corrode", runeName: "รูนกัดกร่อน", tier: 1, reserveCoins: 10000 },
+  { id: "rq_lk_flare_0_arc", skillId: "lk_flare", skillName: "โคมระเบิดแสง", skillSlot: 0, minSkillLv: 5, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_lk_flare_1_curse", skillId: "lk_flare", skillName: "โคมระเบิดแสง", skillSlot: 1, minSkillLv: 10, runeKind: "curse", runeName: "รูนสาป", tier: 1, reserveCoins: 10000 },
+  { id: "rq_lk_basic_0_arc", skillId: "bl_basic", skillName: "ตีปกติ (Lv.40)", skillSlot: 0, minSkillLv: 40, runeKind: "arc", runeName: "รูนสายฟ้าแตก", tier: 1, reserveCoins: 10000 },
+  { id: "rq_lk_basic_1_wildfire", skillId: "bl_basic", skillName: "ตีปกติ (Lv.70)", skillSlot: 1, minSkillLv: 70, runeKind: "wildfire", runeName: "รูนไฟลาม", tier: 1, reserveCoins: 10000 },
+  { id: "rq_lk_basic_2_charge", skillId: "bl_basic", skillName: "ตีปกติ (Lv.90)", skillSlot: 2, minSkillLv: 90, runeKind: "charge", runeName: "รูนสะสมพลัง", tier: 1, reserveCoins: 10000 }
+];
+
+function buildV2354PaladinShieldThrowGearPlan() {
+  const tier1Steps = [
+    { id: "gp_pal_t1_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "mc_mushcap,ax_charcoal,mc_ashwisp,mc_crystal", itemName: "กระบองหมวกเห็ดราชา (ธาตุพิษ · โล่พิฆาต +25%) / ขวานถ่านคุ (ธาตุไฟ)", minGrade: 2, targetRefine: 3, maxBuyPrice: 50000, minLevel: 38 },
+    { id: "gp_pal_t1_sh", type: "buy_equip", slot: "shield", mode: "exact", itemId: "sh_owlstone,kiteshield,sh_skull", itemName: "โล่นกฮูกศิลา / โล่อัศวินกางเขนทอง", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 35 },
+    { id: "gp_pal_t1_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_lt_snake,top_of_hv_iron", itemName: "เสื้อหนังงูเขียว (เซ็ตงูเขียว 3 ชิ้น: ตีติดพิษ 8% + ตีมอนติดพิษแรงขึ้น 15%)", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 32 },
+    { id: "gp_pal_t1_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_lt_snake,pants_of_hv_iron", itemName: "กางเกงหนังงูเขียว (เซ็ตงูเขียว 2/3)", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 32 },
+    { id: "gp_pal_t1_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_lt_snake,acc_of_hv_iron", itemName: "กำไลงูพัน (ครบเซ็ตงูเขียว 3/3: ตีติดพิษ 8% & ตีมอนติดพิษ +15%)", minGrade: 2, targetRefine: 0, maxBuyPrice: 35000, minLevel: 32 },
+    { id: "gp_pal_t1_acc2", type: "buy_equip", slot: "acc2", mode: "exact", itemId: "acc_of_hv_iron,acc_of_lt_wolf,acc_of_hv_boar", itemName: "แหวนตราเหล็ก / เขี้ยวหมาป่าเงิน", minGrade: 2, targetRefine: 0, maxBuyPrice: 30000, minLevel: 32 },
+    { id: "gp_pal_t1_hat", type: "buy_equip", slot: "hat", mode: "exact", itemId: "hat_hc_boss_antcrown,hat_hc_boss_batcrown,hat_ironhelm", itemName: "มงกุฎราชินีมด / มงกุฎราชาค้างคาว", minGrade: 2, targetRefine: 3, maxBuyPrice: 40000, minLevel: 35 },
+    { id: "gp_pal_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้ช่วยชน)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
+    { id: "gp_pal_c2", type: "buy_card", monType: "mosquito", itemName: "การ์ดยุงยักษ์ (ดาเมจธาตุพิษ +9% & ดูดเลือด 1.7%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+    { id: "gp_pal_c3", type: "buy_card", monType: "maneater", itemName: "การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุแรงขึ้น +9% & ตีโดนมอนทำดาเมจลด 15%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 35000, minLevel: 38 },
+    { id: "gp_pal_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+    { id: "gp_pal_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
+  ];
+  const tier2Steps = [
+    { id: "gp_pal_t2_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "aw_rock_armadillo,mc_mushcap,mc_ashwisp,ax_charcoal", itemName: "กระบองเกราะตัวนิ่ม (โล่พิฆาต +10%) / กระบองหมวกเห็ดราชา (ธาตุพิษ · โล่พิฆาต +25%)", minGrade: 2, targetRefine: 5, maxBuyPrice: 80000, minLevel: 55 },
+    { id: "gp_pal_t2_sh", type: "buy_equip", slot: "shield", mode: "exact", itemId: "sh_geode,sh_owlstone,kiteshield", itemName: "โล่จีโอดผลึก / โล่นกฮูกศิลา", minGrade: 2, targetRefine: 5, maxBuyPrice: 65000, minLevel: 52 },
+    { id: "gp_pal_t2_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_hv_turtle,top_of_hv_owl,top_of_lt_panther", itemName: "เกราะกระดองเต่ายักษ์ (กันดาเมจ 60%) / เกราะนกฮูกราตรี", minGrade: 2, targetRefine: 4, maxBuyPrice: 70000, minLevel: 54 },
+    { id: "gp_pal_t2_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_hv_turtle,pants_of_hv_owl,pants_of_lt_panther", itemName: "กางเกงกระดองเต่ายักษ์ / กางเกงนกฮูกราตรี", minGrade: 2, targetRefine: 4, maxBuyPrice: 70000, minLevel: 54 },
+    { id: "gp_pal_t2_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_hv_turtle,acc_of_hv_owl,acc_of_lt_panther", itemName: "จี้กระดองเต่าโบราณ (ครบเซ็ต 3/3) / ตรานกฮูกราตรี", minGrade: 2, targetRefine: 0, maxBuyPrice: 65000, minLevel: 54 },
+    { id: "gp_pal_t2_acc2", type: "buy_equip", slot: "acc2", mode: "exact", itemId: "acc_of_lt_snake,acc_of_hv_iron", itemName: "กำไลงูพัน / แหวนตราเหล็ก", minGrade: 2, targetRefine: 0, maxBuyPrice: 45000, minLevel: 54 }
+  ];
+  const tier3Steps = [
+    { id: "gp_pal_t3_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "aw_tar_blob,mc_lavadragon,mc_saintlamp,ax_starfall,aw_rock_armadillo", itemName: "กระบองก้อนน้ำมันดิน (โล่พิฆาต +15%) / กระบองมังกรลาวา (ธาตุไฟ) / ขวานเศษดาวตก", minGrade: 3, targetRefine: 7, maxBuyPrice: 250000, minLevel: 75 },
+    { id: "gp_pal_t3_sh", type: "buy_equip", slot: "shield", mode: "exact", itemId: "sh_hollowcrest,sh_dragonscale,sh_geode", itemName: "โล่หอคอยเมืองร้าง / โล่เกล็ดมังกร", minGrade: 3, targetRefine: 7, maxBuyPrice: 180000, minLevel: 72 },
+    { id: "gp_pal_t3_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_hv_wyrmmother,top_of_mg_puppeteer,top_of_hv_guardian,top_of_hv_turtle", itemName: "เสื้อเกราะเกล็ดมารดาไพร (บอส Lv.97 อมตะกันตาย) / เสื้อนักเชิดร้อยสาย (ทุกธาตุ +18.4%)", minGrade: 3, targetRefine: 6, maxBuyPrice: 250000, minLevel: 75 },
+    { id: "gp_pal_t3_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_hv_wyrmmother,pants_of_mg_puppeteer,pants_of_hv_guardian,pants_of_hv_turtle", itemName: "กางเกงเกราะเกล็ดมารดาไพร / กางเกงนักเชิดร้อยสาย", minGrade: 3, targetRefine: 6, maxBuyPrice: 250000, minLevel: 75 },
+    { id: "gp_pal_t3_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_hv_wyrmmother,acc_of_mg_puppeteer,acc_of_hv_guardian,acc_of_hv_turtle", itemName: "หัวใจเกล็ดมารดาไพร / กระดิ่งร้อยสาย (ครบเซ็ต 3/3)", minGrade: 3, targetRefine: 0, maxBuyPrice: 250000, minLevel: 75 }
+  ];
+  return {
+    enabled: true,
+    startClass: "paladin",
+    reserveCoins: 15000,
+    sets: [
+      { id: "set_pal_elem_t1", name: "🛡️ เซ็ต #1 (Lv.32–53): พาราปาโล่พิษ-ไฟ-สายฟ้า (กระบองหมวกเห็ดราชา โล่พิฆาต+25% + เซ็ตงูเขียว 3 ชิ้น)", minLv: 32, steps: tier1Steps },
+      { id: "set_pal_elem_t2", name: "⚡ เซ็ต #2 (Lv.54–74): พาราปาโล่เกราะตัวนิ่ม (กระบองเกราะตัวนิ่ม โล่พิฆาต+10% + โล่จีโอด + เซ็ตกระดองเต่า)", minLv: 54, steps: tier2Steps },
+      { id: "set_pal_elem_t3", name: "👑 เซ็ต #3 (Lv.75–99): พาราปาโล่ตะวันพิฆาต Endgame (กระบองน้ำมันดิน โล่พิฆาต+15% / มังกรลาวา + เซ็ตบอส Lv.97)", minLv: 75, steps: tier3Steps }
+    ],
+    steps: tier1Steps
+  };
+}
+
+function buildV2354PuppeteerElementalGearPlan() {
+  const tier1Steps = [
+    { id: "gp_pp_t1_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "pp_foxtails,pp_bone,pp_cursed", itemName: "ไม้เชิดหุ่นหางจิ้งจอก (ธาตุไฟ · ระบำหุ่น +15%) / ไม้เชิดหุ่นโครงกระดูก", minGrade: 2, targetRefine: 4, maxBuyPrice: 55000, minLevel: 35 },
+    { id: "gp_pp_t1_sh", type: "buy_equip", slot: "shield", mode: "exact", itemId: "sh_owlstone,kiteshield,sh_skull", itemName: "โล่นกฮูกศิลา / โล่อัศวินกางเขนทอง", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 35 },
+    { id: "gp_pp_t1_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_lt_snake,top_of_lt_wolf", itemName: "เสื้อหนังงูเขียว (เซ็ตงูเขียว 3 ชิ้น: ตีติดพิษ 8% + ตีมอนติดพิษแรงขึ้น 15%)", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 32 },
+    { id: "gp_pp_t1_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_lt_snake,pants_of_lt_wolf", itemName: "กางเกงหนังงูเขียว (เซ็ตงูเขียว 2/3)", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 32 },
+    { id: "gp_pp_t1_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_lt_snake,acc_of_lt_wolf", itemName: "กำไลงูพัน (ครบเซ็ตงูเขียว 3/3: คอมโบไม้เชิดไฟ จุดระเบิดพิษลุกไหม้ 8x!)", minGrade: 2, targetRefine: 0, maxBuyPrice: 35000, minLevel: 32 },
+    { id: "gp_pp_t1_acc2", type: "buy_equip", slot: "acc2", mode: "exact", itemId: "acc_of_lt_wolf,acc_of_lt_thief,acc_of_hv_iron", itemName: "เขี้ยวหมาป่าเงิน / แหวนโจรป่า", minGrade: 2, targetRefine: 0, maxBuyPrice: 30000, minLevel: 32 },
+    { id: "gp_pp_t1_hat", type: "buy_equip", slot: "hat", mode: "exact", itemId: "hat_hc_boss_antcrown,hat_hc_boss_batcrown,hat_wolfears", itemName: "มงกุฎราชินีมด / มงกุฎราชาค้างคาว", minGrade: 2, targetRefine: 3, maxBuyPrice: 40000, minLevel: 35 },
+    { id: "gp_pp_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
+    { id: "gp_pp_c2", type: "buy_card", monType: "mosquito", itemName: "การ์ดยุงยักษ์ (ดาเมจธาตุพิษ +9% & ดูดเลือด 1.7%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+    { id: "gp_pp_c3", type: "buy_card", monType: "sb_morrow", itemName: "การ์ดหมอมอร์โรว์ (ดาเมจธาตุพิษ +8% & ปฏิกิริยาธาตุแรงขึ้น +8%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 45000, minLevel: 40 },
+    { id: "gp_pp_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+    { id: "gp_pp_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
+  ];
+  const tier2Steps = [
+    { id: "gp_pp_t2_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "pp_snakes,pp_salamander,pp_foxtails", itemName: "ไม้เชิดหุ่นงูไขว้ (ธาตุพิษ) / ไม้เชิดหุ่นซาลาแมนเดอร์ (ธาตุไฟ · ระบำหุ่น +20%)", minGrade: 2, targetRefine: 5, maxBuyPrice: 85000, minLevel: 56 },
+    { id: "gp_pp_t2_sh", type: "buy_equip", slot: "shield", mode: "exact", itemId: "sh_geode,sh_owlstone", itemName: "โล่จีโอดผลึก / โล่นกฮูกศิลา", minGrade: 2, targetRefine: 5, maxBuyPrice: 65000, minLevel: 54 },
+    { id: "gp_pp_t2_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_lt_panther,top_of_lt_snake", itemName: "เสื้อหนังเสือดำ (เซ็ตเสือดำ 3 ชิ้น: ดาเมจคริติคอล +40%)", minGrade: 2, targetRefine: 4, maxBuyPrice: 70000, minLevel: 56 },
+    { id: "gp_pp_t2_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_lt_panther,pants_of_lt_snake", itemName: "กางเกงหนังเสือดำ (เซ็ตเสือดำ 2/3)", minGrade: 2, targetRefine: 4, maxBuyPrice: 70000, minLevel: 56 },
+    { id: "gp_pp_t2_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_lt_panther,acc_of_lt_snake", itemName: "เล็บเสือดำ (ครบเซ็ตเสือดำ 3/3: คริแรง +40%)", minGrade: 2, targetRefine: 0, maxBuyPrice: 65000, minLevel: 56 },
+    { id: "gp_pp_t2_acc2", type: "buy_equip", slot: "acc2", mode: "exact", itemId: "acc_of_lt_snake,acc_of_lt_wolf", itemName: "กำไลงูพัน", minGrade: 2, targetRefine: 0, maxBuyPrice: 45000, minLevel: 56 }
+  ];
+  const tier3Steps = [
+    { id: "gp_pp_t3_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "pp_lavadragon,pp_magma,pp_salamander,pp_snakes", itemName: "ไม้เชิดหุ่นมังกรลาวา (ธาตุไฟ Legend) / ไม้เชิดหุ่นหินลาวา (ธาตุไฟ)", minGrade: 3, targetRefine: 7, maxBuyPrice: 250000, minLevel: 75 },
+    { id: "gp_pp_t3_sh", type: "buy_equip", slot: "shield", mode: "exact", itemId: "sh_hollowcrest,sh_dragonscale,sh_geode", itemName: "โล่หอคอยเมืองร้าง / โล่เกล็ดมังกร", minGrade: 3, targetRefine: 7, maxBuyPrice: 180000, minLevel: 72 },
+    { id: "gp_pp_t3_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_mg_puppeteer,top_of_lt_starthief,top_of_lt_mantis,top_of_lt_panther", itemName: "เสื้อนักเชิดร้อยสาย (บอส Lv.97 ทุกธาตุแรงขึ้น +18.4%) / เสื้อตั๊กแตนตำข้าว (คริแรง +50%)", minGrade: 3, targetRefine: 6, maxBuyPrice: 250000, minLevel: 75 },
+    { id: "gp_pp_t3_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_mg_puppeteer,pants_of_lt_starthief,pants_of_lt_mantis,pants_of_lt_panther", itemName: "กางเกงนักเชิดร้อยสาย / กางเกงตั๊กแตนตำข้าว", minGrade: 3, targetRefine: 6, maxBuyPrice: 250000, minLevel: 75 },
+    { id: "gp_pp_t3_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_mg_puppeteer,acc_of_lt_starthief,acc_of_lt_mantis,acc_of_lt_panther", itemName: "กระดิ่งร้อยสาย (ครบเซ็ตบอส 3/3 ทุกธาตุ +18.4%) / เคียวตั๊กแตน", minGrade: 3, targetRefine: 0, maxBuyPrice: 250000, minLevel: 75 },
+    { id: "gp_pp_t3_hat", type: "buy_equip", slot: "hat", mode: "exact", itemId: "hat_hc_bg_puppethood,hat_hc_cool_shinobi,hat_hc_boss_antcrown", itemName: "ฮู้ดนักเชิดหุ่นเงา (หมวกบอสหุ่นร้อยเชือก Lv.97)", minGrade: 3, targetRefine: 6, maxBuyPrice: 250000, minLevel: 75 }
+  ];
+  return {
+    enabled: true,
+    startClass: "puppeteer",
+    reserveCoins: 15000,
+    sets: [
+      { id: "set_pp_elem_t1", name: "🔥 เซ็ต #1 (Lv.32–55): หุ่นเชิดคอมโบไฟ-พิษ-สายฟ้า (ไม้เชิดหางจิ้งจอกธาตุไฟ + เซ็ตงูเขียว 3 ชิ้น)", minLv: 32, steps: tier1Steps },
+      { id: "set_pp_elem_t2", name: "🐍 เซ็ต #2 (Lv.56–74): หุ่นเชิดงูไขว้ & ซาลาแมนเดอร์ (ไม้เชิดพิษ/ไฟ + โล่จีโอด + เซ็ตเสือดำคริแรง +40%)", minLv: 56, steps: tier2Steps },
+      { id: "set_pp_elem_t3", name: "👑 เซ็ต #3 (Lv.75–99): จ้าวโรงหุ่นมังกรลาวา & ร้อยสาย Endgame (ไม้เชิดมังกรลาวา + เซ็ตบอสนักเชิดร้อยสาย ทุกธาตุ +18.4%)", minLv: 75, steps: tier3Steps }
+    ],
+    steps: tier1Steps
+  };
+}
+
+function applyV2354ElementalComboPartyAndPuppetUpgrade(p) {
+  if (!p || typeof p !== "object") return false;
+  const pid = String(p.id || "");
+  if ((Number(p.planSchemaVersion) || 0) >= 2354) return false;
+
+  const isPaladinParty1 = pid === "plan_nc_party5_slot1_tank_paladin";
+  const isSoloPuppet = pid === "plan_1795450519812_17" || pid === "plan_nc_rogue_puppeteer_1_50";
+  const isPartyPuppet = pid === "plan_nc_party5_slot3_dps_puppeteer";
+  const isPartyBishop = pid === "plan_nc_party5_slot2_support_bishop";
+  const isArchmage = pid === "plan_nc_party5_slot4_dps_archmage" || pid === "plan_nc_mage_archmage_1_50";
+  const isPartyBard = pid === "plan_nc_party5_slot5_bard_maestro";
+  const isLightkeeper = pid === "plan_nc_party5_slot5_aura_lightkeeper" || pid === "plan_nc_priest_lightkeeper_1_50";
+
+  if (!isPaladinParty1 && !isSoloPuppet && !isPartyPuppet && !isPartyBishop && !isArchmage && !isPartyBard && !isLightkeeper) {
+    return false;
+  }
+
+  const spec = BUILTIN_PLAN_V209_SPECS[pid];
+  if (spec && Array.isArray(spec.r0) && Array.isArray(spec.r1)) {
+    const r0 = expandSkillPairsV209(spec.r0);
+    const r1 = expandSkillPairsV209(spec.r1);
+    const existingFacets = (p.skillBuild && p.skillBuild.facets) ? p.skillBuild.facets : {};
+    const existingR1Facets = (p.skillBuild && Array.isArray(p.skillBuild.resetRounds) && p.skillBuild.resetRounds[0] && p.skillBuild.resetRounds[0].facets)
+      ? p.skillBuild.resetRounds[0].facets
+      : {};
+    let rq = [];
+    if (isPaladinParty1) rq = V2354_PALADIN_SHIELD_THROW_RUNE_QUEUE;
+    else if (isSoloPuppet || isPartyPuppet) rq = V2354_PUPPETEER_ELEMENTAL_RUNE_QUEUE;
+    else if (isArchmage) rq = V2354_ARCHMAGE_ELEMENTAL_RUNE_QUEUE;
+    else if (isPartyBishop) rq = V2354_BISHOP_ELEMENTAL_RUNE_QUEUE;
+    else if (isPartyBard) rq = V2354_BARD_ELEMENTAL_RUNE_QUEUE;
+    else if (isLightkeeper) rq = V2354_LIGHTKEEPER_ELEMENTAL_RUNE_QUEUE;
+
+    p.preferredWeaponType = spec.c2w;
+    p.skillBuild = {
+      skillPointQueue: r0.queue,
+      plannedLevels: r0.plannedLevels,
+      autoOff: Array.isArray(spec.r0Off) ? spec.r0Off.slice() : [],
+      facets: existingFacets,
+      resetRounds: [
+        {
+          round: 1,
+          label: "รีสกิล #1 (คอมโบธาตุ ไฟ - พิษ - สายฟ้า)",
+          skillPointQueue: r1.queue,
+          plannedLevels: r1.plannedLevels,
+          runeReserveCoins: 10000,
+          runeQueue: JSON.parse(JSON.stringify(rq)),
+          autoOff: Array.isArray(spec.r1Off) ? spec.r1Off.slice() : [],
+          facets: existingR1Facets
+        }
+      ]
+    };
+  }
+
+  if (isPaladinParty1) {
+    p.name = "👑 [ตี้ 5 คน · ช่อง 1 หัวตี้พาราสายปาโล่ คอมโบธาตุ ไฟ-พิษ-สายฟ้า] อัศวิน ➔ พาลาดิน ➔ ผู้พิทักษ์รุ่งสาง (สร้างตี้ TEAM1 + โล่พิฆาตชิ่ง 6 ตัว 0 วิ + กางเขนไฟ-พิษ + สายฟ้าแตก + สายใยพิทักษ์)";
+    p.description = "แผนปาร์ตี้ 5 คน (ช่อง 1 หัวตี้แทงค์สายปาโล่ คอมโบธาตุ ไฟ-พิษ-สายฟ้า): สร้างปาร์ตี้ [TEAM1] อัตโนมัติตั้งแต่ Lv.1 · พอเปลี่ยนพาลาดินรีสกิลเทแต้มลง โล่พิฆาต Lv.10 ทันที (คูลดาวน์ 0 วิ ปาโล่ชิ่ง 6 ตัว 500% ATK ใส่รูนสายฟ้าแตก+รูนสาป รับธาตุอาวุธพิษ/ไฟเต็มๆ) + แสงกากบาทเผาผลาญ Lv.10 (รูนเผา+รูนกัดกร่อน จุดระเบิดพิษลุกไหม้ 8x ➔ ไฟลามทุ่ง ➔ โอเวอร์โหลด) + ตะโกนท้าทายรูนดูดรวบมอน + สายใยพิทักษ์รูนแบ่งปันบัฟทั้งตี้ + คลาส 3 โล่ตะวันพิฆาตปล่อยสายฟ้าทองชิ่งซ้ำ!";
+    p.statBuild = {
+      queue: [
+        { stat: "STR", to: 28 }, { stat: "VIT", to: 30 }, { stat: "DEX", to: 22 },
+        { stat: "STR", to: 48 }, { stat: "VIT", to: 48 }, { stat: "DEX", to: 32 }, { stat: "INT", to: 22 },
+        { stat: "STR", to: 68 }, { stat: "VIT", to: 65 }, { stat: "DEX", to: 40 },
+        { stat: "STR", to: 78 }, { stat: "VIT", to: 78 }, { stat: "DEX", to: 45 }, { stat: "INT", to: 30 }
+      ],
+      targets: { STR: 78, AGI: 15, VIT: 78, INT: 30, DEX: 45, LUK: 1 },
+      priorityOrder: ["STR", "VIT", "DEX", "INT", "AGI", "LUK"]
+    };
+    p.gearPlan = buildV2354PaladinShieldThrowGearPlan();
+  } else if (isSoloPuppet || isPartyPuppet) {
+    if (pid === "plan_1795450519812_17") {
+      p.name = "🎎 [ลุยเดี่ยวหุ่นเชิด คอมโบธาตุ ไฟ-พิษ-สายฟ้า] ฟาร์มเดี่ยว | โจร ➔ นักเชิดหุ่น ➔ จ้าวโรงหุ่นราตรี (ระบำหุ่นรูนเผา+สายฟ้าแตก + ฟันพิษ/ควันพิษ + โรงละครหุ่นเจาะเกราะ+กัดกร่อน Lv.1–99)";
+    } else if (pid === "plan_nc_rogue_puppeteer_1_50") {
+      p.name = "🎎 [Top 1 สายโจร · หุ่นเชิดคอมโบธาตุ ไฟ-พิษ-สายฟ้า] โจร ➔ นักเชิดหุ่น ➔ จ้าวโรงหุ่นราตรี (ระบำหุ่นไฟ+สายฟ้า + ฟันพิษ/ควันพิษ + โรงละครหุ่นเจาะเกราะ+กัดกร่อน Lv.1–99)";
+    } else if (isPartyPuppet) {
+      p.name = "🎎 [ตี้ 5 คน · ช่อง 3 หุ่นเชิดคอมโบธาตุ ไฟ-พิษ-สายฟ้า & รวบมอน] โจร ➔ นักเชิดหุ่น ➔ จ้าวโรงหุ่นราตรี (เข้าตี้ TEAM1 + ระบำหุ่นไฟ-สายฟ้า + ฟันพิษ/ควันพิษ + โรงละครหุ่นรวบมอน)";
+    }
+    p.description = "บิ้วหุ่นเชิดสายไม้เชิดหุ่น+โล่ คอมโบธาตุ ไฟ-พิษ-สายฟ้า (พิษลุกไหม้ 8x ➔ ไฟลามทุ่ง ➔ โอเวอร์โหลด): ถือไม้เชิดหุ่นธาตุไฟ/พิษ + เซ็ตหนังงูเขียว 3 ชิ้น (ตีติดพิษ 8% & ตีมอนติดพิษแรงขึ้น 15%) ➔ เซ็ตเสือดำ/ตั๊กแตน/เซ็ตบอสนักเชิดร้อยสาย (ทุกธาตุ +18.4%) · ระบำหุ่นใส่รูนเผา+รูนสายฟ้าแตก + โรงละครหุ่นใส่รูนเจาะเกราะ+รูนกัดกร่อน + เชิดมอนใส่รูนสาป+รูนประหาร + ฟันพิษ/ม่านควันพิษ/ใจพิษ + การ์ดซอมบี้ชาวนา/ยุงยักษ์/หมอมอร์โรว์!";
+    p.gearPlan = buildV2354PuppeteerElementalGearPlan();
+  } else if (isArchmage) {
+    p.gearPlan = {
+      enabled: true,
+      startClass: "archmage",
+      reserveCoins: 15000,
+      sets: [
+        {
+          id: "set_am_elem_t1",
+          name: "🔥 เซ็ต #1 (Lv.32–55): อาร์คเมจคอมโบธาตุ ไฟ-พิษ-สายฟ้า (คทาไฟถ่านคุ/ภูตเถ้าถ่าน + เซ็ตงูเขียว 3 ชิ้น)",
+          minLv: 32,
+          steps: [
+            { id: "gp_am_t1_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "st_charcoal,st_ashwisp,st_crystal", itemName: "คทาถ่านคุ (ธาตุไฟ · เสาเพลิง +15%) / คทาภูตเถ้าถ่าน (ธาตุไฟ)", minGrade: 2, targetRefine: 4, maxBuyPrice: 50000, minLevel: 38 },
+            { id: "gp_am_t1_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_lt_snake,top_of_mg_ink", itemName: "เสื้อหนังงูเขียว (เซ็ตงูเขียว 3 ชิ้น: ตีติดพิษ 8% + ตีมอนติดพิษแรงขึ้น 15%)", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 32 },
+            { id: "gp_am_t1_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_lt_snake,pants_of_mg_ink", itemName: "กางเกงหนังงูเขียว (เซ็ตงูเขียว 2/3)", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 32 },
+            { id: "gp_am_t1_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_lt_snake,acc_of_mg_ink", itemName: "กำไลงูพัน (ครบเซ็ตงูเขียว 3/3)", minGrade: 2, targetRefine: 0, maxBuyPrice: 35000, minLevel: 32 },
+            { id: "gp_am_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
+            { id: "gp_am_c2", type: "buy_card", monType: "bat_king", itemName: "การ์ดราชาค้างคาว (ดาเมจธาตุลม/สายฟ้า +6% & ร่ายเร็ว +6%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 40000, minLevel: 35 },
+            { id: "gp_am_c3", type: "buy_card", monType: "maneater", itemName: "การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุแรงขึ้น +9% & ลดดาเมจมอน 15%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 35000, minLevel: 38 },
+            { id: "gp_am_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+            { id: "gp_am_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
+          ]
+        },
+        {
+          id: "set_am_elem_t2",
+          name: "⚡ เซ็ต #2 (Lv.56–99): อาร์คเมจจารึกรูน & เซ็ตบอสนักเชิดร้อยสาย (ทุกธาตุแรงขึ้น +18.4%)",
+          minLv: 56,
+          steps: [
+            { id: "gp_am_t2_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "st_lavadragon,st_wyrmhorn,st_salamander,st_ashwisp", itemName: "คทามังกรลาวา / คทาเขามังกรไพร (บอส Lv.99) / คทาซาลาแมนเดอร์", minGrade: 3, targetRefine: 6, maxBuyPrice: 200000, minLevel: 56 },
+            { id: "gp_am_t2_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_mg_puppeteer,top_of_mg_prism,top_of_mg_rune", itemName: "เสื้อนักเชิดร้อยสาย (บอส Lv.97 ทุกธาตุ +18.4%) / เสื้อจารึกรูน (สกิล +16%)", minGrade: 2, targetRefine: 5, maxBuyPrice: 180000, minLevel: 56 },
+            { id: "gp_am_t2_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_mg_puppeteer,pants_of_mg_prism,pants_of_mg_rune", itemName: "กางเกงนักเชิดร้อยสาย / กางเกงจารึกรูน", minGrade: 2, targetRefine: 5, maxBuyPrice: 180000, minLevel: 56 },
+            { id: "gp_am_t2_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_mg_puppeteer,acc_of_mg_prism,acc_of_mg_rune", itemName: "กระดิ่งร้อยสาย (ครบเซ็ตบอส 3/3 ทุกธาตุ +18.4%) / จี้รูนโบราณ", minGrade: 2, targetRefine: 0, maxBuyPrice: 180000, minLevel: 56 },
+            { id: "gp_am_t2_hat", type: "buy_equip", slot: "hat", mode: "exact", itemId: "hat_hc_bg_candlehelm,hat_hc_cool_winghelm,hat_hc_boss_antcrown", itemName: "หมวกปีกแสงเทียน (หมวกบอส Lv.97 INT +7)", minGrade: 2, targetRefine: 5, maxBuyPrice: 180000, minLevel: 56 }
+          ]
+        }
+      ],
+      steps: []
+    };
+  } else if (isPartyBard) {
+    p.gearPlan = {
+      enabled: true,
+      startClass: "bard",
+      reserveCoins: 15000,
+      sets: [
+        {
+          id: "set_bd_elem_t1",
+          name: "🎵 เซ็ต #1 (Lv.32–99): นักกวีคอมโบธาตุ ไฟ-พิษ-สายฟ้า (เครื่องดนตรี/แส้บอส + เซ็ตงูเขียว ➔ เซ็ตบอสนักเชิดร้อยสาย ทุกธาตุ +18.4%)",
+          minLv: 32,
+          steps: [
+            { id: "gp_bd_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "wp_puppetstorm,in_lavadragon,in_salamander,in_charcoal,in_crystal", itemName: "แส้เชือกเชิดพายุ (บอส Lv.99) / พิณมังกรลาวา / พิณซาลาแมนเดอร์ (ธาตุไฟ)", minGrade: 2, targetRefine: 4, maxBuyPrice: 120000, minLevel: 38 },
+            { id: "gp_bd_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_mg_puppeteer,top_of_rg_starweb,top_of_lt_snake", itemName: "เสื้อนักเชิดร้อยสาย (ทุกธาตุ +18.4%) / เสื้อหนังงูเขียว (ติดพิษ 8% + ตีมอนติดพิษ +15%)", minGrade: 2, targetRefine: 4, maxBuyPrice: 120000, minLevel: 32 },
+            { id: "gp_bd_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_mg_puppeteer,pants_of_rg_starweb,pants_of_lt_snake", itemName: "กางเกงนักเชิดร้อยสาย / กางเกงหนังงูเขียว", minGrade: 2, targetRefine: 4, maxBuyPrice: 120000, minLevel: 32 },
+            { id: "gp_bd_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_mg_puppeteer,acc_of_rg_starweb,acc_of_lt_snake", itemName: "กระดิ่งร้อยสาย / กำไลงูพัน", minGrade: 2, targetRefine: 0, maxBuyPrice: 120000, minLevel: 32 },
+            { id: "gp_bd_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
+            { id: "gp_bd_c2", type: "buy_card", monType: "mosquito", itemName: "การ์ดยุงยักษ์ (ดาเมจธาตุพิษ +9% & ดูดเลือด 1.7%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+            { id: "gp_bd_c3", type: "buy_card", monType: "maneater", itemName: "การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุแรงขึ้น +9% & ลดดาเมจมอน 15%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 35000, minLevel: 38 },
+            { id: "gp_bd_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+            { id: "gp_bd_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
+          ]
+        }
+      ],
+      steps: []
+    };
+  }
+
+  p.planSchemaVersion = 2354;
+  p.updatedAt = Date.now();
+  return true;
+}
+
 function normalizePlansData(raw) {
-  // Respect existing user plans.json 100%:
-  // - NEVER re-add deleted built-in plans!
-  // - NEVER auto-overwrite, migrate, or mutate any existing user plans during Manager updates!
   if (raw && Array.isArray(raw.profiles)) {
-    return {
-      profiles: raw.profiles.filter(p => p && typeof p === "object"),
+    const profiles = raw.profiles.filter(p => p && typeof p === "object");
+    let upgradedAny = false;
+    for (const p of profiles) {
+      if (applyV2354ElementalComboPartyAndPuppetUpgrade(p)) {
+        upgradedAny = true;
+      }
+    }
+    const result = {
+      profiles,
       assignments: (raw.assignments && typeof raw.assignments === "object") ? raw.assignments : {},
       pendingEnable: (raw.pendingEnable && typeof raw.pendingEnable === "object") ? raw.pendingEnable : {},
       userDisabled: (raw.userDisabled && typeof raw.userDisabled === "object") ? raw.userDisabled : {},
       deletedBuiltinIds: Array.isArray(raw.deletedBuiltinIds) ? raw.deletedBuiltinIds : [],
       builtinsSeeded: true
     };
+    if (upgradedAny) {
+      try { writeJsonAtomic(PLANS_FILE, result); } catch (_) {}
+      try { writeJsonAtomic(PLANS_BACKUP_FILE, result); } catch (_) {}
+    }
+    return result;
   }
 
   // First-time install only (when no plans.json exists yet): seed starter plans once, and allow deleting any of them freely.
@@ -1812,6 +2125,7 @@ function normalizePlansData(raw) {
     applyV209BuiltinPlanUpgrade(p);
     applyV217FastParty5Upgrade(p);
     applyV218ArchmagePaladinSkillUpgrade(p);
+    applyV2354ElementalComboPartyAndPuppetUpgrade(p);
   });
   const seeded = {
     profiles: defaultProfiles,

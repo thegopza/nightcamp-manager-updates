@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "7cbac01d162cfac37701165b076623553e1cd16e",
+  "sourceCommit": "7f9b0322f35d51b28e3585b06c1a4c766fdad994",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -289,8 +289,8 @@
     },
     {
       "path": "manager/public/gear_builder.js",
-      "sha": "2a32436531f07a276b03d055afb0d37474c4359c",
-      "sha256": "dd9010383ae39f5bebbdfa6056eac3df8a528109081ce5d7746d6c3e8569b96b"
+      "sha": "b87d630b41a30995b30cc628b809bf6037cfffa2",
+      "sha256": "c10cebe1b6af01fab6366d2096c68bf466334da12fd32dc2e0747490a12a2181"
     },
     {
       "path": "manager/public/nightcamp_gear_catalog.json",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "0372eee43f99c683e8f4a4d774adf18b0d0b456a",
-      "sha256": "4b1abbc04e6977d45fdc8323d5efdaaeab15e9376fde4ef62d42da6495510418"
+      "sha": "660ace480327ac87dc70d0b0f6f2512fa5b71e03",
+      "sha256": "3bb1f3978ef9a0e7694636346428408d8ac4bfbb0f6315f0bd65048eb1eddf4e"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -459,8 +459,8 @@
     },
     {
       "path": "manager/public/wiki/data.json",
-      "sha": "b4c462bce8c41a55cd6753ed04f2951d02a8dfb4",
-      "sha256": "294614a0a6fe794a7a79e1a4b4e24816fe59631b71c8a971a230a24cf2b84639"
+      "sha": "362bff811e5d871f8c00042bb2f1e1594338ae9d",
+      "sha256": "e1e72eb0b1f5493335343fc81515f1b0423e6c92289c8f6f1db2800bf8b15965"
     },
     {
       "path": "manager/public/wiki/index.html",
@@ -504,8 +504,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "ac74056b754589fc56ea840b40b57a52262fac0b",
-      "sha256": "bc1914dfa032a3236a86dee3b3929788b27daf4015d3fc4bde7a4a2582ed95f8"
+      "sha": "f1f479b980d47e62312ea69ce1944d89bf754a13",
+      "sha256": "925a32f57cfa0361d15b4ff4876a351620e3a313c34194c43ba95b64977b6f72"
     },
     {
       "path": "manager/sim_api.js",
