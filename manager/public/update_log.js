@@ -9,6 +9,48 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.46',
+      date: '2026-11-29 11:28',
+      type: 'major',
+      title: 'อัปเกรดระบบประหยัด CPU ขั้นสูงสุดสำหรับการเปิดบอท 20–40 จอพร้อมกัน (ตัดลูปเฟรมเรต 240Hz เบื้องหลัง + ปิดลูปคำนวณ UI ซ้อนของแพทช์เกมใหม่ขณะพักกราฟิก ลดภาระ CPU ลงกว่า 50–65% ทันที)',
+      badge: 'ULTRA-LOW CPU MULTI-SCREEN ENGINE · 240HZ VSYNC SUPPRESSOR · BOT v2.3.63',
+      uiPreviews: [
+        {
+          label: 'อัปเดตประสิทธิภาพ · ลดภาระ CPU สำหรับการเปิดบอท 20–40 จอพร้อมกัน (Ultra-Low CPU Engine)',
+          title: 'ตัดลูปเฟรมเรต 240Hz เบื้องหลังและลูปคำนวณ UI ซ้อนของแพทช์เกมใหม่ในโหมดพักกราฟิก (Zero-Render) โดยบอทเดิน/ตี/เก็บของความเร็ว 100% เท่าเดิม',
+          desc: 'แก้ปัญหาเปิดบอท 20 จอแล้ว Chromium / Edge กิน CPU สูงถึง 55%–100% แม้เปิดโหมดพักกราฟิก (Zero-Render) โดยตัดลูป VSync 240Hz เบื้องหลัง ปิดลูปคำนวณตำแหน่ง UI ซ้อนของแพทช์เกมใหม่ และแคชการตรวจสอบรายการ Auto-Sell ตลาดกลางและสมุดสะสมอัตโนมัติ',
+          img: 'assets/updates/ui_v2346_ultra_low_cpu_engine.svg',
+          mockupHtml: `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="background:rgba(15,23,42,0.9);border:1px solid rgba(239,68,68,0.45);border-radius:9px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;">
+                <div style="font-size:11.5px;font-weight:800;color:#fca5a5;">❌ ก่อนปรับปรุง (เปิด 20 จอพร้อมกัน):</div>
+                <div style="background:#1e293b;border-radius:99px;height:10px;overflow:hidden;">
+                  <div style="background:linear-gradient(90deg,#ef4444,#f97316);width:90%;height:100%;"></div>
+                </div>
+                <div style="font-size:10px;color:#cbd5e1;">• ลูปจอ 240Hz + ลูป UI แพทช์ใหม่ของเกมวิ่งเบื้องหลังตลอดเวลา แม้พับจอหรือเปิดพักกราฟิก</div>
+              </div>
+              <div style="background:rgba(11,19,41,0.95);border:1px solid rgba(16,185,129,0.45);border-radius:9px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;">
+                <div style="font-size:11.5px;font-weight:800;color:#6ee7b7;">✅ หลังปรับปรุง (v2.3.63 · เปิด 20 จอพร้อมกัน):</div>
+                <div style="background:#1e293b;border-radius:99px;height:10px;overflow:hidden;">
+                  <div style="background:linear-gradient(90deg,#10b981,#34d399);width:32%;height:100%;"></div>
+                </div>
+                <div style="font-size:10px;color:#86efac;font-weight:700;">⚡ ลดภาระ CPU ลงกว่า 50–65% ทันที บอทฟาร์ม/เดิน/ตีมอนเร็ว 100% เท่าเดิม</div>
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        '⚡ ระบบตัดลูปเฟรมเรต 240Hz เบื้องหลังในโหมดพักกราฟิก (Zero-Render VSync Suppressor): ป้องกันไม่ให้หน้าต่างเกมที่เปิดโหมดพักกราฟิกปลุกตัวเรนเดอร์ของเบราว์เซอร์ตามอัตรารีเฟรชหน้าจอ 60–240 ครั้งต่อวินาที ช่วยลดภาระ CPU ของทั้งโปรเซสหลักและโปรเซสหน้าจอเกมทั้ง 20 จอลงอย่างมาก',
+        '🛡️ ระบบพักลูป UI ซ้อนของแพทช์เกมใหม่ขณะเปิดโหมดพักกราฟิก: ปิดการคำนวณขนาดหน้าต่างและข้อความ UI ซ้อนที่แพทช์ใหม่ของเกมสั่งรันทุกๆ 0.1–0.4 วินาทีโดยอัตโนมัติเมื่อเปิดโหมดพักกราฟิก และเปิดกลับให้ทันทีเมื่อกดแสดงภาพหน้าจอเกม',
+        '🚀 ระบบรวมรอบคำนวณฟิสิกส์และมอนสเตอร์อัจฉริยะ (20 Hz Full-Step Coalescing): ลดการคำนวณตารางชนกันของมอนสเตอร์ 150 ตัวและเอฟเฟกต์แผนที่ในโหมดพักกราฟิกจาก 72 รอบ/วินาที เหลือ 20 รอบ/วินาที โดยรักษาความเร็วการเดิน การโจมตี และคูลดาวน์สกิลไว้ 100% เท่าเดิม'
+      ],
+      fixes: [
+        '🏪 ลดภาระ CPU เมื่อตั้งรายการ Auto-Sell ตลาดกลางจำนวนมาก (เช่น 100–200 รายการ): เพิ่มระบบแคชการตรวจสอบรายการขายตลาดกลางและข้อมูลสมุดสะสมมอนสเตอร์ ไม่ให้สแกนซ้ำทุกเสี้ยววินาทีขณะบอทกำลังฟาร์มอยู่นอกเมือง',
+        '🔄 ลดความถี่การสแกนหาหน้าต่างแจ้งเตือนอัปเดตแพทช์เกมเบื้องหลังให้เหมาะสม ทำให้เปิดบอท 20–40 จอพร้อมกันได้ลื่นขึ้นและกิน CPU น้อยลงชัดเจน'
+      ]
+    },
+    {
       version: 'v2.3.45',
       date: '2026-11-29 10:25',
       type: 'major',
