@@ -10367,8 +10367,8 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         <input type="checkbox" id="p-nc-auto-claim-events" ${state?.autoClaimEventsEnabled !== false ? 'checked' : ''} style="accent-color:#22c55e;">
         <span>🎁 รับรางวัล Event / กิจกรรมทั้งหมดอัตโนมัติ</span>
       </label>
-      <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:700; color:#67e8f9; cursor:pointer; padding-left:18px;" title="เมื่อเจอบอสในแมพฟาร์มเดินเข้ามาใกล้ตัวละคร ระบบจะวาร์ปหลบแล้วย้ายไปแชนแนลอื่นให้อัตโนมัติ (ค่าเริ่มต้น: เปิด)">
-        <input type="checkbox" id="p-nc-avoid-boss-enabled" ${state?.avoidBossEnabled !== false ? 'checked' : ''} style="accent-color:#06b6d4;">
+      <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:700; color:#67e8f9; cursor:pointer; padding-left:18px;" title="เมื่อเจอบอสในแมพฟาร์มเดินเข้ามาใกล้ตัวละคร ระบบจะย้ายไปแชนแนลอื่นให้อัตโนมัติ (กรณีอยู่ปาร์ตี้ หัวตี้/ตัวนำจะเป็นคนย้ายแนลให้ทั้งตี้ · ค่าเริ่มต้น: ปิด)">
+        <input type="checkbox" id="p-nc-avoid-boss-enabled" ${state?.avoidBossEnabled === true ? 'checked' : ''} style="accent-color:#06b6d4;">
         <span>🛡️ หลบบอสอัตโนมัติ (บอสเดินเข้าใกล้ ➔ ย้าย Channel)</span>
       </label>
       <div style="margin-left:16px; padding:5px 7px; border-radius:5px; background:rgba(15,23,42,0.55); border:1px solid rgba(56,189,248,0.28); display:flex; flex-direction:column; gap:3px;">
@@ -12915,7 +12915,7 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-upgrade-ai-enabled', 'bool', st => Boolean(st.upgradeBotAiEnabled)],
   ['#p-nc-auto-use-premium-items', 'bool', st => st.autoUsePremiumItemsEnabled !== false],
   ['#p-nc-auto-claim-events', 'bool', st => st.autoClaimEventsEnabled !== false],
-  ['#p-nc-avoid-boss-enabled', 'bool', st => st.avoidBossEnabled !== false],
+  ['#p-nc-avoid-boss-enabled', 'bool', st => st.avoidBossEnabled === true],
   ['#p-nc-auto-boost-exp', 'bool', st => st.autoUseBoostConfig?.exp === true],
   ['#p-nc-auto-boost-job', 'bool', st => st.autoUseBoostConfig?.job === true],
   ['#p-nc-auto-boost-drop', 'bool', st => st.autoUseBoostConfig?.drop === true],
@@ -13438,7 +13438,7 @@ function populateWebHudData(profileId, data) {
     const parts = [];
     if (st.autoUsePremiumItemsEnabled !== false) parts.push('👑 Premium');
     if (st.autoClaimEventsEnabled !== false) parts.push('🎁 Event');
-    if (st.avoidBossEnabled !== false) parts.push('🛡️ หลบบอส');
+    if (st.avoidBossEnabled === true) parts.push('🛡️ หลบบอส');
     const bOn = [];
     if (st.autoUseBoostConfig?.exp) bOn.push('EXP');
     if (st.autoUseBoostConfig?.job) bOn.push('Job');

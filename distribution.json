@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "a2910b7c5388bfc192b86fd451bfabdc888d2469",
+  "sourceCommit": "2d1c5529de20a84cc0628b6a7a17c38096c1005a",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -144,8 +144,8 @@
     },
     {
       "path": "manager/party_api.js",
-      "sha": "3e7ca882d0b440dd4b5c6dcf2e073547f8685ade",
-      "sha256": "a0ce793da85b965f8a48faa2f21891eb4847f60bf82fc3f622b41fb55d662d60"
+      "sha": "20ef158ddb36148dc608d8d938406db93b7aa79d",
+      "sha256": "c5fe08818185fcbd2c4b250ba2856b3b9d1949f2f6a753c352c90e50f54b221f"
     },
     {
       "path": "manager/plan_sync.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "6fa72de25460653d90af21fb34ccfcc0d7037fd3",
-      "sha256": "1dc0581b5cd711e8169f52ffa9d05abc255d6c342eb3c8fc56a37144c35d76e2"
+      "sha": "d8d63b176914725e38dc947374b8f11dc19fca88",
+      "sha256": "1e57a93539cf613e78d5b0ee3c0d1c6ff6c3cc8ab696dcf44c2f8c0a71152cae"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -204,8 +204,8 @@
     },
     {
       "path": "manager/public/assets/updates/ui_v2353_central_market_early_cancel_and_sell_all_mats.svg",
-      "sha": "c1fef04a5d30b09fa454afe65e7607bd03094d45",
-      "sha256": "9064c51b7eef7e5a061fb39006537157031c4c975f80aa92745b5f8c1e2c1ce3"
+      "sha": "e201e3fdb58b99b07fb911f65b52cae7f2ed619c",
+      "sha256": "cab87ebbcde784396de865024ee01f19c4d3647a66fca78f77c9a1085962dc26"
     },
     {
       "path": "manager/public/bot_update.css",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "be3f1dab2a8749403c3d03e3d0d7eed2fb6b8023",
-      "sha256": "5801f9bb79fd0c37daa5dda2a6f5bc87a15c3680e517d68fe53fb86e709736d7"
+      "sha": "f4d366dd3807fe3cf696e1d330e24574e8868015",
+      "sha256": "d436151f4c6b27c262bb64898d52b71c0acb71261943875fab6cd2db0ff050df"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

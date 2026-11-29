@@ -55,9 +55,9 @@
   <text x="335" y="215" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="11" font-weight="700" text-anchor="middle">⚡ สั่งเช็ค Auto-Sell ทุกจอ</text>
 
   <rect x="32" y="238" width="400" height="72" rx="8" fill="#090d16" stroke="#38bdf8" stroke-width="1"/>
-  <text x="46" y="260" fill="#fde047" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">💰 ระบบรวมเงินแบบทยอยวาร์ปทีละ 2 ตัว (รวมตัวรับเป็น 3 ตัว):</text>
-  <text x="46" y="280" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="11">• รอบที่ 1: เรียกผู้โอน 2 ตัววาร์ปมาค่าย ➔ เทรดเสร็จ ➔ วาร์ปกลับแมพฟาร์มทันที</text>
-  <text x="46" y="298" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="11">• รอบที่ 2: เมื่อคู่แรกกลับแมพฟาร์มแล้ว ค่อยเรียก 2 ตัวถัดไปมา (ไม่ออกันหน้าลุงโกโก้)</text>
+  <text x="46" y="258" fill="#fde047" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">💎 ขายของที่แพงที่สุดก่อน &amp; 💰 รวมเงินทีละ 2 ตัว:</text>
+  <text x="46" y="278" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="10.8">• เรียงขายไอเทมราคาแพงที่สุดก่อนเสมอ (หากแผงเต็ม ถอนชิ้นถูกออกลงชิ้นแพงแทน)</text>
+  <text x="46" y="297" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="10.8">• 🛡️ หลบบอส (Default: ปิด · ตี้ย้ายตามหัวตี้) + 💰 รวมเงินทยอยวาร์ปทีละ 2 ตัว</text>
 
   <!-- Right Panel: Uncle Coco "ขายวัสดุทั้งหมด" Toggle (Default ON) & Cloud Plan Delete -->
   <rect x="458" y="68" width="404" height="256" rx="12" fill="url(#cardSell)" stroke="#fbbf24" stroke-width="1.5"/>

@@ -1468,6 +1468,8 @@ function createPartyService(opts) {
       if (partyChannelCheckEnabled) {
         let latestSwitch = null;
         for (const id of [party.leaderId].concat(party.memberIds)) {
+          // Only allow the Party Channel Anchor or Party Leader to update the party's settledChannel (never let a follower hijack the party channel!)
+          if (id !== anchorId && id !== party.leaderId) continue;
           const S = states.get(id);
           if (isAutoFarmProtected(id, S)) continue;
           if (!S || !S.ok || !S.name) continue;
