@@ -541,6 +541,7 @@ const READ_JS = `(() => {
     register: !!c.register,
     registerDone: !!c.registerDone,
     registerError: c.registerError || '',
+    takenEmail: String(c.takenEmail || '').trim(),
     generatedUser: !!c.generatedUser,
     outlookReady: !!c.outlookReady,
     awaitingEmailOtp,
@@ -1277,21 +1278,46 @@ function createAuthSync({
 
   function getCandidateCreds(profile) {
     let c = pendingCreds.get(profile.id);
-    const hasAccount = !!(profile.account && profile.account.trim());
+    const rawAccount = String(profile.account || '').trim();
     const emailSysEnabled = Boolean(smailproService && typeof smailproService.loadSettings === 'function' && smailproService.loadSettings()?.enabled);
-    if (!c || (hasAccount && c.username !== profile.account.trim()) || (!hasAccount && !emailSysEnabled && /@outlook\.com$/i.test(c.username) && !c.isSmailPro)) {
-      let uname = hasAccount ? profile.account.trim() : genUserId(existingAccounts());
+    const isSmailProMode = Boolean(emailSysEnabled && smailproService && smailproService.getMode() === 'smailpro');
+    const allProfs = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
+    const accountUsedByOtherProfile = Boolean(
+      rawAccount &&
+      allProfs.some(o => o && o.id !== profile.id && isSameAccountId(o.account, rawAccount))
+    );
+    const knownExistingPassword = (rawAccount && smailproService && typeof smailproService.findKnownPasswordForEmail === 'function')
+      ? String(smailproService.findKnownPasswordForEmail(rawAccount) || '').trim()
+      : '';
+    // CRITICAL: When auto-registering a new account (`profile.autoRegister`), NEVER reuse an email that is already owned by another profile
+    // or already has a different registered password in the registry!
+    const currentPw = pw(profile);
+    const isStaleOrTakenAccountForAutoReg = Boolean(
+      profile.autoRegister &&
+      rawAccount &&
+      (
+        accountUsedByOtherProfile ||
+        (knownExistingPassword && (!currentPw || currentPw !== knownExistingPassword) && (profile.generatedAccount || Number(profile.identityChangedAt) > 0))
+      )
+    );
+    const hasAccount = Boolean(rawAccount && !isStaleOrTakenAccountForAutoReg);
+    if (!c || (hasAccount && c.username !== rawAccount) || (isStaleOrTakenAccountForAutoReg && c.username === rawAccount) || (!hasAccount && !emailSysEnabled && /@outlook\.com$/i.test(c.username) && !c.isSmailPro)) {
+      let uname = hasAccount ? rawAccount : genUserId(existingAccounts());
       if (!hasAccount && !emailSysEnabled) {
         uname = String(uname || '').replace(/@outlook\.com$/i, '@gmail.com');
       }
       if (uname && !uname.includes('@')) uname = uname + ((hasAccount || !emailSysEnabled) ? '@gmail.com' : '@outlook.com');
       const person = genPersonProfile();
+      const resolvedPw = hasAccount
+        ? (currentPw || knownExistingPassword || genPassword())
+        : genPassword();
       c = {
         username: uname,
-        password: pw(profile) || genPassword(),
+        password: resolvedPw,
         charName: (profile.charName && profile.charName.trim()) || genCharName(),
         generatedUser: !hasAccount || !!profile.generatedAccount,
-        outlookReady: Boolean(!emailSysEnabled || profile.outlookCreated || (hasAccount && !profile.autoRegister)),
+        isSmailPro: Boolean(hasAccount && isSmailProMode && profile.outlookCreated),
+        outlookReady: Boolean(!emailSysEnabled || (hasAccount && profile.outlookCreated) || (hasAccount && !profile.autoRegister)),
         ...person
       };
       pendingCreds.set(profile.id, c);
@@ -1301,9 +1327,16 @@ function createAuthSync({
 
   function rotateCandidateUser(profile) {
     const c = getCandidateCreds(profile);
-    c.username = genUserId(existingAccounts());
+    const emailSysEnabled = Boolean(smailproService && typeof smailproService.loadSettings === 'function' && smailproService.loadSettings()?.enabled);
+    let nextU = genUserId(existingAccounts());
+    if (!emailSysEnabled) {
+      nextU = String(nextU || '').replace(/@outlook\.com$/i, '@gmail.com');
+    }
+    c.username = nextU;
+    c.password = genPassword();
     c.generatedUser = true;
-    c.outlookReady = false;
+    c.isSmailPro = false;
+    c.outlookReady = !emailSysEnabled;
     pendingCreds.set(profile.id, c);
     return c;
   }
@@ -1611,7 +1644,44 @@ function createAuthSync({
         await syncProxyRegistration(profile, { clientOnline: true });
         return;
       }
-      if (cur.registerDone && cur.username) {
+      const isEmailTakenOnServer = Boolean(
+        cur.takenEmail ||
+        /^EMAIL_TAKEN:/i.test(String(cur.registerError || ''))
+      );
+      if (isEmailTakenOnServer) {
+        const takenAddr = String(
+          cur.takenEmail ||
+          String(cur.registerError || '').replace(/^EMAIL_TAKEN:/i, '') ||
+          cur.username ||
+          profile.account ||
+          ''
+        ).trim().toLowerCase();
+        if (takenAddr && smailproService && typeof smailproService.recordAccountLocally === 'function') {
+          smailproService.recordAccountLocally({
+            email: takenAddr,
+            username: takenAddr,
+            password: '',
+            status: 'taken_on_server'
+          });
+        }
+        const rotated = rotateCandidateUser(profile);
+        updateProfile(profile.id, {
+          account: '',
+          email: '',
+          outlookCreated: false,
+          registerError: ''
+        });
+        profile.account = '';
+        profile.email = '';
+        profile.outlookCreated = false;
+        profile.registerError = '';
+        await evalProfilePort(profile.debugPort, pushJs({
+          takenEmail: '',
+          registerError: '',
+          outlookReady: rotated.outlookReady
+        }), 2500).catch(() => {});
+        console.log(`[AuthSync] ♻️ ${profile.name}: อีเมล "${takenAddr}" มีบัญชีในเซิร์ฟเวอร์แล้ว -> บันทึกกันซ้ำและเปลี่ยนไปใช้อีเมลใหม่ทันที`);
+      } else if (cur.registerDone && cur.username) {
         if (cur.registerQueueWaiting) {
           await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
           lastPushedQueueDigest.delete(profile.id);
@@ -1622,7 +1692,7 @@ function createAuthSync({
         console.log(`[AuthSync] ✅ ${profile.name}: สมัครบัญชีผ่านหน้าเกม "${cur.username}" สำเร็จ`);
         return;
       }
-      if (cur.awaitingEmailOtp && cur.username) {
+      if (!isEmailTakenOnServer && cur.awaitingEmailOtp && cur.username) {
         const cred = getCandidateCreds(profile);
         const useSmailProOtp = Boolean(
           smailproService &&
@@ -1669,7 +1739,7 @@ function createAuthSync({
           }
         }
       }
-      if (!proxyAvailable && cur.register && (cur.outlookReady || !/@outlook\.com$/i.test(cur.username || ''))) {
+      if (!isEmailTakenOnServer && !proxyAvailable && cur.register && (cur.outlookReady || !/@outlook\.com$/i.test(cur.username || ''))) {
         if (cur.username) {
           const cred = getCandidateCreds(profile);
           if (cur.username !== cred.username) cred.username = cur.username;
@@ -1679,7 +1749,7 @@ function createAuthSync({
         }
         return;
       }
-      if (!proxyAvailable && cur.registerError) {
+      if (!isEmailTakenOnServer && !proxyAvailable && cur.registerError) {
         if (cur.registerQueueWaiting) {
           await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
           lastPushedQueueDigest.delete(profile.id);
@@ -1913,12 +1983,34 @@ function createAuthSync({
       : { enabled: false };
     const isEmailVerificationEnabled = Boolean(emailSettings && emailSettings.enabled);
     const isSmailProVerifyMode = Boolean(smailproService && smailproService.getMode() === 'smailpro');
-    let smailproSessionLive = { ok: true, isLoggedIn: true, sessionExpired: false, error: '' };
-    if (isSmailProVerifyMode && (isEmailVerificationEnabled || profile.forceEmailChangeFromSmailPro || profile.pendingAccountSyncEmail) && typeof smailproService.verifySmailProWebSessionLive === 'function') {
+    const hasConfiguredSmailProSession = Boolean(
+      !isSmailProVerifyMode ||
+      emailSettings.smailproWebLoggedIn ||
+      emailSettings.smailproWebCookie ||
+      emailSettings.smailproApiKey
+    );
+    const activelyNeedsSmailProSessionNow = Boolean(
+      isSmailProVerifyMode &&
+      !cur.verifyConfirmed &&
+      (
+        profile.forceEmailChangeFromSmailPro ||
+        profile.pendingAccountSyncEmail ||
+        cur.awaitingEmailOtp ||
+        cur.inWorldVerifyOpen ||
+        cur.lobbyVerifyModalOpen
+      )
+    );
+    let smailproSessionLive = {
+      ok: hasConfiguredSmailProSession,
+      isLoggedIn: hasConfiguredSmailProSession,
+      sessionExpired: !hasConfiguredSmailProSession,
+      error: hasConfiguredSmailProSession ? '' : '⚠️ บัญชี SmailPro หลุด / เซสชันหมดอายุ! กรุณากดปุ่ม "⚙️ ตั้งค่าสมัครเมล" บน Manager เพื่อ Login SmailPro ใหม่'
+    };
+    if (activelyNeedsSmailProSessionNow && typeof smailproService.verifySmailProWebSessionLive === 'function') {
       smailproSessionLive = await smailproService.verifySmailProWebSessionLive({ force: false, allowTabRefresh: true }).catch(() => ({
-        ok: false,
-        isLoggedIn: false,
-        sessionExpired: true,
+        ok: hasConfiguredSmailProSession,
+        isLoggedIn: hasConfiguredSmailProSession,
+        sessionExpired: !hasConfiguredSmailProSession,
         error: '⚠️ บัญชี SmailPro หลุด / เซสชันหมดอายุ! กรุณากดปุ่ม "⚙️ ตั้งค่าสมัครเมล" บน Manager เพื่อ Login SmailPro ใหม่'
       }));
     }

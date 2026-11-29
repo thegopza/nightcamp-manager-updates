@@ -7535,25 +7535,36 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     try {
       const [cookieRes, evalRes] = await Promise.all([
         send('Network.getCookies', {
-          urls: ['https://smailpro.com/temporary-email', 'https://smailpro.com/']
+          urls: ['https://smailpro.com/temporary-email', 'https://smailpro.com/', 'https://my.sonjj.com/']
         }, sessionId, 4500).catch(() => ({ cookies: [] })),
         send('Runtime.evaluate', {
           expression: `(async () => {
+            for (let w = 0; w < 4; w++) {
+              const rSt = document.readyState;
+              const aEl = document.querySelector('[x-data*="TemporaryEmail"]');
+              const aData = aEl && aEl._x_dataStack && aEl._x_dataStack[0] ? aEl._x_dataStack[0] : null;
+              if (rSt === 'complete' && (!aEl || aData)) break;
+              await new Promise(r => setTimeout(r, 250));
+            }
             const html = document.documentElement?.innerHTML || '';
             const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
             const alpineData = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
-            const isLoggedIn = alpineData ? Boolean(alpineData.isLoggedIn) : /\\bisLoggedIn\\s*:\\s*true\\b/.test(html);
-            const isPremium = alpineData ? Boolean(alpineData.isPremium) : /\\bisPremium\\s*:\\s*true\\b/.test(html);
+            let isLoggedIn = alpineData ? Boolean(alpineData.isLoggedIn) : /\\bisLoggedIn\\s*:\\s*true\\b/.test(html);
+            let isPremium = alpineData ? Boolean(alpineData.isPremium) : /\\bisPremium\\s*:\\s*true\\b/.test(html);
             const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
             let userText = '';
-            const spans = Array.from(document.querySelectorAll('#menu span, header span'));
+            const spans = Array.from(document.querySelectorAll('#menu span, header span, nav span'));
             for (const sp of spans) {
               const t = String(sp.textContent || '').trim();
               if (t && (t.includes('@') || (/^Hi!\\s+/i.test(t) && !/Guest/i.test(t)))) {
                 userText += (userText ? ' · ' : '') + t;
               }
             }
+            if (userText && !/Guest/i.test(userText)) {
+              isLoggedIn = true;
+            }
             const historyItems = [];
+            let historyHttpStatus = 0;
             try {
               if (alpineData && alpineData.emailManager) {
                 const activeList = await alpineData.emailManager.getAllEmails().catch(() => []);
@@ -7563,36 +7574,56 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                     historyItems.push({
                       address: String(item.address).trim().toLowerCase(),
                       timestamp: Number(item.timestamp) || 0,
-                      key: String(item.key || '')
+                      key: String(item.key || ''),
+                      source: 'local_ui'
                     });
                   }
                 }
               }
-              if (isPremium && String(location.hostname || '').toLowerCase() === 'smailpro.com') {
-                const cRes = await fetch('/app/history', { credentials: 'same-origin' }).catch(() => null);
-                if (cRes && cRes.ok) {
-                  const cJson = await cRes.json().catch(() => null);
-                  if (cJson && Array.isArray(cJson.items)) {
-                    for (const item of cJson.items) {
-                      const addr = String(item?.address || item?.email || item || '').trim().toLowerCase();
-                      if (addr && addr.includes('@')) {
-                        historyItems.push({
-                          address: addr,
-                          timestamp: Number(item?.timestamp) || 0,
-                          key: String(item?.key || '')
-                        });
+              if (String(location.hostname || '').toLowerCase() === 'smailpro.com') {
+                const headers = { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+                if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
+                const cRes = await fetch('/app/history', { credentials: 'same-origin', headers }).catch(() => null);
+                if (cRes) {
+                  historyHttpStatus = Number(cRes.status) || 0;
+                  if (cRes.ok) {
+                    const cJson = await cRes.json().catch(() => null);
+                    if (cJson && (cJson.code === 200 || Array.isArray(cJson.items))) {
+                      isLoggedIn = true;
+                      isPremium = true;
+                      if (Array.isArray(cJson.items)) {
+                        for (const item of cJson.items) {
+                          const addr = String(item?.address || item?.email || item || '').trim().toLowerCase();
+                          if (addr && addr.includes('@')) {
+                            historyItems.push({
+                              address: addr,
+                              timestamp: Number(item?.timestamp) || 0,
+                              key: String(item?.key || ''),
+                              source: 'cloud_history'
+                            });
+                          }
+                        }
                       }
                     }
                   }
                 }
               }
             } catch (_) {}
+            const hostLow = String(location.hostname || '').toLowerCase();
+            const explicitlyLoggedOut = Boolean(
+              hostLow === 'smailpro.com' &&
+              document.readyState === 'complete' &&
+              !isLoggedIn &&
+              (historyHttpStatus === 401 || (alpineData && alpineData.isLoggedIn === false && historyHttpStatus !== 200))
+            );
             return {
               href: location.href,
-              host: String(location.hostname || '').toLowerCase(),
+              host: hostLow,
               readyState: document.readyState,
               isLoggedIn,
               isPremium,
+              explicitlyLoggedOut,
+              historyHttpStatus,
               csrfToken,
               userText,
               userAgent: navigator.userAgent,
@@ -7601,8 +7632,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           })()`,
           returnByValue: true,
           awaitPromise: true,
-          timeout: 5500
-        }, sessionId, 6000).catch(() => null)
+          timeout: 6500
+        }, sessionId, 7000).catch(() => null)
       ]);
 
       const cookies = Array.isArray(cookieRes?.cookies) ? cookieRes.cookies : [];
@@ -7615,8 +7646,13 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const page = evalRes?.result?.value || {};
 
       if (page.host === 'smailpro.com') {
-        smailproWebState.isLoggedIn = Boolean(page.isLoggedIn);
-        smailproWebState.isPremium = Boolean(page.isPremium);
+        if (page.isLoggedIn) {
+          smailproWebState.isLoggedIn = true;
+          smailproWebState.isPremium = Boolean(page.isPremium || smailproWebState.isPremium);
+        } else if (page.explicitlyLoggedOut) {
+          smailproWebState.isLoggedIn = false;
+          smailproWebState.isPremium = false;
+        }
         if (page.csrfToken) smailproWebState.csrfToken = String(page.csrfToken);
         if (page.userText) smailproWebState.userText = String(page.userText);
         if (cookieHeader) smailproWebState.cookieHeader = cookieHeader;
@@ -7631,6 +7667,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         targetId: smailproWebState.targetId,
         href: page.href || '',
         host: page.host || '',
+        readyState: page.readyState || '',
+        explicitlyLoggedOut: Boolean(page.explicitlyLoggedOut),
         isLoggedIn: smailproWebState.isLoggedIn,
         isPremium: smailproWebState.isPremium,
         userText: smailproWebState.userText,
@@ -7710,11 +7748,15 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       if (!allowCreateTab && !openVisibleWindow) {
         throw new Error('NO_OPEN_SMAILPRO_TAB');
       }
-      const created = await send('Target.createTarget', {
+      const created = await send('Target.createTarget', openVisibleWindow ? {
         url: 'https://smailpro.com/temporary-email',
         newWindow: true,
         width: 1100,
         height: 800
+      } : {
+        url: 'https://smailpro.com/temporary-email',
+        newWindow: false,
+        background: true
       });
       const targetId = created?.targetId;
       if (!targetId) throw new Error('ไม่สามารถเปิดแท็บ SmailPro ในเบราว์เซอร์ได้');
@@ -7736,8 +7778,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     await send('Page.enable', {}, sessionId, 4000).catch(() => {});
     await send('Network.enable', {}, sessionId, 4000).catch(() => {});
 
-    if (cookieHeaderToInject) {
-      const cdpCookies = parseCookieHeaderToCdpCookies(cookieHeaderToInject);
+    const effectiveCookieToInject = cookieHeaderToInject || (createdNew ? smailproWebState.cookieHeader : '');
+    if (effectiveCookieToInject) {
+      const cdpCookies = parseCookieHeaderToCdpCookies(effectiveCookieToInject);
       if (cdpCookies.length > 0) {
         await send('Network.setCookies', { cookies: cdpCookies }, sessionId, 4000).catch(() => {});
       }
@@ -7782,7 +7825,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     }
 
     if (createdNew || cookieHeaderToInject) {
-      if (cookieHeaderToInject && !createdNew) {
+      if (effectiveCookieToInject) {
         await send('Page.navigate', { url: 'https://smailpro.com/temporary-email' }, sessionId, 8000).catch(() => {});
       }
       await new Promise(res => setTimeout(res, 900));
@@ -7794,6 +7837,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
 
   async function smailproWebAction(payload = {}) {
     const action = String(payload?.action || '').trim();
+    if (payload?.cookieHeader && !smailproWebState.cookieHeader) {
+      smailproWebState.cookieHeader = String(payload.cookieHeader).trim();
+    }
 
     if (action === 'open-login') {
       const { sessionId, targetId, snapshot } = await ensureSmailProWebTab({
@@ -7839,7 +7885,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         t.type === 'page' &&
         (t.targetId === smailproWebState.targetId || /smailpro\.com|my\.sonjj\.com/i.test(String(t.url || '')))
       );
-      if (!existing) {
+      if (!existing && !ensureTab) {
         return {
           success: true,
           browserOpen: true,
@@ -7851,10 +7897,10 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           cookieHeader: smailproWebState.cookieHeader
         };
       }
-      // Passive check only — NEVER pass cookieHeaderToInject here (which would reload the page while the user is typing their login!)
+      // Passive check when tab exists; if ensureTab is true and no tab is open yet, open a background tab to verify
       const { snapshot } = await ensureSmailProWebTab({
         openVisibleWindow: false,
-        allowCreateTab: false,
+        allowCreateTab: ensureTab,
         requireSmailProOrigin: false,
         cookieHeaderToInject: ''
       });
@@ -7925,7 +7971,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       if (!rawCookie) throw new Error('กรุณาวาง Cookie ของเว็บ SmailPro ก่อน');
       const { snapshot } = await ensureSmailProWebTab({
         openVisibleWindow: false,
-        allowCreateTab: false,
+        allowCreateTab: true,
         requireSmailProOrigin: true,
         cookieHeaderToInject: rawCookie
       });
@@ -7938,7 +7984,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     if (action === 'web-cloud-history') {
       const { snapshot } = await ensureSmailProWebTab({
         openVisibleWindow: false,
-        allowCreateTab: false,
+        allowCreateTab: true,
         requireSmailProOrigin: false,
         cookieHeaderToInject: ''
       });
@@ -7950,17 +7996,58 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       };
     }
 
+    if (action === 'web-delete-email') {
+      if (!(await browserAlive())) return { success: false, skipped: true };
+      const addrToDel = String(payload?.address || '').trim().toLowerCase();
+      if (!addrToDel) return { success: false };
+      try {
+        const { sessionId } = await ensureSmailProWebTab({
+          openVisibleWindow: false,
+          allowCreateTab: false,
+          requireSmailProOrigin: false
+        });
+        await send('Runtime.evaluate', {
+          expression: `(async () => {
+            try {
+              const addr = ${JSON.stringify(addrToDel)};
+              const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
+              const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
+              if (app) {
+                if (typeof app.requestServerDelete === 'function') await app.requestServerDelete(addr).catch(() => {});
+                if (app.emailManager && typeof app.emailManager.deleteEmail === 'function') {
+                  await app.emailManager.deleteEmail(addr).catch(() => {});
+                }
+              }
+              return true;
+            } catch (_) {
+              return false;
+            }
+          })()`,
+          returnByValue: true,
+          awaitPromise: true,
+          timeout: 4500
+        }, sessionId, 5000).catch(() => {});
+        return { success: true };
+      } catch (_) {
+        return { success: false };
+      }
+    }
+
     if (action === 'web-create') {
       const query = payload?.query || { username: 'random', type: 'real', domain: 'outlook.com', server: '2' };
+      const excludeList = Array.isArray(payload?.excludeEmails)
+        ? payload.excludeEmails.map(e => String(e || '').trim().toLowerCase()).filter(Boolean)
+        : [];
       const { sessionId, snapshot } = await ensureSmailProWebTab({
         openVisibleWindow: false,
-        allowCreateTab: false,
+        allowCreateTab: true,
         requireSmailProOrigin: true,
         cookieHeaderToInject: ''
       });
       const evalRes = await send('Runtime.evaluate', {
         expression: `(async () => {
           try {
+            const excludeSet = new Set(${JSON.stringify(excludeList)});
             const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
             const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
             if (app && app.emailManager) {
@@ -7977,21 +8064,44 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               }
             }
             const query = ${JSON.stringify(query)};
-            const q = new URLSearchParams(query).toString();
             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-            const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+            const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
             if (csrf) headers['X-CSRF-TOKEN'] = csrf;
-            const res = await fetch('/app/create?' + q, {
-              method: 'GET',
-              headers,
-              credentials: 'same-origin'
-            });
-            const data = await res.json().catch(() => null);
-            if (!res.ok || !data || !data.address) {
+            let data = null;
+            let lastStatus = 0;
+            for (let attempt = 0; attempt < 3; attempt++) {
+              const q = new URLSearchParams({ ...query, _t: String(Date.now() + attempt) }).toString();
+              const res = await fetch('/app/create?' + q, {
+                method: 'GET',
+                headers,
+                credentials: 'same-origin'
+              });
+              lastStatus = res.status;
+              data = await res.json().catch(() => null);
+              if (!res.ok || !data || !data.address) {
+                return {
+                  success: false,
+                  status: res.status,
+                  error: (data && (data.msg || data.message)) || ('HTTP ' + res.status)
+                };
+              }
+              const candAddr = String(data.address || '').trim().toLowerCase();
+              if (!excludeSet.has(candAddr)) {
+                break;
+              }
+              if (app) {
+                if (typeof app.requestServerDelete === 'function') await app.requestServerDelete(candAddr).catch(() => {});
+                if (app.emailManager && typeof app.emailManager.deleteEmail === 'function') {
+                  await app.emailManager.deleteEmail(candAddr).catch(() => {});
+                }
+              }
+              await new Promise(r => setTimeout(r, 350));
+            }
+            if (!data || !data.address) {
               return {
                 success: false,
-                status: res.status,
-                error: (data && (data.msg || data.message)) || ('HTTP ' + res.status)
+                status: lastStatus,
+                error: 'HTTP ' + lastStatus
               };
             }
             // Save to SmailPro Cloud History & update UI List (1/20)
@@ -8027,14 +8137,15 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       if (!out || !out.success) {
         return {
           success: false,
-          isLoggedIn: snapshot?.isLoggedIn || false,
-          isPremium: snapshot?.isPremium || false,
+          isLoggedIn: snapshot?.isLoggedIn || smailproWebState.isLoggedIn || false,
+          isPremium: snapshot?.isPremium || smailproWebState.isPremium || false,
           error: out?.error || 'สร้างอีเมลผ่าน SmailPro Web ไม่สำเร็จ'
         };
       }
+      smailproWebState.isLoggedIn = true;
       return {
         ...out,
-        isLoggedIn: smailproWebState.isLoggedIn,
+        isLoggedIn: true,
         isPremium: smailproWebState.isPremium
       };
     }
@@ -8047,7 +8158,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
 
       const { sessionId } = await ensureSmailProWebTab({
         openVisibleWindow: false,
-        allowCreateTab: false,
+        allowCreateTab: true,
         requireSmailProOrigin: true,
         cookieHeaderToInject: ''
       });
@@ -8181,7 +8292,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
 
       const { sessionId } = await ensureSmailProWebTab({
         openVisibleWindow: false,
-        allowCreateTab: false,
+        allowCreateTab: true,
         requireSmailProOrigin: true,
         cookieHeaderToInject: ''
       });

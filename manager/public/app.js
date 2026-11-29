@@ -3383,11 +3383,20 @@ const btnGlobalPlanSetup = document.getElementById("btn-global-plan-setup");
 if (btnGlobalPlanSetup) {
   btnGlobalPlanSetup.onclick = () => {
     const online = currentProfiles.find(p => p.isRunning) || currentProfiles[0];
-    if (online) {
-      openScriptPlanModal(online.id);
-    } else {
-      alert("กรุณาเพิ่มหรือเปิดโปรไฟล์ก่อนตั้งค่า Plan");
+    openScriptPlanModal(online ? online.id : null, { fromFab: true });
+  };
+}
+
+const fabPlanScriptBtn = document.getElementById("fab-plan-script-btn");
+if (fabPlanScriptBtn) {
+  fabPlanScriptBtn.onclick = () => {
+    const planModal = document.getElementById("plan-modal");
+    if (planModal && planModal.classList.contains("active") && !planModal.classList.contains("plan-closing-to-fab")) {
+      closeScriptPlanModal();
+      return;
     }
+    const online = currentProfiles.find(p => p.isRunning) || currentProfiles[0];
+    openScriptPlanModal(online ? online.id : null, { fromFab: true, triggerEl: fabPlanScriptBtn });
   };
 }
 
@@ -14966,7 +14975,8 @@ async function openClientQuickPlanPicker(profileId) {
 window.openClientQuickPlanPicker = openClientQuickPlanPicker;
 
 // Open Plan Modal
-async function openScriptPlanModal(profileId) {
+let planModalCloseTimer = null;
+async function openScriptPlanModal(profileId, opts = {}) {
   activePlanClientProfileId = profileId || (currentProfiles.find(p => p.isRunning) || currentProfiles[0])?.id || null;
   const clientProfile = currentProfiles.find(p => p.id === activePlanClientProfileId);
 
@@ -14978,7 +14988,30 @@ async function openScriptPlanModal(profileId) {
   switchPlanModalView('list');
 
   const modal = document.getElementById("plan-modal");
-  if (modal) modal.classList.add("active");
+  const fabBtn = document.getElementById("fab-plan-script-btn");
+  if (planModalCloseTimer) {
+    clearTimeout(planModalCloseTimer);
+    planModalCloseTimer = null;
+  }
+  if (fabBtn) fabBtn.classList.add("is-open");
+  if (modal) {
+    modal.classList.remove("plan-closing-to-fab");
+    modal.classList.remove("plan-from-fab");
+    const anchorEl = opts?.triggerEl || fabBtn;
+    if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
+      const r = anchorEl.getBoundingClientRect();
+      const cx = Math.round(r.left + r.width / 2);
+      const cy = Math.round(r.top + r.height / 2);
+      modal.style.setProperty("--plan-origin-x", `${cx}px`);
+      modal.style.setProperty("--plan-origin-y", `${cy}px`);
+    } else {
+      modal.style.setProperty("--plan-origin-x", "54px");
+      modal.style.setProperty("--plan-origin-y", "calc(100vh - 54px)");
+    }
+    void modal.offsetWidth;
+    modal.classList.add("plan-from-fab");
+    modal.classList.add("active");
+  }
 
   await fetchAndRenderPlanProfiles();
   startPlanLiveStatus();
@@ -14991,7 +15024,23 @@ function closeScriptPlanModal() {
     return;
   }
   const modal = document.getElementById("plan-modal");
-  if (modal) modal.classList.remove("active");
+  const fabBtn = document.getElementById("fab-plan-script-btn");
+  if (fabBtn) fabBtn.classList.remove("is-open");
+  if (modal) {
+    if (fabBtn && typeof fabBtn.getBoundingClientRect === "function") {
+      const r = fabBtn.getBoundingClientRect();
+      modal.style.setProperty("--plan-origin-x", `${Math.round(r.left + r.width / 2)}px`);
+      modal.style.setProperty("--plan-origin-y", `${Math.round(r.top + r.height / 2)}px`);
+    }
+    modal.classList.remove("plan-from-fab");
+    modal.classList.add("plan-closing-to-fab");
+    if (planModalCloseTimer) clearTimeout(planModalCloseTimer);
+    planModalCloseTimer = setTimeout(() => {
+      modal.classList.remove("active");
+      modal.classList.remove("plan-closing-to-fab");
+      planModalCloseTimer = null;
+    }, 230);
+  }
   activePlanClientProfileId = null;
   activeEditingPlan = null;
 }

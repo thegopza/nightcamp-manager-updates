@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "ab7a599d21a6b840fb267fa4c8d6577ce48cdb7c",
+  "sourceCommit": "1de78b1ca9504546b57c16ae968b8212ffa89ce1",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "eb0e98223ff519b33301c624dae93262dcac2406",
-      "sha256": "a7b66311c9a0c705d122756ffc3b33e651aa88efacb98171e80268a26aca9405"
+      "sha": "0fc9bee8d132e6e33a40c0fcca31dc8c5438fb0f",
+      "sha256": "262d02e5cbdc8614ec702eb37a79d6be3a3fdbab88f995b753942e9c7133c31a"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "055013584d6bfbbdcf3dc5f037d9d0112a501e00",
-      "sha256": "73e06f42fd82959296f218f9b7397b0c5e739529935a003efcfd83ea2b4cdf1a"
+      "sha": "5180aa7216a2b770a2406aa90c8c0a63d7d8049e",
+      "sha256": "f25776e82a0b7d4c66279eed57f75ac21778571e48d850bef1c198f54da60b51"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "e68f649d2193b765d192b0f20b85747b45f0ed54",
-      "sha256": "88d600d2923979a0a960eeece59ac691705e7a5787ef6190fa4ec0f92e9e8d74"
+      "sha": "f211d574fff802a57d4b78fa6e4a322d9cab360a",
+      "sha256": "555648b5b25e8b1162036ba718ec3309fa0b546b190cca72360c0d020fbca0a5"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -204,8 +204,8 @@
     },
     {
       "path": "manager/public/assets/updates/ui_v2353_central_market_early_cancel_and_sell_all_mats.svg",
-      "sha": "e201e3fdb58b99b07fb911f65b52cae7f2ed619c",
-      "sha256": "cab87ebbcde784396de865024ee01f19c4d3647a66fca78f77c9a1085962dc26"
+      "sha": "4d662c48a742d438c9858cfde0b87620605fca9e",
+      "sha256": "8949400166cf37580193c3c16368120d8095d0455bfff936c9142e43a447c7a1"
     },
     {
       "path": "manager/public/bot_update.css",
@@ -314,8 +314,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "db14e8b4143259caa2334e0617318bfe85a88921",
-      "sha256": "3e7237cbc70720976ff65573a0c97ec57072e30c638caf167a7489b34c6a3306"
+      "sha": "fe1289759eba94f614e869a9d4d4de6420cc1fd4",
+      "sha256": "ac0a24ea8ef23a9a84df85d1570b07106622f55548eeec0c99c6470f166f7d4a"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -399,8 +399,8 @@
     },
     {
       "path": "manager/public/style.css",
-      "sha": "c0f43139c494c8456a2a0df80f172e367ddae66f",
-      "sha256": "68200b215b208ad53088fbfdd39d1b97336bdbd42978f15d8a41c5c3944cabfd"
+      "sha": "112304bcd16ac099a57520cb9ed099487cc7a9b8",
+      "sha256": "1d7f1f12cf46f5d58699db3db48ed78f7b8823be6afbc863b72696b2f3a066f2"
     },
     {
       "path": "manager/public/support_chat.css",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "fb2c6d26b14aaddc5f72fdc34784d839b59f366f",
-      "sha256": "181af3d47ac526fab4bf9e9ed8b024d7b215c67cba3ccd7d501fc4492587970e"
+      "sha": "7d9e6b62ade619b59bb407eb3a9c9eb009fbb015",
+      "sha256": "620c03638edd6744863474ac176e6754749b5c3420517bab19644db96bdea493"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -504,8 +504,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "5155945f0c018268b004ba2ebb68e4e669f64e4d",
-      "sha256": "947f8f907231ca70e2259c3c5febc324f3145e9600a4b1e13ffe84a51437d503"
+      "sha": "1fe513bbf4c3fc6496efabf938f3de85771fa150",
+      "sha256": "d8cbed08bf5782b3f40aae8066a9c835fa5c419479261a1f9fdbc3f17dca1257"
     },
     {
       "path": "manager/sim_api.js",
@@ -514,8 +514,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "5416e9f6ccd4cf53755463a2beb0d830703ab0c1",
-      "sha256": "dde6dd218863fe2e9e451f405c3253bff96d0dff560100753a56380f93dff815"
+      "sha": "6d7156bfb339d0091fedeee4aad75897397c7c81",
+      "sha256": "3688f88b524cf5389300fdafc1db51f5e6c6844a890884d8f4f82aaaf47d6d27"
     },
     {
       "path": "manager/test_isolation.js",

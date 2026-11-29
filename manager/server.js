@@ -13570,14 +13570,36 @@ const server = http.createServer(async (req, res) => {
         const nextEmail = data.email !== undefined
           ? String(data.email || "").trim()
           : (profiles[idx].email || "");
+        const existingAccount = String(profiles[idx].account || "").trim();
         const existingPassword = credentials.getPassword(id) || "";
+        // Archive the previous account + password in the local email registry before any identity change or password clear
+        if (existingAccount && existingPassword && typeof smailproService?.recordAccountLocally === "function") {
+          smailproService.recordAccountLocally({
+            profileId: id,
+            profileName: profiles[idx].name || id,
+            username: existingAccount,
+            password: existingPassword,
+            email: String(profiles[idx].email || (existingAccount.includes("@") ? existingAccount : "")).trim() || existingAccount,
+            provider: /@(outlook|hotmail|live)\.com$/i.test(existingAccount) ? "outlook" : "smailpro",
+            charName: profiles[idx].lastCharName || profiles[idx].charName || "",
+            serverName: profiles[idx].serverName || "",
+            status: "registered"
+          });
+        }
         const passwordProvided = data.loginPassword !== undefined;
         const nextPassword = passwordProvided ? String(data.loginPassword || "").trim() : existingPassword;
         const passwordChanged = passwordProvided && nextPassword !== existingPassword;
         const accountChanged = data.account !== undefined && nextAccount !== (profiles[idx].account || "");
         const emailChanged = data.email !== undefined && nextEmail !== (profiles[idx].email || "");
+        const userClearedPasswordToAutoReg = Boolean(
+          passwordProvided &&
+          !nextPassword &&
+          existingPassword &&
+          !accountChanged
+        );
         const userClearedEmailForSmailProRebind = Boolean(
           !data.autoRegister &&
+          !userClearedPasswordToAutoReg &&
           nextAccount &&
           (
             data.forceEmailChangeFromSmailPro === true ||
@@ -13587,8 +13609,8 @@ const server = http.createServer(async (req, res) => {
         const serverChanged = data.serverName !== undefined && String(data.serverName || "").trim() !== String(profiles[idx].serverName || "").trim();
         const charChanged = data.charName !== undefined && String(data.charName || "").trim() !== String(profiles[idx].charName || "").trim();
         const enabledChanged = data.autoLoginEnabled !== undefined && Boolean(data.autoLoginEnabled) !== (profiles[idx].autoLoginEnabled !== false);
-        const resumeChanged = data.autoResumeBot !== undefined && Boolean(data.autoResumeBot) !== Boolean(profiles[idx].autoResumeBot);
-        const wantsNewAutoRegister = data.autoRegister === true || (
+        const resumeChanged = data.autoResumeBot !== undefined ? Boolean(data.autoResumeBot) !== Boolean(profiles[idx].autoResumeBot) : false;
+        const wantsNewAutoRegister = data.autoRegister === true || userClearedPasswordToAutoReg || (
           data.autoRegister !== false &&
           !nextPassword &&
           data.account !== undefined && (
@@ -13609,8 +13631,8 @@ const server = http.createServer(async (req, res) => {
         profiles[idx] = {
           ...profiles[idx],
           name: data.name !== undefined ? data.name.trim() : profiles[idx].name,
-          account: wantsNewAutoRegister && data.autoRegister === true && !accountChanged ? "" : nextAccount,
-          email: (wantsNewAutoRegister && data.autoRegister === true && !emailChanged) || userClearedEmailForSmailProRebind ? "" : nextEmail,
+          account: (wantsNewAutoRegister && !accountChanged) ? "" : nextAccount,
+          email: ((wantsNewAutoRegister && !emailChanged) || userClearedPasswordToAutoReg || userClearedEmailForSmailProRebind) ? "" : nextEmail,
           ...(userClearedEmailForSmailProRebind
             ? {
                 forceEmailChangeFromSmailPro: true,
