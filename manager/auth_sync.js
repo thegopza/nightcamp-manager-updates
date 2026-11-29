@@ -1532,6 +1532,38 @@ function createAuthSync({
     }
 
     if (profile.autoRegister) {
+      // NEVER auto-register over a profile that already has an explicit account + password in Manager!
+      if (profile.account && String(profile.account).trim() && pw(profile) && !profile.generatedAccount) {
+        if (cur.registerQueueWaiting) {
+          await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
+          lastPushedQueueDigest.delete(profile.id);
+        }
+        updateProfile(profile.id, { autoRegister: false, registerError: '' });
+        profile.autoRegister = false;
+        pendingCreds.delete(profile.id);
+      } else if (!staleClientCredsAfterReset && profile.account && String(profile.account).trim() && !pw(profile) && cur.password && (!cur.username || isSameAccountId(cur.username, profile.account))) {
+        // Old profile had `profile.account` in Manager and its real password inside the game client (`cur.password`):
+        // Adopt `cur.password` instead of generating a random password that would overwrite the user's real password!
+        if (cur.registerQueueWaiting) {
+          await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
+          lastPushedQueueDigest.delete(profile.id);
+        }
+        credentials.setPassword(profile.id, cur.password);
+        updateProfile(profile.id, {
+          autoRegister: false,
+          generatedAccount: false,
+          registerError: '',
+          loginSyncPending: false,
+          lastAuthSyncPushAt: Date.now()
+        });
+        profile.autoRegister = false;
+        pendingCreds.delete(profile.id);
+        console.log(`[AuthSync] 🛡️ ${profile.name}: กู้คืนรหัสผ่านเดิมของไอดี "${profile.account}" จากหน้าเกม -> ปิดโหมดสมัครใหม่เพื่อไม่ให้สุ่มรหัสทับ`);
+        return;
+      }
+    }
+
+    if (profile.autoRegister) {
       // NEVER auto-register over a profile that already has a character or manual credentials in HUD (unless profile was explicitly reset to auto-register)!
       if (!staleClientCredsAfterReset && cur.username && cur.password && !cur.register && !cur.registerError && !cur.generatedUser && !isSameGeneratedAccount && !ownedByOtherProfile) {
         if (cur.registerQueueWaiting) {
@@ -2328,8 +2360,9 @@ function createAuthSync({
         ...(!clientCharEditedNewer && profile.charName ? { charName: profile.charName, charEditedAt: 0 } : {}),
         autoResumeBot: Boolean(profile.autoResumeBot),
         register: false,
+        registerDone: true,
         generatedUser: !!profile.generatedAccount,
-        ...(profile.loginSyncPending ? { ...(profile.proxyRegistrationState === 'done' ? { registerDone: true } : { registerDone: false }), autoCreateChar: true } : {})
+        ...(profile.loginSyncPending ? { autoCreateChar: true } : {})
       }), 3000);
       if (delivered?.success && delivered.result?.success === true) {
         updateProfile(profile.id, { loginSyncPending: false, registerError: '', lastAuthSyncPushAt: Date.now() });

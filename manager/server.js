@@ -8997,7 +8997,7 @@ function syncProfileAuthToBrowserStorage(profileId, profile, password, { clearSe
       charName: String(profile.charName || "").trim(),
       autoResumeBot: Boolean(profile.autoResumeBot),
       register: Boolean(profile.autoRegister),
-      registerDone: false,
+      registerDone: !profile.autoRegister && Boolean(String(profile.account || "").trim() && String(password || "")),
       registerError: "",
       autoCreateChar: true,
       generatedUser: Boolean(profile.generatedAccount),
@@ -10487,56 +10487,738 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Cloud Plan Community Sharing (Upload / Browse / Download / Delete)
-  if (pathname === '/api/cloud-plans' && req.method === 'GET') {
-    try {
-      const accessSt = typeof humanCheckSolver.getAccessState === 'function' ? humanCheckSolver.getAccessState() : {};
-      if (accessSt.requiresLogin || !accessSt.isUserAccount || !accessSt.username) {
-        return sendJSON({
-          success: false,
-          code: 'LOGIN_REQUIRED',
-          error: 'กรุณาเข้าสู่ระบบบัญชีผู้ใช้ (Username) ก่อนใช้งานคลังแผน Cloud'
-        }, 401);
+  // ============================================================================
+  // Cloud Plan Community Sharing, Like/Dislike, Merit Pricing/Donation & Developer Messenger Chat
+  // ============================================================================
+  if (pathname.startsWith('/api/cloud-plans')) {
+    const CLOUD_PLANS_COMMUNITY_FILE = path.join(dataDir, 'cloud_plans_community.json');
+    const SOCIAL_SYNC_PREFIX = '__nc_social_sync__:';
+
+    const loadCloudCommunityState = () => {
+      try {
+        if (fs.existsSync(CLOUD_PLANS_COMMUNITY_FILE)) {
+          const parsed = JSON.parse(fs.readFileSync(CLOUD_PLANS_COMMUNITY_FILE, 'utf8'));
+          if (parsed && typeof parsed === 'object') {
+            return {
+              planMeta: (parsed.planMeta && typeof parsed.planMeta === 'object') ? parsed.planMeta : {},
+              votes: (parsed.votes && typeof parsed.votes === 'object') ? parsed.votes : {},
+              unlocks: (parsed.unlocks && typeof parsed.unlocks === 'object') ? parsed.unlocks : {},
+              donations: Array.isArray(parsed.donations) ? parsed.donations : [],
+              chatMessages: Array.isArray(parsed.chatMessages) ? parsed.chatMessages : [],
+              chatReadState: (parsed.chatReadState && typeof parsed.chatReadState === 'object') ? parsed.chatReadState : {},
+              remoteSyncVersionByPlanId: (parsed.remoteSyncVersionByPlanId && typeof parsed.remoteSyncVersionByPlanId === 'object') ? parsed.remoteSyncVersionByPlanId : {}
+            };
+          }
+        }
+      } catch (_) {}
+      return {
+        planMeta: {},
+        votes: {},
+        unlocks: {},
+        donations: [],
+        chatMessages: [],
+        chatReadState: {},
+        remoteSyncVersionByPlanId: {}
+      };
+    };
+
+    const saveCloudCommunityState = (st) => {
+      try {
+        writeJsonAtomic(CLOUD_PLANS_COMMUNITY_FILE, st);
+      } catch (_) {}
+    };
+
+    const makeChatThreadKey = (u1, u2) => {
+      const a = String(u1 || '').trim().toLowerCase();
+      const b = String(u2 || '').trim().toLowerCase();
+      return [a, b].sort().join('::');
+    };
+
+    const parseClassTagAndCost = (rawTag) => {
+      const str = String(rawTag || '').trim();
+      const m = str.match(/^(.*?)\s*\|\|COST:(\d+)\s*$/i);
+      if (m) {
+        return {
+          cleanClassTag: String(m[1] || '').trim(),
+          downloadCostMerit: Math.max(0, Math.floor(Number(m[2]) || 0))
+        };
       }
-      const result = await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans', null);
-      return sendJSON(result);
-    } catch (e) {
+      return { cleanClassTag: str, downloadCostMerit: 0 };
+    };
+
+    const buildClassTagWithCost = (cleanTag, costMerit) => {
+      const base = parseClassTagAndCost(cleanTag).cleanClassTag.slice(0, 62);
+      const c = Math.max(0, Math.min(100000, Math.floor(Number(costMerit) || 0)));
+      return c > 0 ? `${base} ||COST:${c}` : base;
+    };
+
+    const computeUserCommunityMeritSummary = (st, usernameNorm) => {
+      const uNorm = String(usernameNorm || '').trim().toLowerCase();
+      let earned = 0;
+      let spent = 0;
+      if (uNorm && Array.isArray(st.donations)) {
+        for (const d of st.donations) {
+          if (!d) continue;
+          const amt = Math.max(0, Number(d.amountMerit) || 0);
+          if (!amt) continue;
+          if (String(d.toUsernameNorm || '').toLowerCase() === uNorm && String(d.fromUsernameNorm || '').toLowerCase() !== uNorm) {
+            earned += amt;
+          }
+          if (String(d.fromUsernameNorm || '').toLowerCase() === uNorm && String(d.toUsernameNorm || '').toLowerCase() !== uNorm) {
+            spent += amt;
+          }
+        }
+      }
+      const rawBasePts = Number(humanCheckSolver.loadSettings()?.points || 0);
+      const net = Math.round((earned - spent) * 100) / 100;
+      return {
+        earned: Math.round(earned * 100) / 100,
+        spent: Math.round(spent * 100) / 100,
+        net,
+        basePoints: rawBasePts,
+        availablePoints: Math.max(0, Math.round((rawBasePts + net) * 100) / 100)
+      };
+    };
+
+    const mergeIncomingSocialPacket = (st, packet) => {
+      if (!packet || typeof packet !== 'object') return false;
+      let changed = false;
+      if (packet.planMeta && typeof packet.planMeta === 'object') {
+        for (const [pid, meta] of Object.entries(packet.planMeta)) {
+          if (!pid || !meta || typeof meta !== 'object') continue;
+          const cur = st.planMeta[pid];
+          if (!cur || (Number(meta.updatedAt) || 0) >= (Number(cur.updatedAt) || 0)) {
+            st.planMeta[pid] = {
+              downloadCostMerit: Math.max(0, Math.floor(Number(meta.downloadCostMerit) || 0)),
+              authorUsername: String(meta.authorUsername || cur?.authorUsername || ''),
+              planName: String(meta.planName || cur?.planName || ''),
+              updatedAt: Number(meta.updatedAt) || Date.now()
+            };
+            changed = true;
+          }
+        }
+      }
+      if (packet.votes && typeof packet.votes === 'object') {
+        for (const [pid, userVotes] of Object.entries(packet.votes)) {
+          if (!pid || !userVotes || typeof userVotes !== 'object') continue;
+          if (!st.votes[pid]) st.votes[pid] = {};
+          for (const [uNorm, vObj] of Object.entries(userVotes)) {
+            const incomingVote = (typeof vObj === 'string') ? { vote: vObj, updatedAt: 1 } : vObj;
+            if (!incomingVote || !incomingVote.vote) continue;
+            const curVote = st.votes[pid][uNorm];
+            const curObj = (typeof curVote === 'string') ? { vote: curVote, updatedAt: 0 } : curVote;
+            if (!curObj || (Number(incomingVote.updatedAt) || 1) > (Number(curObj.updatedAt) || 0)) {
+              st.votes[pid][uNorm] = {
+                vote: incomingVote.vote === 'none' ? '' : incomingVote.vote,
+                updatedAt: Number(incomingVote.updatedAt) || Date.now()
+              };
+              changed = true;
+            }
+          }
+        }
+      }
+      if (packet.unlocks && typeof packet.unlocks === 'object') {
+        for (const [pid, userUnlocks] of Object.entries(packet.unlocks)) {
+          if (!pid || !userUnlocks || typeof userUnlocks !== 'object') continue;
+          if (!st.unlocks[pid]) st.unlocks[pid] = {};
+          for (const [uNorm, uInfo] of Object.entries(userUnlocks)) {
+            if (!uInfo || st.unlocks[pid][uNorm]) continue;
+            st.unlocks[pid][uNorm] = uInfo;
+            changed = true;
+          }
+        }
+      }
+      if (Array.isArray(packet.donations)) {
+        const seenDon = new Set(st.donations.map(d => d && d.id).filter(Boolean));
+        for (const d of packet.donations) {
+          if (!d || !d.id || seenDon.has(d.id)) continue;
+          seenDon.add(d.id);
+          st.donations.push(d);
+          changed = true;
+        }
+        if (st.donations.length > 600) {
+          st.donations.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+          st.donations = st.donations.slice(-600);
+        }
+      }
+      if (Array.isArray(packet.chatMessages)) {
+        const seenMsg = new Set(st.chatMessages.map(m => m && m.id).filter(Boolean));
+        for (const m of packet.chatMessages) {
+          if (!m || !m.id || seenMsg.has(m.id)) continue;
+          seenMsg.add(m.id);
+          st.chatMessages.push(m);
+          changed = true;
+        }
+        if (st.chatMessages.length > 1000) {
+          st.chatMessages.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+          st.chatMessages = st.chatMessages.slice(-1000);
+        }
+      }
+      return changed;
+    };
+
+    const pushSocialSyncToCloudBackground = (username, usernameNorm) => {
+      if (!usernameNorm) return;
+      setImmediate(async () => {
+        try {
+          const st = loadCloudCommunityState();
+          const myVotes = {};
+          for (const [pid, map] of Object.entries(st.votes || {})) {
+            if (map && map[usernameNorm]) {
+              myVotes[pid] = { [usernameNorm]: map[usernameNorm] };
+            }
+          }
+          const myUnlocks = {};
+          for (const [pid, map] of Object.entries(st.unlocks || {})) {
+            if (map && map[usernameNorm]) {
+              myUnlocks[pid] = { [usernameNorm]: map[usernameNorm] };
+            }
+          }
+          const myDonations = (st.donations || []).filter(d =>
+            d && (String(d.fromUsernameNorm || '').toLowerCase() === usernameNorm || String(d.toUsernameNorm || '').toLowerCase() === usernameNorm)
+          ).slice(-120);
+          const myChats = (st.chatMessages || []).filter(m =>
+            m && (String(m.senderUsernameNorm || '').toLowerCase() === usernameNorm || String(m.authorUsernameNorm || '').toLowerCase() === usernameNorm || String(m.peerUsernameNorm || '').toLowerCase() === usernameNorm)
+          ).slice(-150).map(m => ({ ...m, imageDataUrl: m.imageDataUrl && m.imageDataUrl.length < 120000 ? m.imageDataUrl : '' }));
+          const syncName = `${SOCIAL_SYNC_PREFIX}${usernameNorm}`;
+          await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans/upload', {
+            name: syncName,
+            description: 'Nightcamp Community Social Sync',
+            classTag: 'SYSTEM_SYNC',
+            plan: {
+              name: syncName,
+              triggers: [],
+              _socialPacket: {
+                planMeta: st.planMeta || {},
+                votes: myVotes,
+                unlocks: myUnlocks,
+                donations: myDonations,
+                chatMessages: myChats,
+                updatedAt: Date.now()
+              }
+            }
+          }).catch(() => {});
+        } catch (_) {}
+      });
+    };
+
+    const enrichCloudPlanRowWithSocial = (rawRow, st, usernameNorm) => {
+      if (!rawRow || !rawRow.planId) return null;
+      const pid = String(rawRow.planId);
+      const parsedTag = parseClassTagAndCost(rawRow.classTag);
+      const metaCost = st.planMeta?.[pid]?.downloadCostMerit;
+      const downloadCostMerit = (metaCost !== undefined && metaCost !== null)
+        ? Math.max(0, Math.floor(Number(metaCost) || 0))
+        : parsedTag.downloadCostMerit;
+
+      const voteMap = (st.votes && st.votes[pid]) ? st.votes[pid] : {};
+      let likesCount = 0;
+      let dislikesCount = 0;
+      let myVote = '';
+      for (const [uNorm, vEntry] of Object.entries(voteMap)) {
+        const v = (typeof vEntry === 'string') ? vEntry : (vEntry?.vote || '');
+        if (v === 'like') likesCount++;
+        else if (v === 'dislike') dislikesCount++;
+        if (usernameNorm && uNorm.toLowerCase() === usernameNorm) {
+          myVote = (v === 'like' || v === 'dislike') ? v : '';
+        }
+      }
+
+      const planDonations = (st.donations || []).filter(d => d && d.planId === pid);
+      const totalDonatedMerit = planDonations.reduce((sum, d) => sum + (Math.max(0, Number(d.amountMerit) || 0)), 0);
+      const donationsCount = planDonations.filter(d => d.kind === 'donate').length;
+
+      const isMine = Boolean(rawRow.isMine || (usernameNorm && String(rawRow.uploaderUsername || '').trim().toLowerCase() === usernameNorm));
+      const unlockedRecord = st.unlocks?.[pid]?.[usernameNorm];
+      const isUnlocked = Boolean(downloadCostMerit <= 0 || isMine || unlockedRecord);
+
+      const authorNorm = String(rawRow.uploaderUsername || '').trim().toLowerCase();
+      const threadKey = (usernameNorm && authorNorm) ? makeChatThreadKey(usernameNorm, authorNorm) : '';
+      const lastReadAt = Number(st.chatReadState?.[`${threadKey}::${usernameNorm}`] || 0);
+      const threadMsgs = (st.chatMessages || []).filter(m => m && (m.planId === pid || (threadKey && m.threadKey === threadKey)));
+      const unreadChatCount = threadMsgs.filter(m =>
+        String(m.senderUsernameNorm || '').toLowerCase() !== usernameNorm &&
+        (Number(m.createdAt) || 0) > lastReadAt
+      ).length;
+
+      return {
+        ...rawRow,
+        classTag: parsedTag.cleanClassTag,
+        downloadCostMerit,
+        isUnlocked,
+        likesCount,
+        dislikesCount,
+        myVote,
+        totalDonatedMerit: Math.round(totalDonatedMerit * 100) / 100,
+        donationsCount,
+        chatCount: threadMsgs.length,
+        unreadChatCount
+      };
+    };
+
+    const accessSt = typeof humanCheckSolver.getAccessState === 'function' ? humanCheckSolver.getAccessState() : {};
+    if (accessSt.requiresLogin || !accessSt.isUserAccount || !accessSt.username) {
       return sendJSON({
         success: false,
-        code: e?.code || 'CLOUD_PLANS_FETCH_FAILED',
-        error: e?.message || 'โหลดรายการแผนจาก Cloud ไม่สำเร็จ'
-      }, e?.status && e.status >= 400 ? e.status : 500);
+        code: 'LOGIN_REQUIRED',
+        error: 'กรุณาเข้าสู่ระบบบัญชีผู้ใช้ (Username) ก่อนใช้งานคลังแผน Cloud'
+      }, 401);
     }
-  }
+    const currentUsername = String(accessSt.username || '').trim();
+    const currentUsernameNorm = currentUsername.toLowerCase();
 
-  if ((pathname === '/api/cloud-plans/upload' || pathname === '/api/cloud-plans/download' || pathname === '/api/cloud-plans/delete') && req.method === 'POST') {
-    let body = '';
-    let tooLarge = false;
-    req.on('data', c => {
-      if (tooLarge) return;
-      body += c;
-      if (Buffer.byteLength(body, 'utf8') > 524288) {
-        tooLarge = true;
-        sendJSON({ success: false, code: 'BODY_TOO_LARGE', error: 'ข้อมูลแผนมีขนาดใหญ่เกินไป' }, 413);
-        req.destroy();
-      }
-    });
-    req.on('end', async () => {
-      if (tooLarge) return;
+    // 1. GET /api/cloud-plans
+    if (pathname === '/api/cloud-plans' && req.method === 'GET') {
       try {
-        const data = JSON.parse(body || '{}');
-        const subRoute = pathname.slice('/api/cloud-plans'.length); // '/upload' | '/download' | '/delete'
-        const result = await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans' + subRoute, data);
-        return sendJSON(result);
+        const result = await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans', null);
+        const st = loadCloudCommunityState();
+        const rawPlans = Array.isArray(result?.plans) ? result.plans : [];
+        const visibleRows = [];
+        const syncRowsToPull = [];
+
+        for (const r of rawPlans) {
+          if (!r || !r.planId) continue;
+          const pName = String(r.name || '').trim();
+          if (pName.startsWith(SOCIAL_SYNC_PREFIX) || r.classTag === 'SYSTEM_SYNC') {
+            const knownTs = Number(st.remoteSyncVersionByPlanId?.[r.planId] || 0);
+            if ((Number(r.updatedAt) || 0) > knownTs) {
+              syncRowsToPull.push(r);
+            }
+          } else {
+            visibleRows.push(r);
+          }
+        }
+
+        // Pull up to 3 updated peer social sync packets inline (and any remaining in background)
+        for (const sr of syncRowsToPull.slice(0, 3)) {
+          try {
+            const dl = await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans/download', { planId: sr.planId });
+            const pkt = dl?.cloudPlan?.plan?._socialPacket;
+            if (pkt) {
+              mergeIncomingSocialPacket(st, pkt);
+            }
+            st.remoteSyncVersionByPlanId[sr.planId] = Number(sr.updatedAt) || Date.now();
+          } catch (_) {}
+        }
+        if (syncRowsToPull.length > 0) {
+          saveCloudCommunityState(st);
+        }
+
+        const enrichedPlans = visibleRows
+          .map(r => enrichCloudPlanRowWithSocial(r, st, currentUsernameNorm))
+          .filter(Boolean);
+
+        return sendJSON({
+          success: true,
+          username: currentUsername,
+          communityMerit: computeUserCommunityMeritSummary(st, currentUsernameNorm),
+          plans: enrichedPlans
+        });
       } catch (e) {
         return sendJSON({
           success: false,
-          code: e?.code || 'CLOUD_PLANS_ACTION_FAILED',
-          error: e?.message || 'ดำเนินการกับคลังแผน Cloud ไม่สำเร็จ'
-        }, e?.status && e.status >= 400 ? e.status : 400);
+          code: e?.code || 'CLOUD_PLANS_FETCH_FAILED',
+          error: e?.message || 'โหลดรายการแผนจาก Cloud ไม่สำเร็จ'
+        }, e?.status && e.status >= 400 ? e.status : 500);
       }
-    });
-    return;
+    }
+
+    // 2. GET /api/cloud-plans/chat/poll (Messenger threads & unread counts for bottom-right Chat Heads)
+    if (pathname === '/api/cloud-plans/chat/poll' && req.method === 'GET') {
+      const st = loadCloudCommunityState();
+      const targetUserParam = String(parsedUrl.query?.peer || '').trim().toLowerCase();
+      const threadsByKey = new Map();
+
+      for (const m of (st.chatMessages || [])) {
+        if (!m || !m.threadKey) continue;
+        const aNorm = String(m.authorUsernameNorm || '').toLowerCase();
+        const pNorm = String(m.peerUsernameNorm || '').toLowerCase();
+        const sNorm = String(m.senderUsernameNorm || '').toLowerCase();
+        if (aNorm !== currentUsernameNorm && pNorm !== currentUsernameNorm && sNorm !== currentUsernameNorm) continue;
+
+        const otherUsername = (sNorm === currentUsernameNorm)
+          ? (aNorm === currentUsernameNorm ? (m.peerUsername || m.authorUsername) : (m.authorUsername || m.peerUsername))
+          : (m.senderUsername || m.authorUsername || m.peerUsername);
+        const otherNorm = String(otherUsername || '').trim().toLowerCase() || (aNorm === currentUsernameNorm ? pNorm : aNorm);
+        if (!otherNorm) continue;
+
+        const tKey = makeChatThreadKey(currentUsernameNorm, otherNorm);
+        let thr = threadsByKey.get(tKey);
+        const lastReadAt = Number(st.chatReadState?.[`${tKey}::${currentUsernameNorm}`] || 0);
+        if (!thr) {
+          thr = {
+            threadKey: tKey,
+            peerUsername: otherUsername || otherNorm,
+            peerUsernameNorm: otherNorm,
+            planId: m.planId || '',
+            planName: m.planName || '',
+            lastMessage: '',
+            lastSender: '',
+            lastMessageAt: 0,
+            unreadCount: 0,
+            messages: []
+          };
+          threadsByKey.set(tKey, thr);
+        }
+        if (m.planId && !thr.planId) thr.planId = m.planId;
+        if (m.planName) thr.planName = m.planName;
+        thr.messages.push(m);
+        const msgTs = Number(m.createdAt) || 0;
+        if (msgTs >= thr.lastMessageAt) {
+          thr.lastMessageAt = msgTs;
+          thr.lastMessage = m.body || (m.imageDataUrl ? '[ส่งรูปภาพ]' : (m.donatedMerit ? `🙏 บริจาค +${m.donatedMerit} ส่วนบุญ` : ''));
+          thr.lastSender = m.senderUsername || '';
+        }
+        if (sNorm !== currentUsernameNorm && msgTs > lastReadAt) {
+          thr.unreadCount++;
+        }
+      }
+
+      const threads = Array.from(threadsByKey.values()).sort((a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0));
+      for (const t of threads) {
+        t.messages.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+      }
+      const totalUnread = threads.reduce((sum, t) => sum + (t.unreadCount || 0), 0);
+      const activeThread = targetUserParam
+        ? (threadsByKey.get(makeChatThreadKey(currentUsernameNorm, targetUserParam)) || null)
+        : null;
+
+      return sendJSON({
+        success: true,
+        username: currentUsername,
+        totalUnread,
+        threads,
+        activeThread,
+        communityMerit: computeUserCommunityMeritSummary(st, currentUsernameNorm)
+      });
+    }
+
+    // 3. POST routes under /api/cloud-plans/*
+    if (req.method === 'POST') {
+      let body = '';
+      let tooLarge = false;
+      req.on('data', c => {
+        if (tooLarge) return;
+        body += c;
+        if (Buffer.byteLength(body, 'utf8') > 786432) {
+          tooLarge = true;
+          sendJSON({ success: false, code: 'BODY_TOO_LARGE', error: 'ข้อมูลมีขนาดใหญ่เกินไป' }, 413);
+          req.destroy();
+        }
+      });
+      req.on('end', async () => {
+        if (tooLarge) return;
+        try {
+          const data = JSON.parse(body || '{}');
+          const st = loadCloudCommunityState();
+
+          // 3A. POST /api/cloud-plans/vote (Like ❤️ / Dislike 👎)
+          if (pathname === '/api/cloud-plans/vote') {
+            const planId = String(data.planId || '').trim();
+            const rawVote = String(data.vote || '').trim().toLowerCase();
+            if (!planId) return sendJSON({ success: false, error: 'ไม่พบรหัสแผน (planId)' }, 400);
+            if (!['like', 'dislike', 'none', ''].includes(rawVote)) {
+              return sendJSON({ success: false, error: 'ประเภทการโหวตไม่ถูกต้อง' }, 400);
+            }
+            if (!st.votes[planId]) st.votes[planId] = {};
+            const curEntry = st.votes[planId][currentUsernameNorm];
+            const curVote = (typeof curEntry === 'string') ? curEntry : (curEntry?.vote || '');
+            const nextVote = (rawVote === 'none' || rawVote === '' || curVote === rawVote) ? '' : rawVote;
+            st.votes[planId][currentUsernameNorm] = {
+              vote: nextVote,
+              updatedAt: Date.now()
+            };
+            saveCloudCommunityState(st);
+            pushSocialSyncToCloudBackground(currentUsername, currentUsernameNorm);
+
+            let likesCount = 0;
+            let dislikesCount = 0;
+            for (const vEntry of Object.values(st.votes[planId])) {
+              const v = (typeof vEntry === 'string') ? vEntry : (vEntry?.vote || '');
+              if (v === 'like') likesCount++;
+              else if (v === 'dislike') dislikesCount++;
+            }
+            return sendJSON({
+              success: true,
+              planId,
+              myVote: nextVote,
+              likesCount,
+              dislikesCount
+            });
+          }
+
+          // 3B. POST /api/cloud-plans/donate (🙏 บริจาคส่วนบุญให้ผู้พัฒนาแผน)
+          if (pathname === '/api/cloud-plans/donate') {
+            const planId = String(data.planId || '').trim();
+            const planName = String(data.planName || 'แผน Cloud').trim().slice(0, 140);
+            const authorUsername = String(data.authorUsername || '').trim();
+            const authorNorm = authorUsername.toLowerCase();
+            const amountMerit = Math.floor(Number(data.amountMerit) || 0);
+            const message = String(data.message || '').trim().slice(0, 300);
+
+            if (!authorUsername) {
+              return sendJSON({ success: false, error: 'ไม่พบชื่อผู้พัฒนาแผนที่จะรับบริจาค' }, 400);
+            }
+            if (authorNorm === currentUsernameNorm) {
+              return sendJSON({ success: false, error: 'ไม่สามารถบริจาคส่วนบุญให้แผนของตัวเองได้ครับ' }, 400);
+            }
+            if (!Number.isFinite(amountMerit) || amountMerit < 1 || amountMerit > 100000) {
+              return sendJSON({ success: false, error: 'กรุณาระบุจำนวนส่วนบุญที่ต้องการบริจาคตั้งแต่ 1 ขึ้นไป' }, 400);
+            }
+            const meritSum = computeUserCommunityMeritSummary(st, currentUsernameNorm);
+            if (meritSum.availablePoints < amountMerit) {
+              return sendJSON({
+                success: false,
+                code: 'INSUFFICIENT_MERIT',
+                error: `ส่วนบุญของคุณไม่เพียงพอ (มีอยู่ ${meritSum.availablePoints.toLocaleString()} ส่วนบุญ · ต้องการ ${amountMerit.toLocaleString()} ส่วนบุญ)`
+              }, 400);
+            }
+
+            const nowMs = Date.now();
+            const donationObj = {
+              id: 'don_' + nowMs + '_' + Math.random().toString(36).slice(2, 8),
+              planId,
+              planName,
+              fromUsername: currentUsername,
+              fromUsernameNorm: currentUsernameNorm,
+              toUsername: authorUsername,
+              toUsernameNorm: authorNorm,
+              amountMerit,
+              kind: 'donate',
+              message,
+              createdAt: nowMs
+            };
+            st.donations.push(donationObj);
+
+            // Also drop a celebration message in the Messenger chat thread with the plan developer!
+            const threadKey = makeChatThreadKey(currentUsernameNorm, authorNorm);
+            const chatMsg = {
+              id: 'cmsg_' + nowMs + '_' + Math.random().toString(36).slice(2, 8),
+              threadKey,
+              planId,
+              planName,
+              authorUsername,
+              authorUsernameNorm: authorNorm,
+              peerUsername: currentUsername,
+              peerUsernameNorm: currentUsernameNorm,
+              senderUsername: currentUsername,
+              senderUsernameNorm: currentUsernameNorm,
+              body: `🙏 บริจาค +${amountMerit.toLocaleString()} ส่วนบุญ ให้แผน "${planName}"${message ? `\n💬 "${message}"` : ''}`,
+              imageDataUrl: '',
+              donatedMerit: amountMerit,
+              createdAt: nowMs
+            };
+            st.chatMessages.push(chatMsg);
+            st.chatReadState[`${threadKey}::${currentUsernameNorm}`] = nowMs;
+
+            saveCloudCommunityState(st);
+            pushSocialSyncToCloudBackground(currentUsername, currentUsernameNorm);
+
+            const planDonations = st.donations.filter(d => d && d.planId === planId);
+            const totalDonatedMerit = planDonations.reduce((sum, d) => sum + (Math.max(0, Number(d.amountMerit) || 0)), 0);
+            return sendJSON({
+              success: true,
+              planId,
+              authorUsername,
+              amountMerit,
+              totalDonatedMerit,
+              donationsCount: planDonations.filter(d => d.kind === 'donate').length,
+              communityMerit: computeUserCommunityMeritSummary(st, currentUsernameNorm),
+              donation: donationObj
+            });
+          }
+
+          // 3C. POST /api/cloud-plans/chat/send (Send message to Plan Developer or reply to user)
+          if (pathname === '/api/cloud-plans/chat/send') {
+            const targetUsername = String(data.targetUsername || data.authorUsername || '').trim();
+            const targetNorm = targetUsername.toLowerCase();
+            const planId = String(data.planId || '').trim();
+            const planName = String(data.planName || '').trim().slice(0, 140);
+            const msgBody = String(data.body || '').trim().slice(0, 1500);
+            const imageDataUrl = String(data.imageDataUrl || '').trim();
+
+            if (!targetNorm) {
+              return sendJSON({ success: false, error: 'กรุณาระบุชื่อผู้พัฒนาแผนหรือคู่สนทนา' }, 400);
+            }
+            if (!msgBody && !imageDataUrl) {
+              return sendJSON({ success: false, error: 'กรุณาพิมพ์ข้อความหรือแนบรูปภาพ' }, 400);
+            }
+            if (imageDataUrl && (!imageDataUrl.startsWith('data:image/') || imageDataUrl.length > 600000)) {
+              return sendJSON({ success: false, error: 'รูปภาพไม่ถูกต้องหรือมีขนาดใหญ่เกินไป' }, 400);
+            }
+
+            const nowMs = Date.now();
+            const threadKey = makeChatThreadKey(currentUsernameNorm, targetNorm);
+            const newMsg = {
+              id: 'cmsg_' + nowMs + '_' + Math.random().toString(36).slice(2, 8),
+              threadKey,
+              planId,
+              planName,
+              authorUsername: targetUsername,
+              authorUsernameNorm: targetNorm,
+              peerUsername: currentUsername,
+              peerUsernameNorm: currentUsernameNorm,
+              senderUsername: currentUsername,
+              senderUsernameNorm: currentUsernameNorm,
+              body: msgBody,
+              imageDataUrl,
+              donatedMerit: 0,
+              createdAt: nowMs
+            };
+            st.chatMessages.push(newMsg);
+            st.chatReadState[`${threadKey}::${currentUsernameNorm}`] = nowMs;
+            saveCloudCommunityState(st);
+            pushSocialSyncToCloudBackground(currentUsername, currentUsernameNorm);
+
+            return sendJSON({
+              success: true,
+              message: newMsg,
+              threadKey
+            });
+          }
+
+          // 3D. POST /api/cloud-plans/chat/read
+          if (pathname === '/api/cloud-plans/chat/read') {
+            const peerUsername = String(data.peerUsername || '').trim().toLowerCase();
+            const threadKey = String(data.threadKey || (peerUsername ? makeChatThreadKey(currentUsernameNorm, peerUsername) : '')).trim();
+            if (threadKey) {
+              st.chatReadState[`${threadKey}::${currentUsernameNorm}`] = Date.now();
+              saveCloudCommunityState(st);
+            }
+            return sendJSON({ success: true, threadKey });
+          }
+
+          // 3E. POST /api/cloud-plans/upload
+          if (pathname === '/api/cloud-plans/upload') {
+            const costMerit = Math.max(0, Math.min(100000, Math.floor(Number(data.downloadCostMerit ?? data.plan?.cloudDownloadCostMerit ?? 0) || 0)));
+            const encodedClassTag = buildClassTagWithCost(data.classTag || '', costMerit);
+            const planToUpload = (data.plan && typeof data.plan === 'object')
+              ? { ...data.plan, cloudDownloadCostMerit: costMerit }
+              : data.plan;
+
+            const result = await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans/upload', {
+              ...data,
+              classTag: encodedClassTag,
+              plan: planToUpload
+            });
+            if (result?.success && result?.plan?.planId) {
+              const pid = String(result.plan.planId);
+              st.planMeta[pid] = {
+                downloadCostMerit: costMerit,
+                authorUsername: currentUsername,
+                planName: String(result.plan.name || data.name || ''),
+                updatedAt: Date.now()
+              };
+              saveCloudCommunityState(st);
+              pushSocialSyncToCloudBackground(currentUsername, currentUsernameNorm);
+              result.plan = enrichCloudPlanRowWithSocial(result.plan, st, currentUsernameNorm);
+            }
+            return sendJSON(result);
+          }
+
+          // 3F. POST /api/cloud-plans/download (Checks optional Merit Cost & unlocks plan)
+          if (pathname === '/api/cloud-plans/download') {
+            const planId = String(data.planId || '').trim();
+            const result = await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans/download', { planId });
+            if (!result?.success || !result?.cloudPlan) {
+              return sendJSON(result);
+            }
+            const cp = result.cloudPlan;
+            const parsedTag = parseClassTagAndCost(cp.classTag);
+            const rawPlanCost = Number(cp.plan?.cloudDownloadCostMerit);
+            const metaCost = st.planMeta?.[planId]?.downloadCostMerit;
+            const downloadCostMerit = Number.isFinite(rawPlanCost) && rawPlanCost >= 0
+              ? Math.floor(rawPlanCost)
+              : ((metaCost !== undefined && metaCost !== null) ? Math.max(0, Math.floor(Number(metaCost) || 0)) : parsedTag.downloadCostMerit);
+
+            const authorUsername = String(cp.uploaderUsername || '').trim();
+            const authorNorm = authorUsername.toLowerCase();
+            const isMine = Boolean(cp.isMine || (authorNorm && authorNorm === currentUsernameNorm));
+            const alreadyUnlocked = Boolean(downloadCostMerit <= 0 || isMine || st.unlocks?.[planId]?.[currentUsernameNorm]);
+
+            if (!alreadyUnlocked && downloadCostMerit > 0) {
+              if (data.confirmMeritPay !== true) {
+                return sendJSON({
+                  success: false,
+                  code: 'MERIT_PAYMENT_REQUIRED',
+                  planId,
+                  planName: cp.name,
+                  uploaderUsername: authorUsername,
+                  downloadCostMerit,
+                  error: `แผน "${cp.name}" กำหนดใช้ ${downloadCostMerit.toLocaleString()} ส่วนบุญในการดาวน์โหลด (มอบให้ผู้สร้าง @${authorUsername})`
+                }, 402);
+              }
+              const meritSum = computeUserCommunityMeritSummary(st, currentUsernameNorm);
+              if (meritSum.availablePoints < downloadCostMerit) {
+                return sendJSON({
+                  success: false,
+                  code: 'INSUFFICIENT_MERIT',
+                  error: `ส่วนบุญของคุณไม่เพียงพอสำหรับดาวน์โหลดแผนนี้ (มีอยู่ ${meritSum.availablePoints.toLocaleString()} ส่วนบุญ · ต้องใช้ ${downloadCostMerit.toLocaleString()} ส่วนบุญ)`
+                }, 400);
+              }
+              const nowMs = Date.now();
+              if (!st.unlocks[planId]) st.unlocks[planId] = {};
+              st.unlocks[planId][currentUsernameNorm] = {
+                unlockedAt: nowMs,
+                paidMerit: downloadCostMerit,
+                toUsername: authorUsername
+              };
+              st.donations.push({
+                id: 'unl_' + nowMs + '_' + Math.random().toString(36).slice(2, 8),
+                planId,
+                planName: cp.name,
+                fromUsername: currentUsername,
+                fromUsernameNorm: currentUsernameNorm,
+                toUsername: authorUsername,
+                toUsernameNorm: authorNorm,
+                amountMerit: downloadCostMerit,
+                kind: 'unlock',
+                message: `ปลดล็อกและดาวน์โหลดแผน "${cp.name}"`,
+                createdAt: nowMs
+              });
+              const threadKey = makeChatThreadKey(currentUsernameNorm, authorNorm);
+              st.chatMessages.push({
+                id: 'cmsg_' + nowMs + '_' + Math.random().toString(36).slice(2, 8),
+                threadKey,
+                planId,
+                planName: cp.name,
+                authorUsername,
+                authorUsernameNorm: authorNorm,
+                peerUsername: currentUsername,
+                peerUsernameNorm: currentUsernameNorm,
+                senderUsername: currentUsername,
+                senderUsernameNorm: currentUsernameNorm,
+                body: `📥 ดาวน์โหลดแผน "${cp.name}" (สนับสนุน +${downloadCostMerit.toLocaleString()} ส่วนบุญ ให้ผู้สร้างแผน)`,
+                imageDataUrl: '',
+                donatedMerit: downloadCostMerit,
+                createdAt: nowMs
+              });
+              saveCloudCommunityState(st);
+              pushSocialSyncToCloudBackground(currentUsername, currentUsernameNorm);
+            }
+
+            result.cloudPlan = enrichCloudPlanRowWithSocial(cp, st, currentUsernameNorm);
+            result.communityMerit = computeUserCommunityMeritSummary(st, currentUsernameNorm);
+            return sendJSON(result);
+          }
+
+          // 3G. POST /api/cloud-plans/delete
+          if (pathname === '/api/cloud-plans/delete') {
+            const result = await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans/delete', data);
+            return sendJSON(result);
+          }
+
+          return sendJSON({ success: false, error: 'ไม่พบคำสั่ง Cloud Plan ที่ระบุ' }, 404);
+        } catch (e) {
+          return sendJSON({
+            success: false,
+            code: e?.code || 'CLOUD_PLANS_ACTION_FAILED',
+            error: e?.message || 'ดำเนินการกับคลังแผน Cloud ไม่สำเร็จ'
+          }, e?.status && e.status >= 400 ? e.status : 400);
+        }
+      });
+      return;
+    }
   }
 
   // Gatekeeper: Block game launch & bot control routes if machine access is pending/revoked or logged out
@@ -15482,6 +16164,12 @@ public class PmFocus {
           gearPlan: payload.gearPlan || null,
           partyConfig: payload.partyConfig || null,
           triggers: Array.isArray(payload.triggers) ? payload.triggers : [],
+          cloudPlanId: String(payload.cloudPlanId || "").trim(),
+          cloudUploader: String(payload.cloudUploader || "").trim(),
+          cloudName: String(payload.cloudName || "").trim(),
+          cloudIsAuthor: Boolean(payload.cloudIsAuthor),
+          cloudUpdatedAt: Number(payload.cloudUpdatedAt) || 0,
+          cloudAutoSync: payload.cloudAutoSync !== false,
           createdAt: Date.now(),
           updatedAt: Date.now()
         };
@@ -15526,6 +16214,12 @@ public class PmFocus {
           gearPlan: payload.gearPlan !== undefined ? payload.gearPlan : plansData.profiles[idx].gearPlan,
           partyConfig: payload.partyConfig !== undefined ? payload.partyConfig : plansData.profiles[idx].partyConfig,
           triggers: Array.isArray(payload.triggers) ? payload.triggers : plansData.profiles[idx].triggers,
+          cloudPlanId: payload.cloudPlanId !== undefined ? String(payload.cloudPlanId || "").trim() : (plansData.profiles[idx].cloudPlanId || ""),
+          cloudUploader: payload.cloudUploader !== undefined ? String(payload.cloudUploader || "").trim() : (plansData.profiles[idx].cloudUploader || ""),
+          cloudName: payload.cloudName !== undefined ? String(payload.cloudName || "").trim() : (plansData.profiles[idx].cloudName || ""),
+          cloudIsAuthor: payload.cloudIsAuthor !== undefined ? Boolean(payload.cloudIsAuthor) : Boolean(plansData.profiles[idx].cloudIsAuthor),
+          cloudUpdatedAt: payload.cloudUpdatedAt !== undefined ? (Number(payload.cloudUpdatedAt) || 0) : (Number(plansData.profiles[idx].cloudUpdatedAt) || 0),
+          cloudAutoSync: payload.cloudAutoSync !== undefined ? Boolean(payload.cloudAutoSync) : (plansData.profiles[idx].cloudAutoSync !== false),
           updatedAt: Date.now()
         };
 

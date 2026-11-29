@@ -2350,7 +2350,7 @@ function buildProfileCard(p) {
           <button class="btn btn-sm btn-bot-menu" onclick="openWebBotHUD('${p.id}')" title="เปิดหน้าต่างเมนูบอท (หน้าตาเหมือนในเกม) สำหรับ Session นี้">
             <span>🎮</span> เมนูบอท
           </button>
-          <button class="btn btn-sm btn-ghost" onclick="openScriptPlanModal('${p.id}')" title="ตั้งค่า Plan Script & Smart Auto-Quest ของจอนี้" style="border: 1px solid rgba(56, 189, 248, 0.38); background: rgba(56, 189, 248, 0.1); color: #7dd3fc; font-weight: 700; padding: 5px 8px;">
+          <button class="btn btn-sm btn-ghost" onclick="openClientQuickPlanPicker('${p.id}')" title="คลิกเพื่อเลือก Plan มาใส่จอนี้ทันที (1-Click Quick Plan Picker)" style="border: 1px solid rgba(56, 189, 248, 0.38); background: rgba(56, 189, 248, 0.1); color: #7dd3fc; font-weight: 700; padding: 5px 8px;">
             <span>📜</span> Plan
           </button>
         </div>
@@ -10545,7 +10545,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
 
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; border-top:1px solid rgba(255,255,255,0.08); padding-top:5px;">
         <label style="display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:700; color:#e9d5ff; cursor:pointer;">
-          <input type="checkbox" id="p-nc-plan-enabled" ${state?.planScriptEnabled !== false ? 'checked' : ''} style="accent-color:#a855f7;">
+          <input type="checkbox" id="p-nc-plan-enabled" ${Boolean(state?.planScriptEnabled) ? 'checked' : ''} style="accent-color:#a855f7;">
           <span>📜 เปิด Plan Script (เปลี่ยนอาชีพ/อัป Stat-Skill)</span>
         </label>
         <button type="button" id="p-btn-nc-open-plan" style="padding:3px 8px; font-size:10px; font-weight:700; border-radius:5px; border:1px solid rgba(56,189,248,0.45); background:rgba(14,165,233,0.22); color:#7dd3fc; cursor:pointer; white-space:nowrap;">✏️ จัดการแผน</button>
@@ -14625,6 +14625,261 @@ function buildNightcampExamplePlanPayload() {
   };
 }
 
+// Quick 1-Click Plan Picker Dialog for a Client Profile Card ("กดปุ่ม Plan ในการ์ดจอ -> แสดงรายการ Plan ทั้งหมด -> คลิกที่ Plan เพื่อนำมาใส่จอนั้นทันที")
+async function openClientQuickPlanPicker(profileId) {
+  const clientProfile = currentProfiles.find(p => p && p.id === profileId);
+  if (!clientProfile) {
+    return openScriptPlanModal(profileId);
+  }
+
+  // Ensure plans & assignments are loaded
+  try {
+    const res = await fetch(`${API_BASE}/api/plan-profiles`);
+    const data = await res.json();
+    if (data && data.success) {
+      currentPlanProfiles = data.profiles || [];
+      currentPlanAssignments = data.assignments || {};
+    }
+  } catch (_) {}
+
+  let modal = document.getElementById('client-quick-plan-picker');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'client-quick-plan-picker';
+    modal.className = 'modal-overlay';
+    modal.style.zIndex = '10000025';
+    document.body.appendChild(modal);
+    modal.addEventListener('mousedown', e => {
+      if (e.target === modal) modal.classList.remove('active');
+    });
+  }
+
+  const st = clientProfile.liveState || {};
+  const charLabel = st.charName || clientProfile.lastCharName || '';
+  const clsLabel = st.charClass || clientProfile.lastCharClass || clientProfile.charClass || '';
+  const lvLabel = st.level || clientProfile.lastLevel || '';
+  const assignedPlanId = currentPlanAssignments[profileId] || '';
+  const assignedPlan = currentPlanProfiles.find(pl => pl && pl.id === assignedPlanId) || null;
+  let isPlanEnabled = Boolean(st.planScriptEnabled);
+
+  const renderQuickPickerContent = (searchQuery = '') => {
+    const q = String(searchQuery || '').trim().toLowerCase();
+    const list = currentPlanProfiles.filter(pl => {
+      if (!pl) return false;
+      if (!q) return true;
+      const c1 = planClassLabel(pl.class1Target || 'archer');
+      const c2 = planClassLabel(pl.class2Target || 'ranger');
+      const cm = getPlanCloudMeta(pl);
+      const hay = [pl.name, pl.description, c1, c2, cm?.cloudUploader, pl.cloudUploader].map(x => String(x || '').toLowerCase()).join(' ');
+      return hay.includes(q);
+    });
+
+    const listEl = modal.querySelector('#cqpp-list');
+    if (!listEl) return;
+
+    if (list.length === 0) {
+      listEl.innerHTML = `
+        <div style="text-align: center; color: #94a3b8; padding: 26px 14px; font-size: 12.5px;">
+          ${currentPlanProfiles.length === 0
+            ? 'ยังไม่มี Plan ในระบบ — กดปุ่ม "⚙️ จัดการ / สร้าง Plan" ด้านล่างเพื่อสร้างหรือโหลดจาก Cloud'
+            : `ไม่พบ Plan ที่ตรงกับ "${escapeHTML(searchQuery)}"`}
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = list.map(pl => {
+      const isCurrent = pl.id === assignedPlanId;
+      const c1Label = planClassLabel(pl.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
+      const c2Label = planClassLabel(pl.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
+      const triggersCount = (pl.triggers || []).length;
+      let actionsCount = 0;
+      (pl.triggers || []).forEach(t => actionsCount += (t.actions || []).length);
+      const cm = getPlanCloudMeta(pl);
+      const author = cm?.cloudUploader || pl.cloudUploader || '';
+
+      return `
+        <div class="cqpp-item ${isCurrent ? 'is-current' : ''}" data-plan-id="${escapeHTML(pl.id)}" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 9px; cursor: pointer; transition: all 0.14s ease; background: ${isCurrent ? 'rgba(16, 185, 129, 0.13)' : 'rgba(22, 31, 48, 0.9)'}; border: 1.5px solid ${isCurrent ? 'rgba(52, 211, 153, 0.6)' : 'rgba(148, 163, 184, 0.18)'};">
+          <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1;">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <span style="font-size: 13.5px; font-weight: 800; color: #f8fafc;">${escapeHTML(pl.name)}</span>
+              ${isCurrent ? `<span style="font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; background: rgba(34, 197, 94, 0.24); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.5);">✅ ใช้อยู่ตอนนี้</span>` : ''}
+              ${author ? `<span style="font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">☁️ โดย ${escapeHTML(author)}</span>` : ''}
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 10.5px;">
+              <span style="padding: 1.5px 6px; border-radius: 5px; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.28); font-weight: 700;">
+                ${escapeHTML(c1Label)} ➔ ${escapeHTML(c2Label)}
+              </span>
+              <span style="color: #94a3b8;">🎯 ${triggersCount} เงื่อนไข · ⚡ ${actionsCount} คำสั่ง</span>
+              ${pl.partyConfig?.enabled ? `<span style="color: #5eead4; font-weight: 700;">· 🤝 ตี้ (${pl.partyConfig.role === 'support' ? 'พระซัพ' : pl.partyConfig.role === 'member' ? 'ลูกตี้' : 'หัวตี้'})</span>` : ''}
+            </div>
+            ${pl.description ? `<div style="font-size: 10.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHTML(pl.description)}</div>` : ''}
+          </div>
+          <div style="flex-shrink: 0; display: flex; align-items: center; gap: 6px;">
+            <span class="cqpp-pick-badge" style="padding: 6px 11px; border-radius: 7px; font-size: 11.5px; font-weight: 800; background: ${isCurrent ? 'rgba(16, 185, 129, 0.22)' : 'linear-gradient(135deg, #0284c7, #2563eb)'}; color: ${isCurrent ? '#6ee7b7' : '#fff'}; border: 1px solid ${isCurrent ? 'rgba(52, 211, 153, 0.5)' : 'rgba(56, 189, 248, 0.45)'}; white-space: nowrap;">
+              ${isCurrent ? '⚡ ซิงก์ใช้ซ้ำ' : '⚡ เลือกใช้แผนนี้'}
+            </span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.cqpp-item').forEach(row => {
+      row.onmouseenter = () => {
+        if (!row.classList.contains('is-current')) {
+          row.style.borderColor = 'rgba(56, 189, 248, 0.55)';
+          row.style.background = 'rgba(28, 40, 64, 0.98)';
+        }
+      };
+      row.onmouseleave = () => {
+        if (!row.classList.contains('is-current')) {
+          row.style.borderColor = 'rgba(148, 163, 184, 0.18)';
+          row.style.background = 'rgba(22, 31, 48, 0.9)';
+        }
+      };
+      row.onclick = async () => {
+        const pickedPlanId = row.getAttribute('data-plan-id');
+        const pickedPlan = currentPlanProfiles.find(x => x && x.id === pickedPlanId);
+        if (!pickedPlan) return;
+        const badge = row.querySelector('.cqpp-pick-badge');
+        if (badge) badge.textContent = '⏳ กำลังใส่แผน...';
+        try {
+          const res = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(pickedPlanId)}/assign`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clientProfileId: profileId })
+          });
+          const result = await res.json();
+          if (result && result.success) {
+            currentPlanAssignments[profileId] = pickedPlanId;
+            if (clientProfile.liveState) {
+              clientProfile.liveState.planScriptEnabled = true;
+              clientProfile.liveState.planName = pickedPlan.name;
+            }
+            modal.classList.remove('active');
+            if (typeof showToast === 'function') {
+              showToast(`⚡ ใส่แผน "${pickedPlan.name}" ให้กับ "${clientProfile.name}" เรียบร้อยแล้ว!`, 'success');
+            }
+            renderProfiles();
+          } else {
+            alert('❌ ' + (result?.error || 'ไม่สามารถใส่แผนให้จอนี้ได้'));
+            if (badge) badge.textContent = '⚡ เลือกใช้แผนนี้';
+          }
+        } catch (err) {
+          alert('❌ เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+          if (badge) badge.textContent = '⚡ เลือกใช้แผนนี้';
+        }
+      };
+    });
+  };
+
+  modal.innerHTML = `
+    <div class="modal-card" style="width: min(560px, 94vw); max-height: 86vh; display: flex; flex-direction: column; padding: 16px 18px; background: #0f172a; border: 1.5px solid rgba(56, 189, 248, 0.4); border-radius: 14px; box-shadow: 0 22px 55px rgba(0, 0, 0, 0.75);">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.15);">
+        <div>
+          <h3 style="margin: 0; font-size: 15px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 7px;">
+            <span>📜</span> เลือก Plan ให้กับ: <span style="color: #38bdf8;">${escapeHTML(clientProfile.name || profileId)}</span>
+          </h3>
+          <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">
+            ${charLabel ? `ตัวละคร: <b style="color:#e2e8f0;">${escapeHTML(charLabel)}</b>` : ''}
+            ${clsLabel ? ` · ${escapeHTML(clsLabel)}` : ''}
+            ${lvLabel ? ` Lv.${escapeHTML(String(lvLabel))}` : ''}
+            · คลิกที่ชื่อแผนด้านล่างเพื่อนำมาใส่จอนี้ทันที
+          </div>
+        </div>
+        <button type="button" class="modal-close" id="cqpp-close-x" style="font-size: 20px;">&times;</button>
+      </div>
+
+      <!-- Current Plan & Quick On/Off Strip -->
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; background: rgba(30, 41, 59, 0.72); border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 9px; padding: 8px 11px; margin: 10px 0 8px;">
+        <div style="font-size: 11.5px; color: #cbd5e1;">
+          แผนปัจจุบัน: <b id="cqpp-cur-plan-name" style="color: ${assignedPlan ? '#4ade80' : '#94a3b8'};">${escapeHTML(assignedPlan ? assignedPlan.name : 'ยังไม่ได้เลือกแผน')}</b>
+        </div>
+        <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: ${isPlanEnabled ? '#4ade80' : '#fca5a5'}; cursor: pointer;">
+          <input type="checkbox" id="cqpp-plan-enable-cb" ${isPlanEnabled ? 'checked' : ''} style="accent-color: #22c55e; width: 15px; height: 15px;">
+          <span id="cqpp-plan-enable-lbl">${isPlanEnabled ? 'เปิดใช้ Plan อยู่' : 'ปิดระบบ Plan อยู่'}</span>
+        </label>
+      </div>
+
+      <!-- Search Box -->
+      <div style="margin-bottom: 8px;">
+        <input type="text" id="cqpp-search-input" class="form-input" placeholder="🔍 ค้นหาชื่อแผน / อาชีพ (คลิกที่แผนเพื่อใส่ให้จอนี้ทันที)..." style="font-size: 12px; padding: 7px 11px; width: 100%;">
+      </div>
+
+      <!-- Scrollable Plan List -->
+      <div id="cqpp-list" style="flex: 1 1 auto; min-height: 0; max-height: 410px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; padding-right: 4px;"></div>
+
+      <!-- Footer: Open Full Plan Manager / Close -->
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.15);">
+        <button type="button" class="btn btn-secondary btn-sm" id="cqpp-open-full-manager" style="padding: 6px 12px; font-size: 11.5px; font-weight: 700; border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.14); color: #7dd3fc;">
+          ⚙️ เปิดหน้าจัดการ / แก้ไข Plan &amp; คลัง Cloud
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="cqpp-close-btn" style="padding: 6px 14px; font-size: 11.5px;">ปิด</button>
+      </div>
+    </div>
+  `;
+
+  modal.querySelector('#cqpp-close-x').onclick = () => modal.classList.remove('active');
+  modal.querySelector('#cqpp-close-btn').onclick = () => modal.classList.remove('active');
+  modal.querySelector('#cqpp-open-full-manager').onclick = () => {
+    modal.classList.remove('active');
+    openScriptPlanModal(profileId);
+  };
+
+  const searchInp = modal.querySelector('#cqpp-search-input');
+  if (searchInp) {
+    searchInp.oninput = () => renderQuickPickerContent(searchInp.value);
+  }
+
+  const enableCb = modal.querySelector('#cqpp-plan-enable-cb');
+  const enableLbl = modal.querySelector('#cqpp-plan-enable-lbl');
+  if (enableCb) {
+    enableCb.onchange = async () => {
+      const on = Boolean(enableCb.checked);
+      if (enableLbl) {
+        enableLbl.textContent = on ? 'เปิดใช้ Plan อยู่' : 'ปิดระบบ Plan อยู่';
+        enableLbl.parentElement.style.color = on ? '#4ade80' : '#fca5a5';
+      }
+      try {
+        await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(profileId)}/plan-enabled`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: on })
+        });
+        await sendWebHudAction(profileId, {
+          type: 'eval',
+          code: `(typeof window.__setPlanScriptEnabled === 'function' ? window.__setPlanScriptEnabled(${on}) : (window.__planScriptEnabled = ${on}))`
+        });
+        if (clientProfile.liveState) clientProfile.liveState.planScriptEnabled = on;
+        if (typeof showToast === 'function') {
+          showToast(`${on ? '▶️ เปิด' : '⏸️ ปิด'}ระบบ Plan Script ของ "${clientProfile.name}" แล้ว`, 'info');
+        }
+      } catch (_) {}
+    };
+  }
+
+  renderQuickPickerContent('');
+  modal.classList.add('active');
+
+  // Refresh live plan-state from client if online
+  if (clientProfile.isRunning) {
+    fetch(`${API_BASE}/api/profiles/${encodeURIComponent(profileId)}/plan-state`)
+      .then(r => r.json())
+      .then(d => {
+        if (d && d.success && typeof d.enabled === 'boolean') {
+          isPlanEnabled = d.enabled;
+          if (enableCb) enableCb.checked = d.enabled;
+          if (enableLbl) {
+            enableLbl.textContent = d.enabled ? 'เปิดใช้ Plan อยู่' : 'ปิดระบบ Plan อยู่';
+            enableLbl.parentElement.style.color = d.enabled ? '#4ade80' : '#fca5a5';
+          }
+        }
+      })
+      .catch(() => {});
+  }
+}
+window.openClientQuickPlanPicker = openClientQuickPlanPicker;
+
 // Open Plan Modal
 async function openScriptPlanModal(profileId) {
   activePlanClientProfileId = profileId || (currentProfiles.find(p => p.isRunning) || currentProfiles[0])?.id || null;
@@ -14645,6 +14900,11 @@ async function openScriptPlanModal(profileId) {
 }
 
 function closeScriptPlanModal() {
+  // If user is currently viewing Cloud Plans panel and clicks top-right X, go back to main local Plan list first!
+  if (isCloudPlansPanelOpen && document.getElementById("plan-view-list")?.style.display !== 'none') {
+    toggleCloudPlansPanel(false);
+    return;
+  }
   const modal = document.getElementById("plan-modal");
   if (modal) modal.classList.remove("active");
   activePlanClientProfileId = null;
@@ -14681,10 +14941,178 @@ async function fetchAndRenderPlanProfiles() {
   renderPlanProfilesList();
 }
 
+// ---------------- Plan List Redesign (Compact 2-Column Grid + Cloud Social & Messenger) ----------------
+let localPlanClassFilter = 'all';
+let cloudPlanClassFilter = 'all';
+let cloudPlanSortMode = 'likes'; // 'likes' | 'updated' | 'newest' | 'downloads'
+let planListLayoutMode = localStorage.getItem('nc_plan_list_layout_v1') || 'grid'; // 'grid' | 'row'
+
+// Client-side persistent community state fallback (syncs seamlessly with server /api/cloud-plans/*)
+const NC_LOCAL_COMMUNITY_KEY = 'nc_cloud_plans_community_v1';
+function loadLocalPlanCommunityState() {
+  try {
+    const raw = localStorage.getItem(NC_LOCAL_COMMUNITY_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    if (!parsed || typeof parsed !== 'object') return { plans: {}, chats: {}, merit: null, unlocked: {} };
+    if (!parsed.plans) parsed.plans = {};
+    if (!parsed.chats) parsed.chats = {};
+    if (!parsed.unlocked) parsed.unlocked = {};
+    return parsed;
+  } catch (_) {
+    return { plans: {}, chats: {}, merit: null, unlocked: {} };
+  }
+}
+function saveLocalPlanCommunityState(state) {
+  try {
+    localStorage.setItem(NC_LOCAL_COMMUNITY_KEY, JSON.stringify(state));
+  } catch (_) {}
+}
+
+function getCurrentManagerUsername() {
+  try {
+    const el = document.getElementById('user-badge-name') || document.getElementById('auth-username-display');
+    const txt = String(el?.textContent || '').trim();
+    if (txt && txt !== '-' && txt !== 'Guest') return txt;
+  } catch (_) {}
+  return String(window.__currentAuthUser?.username || localStorage.getItem('nc_last_username') || 'ผู้ใช้งาน Nightcamp').trim();
+}
+
+function getMyCommunityMeritBalance(serverMerit) {
+  const st = loadLocalPlanCommunityState();
+  if (Number.isFinite(Number(serverMerit)) && Number(serverMerit) >= 0) {
+    if (st.merit === null || st.merit === undefined) {
+      st.merit = Number(serverMerit);
+      saveLocalPlanCommunityState(st);
+    }
+  }
+  if (!Number.isFinite(Number(st.merit))) {
+    st.merit = 500;
+    saveLocalPlanCommunityState(st);
+  }
+  return Math.max(0, Math.round(Number(st.merit)));
+}
+
+function adjustMyCommunityMeritBalance(delta, exactVal) {
+  const st = loadLocalPlanCommunityState();
+  const cur = getMyCommunityMeritBalance();
+  st.merit = Number.isFinite(Number(exactVal)) ? Math.max(0, Math.round(Number(exactVal))) : Math.max(0, cur + Math.round(Number(delta) || 0));
+  saveLocalPlanCommunityState(st);
+  updateCommunityMeritBadgeUI(st.merit);
+  return st.merit;
+}
+
+function updateCommunityMeritBadgeUI(val) {
+  const badge = document.getElementById('plan-my-merit-count');
+  if (badge) {
+    const m = val !== undefined ? val : getMyCommunityMeritBalance();
+    badge.textContent = Number(m || 0).toLocaleString();
+  }
+}
+
+function parsePlanCostFromClassTag(rawClassTag, fallbackCost = 0) {
+  const str = String(rawClassTag || '');
+  const m = str.match(/\|\|COST:(\d+)/i);
+  const cost = m ? Math.max(0, parseInt(m[1], 10) || 0) : Math.max(0, parseInt(fallbackCost, 10) || 0);
+  const cleanTag = str.replace(/\|\|COST:\d+/gi, '').trim();
+  return { cost, cleanTag };
+}
+
+function getEnrichedPlanSocialStats(cloudPlanId, serverObj = null) {
+  const st = loadLocalPlanCommunityState();
+  const pid = String(cloudPlanId || serverObj?.planId || '').trim();
+  const loc = (pid && st.plans[pid]) ? st.plans[pid] : {};
+  const parsedTag = parsePlanCostFromClassTag(serverObj?.classTag, serverObj?.downloadCostMerit ?? loc.downloadCostMerit ?? 0);
+
+  const myVote = String(loc.myVote || serverObj?.myVote || '').trim();
+  const baseLikes = Math.max(0, Number(serverObj?.likesCount || 0));
+  const baseDislikes = Math.max(0, Number(serverObj?.dislikesCount || 0));
+  const likesCount = Math.max(baseLikes, Number(loc.likesCount || 0), myVote === 'like' ? 1 : 0);
+  const dislikesCount = Math.max(baseDislikes, Number(loc.dislikesCount || 0), myVote === 'dislike' ? 1 : 0);
+  const totalDonatedMerit = Math.max(Number(serverObj?.totalDonatedMerit || 0), Number(loc.totalDonatedMerit || 0));
+  const downloadCostMerit = parsedTag.cost;
+  const isUnlocked = Boolean(
+    downloadCostMerit <= 0 ||
+    serverObj?.isMine ||
+    serverObj?.isUnlocked ||
+    (pid && st.unlocked[pid])
+  );
+  return {
+    likesCount,
+    dislikesCount,
+    myVote,
+    totalDonatedMerit,
+    downloadCostMerit,
+    cleanClassTag: parsedTag.cleanTag,
+    isUnlocked
+  };
+}
+
+function setPlanListLayoutMode(mode) {
+  planListLayoutMode = mode === 'row' ? 'row' : 'grid';
+  try { localStorage.setItem('nc_plan_list_layout_v1', planListLayoutMode); } catch (_) {}
+  const btnGrid = document.getElementById('btn-plan-layout-grid');
+  const btnRow = document.getElementById('btn-plan-layout-compact');
+  if (btnGrid) btnGrid.classList.toggle('active', planListLayoutMode === 'grid');
+  if (btnRow) btnRow.classList.toggle('active', planListLayoutMode === 'row');
+  const c1 = document.getElementById('plan-profiles-list-container');
+  const c2 = document.getElementById('plan-cloud-list-container');
+  if (c1) c1.classList.toggle('row-mode', planListLayoutMode === 'row');
+  if (c2) c2.classList.toggle('row-mode', planListLayoutMode === 'row');
+}
+
+function setLocalPlanClassFilter(cls) {
+  localPlanClassFilter = cls || 'all';
+  const wrap = document.getElementById('plan-local-class-pills');
+  if (wrap) {
+    wrap.querySelectorAll('.pl-pill').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-cls') === localPlanClassFilter);
+    });
+  }
+  renderPlanProfilesList();
+}
+
+function setCloudPlanClassFilter(cls) {
+  cloudPlanClassFilter = cls || 'all';
+  const wrap = document.getElementById('plan-cloud-class-pills');
+  if (wrap) {
+    wrap.querySelectorAll('.pl-pill').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-cls') === cloudPlanClassFilter);
+    });
+  }
+  renderCloudPlansList();
+}
+
+function setCloudPlanSortMode(sortMode) {
+  cloudPlanSortMode = sortMode || 'likes';
+  const panel = document.getElementById('plan-cloud-panel');
+  if (panel) {
+    panel.querySelectorAll('.pl-sort-pill').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-sort') === cloudPlanSortMode);
+    });
+  }
+  renderCloudPlansList();
+}
+
+function matchPlanClassFilter(class1Target, classTagStr, filterKey) {
+  if (!filterKey || filterKey === 'all') return true;
+  const c1 = String(class1Target || '').toLowerCase();
+  const tag = String(classTagStr || '').toLowerCase();
+  if (filterKey === 'knight') return c1 === 'knight' || tag.includes('อัศวิน') || tag.includes('knight') || tag.includes('พาลาดิน') || tag.includes('นักรบ');
+  if (filterKey === 'archer') return c1 === 'archer' || tag.includes('นักธนู') || tag.includes('archer') || tag.includes('เรนเจอร์') || tag.includes('กวี');
+  if (filterKey === 'mage') return c1 === 'mage' || tag.includes('จอมเวท') || tag.includes('mage') || tag.includes('วอร์ล็อก');
+  if (filterKey === 'rogue') return c1 === 'rogue' || tag.includes('โจร') || tag.includes('rogue') || tag.includes('แอสซาซิน');
+  if (filterKey === 'priest') return c1 === 'priest' || tag.includes('พระ') || tag.includes('priest') || tag.includes('ผู้จุดตะเกียง') || tag.includes('ผู้เลี้ยงดวงไฟ');
+  return true;
+}
+
 function renderPlanProfilesList() {
   const container = document.getElementById("plan-profiles-list-container");
   const activeBadge = document.getElementById("plan-active-badge");
+  const summaryEl = document.getElementById("plan-list-count-summary");
   if (!container) return;
+
+  updateCommunityMeritBadgeUI();
+  setPlanListLayoutMode(planListLayoutMode);
 
   const currentAssignedPlanId = currentPlanAssignments[activePlanClientProfileId];
   const assignedPlan = currentPlanProfiles.find(p => p.id === currentAssignedPlanId);
@@ -14704,109 +15132,243 @@ function renderPlanProfilesList() {
   }
 
   if (currentPlanProfiles.length === 0) {
+    if (summaryEl) summaryEl.textContent = 'ยังไม่มีแผนในเครื่อง (0 แผน)';
     container.innerHTML = `
-      <div style="text-align: center; color: #94a3b8; padding: 30px; font-size: 13px;">
-        <span style="font-size: 28px; opacity: 0.6; display: block; margin-bottom: 8px;">📜</span>
-        ยังไม่มี Plan Profile ในระบบ<br>
-        คลิกปุ่ม <b>"🌱 โหลดแผนตัวอย่าง (Lv.1–50)"</b> หรือ <b>"➕ สร้าง Plan ใหม่"</b> ด้านบนเพื่อเริ่มต้น
+      <div style="text-align: center; color: #94a3b8; padding: 28px; font-size: 12.5px; grid-column: 1 / -1;">
+        <span style="font-size: 26px; opacity: 0.6; display: block; margin-bottom: 6px;">📜</span>
+        ยังไม่มี Plan Profile ในเครื่อง<br>
+        คลิกปุ่ม <b>"🌱 โหลดแผนตัวอย่าง (Lv.1–50)"</b> หรือ <b>"☁️ คลังแผน Cloud"</b> ด้านบนเพื่อเริ่มต้น
       </div>
     `;
     return;
   }
 
-  container.innerHTML = currentPlanProfiles.map(plan => {
+  const q = String(document.getElementById("plan-local-search")?.value || '').trim().toLowerCase();
+  const filtered = currentPlanProfiles.filter(plan => {
+    const cm = getPlanCloudMeta(plan);
+    if (localPlanClassFilter === 'cloud') {
+      if (!cm?.cloudPlanId && !plan.cloudUploader) return false;
+    } else if (!matchPlanClassFilter(plan.class1Target, '', localPlanClassFilter)) {
+      return false;
+    }
+    if (!q) return true;
+    const c1Label = planClassLabel(plan.class1Target || 'archer');
+    const c2Label = planClassLabel(plan.class2Target || 'ranger');
+    const hay = [plan.name, plan.description, c1Label, c2Label, cm?.cloudUploader, plan.cloudUploader].map(x => String(x || '').toLowerCase()).join(' ');
+    return hay.includes(q);
+  });
+
+  if (summaryEl) {
+    summaryEl.textContent = `แสดงแผนในเครื่อง ${filtered.length} / ${currentPlanProfiles.length} แผน · คลิก ❤️ ถูกใจ / 🙏 บริจาคบุญ / 💬 ทักแชทผู้พัฒนาได้จากในการ์ดแต่ละแผน`;
+  }
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div style="text-align: center; color: #94a3b8; padding: 24px; font-size: 12px; grid-column: 1 / -1;">
+        ไม่พบแผนในเครื่องที่ตรงกับตัวกรอง
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = filtered.map(plan => {
     const isAssigned = (plan.id === currentAssignedPlanId);
     const triggersCount = (plan.triggers || []).length;
     let actionsCount = 0;
     (plan.triggers || []).forEach(t => actionsCount += (t.actions || []).length);
     const c1Label = planClassLabel(plan.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
     const c2Label = planClassLabel(plan.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
+    const cm = getPlanCloudMeta(plan);
+    const matchedCloud = (cm?.cloudPlanId && Array.isArray(cachedCloudPlansList))
+      ? cachedCloudPlansList.find(c => c && c.planId === cm.cloudPlanId)
+      : (Array.isArray(cachedCloudPlansList) ? cachedCloudPlansList.find(c => c && String(c.name || '').trim() === String(plan.name || '').trim()) : null);
+    const socialPlanId = cm?.cloudPlanId || matchedCloud?.planId || plan.id;
+    const authorName = String(cm?.cloudUploader || matchedCloud?.uploaderUsername || plan.cloudUploader || (cm?.cloudIsAuthor ? getCurrentManagerUsername() : '')).trim();
+    const soc = getEnrichedPlanSocialStats(socialPlanId, matchedCloud);
+    const assignedScreensCount = Object.values(currentPlanAssignments || {}).filter(pid => pid === plan.id).length;
 
     return `
-      <div class="plan-profile-item ${isAssigned ? 'active-assigned' : ''}">
-        <div style="display: flex; flex-direction: column; gap: 5px; flex: 1;">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <span style="font-size: 14px; font-weight: 700; color: #f8fafc;">${escapeHTML(plan.name)}</span>
-            <span class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-size: 10px; padding: 2px 7px;">
-              ${escapeHTML(c1Label)} (Job ${plan.class1JobLevel || 10}) ➔ ${escapeHTML(c2Label)} (Job ${plan.class2JobLevel || 50})
-            </span>
-            ${plan.autoQuestEnabled !== false ? `
-              <span class="badge" style="background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.35); font-size: 10px; padding: 2px 7px;">
-                🧭 Smart Auto-Quest
-              </span>
-            ` : ''}
-            ${(plan.skillBuild?.skillPointQueue?.length > 0) ? `
-              <span class="badge" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); font-size: 10px; padding: 2px 7px;">
-                ⚡ สกิล ${plan.skillBuild.skillPointQueue.length} แต้ม
-              </span>
-            ` : ''}
-            ${plan.partyConfig?.enabled ? `
-              <span class="badge" style="background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); font-size: 10px; padding: 2px 7px;">
-                🤝 เซ็ตตี้ (${plan.partyConfig.role === 'support' ? 'พระซัพ' : plan.partyConfig.role === 'member' ? 'ลูกตี้' : 'หัวตี้'}${plan.partyConfig.partyTag ? ' · ' + escapeHTML(plan.partyConfig.partyTag) : ''})
-              </span>
-            ` : ''}
-            ${plan.statBuild ? `
-              <span class="badge" style="background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35); font-size: 10px; padding: 2px 7px;">
-                📊 Stat Build
-              </span>
-            ` : ''}
-            ${isAssigned ? `
-              <span class="badge" style="background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45); font-size: 10px; padding: 2px 7px; border-radius: 4px;">
-                ⚡ กำลังใช้งานกับจอนี้
-              </span>
-            ` : ''}
-            ${plan.cloudUploader ? `
-              <span class="badge" style="background: rgba(14, 165, 233, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); font-size: 10px; padding: 2px 7px; border-radius: 4px;" title="แผนจากคลัง Cloud">
-                ☁️ ผู้อัปเดต: ${escapeHTML(plan.cloudUploader)}
-              </span>
-            ` : ''}
+      <div class="plan-compact-card ${isAssigned ? 'is-active' : ''}">
+        <div class="pcc-main" style="display: flex; flex-direction: column; gap: 5px;">
+          <div class="pcc-head">
+            <div class="pcc-title-wrap">
+              <span class="pcc-title" title="${escapeHTML(plan.name)}">${escapeHTML(plan.name)}</span>
+              ${isAssigned ? `<span class="pcc-tag" style="background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45);">⚡ ใช้งานจอนี้</span>` : ''}
+              ${assignedScreensCount > 0 ? `<span class="pcc-tag" style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">🖥️ ${assignedScreensCount} จอ</span>` : ''}
+              ${authorName ? `<span class="pcc-author-badge" title="ผู้พัฒนา/เผยแพร่แผน">👤 ${escapeHTML(authorName)}</span>` : ''}
+            </div>
+            ${cm?.cloudPlanId ? (
+              cm.cloudIsAuthor
+                ? `<span class="pcc-tag" style="background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.4);" title="แก้ไข = อัปเดต Cloud อัตโนมัติ">☁️✓ แชร์แล้ว</span>`
+                : `<span class="pcc-tag" style="background: rgba(14, 165, 233, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);" title="ซิงก์อัปเดตจาก Cloud อัตโนมัติ">☁️🔄 ซิงก์ Cloud</span>`
+            ) : ''}
           </div>
-          <div style="display: flex; align-items: center; gap: 12px; font-size: 11.5px; color: #94a3b8; flex-wrap: wrap;">
-            <span>🎯 <b>${triggersCount}</b> เงื่อนไขเลเวล/Job</span>
-            <span>⚡ <b>${actionsCount}</b> การทำงาน (Actions)</span>
-            <span style="opacity: 0.85;">${escapeHTML(plan.description || '')}</span>
+
+          <div class="pcc-tags-row">
+            <span class="pcc-tag" style="background: rgba(56, 189, 248, 0.13); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3);">
+              ${escapeHTML(c1Label)} (J.${plan.class1JobLevel || 10}) ➔ ${escapeHTML(c2Label)} (J.${plan.class2JobLevel || 50})
+            </span>
+            ${plan.autoQuestEnabled !== false ? `<span class="pcc-tag" style="background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.3);">🧭 Auto-Quest</span>` : ''}
+            ${(plan.skillBuild?.skillPointQueue?.length > 0) ? `<span class="pcc-tag" style="background: rgba(168, 85, 247, 0.14); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.3);">⚡ สกิล ${plan.skillBuild.skillPointQueue.length}</span>` : ''}
+            ${plan.statBuild ? `<span class="pcc-tag" style="background: rgba(34, 197, 94, 0.13); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.28);">📊 Stat</span>` : ''}
+            ${plan.partyConfig?.enabled ? `<span class="pcc-tag" style="background: rgba(20, 184, 166, 0.16); color: #5eead4; border: 1px solid rgba(45, 212, 191, 0.35);">🤝 ตี้ (${plan.partyConfig.role === 'support' ? 'พระซัพ' : plan.partyConfig.role === 'member' ? 'ลูกตี้' : 'หัวตี้'})</span>` : ''}
+          </div>
+
+          <div class="pcc-meta-line">
+            <span>🎯 <b>${triggersCount}</b> เงื่อนไข</span>
+            <span>⚡ <b>${actionsCount}</b> คำสั่ง</span>
+            ${soc.totalDonatedMerit > 0 ? `<span style="color: #fde68a; font-weight: 700;">🙏 ได้รับ ${soc.totalDonatedMerit.toLocaleString()} บุญ</span>` : ''}
+            ${plan.description ? `<span class="pcc-desc" title="${escapeHTML(plan.description)}">· ${escapeHTML(plan.description)}</span>` : ''}
           </div>
         </div>
 
-        <div style="display: flex; gap: 6px; align-items: center;">
-          <button type="button" class="btn btn-primary btn-sm" onclick="openPlanWorkflowEditor('${plan.id}')" title="เปิดหน้าต่างแก้ไขแผน & เลือกอาชีพ Class 1 / Class 2">
-            <span>✏️</span> ปรับแต่ง
-          </button>
-          <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" onclick="openPlanAssignPicker('${plan.id}')" title="เลือกจอเกมที่จะใช้แผนนี้">
-            <span>⚡</span> ${isAssigned ? 'ซิงค์ซ้ำ' : 'ใช้งาน'}
-          </button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="openUploadPlanToCloudDialog('${plan.id}')" style="border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.14); color: #7dd3fc;" title="อัปโหลดหรือแชร์แผนนี้ขึ้นคลัง Cloud (ตั้งชื่อแผนได้ และแสดงชื่อคุณเป็นผู้อัปเดต)">
-            <span>☁️</span> แชร์
-          </button>
-          <button type="button" class="btn btn-secondary btn-sm btn-icon" onclick="exportPlanProfiles(['${plan.id}'])" title="ส่งออกแผนนี้เป็นไฟล์ (.json)">
-            <span>📤</span>
-          </button>
-          <button type="button" class="btn btn-secondary btn-sm btn-icon" onclick="duplicatePlanProfile('${plan.id}')" title="ทำสำเนาแผนนี้เพื่อปรับแต่งแยกสายอาชีพ">
-            <span>📋</span>
-          </button>
-          <button type="button" class="btn btn-danger btn-sm btn-icon" onclick="deletePlanProfile('${plan.id}')" title="ลบแผนนี้">
-            <span>➖</span>
-          </button>
+        <div class="pcc-footer">
+          <!-- Social & Developer Actions inside the Plan Card (Like, Unlike, Donate Merit, Chat Developer) -->
+          <div class="pcc-social-bar">
+            <button type="button" class="pcc-soc-btn like-btn ${soc.myVote === 'like' ? 'active' : ''}" onclick="voteCloudPlan('${escapeHTML(socialPlanId)}', 'like', '${escapeHTML(plan.name)}')" title="กดหัวใจ (ถูกใจแผนนี้)">
+              <span>❤️</span> <b>${soc.likesCount}</b>
+            </button>
+            <button type="button" class="pcc-soc-btn dislike-btn ${soc.myVote === 'dislike' ? 'active' : ''}" onclick="voteCloudPlan('${escapeHTML(socialPlanId)}', 'dislike', '${escapeHTML(plan.name)}')" title="กด Unlike / ไม่ถูกใจแผนนี้">
+              <span>👎</span> <b>${soc.dislikesCount}</b>
+            </button>
+            <button type="button" class="pcc-soc-btn donate-btn" onclick="openPlanMeritDonateModal('${escapeHTML(socialPlanId)}', '${escapeHTML(authorName || 'ผู้พัฒนาแผน')}', '${escapeHTML(plan.name)}')" title="บริจาคส่วนบุญให้ผู้พัฒนาแผนนี้">
+              <span>🙏</span> บริจาค
+            </button>
+            <button type="button" class="pcc-soc-btn chat-btn" onclick="openPlanDeveloperMessenger('${escapeHTML(socialPlanId)}', '${escapeHTML(authorName || 'ผู้พัฒนาแผน')}', '${escapeHTML(plan.name)}')" title="แชทพูดคุยหรือสอบถามผู้พัฒนาแผนนี้ (เด้งแชท Messenger มุมขวาล่าง)">
+              <span>💬</span> ทักผู้พัฒนา
+            </button>
+          </div>
+
+          <!-- Plan Edit / Use / Share / Utility Actions -->
+          <div class="pcc-actions">
+            <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="openPlanWorkflowEditor('${plan.id}')" title="แก้ไขแผนนี้">
+              ✏️ แก้ไข
+            </button>
+            <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="openPlanAssignPicker('${plan.id}')" title="เลือกจอเกมที่จะใช้แผนนี้">
+              ⚡ ${isAssigned ? 'เลือกจอ' : 'ใช้งาน'}
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.14); color: #7dd3fc;" onclick="openUploadPlanToCloudDialog('${plan.id}')" title="แชร์แผนนี้ขึ้นคลัง Cloud (ตั้งค่าส่วนบุญในการดาวน์โหลดได้)">
+              ☁️ ${cm?.cloudIsAuthor ? 'อัปเดต' : 'แชร์'}
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="duplicatePlanProfile('${plan.id}')" title="ทำสำเนาแผนนี้">📋</button>
+            <button type="button" class="btn btn-secondary btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="exportPlanProfiles(['${plan.id}'])" title="ส่งออกไฟล์ .json">📤</button>
+            <button type="button" class="btn btn-danger btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="deletePlanProfile('${plan.id}')" title="ลบแผนนี้">➖</button>
+          </div>
         </div>
       </div>
     `;
   }).join('');
 }
 
-// ---------------- Cloud Plan Community Sharing ----------------
+// ---------------- Cloud Plan Community Sharing, Voting, Merit & Auto-Sync ----------------
 let cachedCloudPlansList = [];
 let isCloudPlansPanelOpen = false;
+const CLOUD_PLAN_LINKS_STORAGE_KEY = 'nc_cloud_plan_links_v1';
+
+function readLocalCloudPlanLinksMap() {
+  try {
+    const raw = localStorage.getItem(CLOUD_PLAN_LINKS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function writeLocalCloudPlanLink(localPlanId, meta) {
+  if (!localPlanId) return;
+  try {
+    const map = readLocalCloudPlanLinksMap();
+    if (!meta || !meta.cloudPlanId) {
+      delete map[localPlanId];
+    } else {
+      map[localPlanId] = Object.assign({}, map[localPlanId] || {}, meta);
+    }
+    localStorage.setItem(CLOUD_PLAN_LINKS_STORAGE_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+
+function getPlanCloudMeta(plan) {
+  if (!plan || typeof plan !== 'object') return null;
+  const embedded = (plan.skillBuild && typeof plan.skillBuild._cloudMeta === 'object') ? plan.skillBuild._cloudMeta : null;
+  const localMap = readLocalCloudPlanLinksMap();
+  const stored = plan.id ? localMap[plan.id] : null;
+  const cloudPlanId = String(plan.cloudPlanId || embedded?.cloudPlanId || stored?.cloudPlanId || '').trim();
+  const cloudUploader = String(plan.cloudUploader || embedded?.cloudUploader || stored?.cloudUploader || '').trim();
+  const cloudName = String(plan.cloudName || embedded?.cloudName || stored?.cloudName || plan.name || '').trim();
+  const cloudIsAuthor = Boolean(
+    plan.cloudIsAuthor !== undefined ? plan.cloudIsAuthor
+      : (embedded?.cloudIsAuthor !== undefined ? embedded.cloudIsAuthor : stored?.cloudIsAuthor)
+  );
+  const cloudUpdatedAt = Number(plan.cloudUpdatedAt || embedded?.cloudUpdatedAt || stored?.cloudUpdatedAt || 0);
+  const cloudAutoSync = (plan.cloudAutoSync !== undefined)
+    ? Boolean(plan.cloudAutoSync)
+    : (embedded?.cloudAutoSync !== undefined ? Boolean(embedded.cloudAutoSync) : true);
+  const downloadCostMerit = Number(plan.downloadCostMerit ?? embedded?.downloadCostMerit ?? stored?.downloadCostMerit ?? 0) || 0;
+  if (!cloudPlanId) return null;
+  return {
+    cloudPlanId,
+    cloudUploader,
+    cloudName,
+    cloudIsAuthor,
+    cloudUpdatedAt,
+    cloudAutoSync,
+    downloadCostMerit
+  };
+}
+
+function applyPlanCloudMeta(plan, metaPatch) {
+  if (!plan || typeof plan !== 'object') return plan;
+  if (!metaPatch || !metaPatch.cloudPlanId) {
+    delete plan.cloudPlanId;
+    delete plan.cloudUploader;
+    delete plan.cloudName;
+    delete plan.cloudIsAuthor;
+    delete plan.cloudUpdatedAt;
+    if (plan.skillBuild && typeof plan.skillBuild === 'object') {
+      delete plan.skillBuild._cloudMeta;
+    }
+    if (plan.id) writeLocalCloudPlanLink(plan.id, null);
+    return plan;
+  }
+  const prev = getPlanCloudMeta(plan) || {};
+  const next = {
+    cloudPlanId: String(metaPatch.cloudPlanId || prev.cloudPlanId || '').trim(),
+    cloudUploader: String(metaPatch.cloudUploader ?? prev.cloudUploader ?? '').trim(),
+    cloudName: String(metaPatch.cloudName ?? prev.cloudName ?? plan.name ?? '').trim(),
+    cloudIsAuthor: Boolean(metaPatch.cloudIsAuthor ?? prev.cloudIsAuthor),
+    cloudUpdatedAt: Number(metaPatch.cloudUpdatedAt ?? prev.cloudUpdatedAt ?? Date.now()) || Date.now(),
+    cloudAutoSync: metaPatch.cloudAutoSync !== undefined ? Boolean(metaPatch.cloudAutoSync) : (prev.cloudAutoSync !== false),
+    downloadCostMerit: Math.max(0, Number(metaPatch.downloadCostMerit ?? prev.downloadCostMerit ?? 0) || 0)
+  };
+  plan.cloudPlanId = next.cloudPlanId;
+  plan.cloudUploader = next.cloudUploader;
+  plan.cloudName = next.cloudName;
+  plan.cloudIsAuthor = next.cloudIsAuthor;
+  plan.cloudUpdatedAt = next.cloudUpdatedAt;
+  plan.cloudAutoSync = next.cloudAutoSync;
+  plan.downloadCostMerit = next.downloadCostMerit;
+  if (!plan.skillBuild || typeof plan.skillBuild !== 'object') {
+    plan.skillBuild = { skillPointQueue: [], plannedLevels: {} };
+  }
+  plan.skillBuild._cloudMeta = next;
+  if (plan.id) writeLocalCloudPlanLink(plan.id, next);
+  return plan;
+}
 
 function toggleCloudPlansPanel(forceOpen) {
   const cloudPanel = document.getElementById("plan-cloud-panel");
   const localContainer = document.getElementById("plan-profiles-list-container");
+  const localFilterBar = document.getElementById("plan-local-filter-bar");
   const btnToggle = document.getElementById("btn-toggle-cloud-plans");
+  const btnTopBack = document.getElementById("plan-modal-back-cloud-btn");
   if (!cloudPanel || !localContainer) return;
 
   isCloudPlansPanelOpen = typeof forceOpen === 'boolean' ? forceOpen : (cloudPanel.style.display === 'none');
   if (isCloudPlansPanelOpen) {
     cloudPanel.style.display = 'flex';
     localContainer.style.display = 'none';
+    if (localFilterBar) localFilterBar.style.display = 'none';
+    if (btnTopBack) btnTopBack.style.display = 'inline-flex';
     if (btnToggle) {
       btnToggle.innerHTML = '<span>📜</span> กลับไปแผนในเครื่อง';
       btnToggle.style.background = 'rgba(56, 189, 248, 0.32)';
@@ -14815,19 +15377,22 @@ function toggleCloudPlansPanel(forceOpen) {
     fetchCloudPlansList(false);
   } else {
     cloudPanel.style.display = 'none';
-    localContainer.style.display = 'flex';
+    localContainer.style.display = 'grid';
+    if (localFilterBar) localFilterBar.style.display = 'flex';
+    if (btnTopBack) btnTopBack.style.display = 'none';
     if (btnToggle) {
       btnToggle.innerHTML = '<span>☁️</span> คลังแผน Cloud (แชร์ผู้เล่น)';
       btnToggle.style.background = 'linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(99, 102, 241, 0.22))';
       btnToggle.style.color = '#7dd3fc';
     }
+    renderPlanProfilesList();
   }
 }
 
 async function fetchCloudPlansList(showSuccessToast = false) {
   const listEl = document.getElementById("plan-cloud-list-container");
   if (listEl) {
-    listEl.innerHTML = '<div style="text-align: center; color: #94a3b8; padding: 26px; font-size: 12.5px;">⏳ กำลังดึงรายการแผนจาก Cloud...</div>';
+    listEl.innerHTML = '<div style="text-align: center; color: #94a3b8; padding: 26px; font-size: 12.5px; grid-column: 1 / -1;">⏳ กำลังดึงรายการแผนจาก Cloud...</div>';
   }
   try {
     const res = await fetch(`${API_BASE}/api/cloud-plans`);
@@ -14835,35 +15400,223 @@ async function fetchCloudPlansList(showSuccessToast = false) {
     if (!res.ok || !data.success) {
       throw new Error(data.error || data.message || 'โหลดคลังแผน Cloud ไม่สำเร็จ');
     }
-    cachedCloudPlansList = Array.isArray(data.plans) ? data.plans : [];
+    if (Number.isFinite(Number(data.communityMerit))) {
+      getMyCommunityMeritBalance(data.communityMerit);
+    }
+    updateCommunityMeritBadgeUI();
+    const rawList = Array.isArray(data.plans) ? data.plans : [];
+    // Filter out any internal social sync payload rows if present
+    cachedCloudPlansList = rawList.filter(p => p && !String(p.name || '').startsWith('__nc_social_sync__:'));
+    await autoLinkAndSyncCloudPlansWithLocal(cachedCloudPlansList, false);
     renderCloudPlansList();
+    renderPlanProfilesList();
     if (showSuccessToast && typeof showToast === 'function') {
       showToast(`☁️ โหลดคลังแผน Cloud สำเร็จ (${cachedCloudPlansList.length} แผน)`, 'success');
     }
   } catch (err) {
     if (listEl) {
-      listEl.innerHTML = `<div style="text-align: center; color: #f87171; padding: 24px; font-size: 12.5px;">⚠️ ${escapeHTML(err.message || 'ไม่สามารถเชื่อมต่อคลังแผน Cloud ได้')}</div>`;
+      listEl.innerHTML = `<div style="text-align: center; color: #f87171; padding: 24px; font-size: 12.5px; grid-column: 1 / -1;">⚠️ ${escapeHTML(err.message || 'ไม่สามารถเชื่อมต่อคลังแผน Cloud ได้')}</div>`;
     }
   }
 }
 
+let cloudPlanAutoSyncInFlight = false;
+async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
+  if (cloudPlanAutoSyncInFlight) return;
+  if (!Array.isArray(cloudList) || cloudList.length === 0) return;
+  if (!Array.isArray(currentPlanProfiles) || currentPlanProfiles.length === 0) {
+    try {
+      const r = await fetch(`${API_BASE}/api/plan-profiles`);
+      const d = await r.json();
+      if (d && d.success) {
+        currentPlanProfiles = d.profiles || [];
+        currentPlanAssignments = d.assignments || {};
+      }
+    } catch (_) {}
+  }
+  if (!Array.isArray(currentPlanProfiles) || currentPlanProfiles.length === 0) return;
+
+  cloudPlanAutoSyncInFlight = true;
+  let anyUpdated = false;
+  try {
+    for (const localPlan of currentPlanProfiles) {
+      if (!localPlan || !localPlan.id) continue;
+      let cm = getPlanCloudMeta(localPlan);
+      let matchedCp = null;
+      if (cm && cm.cloudPlanId) {
+        matchedCp = cloudList.find(c => c && c.planId === cm.cloudPlanId) || null;
+      }
+      if (!matchedCp) {
+        const cleanLocalName = String(localPlan.name || '').trim();
+        for (const cp of cloudList) {
+          if (!cp || !cp.planId) continue;
+          const expectedSubName = `${cp.name} (โดย ${cp.uploaderUsername})`;
+          if (cp.isMine && cleanLocalName === String(cp.name || '').trim()) {
+            matchedCp = cp;
+            cm = {
+              cloudPlanId: cp.planId,
+              cloudUploader: cp.uploaderUsername,
+              cloudName: cp.name,
+              cloudIsAuthor: true,
+              cloudUpdatedAt: Number(cp.updatedAt) || Date.now(),
+              cloudAutoSync: true
+            };
+            applyPlanCloudMeta(localPlan, cm);
+            await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(localPlan.id)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(localPlan)
+            }).catch(() => {});
+            break;
+          } else if (cleanLocalName === expectedSubName || (!cp.isMine && cleanLocalName === String(cp.name || '').trim())) {
+            matchedCp = cp;
+            cm = {
+              cloudPlanId: cp.planId,
+              cloudUploader: cp.uploaderUsername,
+              cloudName: cp.name,
+              cloudIsAuthor: false,
+              cloudUpdatedAt: 0,
+              cloudAutoSync: true
+            };
+            applyPlanCloudMeta(localPlan, cm);
+            break;
+          }
+        }
+      }
+
+      if (!matchedCp || !cm || cm.cloudAutoSync === false) continue;
+
+      if (matchedCp.isMine && !cm.cloudIsAuthor) {
+        cm.cloudIsAuthor = true;
+        applyPlanCloudMeta(localPlan, cm);
+      }
+
+      const cloudTs = Number(matchedCp.updatedAt) || 0;
+      const localTs = Number(cm.cloudUpdatedAt) || 0;
+      const isEditingThisPlanNow = Boolean(activeEditingPlan && activeEditingPlan.id === localPlan.id && planEditorDirty);
+      if (!cm.cloudIsAuthor && cloudTs > 0 && cloudTs > localTs && !isEditingThisPlanNow) {
+        try {
+          const dlRes = await fetch(`${API_BASE}/api/cloud-plans/download`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ planId: matchedCp.planId, confirmMeritPay: true })
+          });
+          const dlData = await dlRes.json();
+          if (dlRes.ok && dlData?.success && dlData?.cloudPlan?.plan) {
+            const cpFull = dlData.cloudPlan;
+            const rawRemote = cpFull.plan;
+            const mergedPlan = Object.assign({}, localPlan, {
+              name: `${cpFull.name} (โดย ${cpFull.uploaderUsername})`,
+              description: cpFull.description || rawRemote.description || localPlan.description,
+              class1Target: rawRemote.class1Target || localPlan.class1Target,
+              class2Target: rawRemote.class2Target || localPlan.class2Target,
+              class3Target: rawRemote.class3Target || localPlan.class3Target,
+              class1JobLevel: rawRemote.class1JobLevel ?? localPlan.class1JobLevel,
+              class2JobLevel: rawRemote.class2JobLevel ?? localPlan.class2JobLevel,
+              autoQuestEnabled: rawRemote.autoQuestEnabled !== false,
+              autoJobChange: rawRemote.autoJobChange !== false,
+              autoStatSkillEnabled: rawRemote.autoStatSkillEnabled !== false,
+              autoUpgradeGems: rawRemote.autoUpgradeGems !== false,
+              eventPet: rawRemote.eventPet !== false,
+              skillBuild: rawRemote.skillBuild || localPlan.skillBuild,
+              statBuild: rawRemote.statBuild || localPlan.statBuild,
+              gearPlan: rawRemote.gearPlan !== undefined ? rawRemote.gearPlan : localPlan.gearPlan,
+              partyConfig: rawRemote.partyConfig !== undefined ? rawRemote.partyConfig : localPlan.partyConfig,
+              triggers: Array.isArray(rawRemote.triggers) ? rawRemote.triggers : localPlan.triggers
+            });
+            applyPlanCloudMeta(mergedPlan, {
+              cloudPlanId: cpFull.planId,
+              cloudUploader: cpFull.uploaderUsername,
+              cloudName: cpFull.name,
+              cloudIsAuthor: false,
+              cloudUpdatedAt: Number(cpFull.updatedAt || cloudTs) || Date.now(),
+              cloudAutoSync: true
+            });
+            const putRes = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(localPlan.id)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(mergedPlan)
+            });
+            if (putRes.ok) {
+              Object.assign(localPlan, mergedPlan);
+              anyUpdated = true;
+              if (typeof showToast === 'function' && localTs > 0) {
+                showToast(`☁️🔄 ซิงก์อัปเดตแผน "${cpFull.name}" (โดย ${cpFull.uploaderUsername}) เวอร์ชันล่าสุดจาก Cloud อัตโนมัติแล้ว!`, 'info');
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    if (anyUpdated) {
+      await fetchAndRenderPlanProfiles();
+    }
+  } finally {
+    cloudPlanAutoSyncInFlight = false;
+  }
+}
+
+async function pollCloudPlanAutoUpdates() {
+  try {
+    const res = await fetch(`${API_BASE}/api/cloud-plans`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.success && Array.isArray(data.plans)) {
+      cachedCloudPlansList = data.plans.filter(p => p && !String(p.name || '').startsWith('__nc_social_sync__:'));
+      await autoLinkAndSyncCloudPlansWithLocal(cachedCloudPlansList, true);
+    }
+  } catch (_) {}
+}
+setTimeout(() => {
+  pollCloudPlanAutoUpdates();
+  setInterval(pollCloudPlanAutoUpdates, 45000);
+}, 4000);
+
 function renderCloudPlansList() {
   const listEl = document.getElementById("plan-cloud-list-container");
   if (!listEl) return;
+  listEl.classList.toggle('row-mode', planListLayoutMode === 'row');
+
   const q = String(document.getElementById("plan-cloud-search")?.value || '').trim().toLowerCase();
   const filtered = cachedCloudPlansList.filter(p => {
+    if (!p || String(p.name || '').startsWith('__nc_social_sync__:')) return false;
+    const soc = getEnrichedPlanSocialStats(p.planId, p);
+    if (!matchPlanClassFilter('', soc.cleanClassTag || p.classTag, cloudPlanClassFilter)) return false;
     if (!q) return true;
-    const hay = [p.name, p.description, p.classTag, p.uploaderUsername].map(x => String(x || '').toLowerCase()).join(' ');
+    const hay = [p.name, p.description, soc.cleanClassTag, p.uploaderUsername].map(x => String(x || '').toLowerCase()).join(' ');
     return hay.includes(q);
+  });
+
+  // Sort according to cloudPlanSortMode ('likes' | 'updated' | 'newest' | 'downloads')
+  filtered.sort((a, b) => {
+    const sa = getEnrichedPlanSocialStats(a.planId, a);
+    const sb = getEnrichedPlanSocialStats(b.planId, b);
+    if (cloudPlanSortMode === 'likes') {
+      if (sb.likesCount !== sa.likesCount) return sb.likesCount - sa.likesCount;
+      const netA = sa.likesCount - sa.dislikesCount;
+      const netB = sb.likesCount - sb.dislikesCount;
+      if (netB !== netA) return netB - netA;
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    }
+    if (cloudPlanSortMode === 'newest') {
+      return (Number(b.createdAt || b.updatedAt) || 0) - (Number(a.createdAt || a.updatedAt) || 0);
+    }
+    if (cloudPlanSortMode === 'downloads') {
+      const dDiff = (Number(b.downloadsCount) || 0) - (Number(a.downloadsCount) || 0);
+      if (dDiff !== 0) return dDiff;
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    }
+    // default: 'updated'
+    return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
   });
 
   if (filtered.length === 0) {
     listEl.innerHTML = `
-      <div style="text-align: center; color: #94a3b8; padding: 32px 16px; font-size: 12.5px;">
-        <span style="font-size: 28px; display: block; margin-bottom: 8px; opacity: 0.7;">☁️</span>
+      <div style="text-align: center; color: #94a3b8; padding: 30px 16px; font-size: 12.5px; grid-column: 1 / -1;">
+        <span style="font-size: 26px; display: block; margin-bottom: 6px; opacity: 0.7;">☁️</span>
         ${cachedCloudPlansList.length === 0
           ? 'ยังไม่มีแผนที่แชร์บน Cloud ในขณะนี้<br>คุณสามารถกดปุ่ม <b>"☁️ แชร์"</b> ที่แผนของคุณในเครื่องเพื่อเป็นคนแรกที่แชร์แผนได้!'
-          : `ไม่พบแผนใน Cloud ที่ตรงกับคำค้นหา "${escapeHTML(q)}"`}
+          : `ไม่พบแผนใน Cloud ที่ตรงกับตัวกรอง`}
       </div>
     `;
     return;
@@ -14871,48 +15624,251 @@ function renderCloudPlansList() {
 
   listEl.innerHTML = filtered.map(cp => {
     const updatedStr = cp.updatedAt ? new Date(cp.updatedAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+    const soc = getEnrichedPlanSocialStats(cp.planId, cp);
+    const authorName = String(cp.uploaderUsername || 'ไม่ระบุ').trim();
+    const costBadgeHtml = soc.downloadCostMerit > 0
+      ? (soc.isUnlocked
+          ? `<span class="pcc-cost-badge unlocked" title="ปลดล็อกแผนนี้แล้ว (โหลดซ้ำและซิงก์อัปเดตฟรี)">🔓 ปลดล็อกแล้ว (${soc.downloadCostMerit} บุญ)</span>`
+          : `<span class="pcc-cost-badge paid" title="ต้องใช้ส่วนบุญ ${soc.downloadCostMerit} แต้มในการดาวน์โหลดแผนนี้">🙏 ใช้ ${soc.downloadCostMerit} ส่วนบุญ</span>`)
+      : `<span class="pcc-cost-badge free">🎁 โหลดฟรี</span>`;
+
     return `
-      <div class="plan-profile-item" style="border-color: ${cp.isMine ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.16)'}; background: rgba(15, 23, 42, 0.75);">
-        <div style="display: flex; flex-direction: column; gap: 5px; flex: 1;">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <span style="font-size: 14px; font-weight: 800; color: #f8fafc;">${escapeHTML(cp.name)}</span>
-            <span class="badge" style="background: rgba(14, 165, 233, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45); font-size: 10.5px; padding: 2px 8px; font-weight: 700;">
-              👤 ผู้อัปเดต: ${escapeHTML(cp.uploaderUsername || 'ไม่ระบุ')}
+      <div class="plan-compact-card is-cloud-card" style="border-color: ${cp.isMine ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.18)'};">
+        <div class="pcc-main" style="display: flex; flex-direction: column; gap: 5px;">
+          <div class="pcc-head">
+            <div class="pcc-title-wrap">
+              <span class="pcc-title" title="${escapeHTML(cp.name)}">${escapeHTML(cp.name)}</span>
+              <span class="pcc-author-badge">👤 ${escapeHTML(authorName)}</span>
+              ${costBadgeHtml}
+            </div>
+            <span class="pcc-tag" style="background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3);">
+              📥 ${Number(cp.downloadsCount || 0).toLocaleString()}
             </span>
-            ${cp.classTag ? `
-              <span class="badge" style="background: rgba(168, 85, 247, 0.16); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); font-size: 10px; padding: 2px 7px;">
-                ${escapeHTML(cp.classTag)}
+          </div>
+
+          <div class="pcc-tags-row">
+            ${soc.cleanClassTag ? `
+              <span class="pcc-tag" style="background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35);">
+                ${escapeHTML(soc.cleanClassTag)}
               </span>
             ` : ''}
-            <span class="badge" style="background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); font-size: 10px; padding: 2px 7px;">
-              📥 ดาวน์โหลด ${Number(cp.downloadsCount || 0).toLocaleString()} ครั้ง
+            <span class="pcc-tag" style="background: rgba(30, 41, 59, 0.85); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25);">
+              🎯 ${Number(cp.triggerCount || 0)} เงื่อนไข · ⚡ ${Number(cp.actionCount || 0)} คำสั่ง
             </span>
+            <span style="font-size: 10px; color: #94a3b8;">🕒 ${escapeHTML(updatedStr)}</span>
           </div>
-          <div style="display: flex; align-items: center; gap: 12px; font-size: 11.5px; color: #94a3b8; flex-wrap: wrap;">
-            <span>🎯 <b>${Number(cp.triggerCount || 0)}</b> เงื่อนไขเลเวล/Job</span>
-            <span>⚡ <b>${Number(cp.actionCount || 0)}</b> การทำงาน</span>
-            <span>🕒 อัปเดตเมื่อ: ${escapeHTML(updatedStr)}</span>
-            ${cp.description ? `<span style="color: #cbd5e1;">· ${escapeHTML(cp.description)}</span>` : ''}
-          </div>
-        </div>
-        <div style="display: flex; gap: 6px; align-items: center;">
-          <button type="button" class="btn btn-success btn-sm" onclick="downloadCloudPlan('${escapeHTML(cp.planId)}', false)" title="ดาวน์โหลดแผนนี้เก็บเข้าเครื่องของคุณ">
-            <span>📥</span> ดาวน์โหลดเข้าเครื่อง
-          </button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="downloadCloudPlan('${escapeHTML(cp.planId)}', true)" title="ดาวน์โหลดแผนนี้เข้าเครื่องและเปิดเลือกจอใช้งานทันที">
-            <span>⚡</span> โหลด & ใช้งาน
-          </button>
-          ${cp.isMine ? `
-            <button type="button" class="btn btn-danger btn-sm btn-icon" onclick="deleteCloudPlan('${escapeHTML(cp.planId)}', '${escapeHTML(cp.name)}')" title="ลบแผนที่คุณแชร์ไว้ออกจาก Cloud">
-              <span>🗑️</span>
-            </button>
+
+          ${(cp.description || soc.totalDonatedMerit > 0) ? `
+            <div class="pcc-meta-line">
+              ${soc.totalDonatedMerit > 0 ? `<span style="color: #fde68a; font-weight: 700;">🙏 สะสม ${soc.totalDonatedMerit.toLocaleString()} ส่วนบุญ</span>` : ''}
+              ${cp.description ? `<span class="pcc-desc" title="${escapeHTML(cp.description)}">${escapeHTML(cp.description)}</span>` : ''}
+            </div>
           ` : ''}
+        </div>
+
+        <div class="pcc-footer">
+          <div class="pcc-social-bar">
+            <button type="button" class="pcc-soc-btn like-btn ${soc.myVote === 'like' ? 'active' : ''}" onclick="voteCloudPlan('${escapeHTML(cp.planId)}', 'like', '${escapeHTML(cp.name)}')" title="กดหัวใจ (ถูกใจแผนนี้)">
+              <span>❤️</span> <b>${soc.likesCount}</b>
+            </button>
+            <button type="button" class="pcc-soc-btn dislike-btn ${soc.myVote === 'dislike' ? 'active' : ''}" onclick="voteCloudPlan('${escapeHTML(cp.planId)}', 'dislike', '${escapeHTML(cp.name)}')" title="กด Unlike / ไม่ถูกใจแผนนี้">
+              <span>👎</span> <b>${soc.dislikesCount}</b>
+            </button>
+            <button type="button" class="pcc-soc-btn donate-btn" onclick="openPlanMeritDonateModal('${escapeHTML(cp.planId)}', '${escapeHTML(authorName)}', '${escapeHTML(cp.name)}')" title="บริจาคส่วนบุญให้ผู้พัฒนาแผนนี้">
+              <span>🙏</span> บริจาค
+            </button>
+            <button type="button" class="pcc-soc-btn chat-btn" onclick="openPlanDeveloperMessenger('${escapeHTML(cp.planId)}', '${escapeHTML(authorName)}', '${escapeHTML(cp.name)}')" title="แชทพูดคุยหรือสอบถามผู้พัฒนาแผนนี้ (เด้งแชท Messenger มุมขวาล่าง)">
+              <span>💬</span> ทักผู้พัฒนา
+            </button>
+          </div>
+
+          <div class="pcc-actions">
+            <button type="button" class="btn btn-success btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="downloadCloudPlan('${escapeHTML(cp.planId)}', false)" title="ดาวน์โหลดแผนนี้เก็บเข้าเครื่อง">
+              📥 ${soc.downloadCostMerit > 0 && !soc.isUnlocked ? `โหลด (${soc.downloadCostMerit} บุญ)` : 'โหลด'}
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="downloadCloudPlan('${escapeHTML(cp.planId)}', true)" title="ดาวน์โหลดแผนนี้และเลือกจอใช้งานทันที">
+              ⚡ โหลด &amp; ใช้
+            </button>
+            ${cp.isMine ? `
+              <button type="button" class="btn btn-danger btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="deleteCloudPlan('${escapeHTML(cp.planId)}', '${escapeHTML(cp.name)}')" title="ลบแผนที่คุณแชร์ไว้ออกจาก Cloud">🗑️</button>
+            ` : ''}
+          </div>
         </div>
       </div>
     `;
   }).join('');
 }
 
+// ---------------- Voting (Like ❤️ / Dislike 👎) ----------------
+async function voteCloudPlan(planId, voteType, planName = '') {
+  const pid = String(planId || '').trim();
+  if (!pid) return;
+  const st = loadLocalPlanCommunityState();
+  if (!st.plans[pid]) st.plans[pid] = { likesCount: 0, dislikesCount: 0, myVote: '', totalDonatedMerit: 0 };
+  const entry = st.plans[pid];
+  const matchedCp = cachedCloudPlansList.find(c => c && c.planId === pid);
+  if (matchedCp) {
+    entry.likesCount = Math.max(Number(entry.likesCount || 0), Number(matchedCp.likesCount || 0));
+    entry.dislikesCount = Math.max(Number(entry.dislikesCount || 0), Number(matchedCp.dislikesCount || 0));
+  }
+
+  const prevVote = entry.myVote || '';
+  const nextVote = prevVote === voteType ? 'none' : voteType;
+  if (prevVote === 'like') entry.likesCount = Math.max(0, (entry.likesCount || 1) - 1);
+  if (prevVote === 'dislike') entry.dislikesCount = Math.max(0, (entry.dislikesCount || 1) - 1);
+  if (nextVote === 'like') entry.likesCount = (entry.likesCount || 0) + 1;
+  if (nextVote === 'dislike') entry.dislikesCount = (entry.dislikesCount || 0) + 1;
+  entry.myVote = nextVote === 'none' ? '' : nextVote;
+  saveLocalPlanCommunityState(st);
+
+  if (matchedCp) {
+    matchedCp.likesCount = entry.likesCount;
+    matchedCp.dislikesCount = entry.dislikesCount;
+    matchedCp.myVote = entry.myVote;
+  }
+  renderPlanProfilesList();
+  if (isCloudPlansPanelOpen) renderCloudPlansList();
+
+  try {
+    const res = await fetch(`${API_BASE}/api/cloud-plans/vote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ planId: pid, vote: nextVote })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) {
+        entry.likesCount = Number(data.likesCount ?? entry.likesCount);
+        entry.dislikesCount = Number(data.dislikesCount ?? entry.dislikesCount);
+        entry.myVote = String(data.myVote || '');
+        saveLocalPlanCommunityState(st);
+        if (matchedCp) {
+          matchedCp.likesCount = entry.likesCount;
+          matchedCp.dislikesCount = entry.dislikesCount;
+          matchedCp.myVote = entry.myVote;
+        }
+        renderPlanProfilesList();
+        if (isCloudPlansPanelOpen) renderCloudPlansList();
+      }
+    }
+  } catch (_) {}
+
+  if (typeof showToast === 'function') {
+    if (nextVote === 'like') showToast(`❤️ กดถูกใจแผน "${planName || pid}" แล้ว!`, 'success');
+    else if (nextVote === 'dislike') showToast(`👎 บันทึก Unlike แผน "${planName || pid}" แล้ว`, 'info');
+  }
+}
+
+// ---------------- Merit Donation (🙏 บริจาคส่วนบุญ) ----------------
+function openPlanMeritDonateModal(planId, authorUsername, planName) {
+  const modal = document.getElementById('plan-merit-donate-modal');
+  if (!modal) return;
+  document.getElementById('donate-merit-plan-id').value = String(planId || '').trim();
+  document.getElementById('donate-merit-author').value = String(authorUsername || 'ผู้พัฒนาแผน').trim();
+  document.getElementById('donate-merit-plan-name').value = String(planName || '').trim();
+  document.getElementById('donate-merit-plan-label').textContent = planName || '-';
+  document.getElementById('donate-merit-author-label').textContent = authorUsername || 'ผู้พัฒนาแผน';
+  document.getElementById('donate-merit-message-input').value = '';
+  selectDonateMeritAmount(30);
+  modal.style.display = 'flex';
+}
+
+function closePlanMeritDonateModal() {
+  const modal = document.getElementById('plan-merit-donate-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+function selectDonateMeritAmount(amt) {
+  const inp = document.getElementById('donate-merit-amount-input');
+  if (inp) inp.value = Number(amt) || 30;
+  const modal = document.getElementById('plan-merit-donate-modal');
+  if (modal) {
+    modal.querySelectorAll('.pl-donate-amt-btn').forEach(b => {
+      b.classList.toggle('active', b.textContent.includes(`+${amt} `));
+    });
+  }
+}
+
+async function confirmPlanMeritDonate() {
+  const pid = String(document.getElementById('donate-merit-plan-id')?.value || '').trim();
+  const author = String(document.getElementById('donate-merit-author')?.value || 'ผู้พัฒนาแผน').trim();
+  const planName = String(document.getElementById('donate-merit-plan-name')?.value || 'แผนการเล่น').trim();
+  const amount = Math.round(Number(document.getElementById('donate-merit-amount-input')?.value || 0));
+  const message = String(document.getElementById('donate-merit-message-input')?.value || '').trim();
+
+  if (!Number.isFinite(amount) || amount < 1) {
+    alert('กรุณาระบุจำนวนส่วนบุญที่ต้องการบริจาค (ขั้นต่ำ 1 ส่วนบุญ)');
+    return;
+  }
+  const myMerit = getMyCommunityMeritBalance();
+  if (myMerit < amount) {
+    alert(`ส่วนบุญของคุณไม่เพียงพอ (มีอยู่ ${myMerit} ส่วนบุญ · ต้องการใช้ ${amount} ส่วนบุญ)`);
+    return;
+  }
+
+  const btn = document.getElementById('btn-confirm-donate-merit');
+  if (btn) btn.disabled = true;
+  try {
+    let serverHandled = false;
+    try {
+      const res = await fetch(`${API_BASE}/api/cloud-plans/donate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planId: pid,
+          authorUsername: author,
+          planName,
+          amountMerit: amount,
+          message
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.success) {
+          serverHandled = true;
+          adjustMyCommunityMeritBalance(0, data.communityMerit);
+        }
+      }
+    } catch (_) {}
+
+    if (!serverHandled) {
+      adjustMyCommunityMeritBalance(-amount);
+    }
+
+    const st = loadLocalPlanCommunityState();
+    if (!st.plans[pid]) st.plans[pid] = { likesCount: 0, dislikesCount: 0, myVote: '', totalDonatedMerit: 0 };
+    st.plans[pid].totalDonatedMerit = (Number(st.plans[pid].totalDonatedMerit) || 0) + amount;
+    saveLocalPlanCommunityState(st);
+
+    const matchedCp = cachedCloudPlansList.find(c => c && c.planId === pid);
+    if (matchedCp) {
+      matchedCp.totalDonatedMerit = st.plans[pid].totalDonatedMerit;
+    }
+
+    closePlanMeritDonateModal();
+    renderPlanProfilesList();
+    if (isCloudPlansPanelOpen) renderCloudPlansList();
+
+    // Also record donation celebration message in the developer's Messenger thread and pop open the chat head!
+    appendPlanDeveloperChatMessage(pid, author, planName, {
+      sender: getCurrentManagerUsername(),
+      isMe: true,
+      isMeritGift: true,
+      amountMerit: amount,
+      text: `🙏 ร่วมบริจาค +${amount} ส่วนบุญ สำหรับแผน "${planName}"${message ? ` — "${message}"` : ''}`,
+      ts: Date.now()
+    });
+    openPlanDeveloperMessenger(pid, author, planName);
+
+    if (typeof showToast === 'function') {
+      showToast(`🙏 มอบส่วนบุญ +${amount} แต้ม ให้คุณ "${author}" สำหรับแผน "${planName}" เรียบร้อยแล้ว!`, 'success');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ---------------- Upload / Download Cloud Plan (with Optional Merit Cost) ----------------
 function openUploadPlanToCloudDialog(planId) {
   const plan = currentPlanProfiles.find(p => p.id === planId);
   if (!plan) return;
@@ -14920,11 +15876,14 @@ function openUploadPlanToCloudDialog(planId) {
   const idInp = document.getElementById("cloud-upload-plan-id");
   const nameInp = document.getElementById("cloud-upload-plan-name");
   const descInp = document.getElementById("cloud-upload-plan-desc");
+  const costInp = document.getElementById("cloud-upload-plan-cost");
   if (!box || !idInp || !nameInp || !descInp) return;
 
+  const cm = getPlanCloudMeta(plan);
   idInp.value = plan.id;
   nameInp.value = plan.name || '';
   descInp.value = plan.description || '';
+  if (costInp) costInp.value = Math.max(0, Number(cm?.downloadCostMerit ?? plan.downloadCostMerit ?? 0) || 0);
   box.style.display = 'block';
   setTimeout(() => { try { nameInp.focus(); nameInp.select(); } catch (_) {} }, 50);
 }
@@ -14938,6 +15897,7 @@ async function confirmUploadPlanToCloud() {
   const planId = document.getElementById("cloud-upload-plan-id")?.value || '';
   const customName = String(document.getElementById("cloud-upload-plan-name")?.value || '').trim();
   const customDesc = String(document.getElementById("cloud-upload-plan-desc")?.value || '').trim();
+  const costMerit = Math.max(0, Math.min(5000, Math.round(Number(document.getElementById("cloud-upload-plan-cost")?.value || 0) || 0)));
   const plan = currentPlanProfiles.find(p => p.id === planId);
   if (!plan) return;
   if (!customName) {
@@ -14947,7 +15907,11 @@ async function confirmUploadPlanToCloud() {
 
   const c1Label = planClassLabel(plan.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
   const c2Label = planClassLabel(plan.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
-  const classTag = `${c1Label} ➔ ${c2Label}`;
+  const baseClassTag = `${c1Label} ➔ ${c2Label}`;
+  const classTag = costMerit > 0 ? `${baseClassTag}||COST:${costMerit}` : baseClassTag;
+  const existingCm = getPlanCloudMeta(plan);
+
+  plan.downloadCostMerit = costMerit;
 
   const btn = document.getElementById("btn-confirm-cloud-upload");
   const oldHtml = btn ? btn.innerHTML : '';
@@ -14960,10 +15924,11 @@ async function confirmUploadPlanToCloud() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        cloudPlanId: plan.cloudPlanId || '',
+        cloudPlanId: existingCm?.cloudPlanId || plan.cloudPlanId || '',
         name: customName,
         description: customDesc,
         classTag,
+        downloadCostMerit: costMerit,
         plan
       })
     });
@@ -14973,23 +15938,34 @@ async function confirmUploadPlanToCloud() {
     }
     closeUploadPlanToCloudDialog();
     if (data.plan) {
-      plan.cloudPlanId = data.plan.planId;
-      plan.cloudUploader = data.plan.uploaderUsername;
+      const upPid = data.plan.planId;
+      const st = loadLocalPlanCommunityState();
+      if (!st.plans[upPid]) st.plans[upPid] = {};
+      st.plans[upPid].downloadCostMerit = costMerit;
+      st.unlocked[upPid] = true;
+      saveLocalPlanCommunityState(st);
+
+      plan.name = customName;
+      plan.description = customDesc || plan.description;
+      applyPlanCloudMeta(plan, {
+        cloudPlanId: upPid,
+        cloudUploader: data.plan.uploaderUsername,
+        cloudName: customName,
+        cloudIsAuthor: true,
+        cloudUpdatedAt: Number(data.plan.updatedAt) || Date.now(),
+        cloudAutoSync: true,
+        downloadCostMerit: costMerit
+      });
       await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(plan.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...plan,
-          name: customName,
-          description: customDesc || plan.description,
-          cloudPlanId: data.plan.planId,
-          cloudUploader: data.plan.uploaderUsername
-        })
+        body: JSON.stringify(plan)
       }).catch(() => {});
       await fetchAndRenderPlanProfiles();
     }
     if (typeof showToast === 'function') {
-      showToast(`☁️ ${data.updatedExisting ? 'อัปเดต' : 'แชร์'}แผน "${customName}" ขึ้น Cloud สำเร็จ! (ผู้อัปเดต: ${data.plan?.uploaderUsername || 'คุณ'})`, 'success');
+      const costText = costMerit > 0 ? ` (ตั้งค่าใช้ ${costMerit} ส่วนบุญในการดาวน์โหลด)` : ' (แจกฟรี)';
+      showToast(`☁️ ${data.updatedExisting ? 'อัปเดต' : 'แชร์'}แผน "${customName}" ขึ้น Cloud สำเร็จ!${costText}`, 'success');
     }
     if (isCloudPlansPanelOpen) {
       await fetchCloudPlansList(false);
@@ -14999,48 +15975,114 @@ async function confirmUploadPlanToCloud() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = oldHtml || '☁️ ยืนยันอัปโหลดขึ้น Cloud';
+      btn.innerHTML = oldHtml || '☁️ ยืนยันแชร์ขึ้น Cloud';
     }
   }
 }
 
 async function downloadCloudPlan(cloudPlanId, openAssignAfter = false) {
   try {
+    const matchedCp = cachedCloudPlansList.find(c => c && c.planId === cloudPlanId);
+    const soc = getEnrichedPlanSocialStats(cloudPlanId, matchedCp);
+    let confirmMeritPay = false;
+
+    if (soc.downloadCostMerit > 0 && !soc.isUnlocked) {
+      const myMerit = getMyCommunityMeritBalance();
+      if (myMerit < soc.downloadCostMerit) {
+        alert(`🙏 ส่วนบุญของคุณไม่เพียงพอสำหรับดาวน์โหลดแผนนี้\n\n• ต้องใช้: ${soc.downloadCostMerit} ส่วนบุญ\n• ส่วนบุญของคุณตอนนี้: ${myMerit} ส่วนบุญ`);
+        return;
+      }
+      const ok = confirm(
+        `🙏 แผน "${matchedCp?.name || cloudPlanId}" (โดย ${matchedCp?.uploaderUsername || 'ผู้พัฒนา'})\n` +
+        `กำหนดใช้ส่วนบุญ ${soc.downloadCostMerit} แต้มในการดาวน์โหลด\n\n` +
+        `• ส่วนบุญของคุณตอนนี้: ${myMerit} แต้ม (หลังโหลดเหลือ ${myMerit - soc.downloadCostMerit} แต้ม)\n` +
+        `• ส่วนบุญจะถูกมอบให้ผู้พัฒนาแผนโดยตรง และปลดล็อกซิงก์อัปเดตฟรีตลอดไป\n\n` +
+        `ยืนยันใช้ ${soc.downloadCostMerit} ส่วนบุญเพื่อดาวน์โหลดแผนนี้หรือไม่?`
+      );
+      if (!ok) return;
+      confirmMeritPay = true;
+    }
+
     const res = await fetch(`${API_BASE}/api/cloud-plans/download`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ planId: cloudPlanId })
+      body: JSON.stringify({ planId: cloudPlanId, confirmMeritPay })
     });
     const data = await res.json();
     if (!res.ok || !data.success || !data.cloudPlan?.plan) {
       throw new Error(data.error || data.message || 'ดาวน์โหลดแผนจาก Cloud ไม่สำเร็จ');
     }
+
+    if (confirmMeritPay && soc.downloadCostMerit > 0) {
+      const st = loadLocalPlanCommunityState();
+      st.unlocked[cloudPlanId] = true;
+      if (!st.plans[cloudPlanId]) st.plans[cloudPlanId] = {};
+      st.plans[cloudPlanId].totalDonatedMerit = (Number(st.plans[cloudPlanId].totalDonatedMerit) || 0) + soc.downloadCostMerit;
+      saveLocalPlanCommunityState(st);
+      if (Number.isFinite(Number(data.communityMerit))) {
+        adjustMyCommunityMeritBalance(0, data.communityMerit);
+      } else {
+        adjustMyCommunityMeritBalance(-soc.downloadCostMerit);
+      }
+    }
+
     const cp = data.cloudPlan;
     const rawPlan = cp.plan;
+    const targetName = `${cp.name} (โดย ${cp.uploaderUsername})`;
+    const existingLocal = currentPlanProfiles.find(p => {
+      const cm = getPlanCloudMeta(p);
+      return (cm && cm.cloudPlanId === cp.planId) || String(p?.name || '').trim() === targetName;
+    });
+
     const importedPayload = {
       ...rawPlan,
-      id: undefined,
-      name: `${cp.name} (โดย ${cp.uploaderUsername})`,
-      description: cp.description || rawPlan.description || `ดาวน์โหลดจากคลัง Cloud · ผู้อัปเดต: ${cp.uploaderUsername}`,
-      cloudPlanId: cp.planId,
-      cloudUploader: cp.uploaderUsername
+      id: existingLocal ? existingLocal.id : undefined,
+      name: targetName,
+      description: cp.description || rawPlan.description || `ดาวน์โหลดจากคลัง Cloud · ผู้อัปเดต: ${cp.uploaderUsername}`
     };
-    const saveRes = await fetch(`${API_BASE}/api/plan-profiles`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(importedPayload)
+    applyPlanCloudMeta(importedPayload, {
+      cloudPlanId: cp.planId,
+      cloudUploader: cp.uploaderUsername,
+      cloudName: cp.name,
+      cloudIsAuthor: Boolean(cp.isMine),
+      cloudUpdatedAt: Number(cp.updatedAt) || Date.now(),
+      cloudAutoSync: true,
+      downloadCostMerit: soc.downloadCostMerit
     });
-    const saveData = await saveRes.json();
-    if (!saveRes.ok || !saveData.success || !saveData.profile) {
-      throw new Error(saveData.error || 'บันทึกแผนลงเครื่องไม่สำเร็จ');
+
+    let savedProfileId = existingLocal ? existingLocal.id : '';
+    if (existingLocal) {
+      const putRes = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(existingLocal.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(importedPayload)
+      });
+      const putData = await putRes.json();
+      if (!putRes.ok || !putData.success) {
+        throw new Error(putData.error || 'อัปเดตแผนในเครื่องไม่สำเร็จ');
+      }
+      writeLocalCloudPlanLink(existingLocal.id, getPlanCloudMeta(importedPayload));
+    } else {
+      const saveRes = await fetch(`${API_BASE}/api/plan-profiles`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(importedPayload)
+      });
+      const saveData = await saveRes.json();
+      if (!saveRes.ok || !saveData.success || !saveData.profile) {
+        throw new Error(saveData.error || 'บันทึกแผนลงเครื่องไม่สำเร็จ');
+      }
+      savedProfileId = saveData.profile.id;
+      writeLocalCloudPlanLink(savedProfileId, getPlanCloudMeta(importedPayload));
     }
+
     await fetchAndRenderPlanProfiles();
     toggleCloudPlansPanel(false);
     if (typeof showToast === 'function') {
-      showToast(`📥 ดาวน์โหลดแผน "${cp.name}" (โดย ${cp.uploaderUsername}) เข้าเครื่องเรียบร้อย!`, 'success');
+      showToast(`📥 ดาวน์โหลดแผน "${cp.name}" (โดย ${cp.uploaderUsername}) แล้ว · สามารถกด ❤️ ถูกใจ / 🙏 บริจาค / 💬 ทักผู้พัฒนา ได้จากหน้ารายการแผนของคุณทันที!`, 'success');
     }
-    if (openAssignAfter && saveData.profile.id) {
-      openPlanAssignPicker(saveData.profile.id);
+    if (openAssignAfter && savedProfileId) {
+      openPlanAssignPicker(savedProfileId);
     }
   } catch (err) {
     alert(err.message || 'ดาวน์โหลดแผนจาก Cloud ไม่สำเร็จ');
@@ -15068,6 +16110,347 @@ async function deleteCloudPlan(cloudPlanId, planName) {
   }
 }
 
+// ============================================================================
+// 💬 FACEBOOK MESSENGER-STYLE PLAN DEVELOPER CHAT HEADS & CHAT WINDOW
+// Pops up at the bottom-right when clicking "💬 ทักผู้พัฒนา" inside any plan card!
+// ============================================================================
+let planMessengerActiveThreadKey = '';
+let planMessengerWindowOpen = false;
+
+function getPlanMessengerThreadKey(planId, authorUsername) {
+  const author = String(authorUsername || 'ผู้พัฒนาแผน').trim().toLowerCase();
+  return `dev::${author || 'developer'}`;
+}
+
+function migrateLegacyPlanMessengerThreads(st) {
+  if (!st || !st.chats || typeof st.chats !== 'object') return;
+  let changed = false;
+  for (const [k, t] of Object.entries(st.chats)) {
+    if (!t || typeof t !== 'object') continue;
+    const targetKey = getPlanMessengerThreadKey(t.planId, t.authorUsername);
+    if (k !== targetKey) {
+      if (!st.chats[targetKey]) {
+        st.chats[targetKey] = Object.assign({}, t, { key: targetKey, headHidden: false });
+      } else {
+        const dest = st.chats[targetKey];
+        const existingIds = new Set((dest.messages || []).map(m => m && m.id));
+        for (const m of (t.messages || [])) {
+          if (m && !existingIds.has(m.id)) {
+            dest.messages.push(m);
+            existingIds.add(m.id);
+          }
+        }
+        dest.messages.sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0));
+        dest.updatedAt = Math.max(Number(dest.updatedAt) || 0, Number(t.updatedAt) || 0);
+      }
+      delete st.chats[k];
+      changed = true;
+    }
+  }
+  if (changed) saveLocalPlanCommunityState(st);
+}
+
+function ensurePlanMessengerRootDOM() {
+  let root = document.getElementById('pm-plan-messenger-root');
+  if (root) return root;
+  root = document.createElement('div');
+  root.id = 'pm-plan-messenger-root';
+  root.innerHTML = `
+    <div class="pm-pmsg-heads-stack" id="pm-pmsg-heads-stack"></div>
+    <div class="pm-pmsg-window" id="pm-pmsg-window">
+      <div class="pm-pmsg-header">
+        <div class="pm-pmsg-header-user">
+          <div class="pm-pmsg-avatar" id="pm-pmsg-active-avatar">
+            <span id="pm-pmsg-active-initial">P</span>
+            <span class="pm-pmsg-head-dot"></span>
+          </div>
+          <div class="pm-pmsg-title-box">
+            <div class="pm-pmsg-author-name" id="pm-pmsg-active-author">ผู้พัฒนาแผน</div>
+            <div class="pm-pmsg-plan-sub" id="pm-pmsg-active-plan">📜 แผนการเล่น</div>
+          </div>
+        </div>
+        <div class="pm-pmsg-head-btns">
+          <button type="button" class="pm-pmsg-icon-btn" id="pm-pmsg-donate-quick-btn" style="color: #fde68a; border-color: rgba(251, 191, 36, 0.45); background: rgba(245, 158, 11, 0.16);" title="บริจาคส่วนบุญให้ผู้พัฒนาแผนนี้">🙏 บริจาค</button>
+          <button type="button" class="pm-pmsg-icon-btn" onclick="minimizePlanDeveloperMessenger()" title="ย่อหน้าต่างแชทเป็นไอคอนกลมด้านขวาล่าง">—</button>
+          <button type="button" class="pm-pmsg-icon-btn" onclick="closeActivePlanDeveloperMessenger()" title="ปิดแชทนี้">✕</button>
+        </div>
+      </div>
+      <div class="pm-pmsg-body" id="pm-pmsg-messages-body"></div>
+      <form class="pm-pmsg-footer" onsubmit="handlePlanMessengerSendSubmit(event)">
+        <input type="text" class="pm-pmsg-input" id="pm-pmsg-input" placeholder="พิมพ์ข้อความถึงผู้พัฒนาแผน..." autocomplete="off">
+        <button type="submit" class="pm-pmsg-send">ส่ง ➤</button>
+      </form>
+    </div>
+  `;
+  document.body.appendChild(root);
+  return root;
+}
+
+function appendPlanDeveloperChatMessage(planId, authorUsername, planName, msgObj) {
+  const st = loadLocalPlanCommunityState();
+  migrateLegacyPlanMessengerThreads(st);
+  const key = getPlanMessengerThreadKey(planId, authorUsername);
+  if (!st.chats[key]) {
+    st.chats[key] = {
+      key,
+      planId: String(planId || '').trim(),
+      authorUsername: String(authorUsername || 'ผู้พัฒนาแผน').trim(),
+      planName: String(planName || 'แผนการเล่น').trim(),
+      unread: 0,
+      headHidden: false,
+      updatedAt: Date.now(),
+      messages: []
+    };
+  }
+  const thread = st.chats[key];
+  thread.headHidden = false;
+  thread.planId = String(planId || thread.planId || '').trim();
+  thread.planName = planName || thread.planName;
+  thread.authorUsername = authorUsername || thread.authorUsername;
+  thread.updatedAt = Date.now();
+  thread.messages.push(Object.assign({ id: 'm_' + Date.now() + '_' + Math.floor(Math.random() * 999) }, msgObj));
+  saveLocalPlanCommunityState(st);
+  renderPlanMessengerHeadsAndWindow();
+}
+
+function openPlanDeveloperMessenger(planId, authorUsername, planName) {
+  ensurePlanMessengerRootDOM();
+  const author = String(authorUsername || 'ผู้พัฒนาแผน').trim();
+  const pName = String(planName || 'แผนการเล่น').trim();
+  const pid = String(planId || 'plan').trim();
+  const key = getPlanMessengerThreadKey(pid, author);
+
+  const st = loadLocalPlanCommunityState();
+  migrateLegacyPlanMessengerThreads(st);
+  if (!st.chats[key]) {
+    st.chats[key] = {
+      key,
+      planId: pid,
+      authorUsername: author,
+      planName: pName,
+      unread: 0,
+      headHidden: false,
+      updatedAt: Date.now(),
+      messages: [
+        {
+          id: 'welcome_' + Date.now(),
+          sender: author,
+          isMe: false,
+          text: `สวัสดีครับ! 👋 มีข้อสงสัยหรืออยากสอบถามวิธีตั้งค่าแผน "${pName}" พิมพ์ทักไว้ในแชทนี้ได้เลยครับ`,
+          ts: Date.now()
+        }
+      ]
+    };
+  } else {
+    st.chats[key].unread = 0;
+    st.chats[key].headHidden = false;
+    st.chats[key].planId = pid || st.chats[key].planId;
+    st.chats[key].planName = pName || st.chats[key].planName;
+  }
+  saveLocalPlanCommunityState(st);
+
+  planMessengerActiveThreadKey = key;
+  planMessengerWindowOpen = true;
+  renderPlanMessengerHeadsAndWindow();
+  syncPlanMessengerThreadWithServer(pid, author, pName);
+  setTimeout(() => {
+    try { document.getElementById('pm-pmsg-input')?.focus(); } catch (_) {}
+  }, 60);
+}
+
+function minimizePlanDeveloperMessenger() {
+  planMessengerWindowOpen = false;
+  renderPlanMessengerHeadsAndWindow();
+}
+
+function closeActivePlanDeveloperMessenger() {
+  // Closing the chat window NEVER deletes message history! Just close the pop-up window while keeping the chat head & full history
+  planMessengerWindowOpen = false;
+  renderPlanMessengerHeadsAndWindow();
+}
+
+function removePlanMessengerHead(threadKey, ev) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  const st = loadLocalPlanCommunityState();
+  // Never delete st.chats[threadKey].messages! Only hide the floating circular head until user opens chat with this developer again
+  if (st.chats[threadKey]) {
+    st.chats[threadKey].headHidden = true;
+    saveLocalPlanCommunityState(st);
+  }
+  const visibleKeys = Object.keys(st.chats || {}).filter(k => st.chats[k] && !st.chats[k].headHidden);
+  if (planMessengerActiveThreadKey === threadKey) {
+    planMessengerActiveThreadKey = visibleKeys[0] || '';
+    if (!planMessengerActiveThreadKey) planMessengerWindowOpen = false;
+  }
+  renderPlanMessengerHeadsAndWindow();
+}
+
+async function syncPlanMessengerThreadWithServer(planId, authorUsername, planName) {
+  try {
+    const res = await fetch(`${API_BASE}/api/cloud-plans/chat/poll?planId=${encodeURIComponent(planId)}&peer=${encodeURIComponent(authorUsername)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.success || !Array.isArray(data.threads)) return;
+    const st = loadLocalPlanCommunityState();
+    const myName = getCurrentManagerUsername().toLowerCase();
+    for (const srvThread of data.threads) {
+      if (!srvThread || !Array.isArray(srvThread.messages)) continue;
+      const peer = String(srvThread.peerUsername || authorUsername || 'ผู้พัฒนาแผน').trim();
+      const pid = String(srvThread.planId || planId || 'plan').trim();
+      const key = getPlanMessengerThreadKey(pid, peer);
+      if (!st.chats[key]) {
+        st.chats[key] = {
+          key,
+          planId: pid,
+          authorUsername: peer,
+          planName: srvThread.planName || planName || 'แผนการเล่น',
+          unread: Number(srvThread.unreadCount || 0),
+          updatedAt: Number(srvThread.updatedAt || Date.now()),
+          messages: []
+        };
+      }
+      const existingIds = new Set(st.chats[key].messages.map(m => m.id));
+      for (const m of srvThread.messages) {
+        if (!m || existingIds.has(m.id)) continue;
+        st.chats[key].messages.push({
+          id: m.id,
+          sender: m.sender,
+          isMe: String(m.sender || '').toLowerCase() === myName,
+          isMeritGift: m.type === 'merit_donation',
+          amountMerit: m.amountMerit || 0,
+          text: m.text,
+          ts: m.ts || Date.now()
+        });
+      }
+    }
+    saveLocalPlanCommunityState(st);
+    renderPlanMessengerHeadsAndWindow();
+  } catch (_) {}
+}
+
+async function handlePlanMessengerSendSubmit(ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  const inp = document.getElementById('pm-pmsg-input');
+  const text = String(inp?.value || '').trim();
+  if (!text || !planMessengerActiveThreadKey) return;
+  inp.value = '';
+
+  const st = loadLocalPlanCommunityState();
+  const thread = st.chats[planMessengerActiveThreadKey];
+  if (!thread) return;
+
+  const myName = getCurrentManagerUsername();
+  appendPlanDeveloperChatMessage(thread.planId, thread.authorUsername, thread.planName, {
+    sender: myName,
+    isMe: true,
+    text,
+    ts: Date.now()
+  });
+
+  try {
+    await fetch(`${API_BASE}/api/cloud-plans/chat/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        planId: thread.planId,
+        planName: thread.planName,
+        recipientUsername: thread.authorUsername,
+        text
+      })
+    });
+  } catch (_) {}
+}
+
+function renderPlanMessengerHeadsAndWindow() {
+  ensurePlanMessengerRootDOM();
+  const stackEl = document.getElementById('pm-pmsg-heads-stack');
+  const winEl = document.getElementById('pm-pmsg-window');
+  if (!stackEl || !winEl) return;
+
+  const st = loadLocalPlanCommunityState();
+  migrateLegacyPlanMessengerThreads(st);
+  const threads = Object.values(st.chats || {})
+    .filter(t => t && !t.headHidden)
+    .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+
+  if (threads.length === 0) {
+    stackEl.innerHTML = '';
+    winEl.classList.remove('open');
+    return;
+  }
+
+  // Render Facebook Messenger-style Circular Chat Heads stack on bottom-right
+  stackEl.innerHTML = threads.map(t => {
+    const initial = String(t.authorUsername || 'P').trim().slice(0, 2).toUpperCase();
+    const isActive = planMessengerWindowOpen && planMessengerActiveThreadKey === t.key;
+    const unread = Number(t.unread || 0);
+    return `
+      <div class="pm-pmsg-head-circle ${isActive ? 'active' : ''}" onclick="togglePlanMessengerHeadClick('${escapeHTML(t.key)}')">
+        <span>${escapeHTML(initial)}</span>
+        <span class="pm-pmsg-head-dot"></span>
+        ${unread > 0 ? `<span class="pm-pmsg-head-unread">${unread}</span>` : ''}
+        <span class="pm-pmsg-head-close" onclick="removePlanMessengerHead('${escapeHTML(t.key)}', event)" title="ปิดแชทนี้">✕</span>
+        <span class="pm-pmsg-head-tooltip">💬 ${escapeHTML(t.authorUsername)} · ${escapeHTML(t.planName)}</span>
+      </div>
+    `;
+  }).join('');
+
+  const activeThread = st.chats[planMessengerActiveThreadKey] || threads[0];
+  if (!activeThread || !planMessengerWindowOpen) {
+    winEl.classList.remove('open');
+    return;
+  }
+
+  planMessengerActiveThreadKey = activeThread.key;
+  winEl.classList.add('open');
+
+  const initialEl = document.getElementById('pm-pmsg-active-initial');
+  const authorEl = document.getElementById('pm-pmsg-active-author');
+  const planEl = document.getElementById('pm-pmsg-active-plan');
+  const donateBtn = document.getElementById('pm-pmsg-donate-quick-btn');
+  const bodyEl = document.getElementById('pm-pmsg-messages-body');
+
+  if (initialEl) initialEl.textContent = String(activeThread.authorUsername || 'P').trim().slice(0, 2).toUpperCase();
+  if (authorEl) authorEl.textContent = `👤 ${activeThread.authorUsername}`;
+  if (planEl) planEl.textContent = `📜 แผน: ${activeThread.planName}`;
+  if (donateBtn) {
+    donateBtn.onclick = () => openPlanMeritDonateModal(activeThread.planId, activeThread.authorUsername, activeThread.planName);
+  }
+
+  if (bodyEl) {
+    bodyEl.innerHTML = (activeThread.messages || []).map(m => {
+      const timeStr = m.ts ? new Date(m.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <div class="pm-pmsg-bubble-row ${m.isMe ? 'me' : 'them'}">
+          <div class="pm-pmsg-bubble ${m.isMeritGift ? 'merit-gift' : ''}">${escapeHTML(m.text || '')}</div>
+          <div class="pm-pmsg-meta">${escapeHTML(m.isMe ? 'คุณ' : (m.sender || activeThread.authorUsername))} · ${escapeHTML(timeStr)}</div>
+        </div>
+      `;
+    }).join('');
+    bodyEl.scrollTop = bodyEl.scrollHeight;
+  }
+}
+
+function togglePlanMessengerHeadClick(threadKey) {
+  if (planMessengerActiveThreadKey === threadKey && planMessengerWindowOpen) {
+    planMessengerWindowOpen = false;
+  } else {
+    planMessengerActiveThreadKey = threadKey;
+    planMessengerWindowOpen = true;
+    const st = loadLocalPlanCommunityState();
+    if (st.chats[threadKey]) {
+      st.chats[threadKey].unread = 0;
+      saveLocalPlanCommunityState(st);
+    }
+  }
+  renderPlanMessengerHeadsAndWindow();
+}
+
+// Initialize any open Messenger chat heads on page load
+setTimeout(() => {
+  try { renderPlanMessengerHeadsAndWindow(); } catch (_) {}
+}, 1200);
+
 window.toggleCloudPlansPanel = toggleCloudPlansPanel;
 window.fetchCloudPlansList = fetchCloudPlansList;
 window.renderCloudPlansList = renderCloudPlansList;
@@ -15076,6 +16459,21 @@ window.closeUploadPlanToCloudDialog = closeUploadPlanToCloudDialog;
 window.confirmUploadPlanToCloud = confirmUploadPlanToCloud;
 window.downloadCloudPlan = downloadCloudPlan;
 window.deleteCloudPlan = deleteCloudPlan;
+window.setPlanListLayoutMode = setPlanListLayoutMode;
+window.setLocalPlanClassFilter = setLocalPlanClassFilter;
+window.setCloudPlanClassFilter = setCloudPlanClassFilter;
+window.setCloudPlanSortMode = setCloudPlanSortMode;
+window.voteCloudPlan = voteCloudPlan;
+window.openPlanMeritDonateModal = openPlanMeritDonateModal;
+window.closePlanMeritDonateModal = closePlanMeritDonateModal;
+window.selectDonateMeritAmount = selectDonateMeritAmount;
+window.confirmPlanMeritDonate = confirmPlanMeritDonate;
+window.openPlanDeveloperMessenger = openPlanDeveloperMessenger;
+window.minimizePlanDeveloperMessenger = minimizePlanDeveloperMessenger;
+window.closeActivePlanDeveloperMessenger = closeActivePlanDeveloperMessenger;
+window.removePlanMessengerHead = removePlanMessengerHead;
+window.togglePlanMessengerHeadClick = togglePlanMessengerHeadClick;
+window.handlePlanMessengerSendSubmit = handlePlanMessengerSendSubmit;
 
 // Seed or Reset the Nightcamp Example Plan
 async function seedNightcampExamplePlan() {
@@ -15177,10 +16575,12 @@ async function duplicatePlanProfile(planId) {
   if (!plan) return;
 
   try {
+    const cloned = JSON.parse(JSON.stringify(plan));
+    applyPlanCloudMeta(cloned, null);
     const res = await fetch(`${API_BASE}/api/plan-profiles`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(Object.assign(JSON.parse(JSON.stringify(plan)), {
+      body: JSON.stringify(Object.assign(cloned, {
         id: undefined,
         name: plan.name + " (Copy)",
         autoJobChange: planAutoJobChangeOf(plan),
@@ -15428,6 +16828,11 @@ function planActionSummary(act) {
     if (meta.id === 'auto') return '🎯 ประเภทอาวุธ: ✨ อัตโนมัติตามอาชีพ/สกิล';
     return `🎯 ล็อกอาวุธ: ${meta.icon} ${meta.name} (${meta.hand})`;
   }
+  if (act.type === 'potion_config') {
+    const hpLbl = act.hpEnabled === false ? 'ปิด' : (act.hpSize === 'red_l' ? 'ขวดใหญ่' : act.hpSize === 'red_m' ? 'ขวดกลาง' : act.hpSize === 'auto' ? 'ตามเลเวล' : 'ขวดเล็ก');
+    const spLbl = act.spEnabled === false ? 'ปิด' : (act.spSize === 'blue_l' ? 'ขวดใหญ่' : act.spSize === 'blue_m' ? 'ขวดกลาง' : act.spSize === 'auto' ? 'ตามเลเวล' : 'ขวดเล็ก');
+    return `🧪 ปรับขวดยา: แดง(${hpLbl}${act.hpEnabled === false ? '' : ' <' + (act.hpDrinkPct ?? 60) + '%'}) · ฟ้า(${spLbl}${act.spEnabled === false ? '' : ' <' + (act.spDrinkPct ?? 40) + '%'})`;
+  }
   return act.type;
 }
 
@@ -15559,10 +16964,11 @@ const PLAN_ACTION_TILES = [
   { type: 'change_class', icon: '⚔️', title: 'เปลี่ยนอาชีพ', desc: 'เปลี่ยนเป็น Class 1 / Class 2 / Class 3' },
   { type: 'set_weapon_type', icon: '🎯', title: 'ล็อกประเภทอาวุธ', desc: 'บังคับ Smart Gear ใส่อาวุธชนิดที่เลือก (เปิดหน้าต่างเลือกครบ 30 ชนิด)' },
   { type: 'reset_skills', icon: '🔄', title: 'รีเซ็ตสกิล (ลุงโกโก้)', desc: 'กลับค่ายรีสกิล & อัปสกิลตามแท็บ รีสกิล #1, #2...' },
-  { type: 'reset_stats', icon: '📊', title: 'รีเซ็ตสเตตัส (Reset Stats)', desc: 'รีแต้มสเตตัสฟรี (<Lv.40) หรือใช้ตั๋ว & อัปตามแท็บ รีสเตตัส #1, #2...' },
+  { type: 'reset_stats', icon: '📊', title: 'รีเซ็ตสเตตัส (Reset Stats)', desc: 'รีแต้มสเตตัสฟรี (ไม่เกิน Lv.40) หรือใช้ตั๋ว & อัปตามแท็บ รีสเตตัส #1, #2...' },
   { type: 'party_setup', icon: '🤝', title: 'เซ็ตปาร์ตี้ (Auto-Party)', desc: 'ตั้งตี้ / เข้าตี้ตามแท็ก / โหมดพระซัพเดินตาม' },
   { type: 'life_gather', icon: '🪓', title: 'อาชีพเสริม (Life)', desc: 'ตัดไม้ / ขุดแร่ / ปลูกผักตามจำนวน' },
   { type: 'sell_trip', icon: '🛒', title: 'กลับค่ายขายของ/ซื้อยา', desc: 'ขายขยะ & ซื้อยาแดง/ยาฟ้าที่ลุงโกโก้' },
+  { type: 'potion_config', icon: '🧪', title: 'ปรับระดับการใช้ขวดยา', desc: 'ตั้งขนาดขวดยาแดง/ยาฟ้า (เล็ก/กลาง/ใหญ่/ตามเลเวล), % การดื่ม และจำนวนซื้อ/ต้ม' },
   { type: 'equip_best', icon: '🛡️', title: 'สวมใส่อุปกรณ์ที่ดีที่สุด', desc: 'เช็คกระเป๋า & ใส่อาวุธ/เกราะที่แรงสุด' }
 ];
 
@@ -15979,6 +17385,90 @@ function renderActionNodeHtml(trigIdx, actIdx, act) {
       </div>`;
   }
 
+  if (act.type === 'potion_config') {
+    const hpEn = act.hpEnabled !== false;
+    const spEn = act.spEnabled !== false;
+    const hpSz = act.hpSize || 'red';
+    const spSz = act.spSize || 'blue';
+    const hpPct = Number(act.hpDrinkPct ?? 60);
+    const spPct = Number(act.spDrinkPct ?? 40);
+    const hpMin = Number(act.hpMin ?? 15);
+    const hpTarget = Number(act.hpTarget ?? 100);
+    const spMin = Number(act.spMin ?? 10);
+    const spTarget = Number(act.spTarget ?? 100);
+    const preferCraft = act.preferCraft !== false;
+    return `
+      <div class="pe-action potion_config">
+        <div class="pe-act-icon">🧪</div>
+        <div class="pe-act-main">
+          <div class="pe-act-title"><b>ปรับระดับการใช้ขวดยา (ตั้งค่าขวดยาแดง HP &amp; ยาฟ้า Mana)</b>${del}</div>
+          <div class="pe-fields pe-fields-3" style="margin-bottom: 6px;">
+            <label>❤️ การใช้ยาแดง (HP)
+              <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'hpEnabled', this.value === 'true'); planRerender(${trigIdx});">
+                <option value="true" ${hpEn ? 'selected' : ''}>✅ เปิดใช้ยาแดง (HP)</option>
+                <option value="false" ${!hpEn ? 'selected' : ''}>🚫 ปิดการใช้ยาแดง</option>
+              </select>
+            </label>
+            <label>ขนาดขวดยาแดง (HP)
+              <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'hpSize', this.value); planRerender(${trigIdx});" ${!hpEn ? 'disabled' : ''}>
+                <option value="red" ${hpSz === 'red' ? 'selected' : ''}>ขวดเล็ก (HP+60 · ต้ม 25g/ซื้อ 50g)</option>
+                <option value="red_m" ${hpSz === 'red_m' ? 'selected' : ''}>ขวดกลาง (HP+220 · ต้ม 80g/ซื้อ 160g)</option>
+                <option value="red_l" ${hpSz === 'red_l' ? 'selected' : ''}>ขวดใหญ่ (HP+900 · ต้ม 190g/ซื้อ 380g)</option>
+                <option value="auto" ${hpSz === 'auto' ? 'selected' : ''}>⚡ อัตโนมัติตามเลเวล</option>
+              </select>
+            </label>
+            <label>ดื่มยาแดงเมื่อ HP ต่ำกว่า
+              <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'hpDrinkPct', parseInt(this.value, 10) || 60)" ${!hpEn ? 'disabled' : ''}>
+                ${[30, 40, 50, 60, 70, 80, 90].map(v => `<option value="${v}" ${hpPct === v ? 'selected' : ''}>${v}%</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <div class="pe-fields pe-fields-3" style="margin-bottom: 6px;">
+            <label>ยาแดงต่ำกว่ากี่ขวดให้กลับไปซื้อ/ต้ม
+              <input type="number" class="form-input" min="0" max="500" value="${hpMin}" onchange="updateActionField(${trigIdx}, ${actIdx}, 'hpMin', Math.max(0, parseInt(this.value, 10) || 0))" ${!hpEn ? 'disabled' : ''}>
+            </label>
+            <label>จำนวนยาแดงที่ซื้อ/ต้มให้ครบ
+              <input type="number" class="form-input" min="1" max="1000" value="${hpTarget}" onchange="updateActionField(${trigIdx}, ${actIdx}, 'hpTarget', Math.max(1, parseInt(this.value, 10) || 100))" ${!hpEn ? 'disabled' : ''}>
+            </label>
+            <label class="pe-check" style="align-self: end; padding-bottom: 6px;">
+              <input type="checkbox" ${preferCraft ? 'checked' : ''} onchange="updateActionField(${trigIdx}, ${actIdx}, 'preferCraft', this.checked)">
+              ⚗️ เอาขยะมอนไปต้มยาก่อนซื้อ (ถูกกว่า 50%)
+            </label>
+          </div>
+          <div class="pe-fields pe-fields-3" style="padding-top: 6px; border-top: 1px dashed rgba(148, 163, 184, 0.16);">
+            <label>💙 การใช้ยาฟ้า (Mana / SP)
+              <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'spEnabled', this.value === 'true'); planRerender(${trigIdx});">
+                <option value="true" ${spEn ? 'selected' : ''}>✅ เปิดใช้ยาฟ้า (Mana)</option>
+                <option value="false" ${!spEn ? 'selected' : ''}>🚫 ปิดการใช้ยาฟ้า</option>
+              </select>
+            </label>
+            <label>ขนาดขวดยาฟ้า (Mana)
+              <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'spSize', this.value); planRerender(${trigIdx});" ${!spEn ? 'disabled' : ''}>
+                <option value="blue" ${spSz === 'blue' ? 'selected' : ''}>ขวดเล็ก (SP+60 · ต้ม 15g/ซื้อ 30g)</option>
+                <option value="blue_m" ${spSz === 'blue_m' ? 'selected' : ''}>ขวดกลาง (SP+180 · ต้ม 50g/ซื้อ 100g)</option>
+                <option value="blue_l" ${spSz === 'blue_l' ? 'selected' : ''}>ขวดใหญ่ (SP+600 · ต้ม 120g/ซื้อ 240g)</option>
+                <option value="auto" ${spSz === 'auto' ? 'selected' : ''}>⚡ อัตโนมัติตามเลเวล</option>
+              </select>
+            </label>
+            <label>ดื่มยาฟ้าเมื่อ Mana ต่ำกว่า
+              <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'spDrinkPct', parseInt(this.value, 10) || 40)" ${!spEn ? 'disabled' : ''}>
+                ${[10, 20, 30, 40, 50, 60, 70, 80].map(v => `<option value="${v}" ${spPct === v ? 'selected' : ''}>${v}%</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <div class="pe-fields pe-fields-3" style="margin-top: 6px;">
+            <label>ยาฟ้าต่ำกว่ากี่ขวดให้กลับไปซื้อ/ต้ม
+              <input type="number" class="form-input" min="0" max="500" value="${spMin}" onchange="updateActionField(${trigIdx}, ${actIdx}, 'spMin', Math.max(0, parseInt(this.value, 10) || 0))" ${!spEn ? 'disabled' : ''}>
+            </label>
+            <label>จำนวนยาฟ้าที่ซื้อ/ต้มให้ครบ
+              <input type="number" class="form-input" min="1" max="1000" value="${spTarget}" onchange="updateActionField(${trigIdx}, ${actIdx}, 'spTarget', Math.max(1, parseInt(this.value, 10) || 100))" ${!spEn ? 'disabled' : ''}>
+            </label>
+          </div>
+          <small class="pe-hint">💡 เมื่อตัวละครถึงเลเวล/Job/เงินที่ตั้งไว้ บอทจะปรับขนาดขวดยาแดง/ยาฟ้า (ขวดเล็ก/กลาง/ใหญ่/ตามเลเวล), % การดื่ม และจำนวนซื้อ/ต้มในแท็บ "🧪 ยา" ให้อัตโนมัติทันที</small>
+        </div>
+      </div>`;
+  }
+
   return '';
 }
 
@@ -16039,6 +17529,21 @@ function addActionToTrigger(trigIdx, actionType) {
     Object.assign(newAction, { lifeJob: 'wood', itemId: 'lf_birch', qty: 10 });
   } else if (actionType === 'sell_trip') {
     Object.assign(newAction, { sellMaterials: true, redQty: 30, blueQty: 15 });
+  } else if (actionType === 'potion_config') {
+    const lv = parseInt(trig.targetLevel, 10) || 1;
+    Object.assign(newAction, {
+      hpEnabled: true,
+      hpSize: lv >= 55 ? 'red_l' : lv >= 28 ? 'red_m' : 'red',
+      hpDrinkPct: 60,
+      hpMin: 15,
+      hpTarget: 100,
+      spEnabled: true,
+      spSize: lv >= 55 ? 'blue_l' : lv >= 28 ? 'blue_m' : 'blue',
+      spDrinkPct: 30,
+      spMin: 10,
+      spTarget: 100,
+      preferCraft: true
+    });
   } else if (actionType === 'equip_best') {
     Object.assign(newAction, { itemName: '' });
   } else if (actionType === 'party_setup') {
@@ -16378,6 +17883,24 @@ async function saveActivePlan(applyLive = false) {
   if (problems.length && !confirm("พบจุดที่ควรตรวจในแผนนี้:\n\n• " + problems.join("\n• ") + "\n\nบันทึกต่อเลยไหม?")) return;
 
   try {
+    // Snapshot screens using this plan that currently have Plan Script turned OFF so saving never turns them back ON
+    const assignedClientIds = Object.keys(currentPlanAssignments || {}).filter(cid => currentPlanAssignments[cid] === activeEditingPlan.id);
+    const disabledClientIds = [];
+    for (const cid of assignedClientIds) {
+      const prof = (currentProfiles || []).find(p => p && p.id === cid);
+      if (prof && prof.liveState && prof.liveState.planScriptEnabled === false) {
+        disabledClientIds.push(cid);
+      } else if (prof && prof.isRunning) {
+        try {
+          const stRes = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(cid)}/plan-state`);
+          const stData = await stRes.json();
+          if (stData && stData.success && stData.enabled === false) {
+            disabledClientIds.push(cid);
+          }
+        } catch (_) {}
+      }
+    }
+
     const res = await fetch(`${API_BASE}/api/plan-profiles/${activeEditingPlan.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -16386,10 +17909,90 @@ async function saveActivePlan(applyLive = false) {
     const result = await res.json();
     if (result.success) {
       markPlanDirty(false);
+
+      // Re-enforce OFF state on any assigned screens where the user had disabled Plan Script
+      if (disabledClientIds.length > 0) {
+        await Promise.allSettled(disabledClientIds.map(async (cid) => {
+          await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(cid)}/plan-enabled`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: false })
+          }).catch(() => {});
+          await sendWebHudAction(cid, {
+            type: 'eval',
+            code: `(typeof window.__setPlanScriptEnabled === 'function' ? window.__setPlanScriptEnabled(false) : (window.__planScriptEnabled = false))`
+          }).catch(() => {});
+        }));
+      }
+
+      // Author Auto-Publish to Cloud: If this plan is shared on Cloud by this user, automatically push edits to Cloud!
+      let cm = getPlanCloudMeta(activeEditingPlan);
+      if (!cm && Array.isArray(cachedCloudPlansList)) {
+        const matchedMine = cachedCloudPlansList.find(c => c && c.isMine && String(c.name || '').trim() === String(activeEditingPlan.name || '').trim());
+        if (matchedMine) {
+          cm = {
+            cloudPlanId: matchedMine.planId,
+            cloudUploader: matchedMine.uploaderUsername,
+            cloudName: matchedMine.name,
+            cloudIsAuthor: true,
+            cloudUpdatedAt: Number(matchedMine.updatedAt) || Date.now(),
+            cloudAutoSync: true,
+            downloadCostMerit: Number(matchedMine.downloadCostMerit || 0)
+          };
+        }
+      }
+      let cloudSyncedMsg = '';
+      if (cm && cm.cloudPlanId && cm.cloudIsAuthor !== false) {
+        try {
+          const c1Label = planClassLabel(activeEditingPlan.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
+          const c2Label = planClassLabel(activeEditingPlan.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
+          const classTag = `${c1Label} ➔ ${c2Label}`;
+          const upRes = await fetch(`${API_BASE}/api/cloud-plans/upload`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              cloudPlanId: cm.cloudPlanId,
+              name: activeEditingPlan.name,
+              description: activeEditingPlan.description || '',
+              classTag,
+              downloadCostMerit: Number(cm.downloadCostMerit || activeEditingPlan.downloadCostMerit || 0),
+              plan: activeEditingPlan
+            })
+          });
+          const upData = await upRes.json();
+          if (upRes.ok && upData?.success && upData?.plan) {
+            applyPlanCloudMeta(activeEditingPlan, {
+              cloudPlanId: upData.plan.planId,
+              cloudUploader: upData.plan.uploaderUsername,
+              cloudName: activeEditingPlan.name,
+              cloudIsAuthor: true,
+              cloudUpdatedAt: Number(upData.plan.updatedAt) || Date.now(),
+              cloudAutoSync: true,
+              downloadCostMerit: Number(upData.plan.downloadCostMerit ?? cm.downloadCostMerit ?? 0)
+            });
+            await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(activeEditingPlan.id)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(activeEditingPlan)
+            }).catch(() => {});
+            cloudSyncedMsg = `\n☁️ ซิงก์อัปเดตแผน "${activeEditingPlan.name}" ขึ้นคลัง Cloud อัตโนมัติแล้ว (ผู้ที่โหลดแผนนี้ไปใช้จะได้รับอัปเดตอัตโนมัติทันที)`;
+            if (typeof showToast === 'function') {
+              showToast(`☁️✓ อัปเดตแผน "${activeEditingPlan.name}" ขึ้นคลัง Cloud อัตโนมัติแล้ว!`, 'success');
+            }
+          }
+        } catch (_) {}
+      }
+
       if (applyLive && activePlanClientProfileId) {
-        await assignPlanToActiveClient(activeEditingPlan.id);
+        const alreadyAssigned = currentPlanAssignments && currentPlanAssignments[activePlanClientProfileId] === activeEditingPlan.id;
+        const wasDisabledOnActive = disabledClientIds.includes(activePlanClientProfileId);
+        if (alreadyAssigned && wasDisabledOnActive) {
+          alert("💾 บันทึกและอัปเดตข้อมูลแผนเรียบร้อยแล้ว! (คงสถานะ 'ปิด Plan Script' ของจอที่ปิดไว้ตามเดิม ไม่เปิดทับอัตโนมัติ)" + cloudSyncedMsg);
+        } else {
+          await assignPlanToActiveClient(activeEditingPlan.id);
+        }
       } else {
-        alert("💾 บันทึกแผนการเล่น Nightcamp เรียบร้อยแล้ว!");
+        alert("💾 บันทึกแผนการเล่น Nightcamp เรียบร้อยแล้ว!" + cloudSyncedMsg);
       }
       await fetchAndRenderPlanProfiles();
       switchPlanModalView('list');

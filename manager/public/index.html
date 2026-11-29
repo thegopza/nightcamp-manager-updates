@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Noto+Sans+Thai:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=nc2.3.51">
+  <link rel="stylesheet" href="style.css?v=nc2.3.52c">
   <link rel="stylesheet" href="build_sim.css?v=nc2.3.28b">
   <link rel="stylesheet" href="inventory_market.css?v=nc1.1.1">
   <link rel="stylesheet" href="bot_update.css?v=nc1.1.1">
@@ -39,212 +39,548 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at 50% 42%, #131c38 0%, #070b16 54%, #02050d 100%);
       cursor: pointer;
       user-select: none;
       overflow: hidden;
-      transition: opacity 0.28s cubic-bezier(0.2, 0, 0, 1);
+      pointer-events: auto;
+      visibility: visible;
+    }
+    #pm-boot-splash.is-hidden {
+      visibility: hidden;
+      pointer-events: none;
+    }
+    /* Deep Night Sky Base Veil behind the Low-Poly Clouds (fades out as clouds part to reveal Manager underneath) */
+    #pm-cloud-base-veil {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(760px 480px at 50% 46%, rgba(30, 58, 95, 0.48) 0%, rgba(15, 28, 52, 0.82) 52%, rgba(7, 13, 25, 0.98) 100%),
+        linear-gradient(180deg, #060b16 0%, #0b1528 48%, #070d19 100%);
+      opacity: 1;
+      transition: opacity 1.15s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: opacity;
     }
-    #pm-boot-splash.is-leaving {
+    #pm-boot-splash.is-parting #pm-cloud-base-veil {
       opacity: 0;
-      pointer-events: none;
     }
+    /* Soft Atmospheric Mist Glow in Center */
     #pm-splash-aura {
       position: absolute;
-      width: 380px;
-      height: 380px;
+      width: 680px;
+      height: 440px;
       border-radius: 50%;
-      background: radial-gradient(circle, rgba(56, 189, 248, 0.20) 0%, rgba(139, 92, 246, 0.14) 42%, transparent 72%);
+      background: radial-gradient(circle, rgba(125, 211, 252, 0.16) 0%, rgba(56, 189, 248, 0.08) 42%, transparent 72%);
       pointer-events: none;
-      animation: pmAuraPulse 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      opacity: 0;
+      transform: scale3d(0.84, 0.84, 1);
+      animation: pmAuraBreatheIn 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform, opacity;
     }
+    #pm-boot-splash.is-parting #pm-splash-aura {
+      opacity: 0 !important;
+      transform: scale3d(1.35, 1.2, 1) !important;
+    }
+
+    /* ==========================================================================
+       LOW-POLY CLOUD & MIST LAYER SYSTEM (6 Parallax Faceted Cloud Banks)
+       ========================================================================== */
+    #pm-lowpoly-cloud-sea {
+      position: absolute;
+      inset: -6%;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .lp-cloud-bank {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+      transition:
+        transform 1.38s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 1.22s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform, opacity;
+    }
+    .lp-cloud-bank svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    /* Gentle ambient drift while logo is being presented */
+    .lp-cloud-drift-l1 {
+      width: 100%;
+      height: 100%;
+      animation: lpCloudFloatLeft 5.6s ease-in-out infinite alternate;
+      will-change: transform;
+    }
+    .lp-cloud-drift-r1 {
+      width: 100%;
+      height: 100%;
+      animation: lpCloudFloatRight 6.0s ease-in-out infinite alternate;
+      will-change: transform;
+    }
+    .lp-cloud-drift-l2 {
+      width: 100%;
+      height: 100%;
+      animation: lpCloudFloatForeLeft 4.8s ease-in-out infinite alternate;
+      will-change: transform;
+    }
+    .lp-cloud-drift-r2 {
+      width: 100%;
+      height: 100%;
+      animation: lpCloudFloatForeRight 5.1s ease-in-out infinite alternate;
+      will-change: transform;
+    }
+    @keyframes lpCloudFloatLeft {
+      0% { transform: translate3d(-1.2%, -0.6%, 0) scale3d(1.02, 1.02, 1); }
+      100% { transform: translate3d(1.4%, 0.8%, 0) scale3d(1.04, 1.04, 1); }
+    }
+    @keyframes lpCloudFloatRight {
+      0% { transform: translate3d(1.2%, 0.6%, 0) scale3d(1.02, 1.02, 1); }
+      100% { transform: translate3d(-1.4%, -0.8%, 0) scale3d(1.04, 1.04, 1); }
+    }
+    @keyframes lpCloudFloatForeLeft {
+      0% { transform: translate3d(0.8%, 0.5%, 0) scale3d(1.03, 1.03, 1); }
+      100% { transform: translate3d(-1.8%, -0.7%, 0) scale3d(1.05, 1.05, 1); }
+    }
+    @keyframes lpCloudFloatForeRight {
+      0% { transform: translate3d(-0.8%, -0.5%, 0) scale3d(1.03, 1.03, 1); }
+      100% { transform: translate3d(1.8%, 0.7%, 0) scale3d(1.05, 1.05, 1); }
+    }
+
+    /* Phase 2: Clouds part outward off-screen & dissolve smoothly to reveal Manager */
+    #pm-boot-splash.is-parting .lp-cloud-bank.bank-far-left {
+      transform: translate3d(-44%, -14%, 0) scale3d(1.06, 1.06, 1);
+      opacity: 0;
+      transition-duration: 1.32s, 1.18s;
+    }
+    #pm-boot-splash.is-parting .lp-cloud-bank.bank-far-right {
+      transform: translate3d(44%, -14%, 0) scale3d(1.06, 1.06, 1);
+      opacity: 0;
+      transition-duration: 1.32s, 1.18s;
+    }
+    #pm-boot-splash.is-parting .lp-cloud-bank.bank-mid-left {
+      transform: translate3d(-58%, -3%, 0) scale3d(1.10, 1.10, 1);
+      opacity: 0;
+      transition-duration: 1.38s, 1.24s;
+      transition-delay: 0.03s;
+    }
+    #pm-boot-splash.is-parting .lp-cloud-bank.bank-mid-right {
+      transform: translate3d(58%, -3%, 0) scale3d(1.10, 1.10, 1);
+      opacity: 0;
+      transition-duration: 1.38s, 1.24s;
+      transition-delay: 0.03s;
+    }
+    #pm-boot-splash.is-parting .lp-cloud-bank.bank-fore-left {
+      transform: translate3d(-68%, 11%, 0) scale3d(1.15, 1.15, 1);
+      opacity: 0;
+      transition-duration: 1.44s, 1.28s;
+      transition-delay: 0.06s;
+    }
+    #pm-boot-splash.is-parting .lp-cloud-bank.bank-fore-right {
+      transform: translate3d(68%, 11%, 0) scale3d(1.15, 1.15, 1);
+      opacity: 0;
+      transition-duration: 1.44s, 1.28s;
+      transition-delay: 0.06s;
+    }
+
+    /* Soft Wisp Mist Layers bridging the Low-Poly Cloud facets */
+    .lp-mist-wisp {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      transition: transform 1.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 1.15s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform, opacity;
+    }
+    .lp-mist-wisp.wisp-left {
+      background:
+        radial-gradient(55% 48% at 32% 52%, rgba(148, 184, 224, 0.16) 0%, rgba(56, 108, 168, 0.10) 48%, transparent 78%),
+        radial-gradient(45% 42% at 18% 76%, rgba(71, 118, 176, 0.18) 0%, transparent 74%);
+    }
+    .lp-mist-wisp.wisp-right {
+      background:
+        radial-gradient(55% 48% at 68% 52%, rgba(148, 184, 224, 0.16) 0%, rgba(56, 108, 168, 0.10) 48%, transparent 78%),
+        radial-gradient(45% 42% at 82% 76%, rgba(71, 118, 176, 0.18) 0%, transparent 74%);
+    }
+    #pm-boot-splash.is-parting .lp-mist-wisp.wisp-left {
+      transform: translate3d(-52%, 4%, 0) scale3d(1.15, 1.15, 1);
+      opacity: 0;
+    }
+    #pm-boot-splash.is-parting .lp-mist-wisp.wisp-right {
+      transform: translate3d(52%, 4%, 0) scale3d(1.15, 1.15, 1);
+      opacity: 0;
+    }
+
+    /* ==========================================================================
+       CENTER LOGO PRESENTATION STAGE (Emerges from Low-Poly Clouds, then Dissolves)
+       ========================================================================== */
     #pm-splash-stage {
       position: relative;
+      z-index: 4;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 16px;
-      transition: transform 0.26s cubic-bezier(0.2, 0, 0, 1), opacity 0.24s cubic-bezier(0.2, 0, 0, 1);
+      padding: 28px 38px;
+      border-radius: 28px;
+      background: radial-gradient(circle at 50% 45%, rgba(11, 22, 42, 0.62) 0%, rgba(11, 22, 42, 0.22) 64%, transparent 100%);
+      transition:
+        transform 0.78s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.66s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform, opacity;
     }
-    #pm-boot-splash.is-leaving #pm-splash-stage {
+    #pm-boot-splash.is-parting #pm-splash-stage {
       opacity: 0;
-      transform: scale3d(1.09, 1.09, 1);
+      transform: translate3d(0, -18px, 0) scale3d(1.05, 1.05, 1);
     }
     .pm-splash-emblem-wrap {
       position: relative;
-      width: 156px;
-      height: 98px;
-      border-radius: 24px;
-      overflow: hidden;
-      filter: drop-shadow(0 16px 38px rgba(14, 165, 233, 0.28));
+      width: 128px;
+      height: 128px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      filter: drop-shadow(0 18px 38px rgba(8, 18, 38, 0.65)) drop-shadow(0 0 26px rgba(125, 211, 252, 0.22));
+      opacity: 0;
+      transform: scale3d(0.88, 0.88, 1) translate3d(0, 12px, 0);
+      animation: pmEmblemSpringIn 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.04s forwards;
     }
     .pm-splash-svg {
       display: block;
       width: 100%;
       height: 100%;
+      overflow: visible;
     }
+    .pm-poly-facet {
+      opacity: 0;
+      transform-origin: 72px 72px;
+      transform: scale(0.84);
+      animation: pmFacetFoldIn 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .pm-poly-facet.f1 { animation-delay: 0.05s; }
+    .pm-poly-facet.f2 { animation-delay: 0.09s; }
+    .pm-poly-facet.f3 { animation-delay: 0.13s; }
+    .pm-poly-facet.f4 { animation-delay: 0.17s; }
+    .pm-poly-facet.f5 { animation-delay: 0.21s; }
+    .pm-poly-facet.f6 { animation-delay: 0.25s; }
     .pm-splash-frame {
       stroke-dasharray: 100;
       stroke-dashoffset: 100;
-      animation: pmStrokeDraw 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.02s forwards;
+      animation: pmStrokeDraw 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
     }
-    .pm-splash-p-outer {
-      stroke-dasharray: 100;
-      stroke-dashoffset: 100;
-      animation: pmStrokeDraw 0.44s cubic-bezier(0.16, 1, 0.3, 1) 0.04s forwards;
-    }
-    .pm-splash-m-outer {
-      stroke-dasharray: 100;
-      stroke-dashoffset: 100;
-      animation: pmStrokeDraw 0.48s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
-    }
-    .pm-splash-core {
+    .pm-splash-wire {
       opacity: 0;
-      stroke-dasharray: 100;
-      stroke-dashoffset: 100;
-      animation: pmCoreDraw 0.42s cubic-bezier(0.16, 1, 0.3, 1) 0.24s forwards;
+      animation: pmFadeInSoft 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.22s forwards;
     }
-    .pm-splash-sheen {
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.26) 50%, transparent 68%);
-      transform: translate3d(-130%, 0, 0);
-      animation: pmSheenSweep 0.58s cubic-bezier(0.16, 1, 0.3, 1) 0.40s forwards;
-      pointer-events: none;
+    .pm-splash-monogram {
+      opacity: 0;
+      transform-origin: 72px 72px;
+      transform: scale(0.90);
+      animation: pmMonogramLockIn 0.58s cubic-bezier(0.16, 1, 0.3, 1) 0.18s forwards;
     }
     .pm-splash-meta {
       display: flex;
       flex-direction: column;
       align-items: center;
-      opacity: 0;
-      transform: translate3d(0, 12px, 0) scale(0.96);
-      animation: pmWordmarkIn 0.44s cubic-bezier(0.16, 1, 0.3, 1) 0.32s forwards;
+      gap: 5px;
     }
     .pm-splash-wordmark {
       font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Thai', sans-serif;
-      font-size: 25px;
+      font-size: 26px;
       font-weight: 800;
-      letter-spacing: -0.5px;
-      line-height: 1.1;
+      letter-spacing: -0.4px;
+      line-height: 1.15;
       color: #f8fafc;
+      text-shadow: 0 4px 20px rgba(7, 13, 26, 0.85);
+      opacity: 0;
+      transform: translate3d(0, 10px, 0);
+      animation: pmTextSlideUp 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.16s forwards;
     }
     .pm-wm-accent {
-      background: linear-gradient(90deg, #38bdf8, #22e3c4, #c4b5fd);
+      background: linear-gradient(90deg, #7dd3fc 0%, #5eead4 52%, #a5b4fc 100%);
       -webkit-background-clip: text;
       background-clip: text;
       -webkit-text-fill-color: transparent;
     }
     .pm-splash-sub {
       font-size: 12px;
-      color: #94a3b8;
-      font-weight: 500;
-      margin-top: 4px;
+      color: #cbd5e1;
+      font-weight: 600;
+      letter-spacing: 0.35px;
       text-align: center;
+      text-shadow: 0 2px 12px rgba(7, 13, 26, 0.9);
+      opacity: 0;
+      transform: translate3d(0, 8px, 0);
+      animation: pmTextSlideUp 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.24s forwards;
     }
     .pm-splash-bar-track {
-      width: 136px;
-      height: 2.5px;
+      width: 156px;
+      height: 3px;
       border-radius: 999px;
-      background: rgba(148, 163, 184, 0.16);
+      background: rgba(148, 163, 184, 0.18);
       overflow: hidden;
-      margin-top: 10px;
+      margin-top: 8px;
+      opacity: 0;
+      animation: pmFadeInSoft 0.38s ease 0.22s forwards;
     }
     .pm-splash-bar-fill {
       width: 100%;
       height: 100%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #38bdf8, #22e3c4, #a78bfa);
+      background: linear-gradient(90deg, #7dd3fc, #5eead4, #93c5fd);
       transform-origin: left center;
       transform: scaleX(0);
-      animation: pmBarFill 0.88s cubic-bezier(0.16, 1, 0.3, 1) 0.08s forwards;
+      animation: pmBarFill 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+    }
+    @keyframes pmEmblemSpringIn {
+      0% { opacity: 0; transform: scale3d(0.88, 0.88, 1) translate3d(0, 12px, 0); }
+      100% { opacity: 1; transform: scale3d(1, 1, 1) translate3d(0, 0, 0); }
+    }
+    @keyframes pmFacetFoldIn {
+      0% { opacity: 0; transform: scale(0.84); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes pmMonogramLockIn {
+      0% { opacity: 0; transform: scale(0.90); }
+      100% { opacity: 1; transform: scale(1); }
     }
     @keyframes pmStrokeDraw {
       from { stroke-dashoffset: 100; }
       to { stroke-dashoffset: 0; }
     }
-    @keyframes pmCoreDraw {
-      0% { opacity: 0; stroke-dashoffset: 100; }
-      35% { opacity: 0.95; }
-      100% { opacity: 1; stroke-dashoffset: 0; }
+    @keyframes pmFadeInSoft {
+      from { opacity: 0; }
+      to { opacity: 1; }
     }
-    @keyframes pmAuraPulse {
-      0% { opacity: 0; transform: scale(0.76); }
-      55% { opacity: 1; transform: scale(1.04); }
-      100% { opacity: 0.85; transform: scale(1); }
+    @keyframes pmAuraBreatheIn {
+      0% { opacity: 0; transform: scale3d(0.84, 0.84, 1); }
+      100% { opacity: 0.95; transform: scale3d(1, 1, 1); }
     }
-    @keyframes pmSheenSweep {
-      0% { transform: translate3d(-130%, 0, 0); }
-      100% { transform: translate3d(130%, 0, 0); }
-    }
-    @keyframes pmWordmarkIn {
-      0% { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.96); }
-      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    @keyframes pmTextSlideUp {
+      0% { opacity: 0; transform: translate3d(0, 10px, 0); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0); }
     }
     @keyframes pmBarFill {
       0% { transform: scaleX(0); }
       100% { transform: scaleX(1); }
+    }
+    /* Gentle Dashboard Reveal Underneath Parting Low-Poly Clouds */
+    @keyframes pmDashboardCloudReveal {
+      0% { opacity: 0.72; transform: scale3d(0.988, 0.988, 1); }
+      100% { opacity: 1; transform: scale3d(1, 1, 1); }
+    }
+    body.pm-dashboard-entering .app-container {
+      animation: pmDashboardCloudReveal 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transform-origin: center 22%;
+      will-change: transform, opacity;
     }
     @media (prefers-reduced-motion: reduce) {
       #pm-boot-splash *,
       #pm-boot-splash *::before,
       #pm-boot-splash *::after {
         animation: none !important;
-        transition-duration: 0.08s !important;
-      }
-      .pm-splash-frame,
-      .pm-splash-p-outer,
-      .pm-splash-m-outer,
-      .pm-splash-core {
-        opacity: 1 !important;
-        stroke-dashoffset: 0 !important;
-      }
-      .pm-splash-meta {
-        opacity: 1 !important;
-        transform: none !important;
-      }
-      .pm-splash-bar-fill {
-        transform: scaleX(1) !important;
+        transition-duration: 0.1s !important;
       }
     }
   </style>
 </head>
 <body>
-  <!-- PM INTRO MOTION SPLASH (Plays on load/refresh, masks initial access check & click/key to skip) -->
-  <div id="pm-boot-splash" role="status" aria-label="กำลังโหลด PmheeNightcamp Manager" title="คลิกเพื่อข้าม">
+  <!-- PM LOW-POLY CLOUDS & MIST PARTING INTRO SPLASH -->
+  <div id="pm-boot-splash" role="status" aria-label="กำลังโหลด PmheeNightcamp Manager" title="คลิกเพื่อเปิดม่านเมฆเข้าสู่หน้าหลัก">
+    <div id="pm-cloud-base-veil" aria-hidden="true"></div>
+
+    <!-- 6-Layer Low-Poly Cloud & Mist Sea that drifts and parts outward off-screen -->
+    <div id="pm-lowpoly-cloud-sea" aria-hidden="true">
+      <!-- 1. Far Upper-Left Low-Poly Cloud Ridge -->
+      <div class="lp-cloud-bank bank-far-left">
+        <div class="lp-cloud-drift-l1">
+          <svg viewBox="0 0 1600 900" preserveAspectRatio="none">
+            <g stroke="rgba(186, 230, 253, 0.10)" stroke-width="1" stroke-linejoin="round">
+              <polygon points="-80,-60 320,-60 190,190 -80,220" fill="#101d35" />
+              <polygon points="320,-60 680,-60 510,180 190,190" fill="#162847" />
+              <polygon points="680,-60 980,-60 790,170 510,180" fill="#1d3359" />
+              <polygon points="-80,220 190,190 360,350 -80,440" fill="#152644" />
+              <polygon points="190,190 510,180 640,340 360,350" fill="#1f375f" />
+              <polygon points="510,180 790,170 860,330 640,340" fill="#274472" />
+              <polygon points="360,350 640,340 520,510 210,500" fill="#1a2f52" fill-opacity="0.92" />
+              <polygon points="640,340 860,330 740,490 520,510" fill="#233d68" fill-opacity="0.86" />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 2. Far Upper-Right Low-Poly Cloud Ridge -->
+      <div class="lp-cloud-bank bank-far-right">
+        <div class="lp-cloud-drift-r1">
+          <svg viewBox="0 0 1600 900" preserveAspectRatio="none">
+            <g stroke="rgba(186, 230, 253, 0.10)" stroke-width="1" stroke-linejoin="round">
+              <polygon points="740,-60 1120,-60 960,180 690,170" fill="#1b3054" />
+              <polygon points="1120,-60 1440,-60 1310,190 960,180" fill="#152746" />
+              <polygon points="1440,-60 1680,-60 1680,240 1310,190" fill="#0f1c34" />
+              <polygon points="690,170 960,180 1080,350 780,340" fill="#264270" />
+              <polygon points="960,180 1310,190 1410,370 1080,350" fill="#1d355b" />
+              <polygon points="1310,190 1680,240 1680,470 1410,370" fill="#142542" />
+              <polygon points="780,340 1080,350 960,510 720,480" fill="#213a63" fill-opacity="0.86" />
+              <polygon points="1080,350 1410,370 1280,530 960,510" fill="#192d4f" fill-opacity="0.92" />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Soft Mist Wisp Layers -->
+      <div class="lp-mist-wisp wisp-left"></div>
+      <div class="lp-mist-wisp wisp-right"></div>
+
+      <!-- 3. Mid-Left Billowy Faceted Low-Poly Cloud Mass (Meets at Center) -->
+      <div class="lp-cloud-bank bank-mid-left">
+        <div class="lp-cloud-drift-l2">
+          <svg viewBox="0 0 1600 900" preserveAspectRatio="none">
+            <g stroke="rgba(224, 242, 254, 0.14)" stroke-width="1.1" stroke-linejoin="round">
+              <!-- Upper lit cloud crown facets -->
+              <polygon points="-80,140 210,120 340,260 60,310" fill="#25416b" />
+              <polygon points="210,120 490,150 580,280 340,260" fill="#315487" />
+              <polygon points="490,150 760,190 840,330 580,280" fill="#3d669e" />
+              <polygon points="760,190 930,270 840,330" fill="#4b79b5" fill-opacity="0.94" />
+              <!-- Core cloud body facets -->
+              <polygon points="-80,310 60,310 240,470 -80,520" fill="#1c3255" />
+              <polygon points="60,310 340,260 460,440 240,470" fill="#284775" />
+              <polygon points="340,260 580,280 690,450 460,440" fill="#355b91" />
+              <polygon points="580,280 840,330 910,470 690,450" fill="#436fa8" fill-opacity="0.96" />
+              <polygon points="840,330 980,410 910,470" fill="#5584bf" fill-opacity="0.88" />
+              <!-- Lower shaded cloud underbelly -->
+              <polygon points="-80,520 240,470 380,650 -80,710" fill="#14243f" />
+              <polygon points="240,470 460,440 590,630 380,650" fill="#1e365c" />
+              <polygon points="460,440 690,450 790,620 590,630" fill="#294877" fill-opacity="0.95" />
+              <polygon points="690,450 910,470 850,610 790,620" fill="#34598e" fill-opacity="0.88" />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 4. Mid-Right Billowy Faceted Low-Poly Cloud Mass (Meets at Center) -->
+      <div class="lp-cloud-bank bank-mid-right">
+        <div class="lp-cloud-drift-r2">
+          <svg viewBox="0 0 1600 900" preserveAspectRatio="none">
+            <g stroke="rgba(224, 242, 254, 0.14)" stroke-width="1.1" stroke-linejoin="round">
+              <!-- Upper lit cloud crown facets -->
+              <polygon points="670,270 840,190 760,330" fill="#4b79b5" fill-opacity="0.94" />
+              <polygon points="840,190 1110,150 1020,280 760,330" fill="#3d669e" />
+              <polygon points="1110,150 1390,120 1260,260 1020,280" fill="#315487" />
+              <polygon points="1390,120 1680,140 1540,310 1260,260" fill="#25416b" />
+              <!-- Core cloud body facets -->
+              <polygon points="620,410 760,330 690,470" fill="#5584bf" fill-opacity="0.88" />
+              <polygon points="760,330 1020,280 910,450 690,470" fill="#436fa8" fill-opacity="0.96" />
+              <polygon points="1020,280 1260,260 1140,440 910,450" fill="#355b91" />
+              <polygon points="1260,260 1540,310 1360,470 1140,440" fill="#284775" />
+              <polygon points="1540,310 1680,310 1680,520 1360,470" fill="#1c3255" />
+              <!-- Lower shaded cloud underbelly -->
+              <polygon points="690,470 910,450 810,620 750,610" fill="#34598e" fill-opacity="0.88" />
+              <polygon points="910,450 1140,440 1010,630 810,620" fill="#294877" fill-opacity="0.95" />
+              <polygon points="1140,440 1360,470 1220,650 1010,630" fill="#1e365c" />
+              <polygon points="1360,470 1680,520 1680,710 1220,650" fill="#14243f" />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 5. Foreground Lower-Left Low-Poly Cloud & Mist Bank -->
+      <div class="lp-cloud-bank bank-fore-left">
+        <div class="lp-cloud-drift-l1">
+          <svg viewBox="0 0 1600 900" preserveAspectRatio="none">
+            <g stroke="rgba(224, 242, 254, 0.16)" stroke-width="1.15" stroke-linejoin="round">
+              <polygon points="-80,460 180,430 310,580 -80,660" fill="#233d66" />
+              <polygon points="180,430 470,470 560,610 310,580" fill="#2f5285" />
+              <polygon points="470,470 740,510 830,660 560,610" fill="#3c669e" />
+              <polygon points="740,510 940,590 830,660" fill="#4f7eb8" fill-opacity="0.92" />
+              <polygon points="-80,660 310,580 440,770 -80,960" fill="#13233d" />
+              <polygon points="310,580 560,610 680,790 440,770" fill="#1b3154" />
+              <polygon points="560,610 830,660 920,830 680,790" fill="#243f6b" />
+              <polygon points="830,660 1040,750 920,830" fill="#2e5082" fill-opacity="0.90" />
+              <polygon points="-80,960 440,770 680,790 920,830 980,960" fill="#0d182b" />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 6. Foreground Lower-Right Low-Poly Cloud & Mist Bank -->
+      <div class="lp-cloud-bank bank-fore-right">
+        <div class="lp-cloud-drift-r1">
+          <svg viewBox="0 0 1600 900" preserveAspectRatio="none">
+            <g stroke="rgba(224, 242, 254, 0.16)" stroke-width="1.15" stroke-linejoin="round">
+              <polygon points="660,590 860,510 770,660" fill="#4f7eb8" fill-opacity="0.92" />
+              <polygon points="860,510 1130,470 1040,610 770,660" fill="#3c669e" />
+              <polygon points="1130,470 1420,430 1290,580 1040,610" fill="#2f5285" />
+              <polygon points="1420,430 1680,460 1680,660 1290,580" fill="#233d66" />
+              <polygon points="560,750 770,660 680,830" fill="#2e5082" fill-opacity="0.90" />
+              <polygon points="770,660 1040,610 920,790 680,830" fill="#243f6b" />
+              <polygon points="1040,610 1290,580 1160,770 920,790" fill="#1b3154" />
+              <polygon points="1290,580 1680,660 1680,960 1160,770" fill="#13233d" />
+              <polygon points="620,960 680,830 920,790 1160,770 1680,960" fill="#0d182b" />
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+
     <div id="pm-splash-aura" aria-hidden="true"></div>
+
+    <!-- CENTER LOGO PRESENTATION STAGE -->
     <div id="pm-splash-stage">
       <div class="pm-splash-emblem-wrap">
-        <svg class="pm-splash-svg" viewBox="0 0 184 116" fill="none" aria-hidden="true">
+        <svg class="pm-splash-svg" viewBox="0 0 144 144" fill="none" aria-hidden="true">
           <defs>
-            <linearGradient id="pmSplashGrad" x1="16" y1="12" x2="168" y2="104" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#38bdf8" />
-              <stop offset="52%" stop-color="#22e3c4" />
-              <stop offset="100%" stop-color="#a78bfa" />
+            <linearGradient id="pmHexBorderGrad" x1="16" y1="12" x2="128" y2="132" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#7dd3fc" />
+              <stop offset="50%" stop-color="#5eead4" />
+              <stop offset="100%" stop-color="#93c5fd" />
             </linearGradient>
-            <linearGradient id="pmSplashFrameGrad" x1="8" y1="8" x2="176" y2="108" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="rgba(56,189,248,0.85)" />
-              <stop offset="50%" stop-color="rgba(34,227,196,0.65)" />
-              <stop offset="100%" stop-color="rgba(167,139,250,0.85)" />
-            </linearGradient>
-            <linearGradient id="pmSplashBgGrad" x1="8" y1="8" x2="176" y2="108" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#0b152e" />
-              <stop offset="100%" stop-color="#17153b" />
+            <linearGradient id="pmLogoStrokeGrad" x1="36" y1="44" x2="112" y2="100" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="55%" stop-color="#e0f2fe" />
+              <stop offset="100%" stop-color="#bae6fd" />
             </linearGradient>
           </defs>
-          <rect x="8" y="8" width="168" height="100" rx="26" fill="url(#pmSplashBgGrad)" fill-opacity="0.88" />
-          <rect class="pm-splash-frame" x="8" y="8" width="168" height="100" rx="26" pathLength="100" stroke="url(#pmSplashFrameGrad)" stroke-width="2.5" />
-          <path class="pm-splash-p-outer" pathLength="100" d="M 34 84 L 34 32 H 59 C 71.5 32 78.5 38.5 78.5 47.5 C 78.5 56.5 71.5 63 59 63 H 34" stroke="url(#pmSplashGrad)" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round" />
-          <path class="pm-splash-m-outer" pathLength="100" d="M 98 84 L 98 32 L 124 62 L 150 32 L 150 84" stroke="url(#pmSplashGrad)" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round" />
-          <path class="pm-splash-core" pathLength="100" d="M 34 84 L 34 32 H 59 C 71.5 32 78.5 38.5 78.5 47.5 C 78.5 56.5 71.5 63 59 63 H 34" stroke="#f0f9ff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
-          <path class="pm-splash-core" pathLength="100" d="M 98 84 L 98 32 L 124 62 L 150 32 L 150 84" stroke="#f0f9ff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+          <!-- 6 Low-Poly Crystal Hexagon Facets radiating from center (72,72) -->
+          <polygon class="pm-poly-facet f1" points="72,12 124,42 72,72" fill="#152c4e" fill-opacity="0.95" />
+          <polygon class="pm-poly-facet f2" points="124,42 124,102 72,72" fill="#102340" fill-opacity="0.95" />
+          <polygon class="pm-poly-facet f3" points="124,102 72,132 72,72" fill="#172a4a" fill-opacity="0.95" />
+          <polygon class="pm-poly-facet f4" points="72,132 20,102 72,72" fill="#0e1e38" fill-opacity="0.95" />
+          <polygon class="pm-poly-facet f5" points="20,102 20,42 72,72" fill="#122746" fill-opacity="0.95" />
+          <polygon class="pm-poly-facet f6" points="20,42 72,12 72,72" fill="#1c3863" fill-opacity="0.95" />
+
+          <!-- Internal Low-Poly Facet Ridge Lines -->
+          <g class="pm-splash-wire" stroke="rgba(186, 230, 253, 0.22)" stroke-width="1">
+            <line x1="72" y1="12" x2="72" y2="132" />
+            <line x1="20" y1="42" x2="124" y2="102" />
+            <line x1="124" y1="42" x2="20" y2="102" />
+            <polygon points="72,26 112,49 112,95 72,118 32,95 32,49" stroke="rgba(125, 211, 252, 0.26)" fill="none" />
+          </g>
+
+          <!-- Outer Hexagonal Crystal Ring -->
+          <polygon class="pm-splash-frame" pathLength="100" points="72,12 124,42 124,102 72,132 20,102 20,42" stroke="url(#pmHexBorderGrad)" stroke-width="2.4" stroke-linejoin="round" />
+
+          <!-- Vertex Dots -->
+          <g class="pm-splash-wire">
+            <circle cx="72" cy="12" r="2.5" fill="#7dd3fc" />
+            <circle cx="124" cy="42" r="2.3" fill="#5eead4" />
+            <circle cx="124" cy="102" r="2.3" fill="#93c5fd" />
+            <circle cx="72" cy="132" r="2.5" fill="#7dd3fc" />
+            <circle cx="20" cy="102" r="2.3" fill="#5eead4" />
+            <circle cx="20" cy="42" r="2.3" fill="#7dd3fc" />
+          </g>
+
+          <!-- Crisp Geometric PM Monogram -->
+          <g class="pm-splash-monogram">
+            <path d="M 41 90 L 41 54 H 57 C 65 54 70 58.5 70 64.5 C 70 70.5 65 75 57 75 H 41" stroke="url(#pmLogoStrokeGrad)" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 79 90 L 79 54 L 93 74 L 107 54 L 107 90" stroke="url(#pmLogoStrokeGrad)" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
         </svg>
-        <div class="pm-splash-sheen" aria-hidden="true"></div>
       </div>
       <div class="pm-splash-meta">
         <div class="pm-splash-wordmark">Pmhee<span class="pm-wm-accent">Nightcamp</span></div>
-        <div class="pm-splash-sub">PmheeNightcamp Multi-Client Manager</div>
+        <div class="pm-splash-sub">Multi-Client Isolated Sessions &amp; Bot Control</div>
         <div class="pm-splash-bar-track" aria-hidden="true">
           <div class="pm-splash-bar-fill"></div>
         </div>
@@ -256,56 +592,101 @@
       const splash = document.getElementById('pm-boot-splash');
       if (!splash) return;
       const prefersReduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-      const splashStart = performance.now();
-      const minShowMs = prefersReduced ? 60 : 980;
-      const hardMaxMs = prefersReduced ? 220 : 1320;
+      let splashStart = performance.now();
+      const minPresentMs = prefersReduced ? 60 : 1220;
+      const hardMaxWaitMs = prefersReduced ? 200 : 1750;
+      const cloudPartDurationMs = prefersReduced ? 120 : 1460;
       let accessHydrated = false;
-      let leaving = false;
+      let parting = false;
       let timerId = null;
+      let finishTimerId = null;
       let fallbackTimerId = null;
 
       window.__pmBootSplashState = { active: true, leaving: false, startedAt: Date.now(), dismissedAt: null };
 
       function onKeyDown(e) {
         if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
-          dismiss(true);
+          startCloudParting(true);
         }
       }
 
-      function dismiss(immediate) {
-        if (leaving) return;
+      function startCloudParting(immediate) {
+        if (parting) return;
         const elapsed = performance.now() - splashStart;
-        if (!immediate && elapsed < minShowMs) {
+        if (!immediate && elapsed < minPresentMs) {
           if (timerId) clearTimeout(timerId);
-          timerId = setTimeout(() => dismiss(false), Math.max(0, minShowMs - elapsed));
+          timerId = setTimeout(() => startCloudParting(false), Math.max(16, minPresentMs - elapsed));
           return;
         }
-        leaving = true;
+        parting = true;
         window.__pmBootSplashState.leaving = true;
         if (timerId) clearTimeout(timerId);
         if (fallbackTimerId) clearTimeout(fallbackTimerId);
         document.removeEventListener('keydown', onKeyDown);
-        splash.classList.add('is-leaving');
-        setTimeout(() => {
-          if (splash && splash.parentNode) splash.remove();
-          window.__pmBootSplashState.active = false;
-          window.__pmBootSplashState.dismissedAt = Date.now();
-          window.dispatchEvent(new CustomEvent('pm:splash-done'));
-        }, prefersReduced ? 90 : 290);
+
+        /* Wait 2 animation frames so any heavy DOM hydration underneath is already painted before the clouds part */
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            document.body.classList.add('pm-dashboard-entering');
+            splash.classList.add('is-parting');
+            if (finishTimerId) clearTimeout(finishTimerId);
+            finishTimerId = setTimeout(() => {
+              splash.classList.add('is-hidden');
+              window.__pmBootSplashState.active = false;
+              window.__pmBootSplashState.dismissedAt = Date.now();
+              window.dispatchEvent(new CustomEvent('pm:splash-done'));
+              setTimeout(() => document.body.classList.remove('pm-dashboard-entering'), 250);
+            }, cloudPartDurationMs);
+          });
+        });
       }
 
-      window.__pmDismissBootSplash = dismiss;
-      window.__pmNotifyAccessHydrated = function () {
-        accessHydrated = true;
-        dismiss(false);
+      /* Replay Low-Poly Clouds Parting Intro anytime on demand */
+      window.playLowPolyCloudIntro = function () {
+        if (timerId) clearTimeout(timerId);
+        if (finishTimerId) clearTimeout(finishTimerId);
+        if (fallbackTimerId) clearTimeout(fallbackTimerId);
+        parting = false;
+        splashStart = performance.now();
+        window.__pmBootSplashState.active = true;
+        window.__pmBootSplashState.leaving = false;
+        document.body.classList.remove('pm-dashboard-entering');
+        splash.classList.remove('is-hidden', 'is-parting');
+
+        /* Restart CSS keyframe animations inside the stage cleanly */
+        const stage = document.getElementById('pm-splash-stage');
+        const aura = document.getElementById('pm-splash-aura');
+        if (stage) {
+          stage.style.animation = 'none';
+          stage.querySelectorAll('.pm-splash-emblem-wrap, .pm-poly-facet, .pm-splash-frame, .pm-splash-wire, .pm-splash-monogram, .pm-splash-wordmark, .pm-splash-sub, .pm-splash-bar-track, .pm-splash-bar-fill').forEach(el => {
+            el.style.animation = 'none';
+          });
+          void stage.offsetHeight;
+          stage.style.animation = '';
+          stage.querySelectorAll('.pm-splash-emblem-wrap, .pm-poly-facet, .pm-splash-frame, .pm-splash-wire, .pm-splash-monogram, .pm-splash-wordmark, .pm-splash-sub, .pm-splash-bar-track, .pm-splash-bar-fill').forEach(el => {
+            el.style.animation = '';
+          });
+        }
+        if (aura) {
+          aura.style.animation = 'none';
+          void aura.offsetHeight;
+          aura.style.animation = '';
+        }
+        document.addEventListener('keydown', onKeyDown);
+        timerId = setTimeout(() => startCloudParting(false), minPresentMs);
       };
 
-      splash.addEventListener('click', () => dismiss(true));
+      window.__pmDismissBootSplash = startCloudParting;
+      window.__pmNotifyAccessHydrated = function () {
+        accessHydrated = true;
+        startCloudParting(false);
+      };
+
+      splash.addEventListener('click', () => startCloudParting(true));
       document.addEventListener('keydown', onKeyDown);
       fallbackTimerId = setTimeout(() => {
-        if (!accessHydrated) dismiss(true);
-        else dismiss(false);
-      }, hardMaxMs);
+        startCloudParting(false);
+      }, hardMaxWaitMs);
     })();
   </script>
   <!-- MANDATORY FULL-SCREEN USER LOGIN / REGISTER GATE OVERLAY (Replaces legacy HWID machine approval) -->
@@ -399,6 +780,73 @@
 
   <div id="fleet-global-topbar" class="fleet-remote-topbar fleet-global-topbar" style="display:none;"></div>
 
+  <!-- LOW-POLY FACETED MESH & CONSTELLATION AMBIENT BACKDROP (0% CPU · Soft Matte & Eye-Friendly) -->
+  <div id="lowpoly-ambient-backdrop" aria-hidden="true">
+    <svg class="lowpoly-bg-svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="lpBaseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="var(--lp-bg-0, #060a14)" />
+          <stop offset="50%" stop-color="var(--lp-bg-1, #0a1020)" />
+          <stop offset="100%" stop-color="var(--lp-bg-2, #070d1b)" />
+        </linearGradient>
+        <linearGradient id="lpCornerShardA" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="var(--lp-poly-a, #38bdf8)" stop-opacity="0.10" />
+          <stop offset="100%" stop-color="var(--lp-poly-b, #6366f1)" stop-opacity="0.02" />
+        </linearGradient>
+        <linearGradient id="lpCornerShardB" x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="var(--lp-poly-b, #6366f1)" stop-opacity="0.09" />
+          <stop offset="100%" stop-color="var(--lp-poly-a, #0ea5e9)" stop-opacity="0.02" />
+        </linearGradient>
+      </defs>
+
+      <!-- Base Canvas -->
+      <rect width="1920" height="1080" fill="url(#lpBaseGrad)" />
+
+      <!-- Ultra-Subtle Matte Low-Poly Surface Facets (Low contrast so eyes never strain) -->
+      <g class="lp-base-facets" opacity="0.42">
+        <polygon points="0,0 480,0 260,320" fill="var(--lp-facet-1, #09101f)" />
+        <polygon points="0,0 260,320 0,520" fill="var(--lp-facet-2, #070c18)" />
+        <polygon points="480,0 1020,0 740,340" fill="var(--lp-facet-3, #0b1325)" />
+        <polygon points="480,0 740,340 260,320" fill="var(--lp-facet-1, #090f1e)" />
+        <polygon points="1020,0 1520,0 1280,360" fill="var(--lp-facet-2, #0a1222)" />
+        <polygon points="1020,0 1280,360 740,340" fill="var(--lp-facet-4, #0d162b)" />
+        <polygon points="1520,0 1920,0 1680,380" fill="var(--lp-facet-3, #0e182e)" />
+        <polygon points="1520,0 1680,380 1280,360" fill="var(--lp-facet-1, #0b1426)" />
+        <polygon points="1920,0 1920,540 1680,380" fill="var(--lp-facet-4, #101b33)" />
+
+        <polygon points="0,520 260,320 420,720" fill="var(--lp-facet-3, #0a1223)" />
+        <polygon points="0,520 420,720 0,1080" fill="var(--lp-facet-1, #070c18)" />
+        <polygon points="260,320 740,340 420,720" fill="var(--lp-facet-2, #080e1c)" />
+        <polygon points="740,340 1280,360 980,740" fill="var(--lp-facet-1, #09101f)" />
+        <polygon points="740,340 980,740 420,720" fill="var(--lp-facet-3, #0b1324)" />
+        <polygon points="1280,360 1680,380 1460,760" fill="var(--lp-facet-4, #0e172c)" />
+        <polygon points="1280,360 1460,760 980,740" fill="var(--lp-facet-2, #0a1121)" />
+        <polygon points="1680,380 1920,540 1920,1080 1460,760" fill="var(--lp-facet-3, #0c1629)" />
+
+        <polygon points="0,1080 420,720 980,740 760,1080" fill="var(--lp-facet-2, #080f1d)" />
+        <polygon points="760,1080 980,740 1460,760 1320,1080" fill="var(--lp-facet-1, #0a1222)" />
+        <polygon points="1320,1080 1460,760 1920,1080" fill="var(--lp-facet-4, #0d172b)" />
+      </g>
+
+      <!-- Gentle Peripheral Low-Poly Accent (Tucked only in far right corner so main grid stays 100% calm) -->
+      <g class="lp-crystal-shards" opacity="0.65">
+        <polygon points="1540,0 1920,0 1740,240" fill="url(#lpCornerShardA)" />
+        <polygon points="1740,240 1920,0 1920,420" fill="url(#lpCornerShardB)" />
+        <polygon points="1620,780 1920,660 1920,1080 1480,1080" fill="url(#lpCornerShardA)" />
+      </g>
+
+      <!-- Subtle Peripheral Constellation Wireframe (Edges only) -->
+      <g class="lp-wireframe-lines" stroke="var(--lp-wire-color, rgba(56, 189, 248, 0.09))" stroke-width="1" fill="none">
+        <polyline points="1540,0 1740,240 1920,420" />
+        <polyline points="1480,1080 1620,780 1920,660" />
+      </g>
+      <g class="lp-vertex-nodes" opacity="0.45">
+        <circle cx="1740" cy="240" r="2.2" fill="var(--lp-poly-a, #38bdf8)" />
+        <circle cx="1620" cy="780" r="2.2" fill="var(--lp-poly-b, #818cf8)" />
+      </g>
+    </svg>
+  </div>
+
   <div class="app-container">
     <!-- TOP HEADER -->
     <header class="app-header">
@@ -434,6 +882,10 @@
             <button type="button" id="btn-account-auth" class="btn btn-ghost" title="เข้าสู่ระบบ / สมัครบัญชี Username เพื่อเชื่อมส่วนบุญข้ามเครื่อง" style="background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.45); color: #7dd3fc; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;">
               <span>👤</span>
               <span id="header-account-auth-text">เข้าสู่ระบบ / สมัคร ID</span>
+            </button>
+            <button type="button" id="btn-lowpoly-theme-switch" class="lowpoly-theme-pill" onclick="window.cycleLowPolyTheme && window.cycleLowPolyTheme()" title="คลิกเพื่อสลับโทนสี Low-Poly แบบสบายตา (Deep Slate / Soft Glacier / Soft Indigo / พื้นเรียบ)">
+              <span class="lp-pill-icon">🌙</span>
+              <span id="lowpoly-theme-label">Low-Poly: Deep Slate (สบายตา)</span>
             </button>
             <button type="button" id="btn-anti-ban-guide" class="read-alert-btn nc-aetheria-only" title="คลิกเพื่ออ่านคำแนะนำสำคัญ: วิธีหลีกเลี่ยงการโดนแบนและสาเหตุการติดคุก">
               <span class="read-alert-dot"></span>
@@ -1247,118 +1699,224 @@
 
   <!-- MODAL: SCRIPT PLAN WORKFLOW BUILDER -->
   <div class="modal-overlay" id="plan-modal">
-    <div class="modal-card" style="max-width: 880px; width: 95%; max-height: 90vh; overflow: hidden; display: flex; flex-direction: column;">
+    <div class="modal-card" style="max-width: 1060px; width: 96%; max-height: 92vh; overflow: hidden; display: flex; flex-direction: column;">
       
-      <!-- VIEW 1: PLAN PROFILES LIST (หน้ารายการแผน) -->
+      <!-- VIEW 1: PLAN PROFILES LIST (หน้ารายการแผนโฉมใหม่ Compact 2-Column & Community Cloud) -->
       <div id="plan-view-list" style="display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden;">
-        <div class="modal-header">
+        <div class="modal-header" style="padding-bottom: 8px; margin-bottom: 8px;">
           <div style="display: flex; align-items: center; gap: 10px;">
-            <div style="width: 36px; height: 36px; border-radius: 8px; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); display: flex; align-items: center; justify-content: center; font-size: 18px;">
+            <div style="width: 34px; height: 34px; border-radius: 8px; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); display: flex; align-items: center; justify-content: center; font-size: 17px;">
               📜
             </div>
             <div>
-              <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #f8fafc;">ระบบวางแผนการเล่นอัตโนมัติ (Plan Scripts)</h3>
-              <span id="plan-list-subtitle" style="font-size: 11px; color: #94a3b8;">สร้างและจัดการแผนการทำงานอัตโนมัติตามระดับเลเวล (One-Shot Triggers)</span>
+              <h3 style="margin: 0; font-size: 14.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
+                <span>ระบบวางแผนการเล่นอัตโนมัติ (Plan Scripts &amp; Cloud Community)</span>
+                <span id="plan-community-merit-pill" style="font-size: 11px; font-weight: 700; color: #fde68a; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(251, 191, 36, 0.38); padding: 2px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;" title="ยอดส่วนบุญของคุณ ใช้สำหรับดาวน์โหลดแผนพรีเมียมหรือบริจาคส่วนบุญให้ผู้พัฒนาแผน">
+                  🙏 ส่วนบุญ: <b id="plan-my-merit-count">--</b>
+                </span>
+              </h3>
+              <span id="plan-list-subtitle" style="font-size: 10.5px; color: #94a3b8;">จัดการแผนในเครื่อง · แชร์แผนขึ้น Cloud · กด ❤️ ถูกใจ / 👎 Unlike · 🙏 บริจาคส่วนบุญ · 💬 แชทติดต่อผู้สร้างแผน</span>
             </div>
           </div>
-          <button class="modal-close" id="plan-modal-close-btn">&times;</button>
-        </div>
-
-        <!-- Target client selector banner -->
-        <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 10px 14px; margin: 12px 0 10px 0; display: flex; justify-content: space-between; align-items: center; gap: 10px;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-size: 12px; color: #94a3b8;">🎯 จอเกมที่กำลังจัดการ:</span>
-            <span id="plan-target-client-name" style="font-weight: 700; font-size: 12.5px; color: #38bdf8;">Main (G4YSuuuuu)</span>
-            <input type="hidden" id="plan-target-client-id">
-          </div>
           <div style="display: flex; align-items: center; gap: 6px;">
-            <span style="font-size: 11.5px; color: #cbd5e1;">แผนที่ใช้งานอยู่:</span>
-            <span id="plan-active-badge" class="badge" style="background: rgba(34, 197, 94, 0.18); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); font-size: 11px; padding: 3px 8px; border-radius: 6px; font-weight: 600;">--</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="plan-modal-back-cloud-btn" onclick="toggleCloudPlansPanel(false)" style="display: none; padding: 4px 10px; font-size: 11px; font-weight: 700; border-color: rgba(56, 189, 248, 0.5); background: rgba(14, 165, 233, 0.18); color: #7dd3fc;">
+              ⬅️ ย้อนกลับไปแผนในเครื่อง
+            </button>
+            <button class="modal-close" id="plan-modal-close-btn" title="ย้อนกลับ / ปิดหน้าต่าง">&times;</button>
           </div>
         </div>
 
-        <div id="plan-live-status" class="pl-status"><span class="pl-muted">⏳ กำลังอ่านสถานะ Plan Script ของจอนี้...</span></div>
+        <!-- Compact Target Client + Live Status Bar (Combined to save vertical space) -->
+        <div class="pl-compact-top-strip">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <div style="display: inline-flex; align-items: center; gap: 6px;">
+              <span style="font-size: 11.5px; color: #94a3b8;">🎯 จอที่จัดการ:</span>
+              <span id="plan-target-client-name" style="font-weight: 800; font-size: 12px; color: #38bdf8;">Main</span>
+              <input type="hidden" id="plan-target-client-id">
+            </div>
+            <span style="color: rgba(148,163,184,0.3);">|</span>
+            <div style="display: inline-flex; align-items: center; gap: 6px;">
+              <span style="font-size: 11px; color: #cbd5e1;">แผนที่ใช้:</span>
+              <span id="plan-active-badge" class="badge" style="background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.32); font-size: 10.5px; padding: 2px 8px; border-radius: 6px; font-weight: 700;">--</span>
+            </div>
+          </div>
+          <div id="plan-live-status" class="pl-status" style="margin: 0; padding: 4px 10px; flex: 1; min-width: 240px;"><span class="pl-muted">⏳ กำลังอ่านสถานะ Plan Script ของจอนี้...</span></div>
+        </div>
 
-        <!-- Toolbar: Add, Seed Example, Cloud Plans, Import, Export -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-create-new-plan" style="padding: 6px 14px; font-weight: 600;">
-              <span>➕</span> สร้าง Plan ใหม่ (ปรับแต่งเอง)
+        <!-- Main Action Toolbar -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-create-new-plan" style="padding: 5px 12px; font-size: 11.5px; font-weight: 700;">
+              <span>➕</span> สร้าง Plan ใหม่
             </button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-seed-example-plan" style="padding: 6px 12px; font-size: 11.5px; font-weight: 600; border-color: rgba(52, 211, 153, 0.45); background: rgba(16, 185, 129, 0.14); color: #6ee7b7;" title="สร้างหรือรีเซ็ตแผนตัวอย่าง Nightcamp Lv.1-50 (Auto-Quest + เปลี่ยนอาชีพ + ย้ายแมพฟาร์ม) เพื่อใช้เป็นต้นแบบปรับแต่งต่อได้ทันที">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-seed-example-plan" style="padding: 5px 11px; font-size: 11px; font-weight: 600; border-color: rgba(52, 211, 153, 0.45); background: rgba(16, 185, 129, 0.14); color: #6ee7b7;" title="สร้างหรือรีเซ็ตแผนตัวอย่าง Nightcamp Lv.1-50 (Auto-Quest + เปลี่ยนอาชีพ + ย้ายแมพฟาร์ม)">
               <span>🌱</span> โหลดแผนตัวอย่าง (Lv.1–50)
             </button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-cloud-plans" onclick="toggleCloudPlansPanel()" style="padding: 6px 13px; font-size: 11.5px; font-weight: 700; border-color: rgba(56, 189, 248, 0.55); background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(99, 102, 241, 0.22)); color: #7dd3fc;" title="เปิดคลังแผน Cloud เพื่อดูและดาวน์โหลดแผนที่ผู้ใช้งานคนอื่นแชร์ไว้ หรืออัปโหลดแผนของคุณให้คนอื่นใช้">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-cloud-plans" onclick="toggleCloudPlansPanel()" style="padding: 5px 12px; font-size: 11.5px; font-weight: 700; border-color: rgba(56, 189, 248, 0.55); background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(99, 102, 241, 0.22)); color: #7dd3fc;">
               <span>☁️</span> คลังแผน Cloud (แชร์ผู้เล่น)
             </button>
           </div>
-          <div style="display: flex; gap: 8px;">
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-import-plans" style="font-size: 11.5px; padding: 6px 12px;">
-              <span>📥</span> นำเข้า (Import)
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-import-plans" style="font-size: 11px; padding: 5px 10px;">
+              <span>📥</span> นำเข้า
             </button>
             <input type="file" id="plan-import-file-input" accept=".json" style="display: none;">
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-export-plans" style="font-size: 11.5px; padding: 6px 12px;">
-              <span>📤</span> ส่งออก (Export)
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-export-plans" style="font-size: 11px; padding: 5px 10px;">
+              <span>📤</span> ส่งออก
             </button>
+          </div>
+        </div>
+
+        <!-- Local Plans Filter, Search & Layout Density Bar -->
+        <div id="plan-local-filter-bar" class="pl-filter-bar">
+          <div style="display: flex; align-items: center; gap: 6px; flex: 1; min-width: 200px;">
+            <input type="text" id="plan-local-search" class="form-input" placeholder="🔍 ค้นหาชื่อแผนในเครื่อง / อาชีพ / ผู้สร้าง..." oninput="renderPlanProfilesList()" style="font-size: 11.5px; padding: 4px 10px; height: 28px; max-width: 240px;">
+            <div class="pl-class-pills" id="plan-local-class-pills">
+              <button type="button" class="pl-pill active" data-cls="all" onclick="setLocalPlanClassFilter('all')">ทั้งหมด</button>
+              <button type="button" class="pl-pill" data-cls="knight" onclick="setLocalPlanClassFilter('knight')">🛡️ อัศวิน</button>
+              <button type="button" class="pl-pill" data-cls="archer" onclick="setLocalPlanClassFilter('archer')">🏹 นักธนู</button>
+              <button type="button" class="pl-pill" data-cls="mage" onclick="setLocalPlanClassFilter('mage')">🔮 จอมเวท</button>
+              <button type="button" class="pl-pill" data-cls="rogue" onclick="setLocalPlanClassFilter('rogue')">🗡️ โจร</button>
+              <button type="button" class="pl-pill" data-cls="priest" onclick="setLocalPlanClassFilter('priest')">✨ พระ</button>
+              <button type="button" class="pl-pill" data-cls="cloud" onclick="setLocalPlanClassFilter('cloud')">☁️ จาก Cloud</button>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <span style="font-size: 10.5px; color: #64748b;">มุมมอง:</span>
+            <button type="button" class="pl-layout-btn active" id="btn-plan-layout-grid" onclick="setPlanListLayoutMode('grid')" title="แสดงแบบการ์ดกระชับ 2 คอลัมน์ (เห็น 6-8 แผนพร้อมกัน)">⊞ 2 คอลัมน์</button>
+            <button type="button" class="pl-layout-btn" id="btn-plan-layout-compact" onclick="setPlanListLayoutMode('row')" title="แสดงแบบแถวเรียงกระชับ (ประหยัดพื้นที่สูงสุด)">☰ แถวกระชับ</button>
           </div>
         </div>
 
         <!-- Cloud Plans Browser Panel (Hidden by default, toggled via ☁️ คลังแผน Cloud) -->
-        <div id="plan-cloud-panel" style="display: none; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; padding: 12px; margin-bottom: 8px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.16);">
+        <div id="plan-cloud-panel" style="display: none; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; padding: 10px 12px; margin-bottom: 6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.14);">
             <div>
-              <div style="font-size: 13.5px; font-weight: 800; color: #38bdf8; display: flex; align-items: center; gap: 6px;">
-                <span>☁️</span> คลังแผน Cloud (แชร์แผนร่วมกันระหว่างผู้ใช้งาน)
-              </div>
-              <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">
-                เลือกดาวน์โหลดแผนจากผู้เล่นอื่นไปใช้งานได้ทันที หรือกดปุ่ม <b>"☁️ แชร์ขึ้น Cloud"</b> ที่แผนของคุณในหน้ารายการแผนเพื่อแบ่งปัน
+              <div style="font-size: 13px; font-weight: 800; color: #38bdf8; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span>☁️ คลังแผน Cloud ชุมชนผู้เล่น Nightcamp</span>
+                <span style="font-size: 10.5px; font-weight: 600; color: #94a3b8;">กด ❤️ ถูกใจ · 🙏 บริจาคส่วนบุญ · 💬 ทักแชทผู้พัฒนาแผนได้โดยตรง</span>
               </div>
             </div>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <input type="text" id="plan-cloud-search" class="form-input" placeholder="🔍 ค้นหาชื่อแผน / อาชีพ / ชื่อผู้อัปเดต..." oninput="renderCloudPlansList()" style="font-size: 11.5px; padding: 5px 10px; width: 230px;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="fetchCloudPlansList(true)" style="padding: 5px 10px; font-size: 11px;">🔄 รีเฟรช</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="toggleCloudPlansPanel(false)" style="padding: 5px 12px; font-size: 11px; font-weight: 700;">📜 กลับไปแผนในเครื่อง</button>
+            <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+              <input type="text" id="plan-cloud-search" class="form-input" placeholder="🔍 ค้นหาชื่อแผน / อาชีพ / ชื่อผู้สร้าง..." oninput="renderCloudPlansList()" style="font-size: 11.5px; padding: 4px 10px; height: 28px; width: 215px;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="fetchCloudPlansList(true)" style="padding: 4px 10px; font-size: 11px;">🔄 รีเฟรช</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="toggleCloudPlansPanel(false)" style="padding: 4px 11px; font-size: 11px; font-weight: 700;">📜 กลับไปแผนในเครื่อง</button>
             </div>
           </div>
-          <div id="plan-cloud-list-container" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px;">
-            <div style="text-align: center; color: #94a3b8; padding: 24px; font-size: 12px;">⏳ กำลังโหลดรายการแผนจาก Cloud...</div>
+
+          <!-- Cloud Sort & Class Filter Toolbar -->
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+            <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+              <span style="font-size: 10.5px; color: #94a3b8; font-weight: 700; margin-right: 2px;">เรียงตาม:</span>
+              <button type="button" class="pl-sort-pill active" data-sort="likes" onclick="setCloudPlanSortMode('likes')">❤️ ถูกใจสูงสุด</button>
+              <button type="button" class="pl-sort-pill" data-sort="updated" onclick="setCloudPlanSortMode('updated')">🕒 อัปเดตล่าสุด</button>
+              <button type="button" class="pl-sort-pill" data-sort="newest" onclick="setCloudPlanSortMode('newest')">✨ อัปมาใหม่</button>
+              <button type="button" class="pl-sort-pill" data-sort="downloads" onclick="setCloudPlanSortMode('downloads')">📥 โหลดสูงสุด</button>
+            </div>
+            <div class="pl-class-pills" id="plan-cloud-class-pills">
+              <button type="button" class="pl-pill active" data-cls="all" onclick="setCloudPlanClassFilter('all')">ทุกอาชีพ</button>
+              <button type="button" class="pl-pill" data-cls="knight" onclick="setCloudPlanClassFilter('knight')">🛡️ อัศวิน</button>
+              <button type="button" class="pl-pill" data-cls="archer" onclick="setCloudPlanClassFilter('archer')">🏹 นักธนู</button>
+              <button type="button" class="pl-pill" data-cls="mage" onclick="setCloudPlanClassFilter('mage')">🔮 จอมเวท</button>
+              <button type="button" class="pl-pill" data-cls="rogue" onclick="setCloudPlanClassFilter('rogue')">🗡️ โจร</button>
+              <button type="button" class="pl-pill" data-cls="priest" onclick="setCloudPlanClassFilter('priest')">✨ พระ</button>
+            </div>
+          </div>
+
+          <div id="plan-cloud-list-container" class="plan-compact-grid" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px;">
+            <div style="text-align: center; color: #94a3b8; padding: 24px; font-size: 12px; grid-column: 1 / -1;">⏳ กำลังโหลดรายการแผนจาก Cloud...</div>
           </div>
         </div>
 
-        <!-- Cloud Upload Dialog Box (Inline overlay when sharing a plan) -->
-        <div id="plan-cloud-upload-box" style="display: none; background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.96)); border: 1.5px solid rgba(56, 189, 248, 0.55); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);">
+        <!-- Cloud Upload Dialog Box (Inline overlay when sharing a plan, with optional Merit Cost) -->
+        <div id="plan-cloud-upload-box" style="display: none; background: linear-gradient(135deg, rgba(15, 23, 42, 0.98), rgba(30, 41, 59, 0.98)); border: 1.5px solid rgba(56, 189, 248, 0.55); border-radius: 10px; padding: 11px 14px; margin-bottom: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <div style="font-size: 13px; font-weight: 800; color: #38bdf8;">☁️ อัปโหลด / แชร์แผนของคุณขึ้น Cloud</div>
+            <div style="font-size: 12.5px; font-weight: 800; color: #38bdf8;">☁️ อัปโหลด / แชร์แผนของคุณขึ้น Cloud (ตั้งค่าส่วนบุญในการดาวน์โหลดได้)</div>
             <button type="button" class="btn btn-ghost btn-sm" onclick="closeUploadPlanToCloudDialog()" style="padding: 2px 8px; font-size: 12px;">✕</button>
           </div>
           <input type="hidden" id="cloud-upload-plan-id">
-          <div style="display: grid; grid-template-columns: 1.2fr 1.5fr auto; gap: 8px; align-items: end;">
+          <div style="display: grid; grid-template-columns: 1.15fr 1.35fr 0.9fr auto; gap: 8px; align-items: end;">
             <div>
-              <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 3px; font-weight: 600;">ชื่อแผนที่จะแสดงบน Cloud:</label>
-              <input type="text" id="cloud-upload-plan-name" class="form-input" placeholder="ตั้งชื่อแผน เช่น พระซัพตี้ Lv.1-80" style="font-size: 12.5px; padding: 6px 10px; font-weight: 700;">
+              <label style="font-size: 10.5px; color: #cbd5e1; display: block; margin-bottom: 3px; font-weight: 600;">ชื่อแผนที่จะแสดงบน Cloud:</label>
+              <input type="text" id="cloud-upload-plan-name" class="form-input" placeholder="เช่น พระซัพตี้ Lv.1-80" style="font-size: 12px; padding: 5px 9px; font-weight: 700;">
             </div>
             <div>
-              <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 3px; font-weight: 600;">คำอธิบายเพิ่มเติม (ไม่บังคับ):</label>
-              <input type="text" id="cloud-upload-plan-desc" class="form-input" placeholder="อธิบายจุดเด่นของแผน เช่น ประหยัดยา ฟาร์มไว..." style="font-size: 12px; padding: 6px 10px;">
+              <label style="font-size: 10.5px; color: #cbd5e1; display: block; margin-bottom: 3px; font-weight: 600;">คำอธิบายจุดเด่นของแผน (ไม่บังคับ):</label>
+              <input type="text" id="cloud-upload-plan-desc" class="form-input" placeholder="เช่น ประหยัดยา ฟาร์มไว เปลี่ยนคลาสอัตโนมัติ..." style="font-size: 11.5px; padding: 5px 9px;">
+            </div>
+            <div>
+              <label style="font-size: 10.5px; color: #fde68a; display: block; margin-bottom: 3px; font-weight: 700;">🙏 ส่วนบุญที่ใช้โหลดแผนนี้ (0 = ฟรี):</label>
+              <div style="display: flex; align-items: center; gap: 4px;">
+                <input type="number" id="cloud-upload-plan-cost" class="form-input" min="0" max="5000" step="5" value="0" style="font-size: 12px; padding: 5px 8px; font-weight: 800; color: #fde68a; width: 80px;">
+                <div style="display: flex; gap: 3px; flex-wrap: wrap;">
+                  <button type="button" class="pl-merit-chip" onclick="document.getElementById('cloud-upload-plan-cost').value=0">ฟรี</button>
+                  <button type="button" class="pl-merit-chip" onclick="document.getElementById('cloud-upload-plan-cost').value=10">10</button>
+                  <button type="button" class="pl-merit-chip" onclick="document.getElementById('cloud-upload-plan-cost').value=30">30</button>
+                  <button type="button" class="pl-merit-chip" onclick="document.getElementById('cloud-upload-plan-cost').value=50">50</button>
+                </div>
+              </div>
             </div>
             <div style="display: flex; gap: 6px;">
-              <button type="button" id="btn-confirm-cloud-upload" class="btn btn-success btn-sm" onclick="confirmUploadPlanToCloud()" style="padding: 7px 14px; font-weight: 800; font-size: 12px; white-space: nowrap;">
-                ☁️ ยืนยันอัปโหลดขึ้น Cloud
+              <button type="button" id="btn-confirm-cloud-upload" class="btn btn-success btn-sm" onclick="confirmUploadPlanToCloud()" style="padding: 6px 13px; font-weight: 800; font-size: 11.5px; white-space: nowrap;">
+                ☁️ ยืนยันแชร์ขึ้น Cloud
               </button>
             </div>
           </div>
-          <div style="font-size: 10.5px; color: #94a3b8; margin-top: 6px;">
-            💡 ระบบจะแสดงชื่อผู้อัปเดตเป็น Username ของคุณโดยอัตโนมัติ (หากตั้งชื่อแผนตรงกับแผนเดิมที่คุณเคยอัปโหลด ระบบจะอัปเดตทับแผนเดิมให้ทันที)
+          <div style="font-size: 10px; color: #94a3b8; margin-top: 5px;">
+            💡 หากตั้งส่วนบุญมากกว่า 0 ผู้เล่นที่ดาวน์โหลดแผนนี้จะโอนส่วนบุญให้คุณโดยอัตโนมัติ (ปลดล็อกครั้งเดียว ซิงก์อัปเดตเวอร์ชันใหม่ฟรีตลอดไป)
           </div>
         </div>
 
-        <!-- Profiles List Container -->
-        <div id="plan-profiles-list-container" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px;">
-          <!-- Dynamically populated plan cards -->
+        <!-- Profiles List Container (Compact 2-Column Grid by default) -->
+        <div id="plan-profiles-list-container" class="plan-compact-grid" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px;">
+          <!-- Dynamically populated compact plan cards -->
         </div>
 
-        <div class="modal-footer" style="margin-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 12px; display: flex; justify-content: flex-end; flex-shrink: 0;">
-          <button type="button" class="btn btn-secondary" id="plan-modal-list-close">ปิดหน้าต่าง</button>
+        <div class="modal-footer" style="margin-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 9px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;">
+          <span id="plan-list-count-summary" style="font-size: 11px; color: #94a3b8;">แสดงรายการแผนทั้งหมด</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="plan-modal-list-close" style="padding: 5px 14px;">ปิดหน้าต่าง</button>
+        </div>
+      </div>
+
+      <!-- Inline Merit Donation Modal Overlay -->
+      <div id="plan-merit-donate-modal" style="display: none; position: fixed; inset: 0; z-index: 10000030; background: rgba(2, 6, 23, 0.76); backdrop-filter: blur(4px); align-items: center; justify-content: center;">
+        <div style="width: 400px; max-width: 92vw; background: #0f172a; border: 1.5px solid rgba(251, 191, 36, 0.45); border-radius: 14px; padding: 16px 18px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <div style="font-size: 14px; font-weight: 800; color: #fde68a; display: flex; align-items: center; gap: 6px;">
+              <span>🙏</span> ร่วมบริจาคส่วนบุญให้ผู้พัฒนาแผน
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="closePlanMeritDonateModal()" style="padding: 2px 7px;">✕</button>
+          </div>
+          <input type="hidden" id="donate-merit-plan-id">
+          <input type="hidden" id="donate-merit-author">
+          <input type="hidden" id="donate-merit-plan-name">
+          <div id="donate-merit-target-info" style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 9px; padding: 8px 11px; margin-bottom: 10px; font-size: 11.5px; color: #e2e8f0;">
+            แผน: <b id="donate-merit-plan-label" style="color: #38bdf8;">-</b><br>
+            ผู้พัฒนา: <b id="donate-merit-author-label" style="color: #fde68a;">-</b>
+          </div>
+          <label style="font-size: 11px; color: #cbd5e1; font-weight: 700; display: block; margin-bottom: 5px;">เลือกจำนวนส่วนบุญที่ต้องการมอบให้:</label>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
+            <button type="button" class="pl-donate-amt-btn" onclick="selectDonateMeritAmount(10)">🙏 +10 บุญ</button>
+            <button type="button" class="pl-donate-amt-btn active" onclick="selectDonateMeritAmount(30)">🙏 +30 บุญ</button>
+            <button type="button" class="pl-donate-amt-btn" onclick="selectDonateMeritAmount(50)">🙏 +50 บุญ</button>
+            <button type="button" class="pl-donate-amt-btn" onclick="selectDonateMeritAmount(100)">✨ +100 บุญ</button>
+            <button type="button" class="pl-donate-amt-btn" onclick="selectDonateMeritAmount(300)">🌟 +300 บุญ</button>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px;">
+            <span style="font-size: 11px; color: #94a3b8;">หรือระบุจำนวนเอง:</span>
+            <input type="number" id="donate-merit-amount-input" class="form-input" min="1" max="5000" value="30" style="width: 100px; font-size: 12.5px; font-weight: 800; color: #fde68a; padding: 5px 8px;">
+            <span style="font-size: 11px; color: #fde68a; font-weight: 700;">ส่วนบุญ</span>
+          </div>
+          <div style="margin-bottom: 12px;">
+            <label style="font-size: 11px; color: #cbd5e1; font-weight: 600; display: block; margin-bottom: 4px;">ข้อความให้กำลังใจผู้พัฒนา (ส่งเข้าแชทผู้พัฒนาอัตโนมัติ):</label>
+            <input type="text" id="donate-merit-message-input" class="form-input" placeholder="เช่น ขอบคุณสำหรับแผนดีๆ ครับ ฟาร์มลื่นมาก!" style="font-size: 11.5px; padding: 6px 10px;">
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closePlanMeritDonateModal()" style="padding: 6px 12px;">ยกเลิก</button>
+            <button type="button" id="btn-confirm-donate-merit" class="btn btn-primary btn-sm" onclick="confirmPlanMeritDonate()" style="padding: 6px 14px; font-weight: 800; background: linear-gradient(135deg, #f59e0b, #d97706); border-color: #fbbf24; color: #0f172a;">
+              🙏 ยืนยันมอบส่วนบุญ
+            </button>
+          </div>
         </div>
       </div>
 
@@ -2143,7 +2701,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.68"></script>
+  <script src="app.js?v=nc2.3.69"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2159,7 +2717,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.51"></script>
+  <script src="update_log.js?v=nc2.3.52"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -3695,6 +4253,35 @@
     if (typeof initEmailRegSettingsUi === 'function') {
       try { initEmailRegSettingsUi(); } catch (_) {}
     }
+    (function initLowPolyThemeEngine() {
+      const THEMES = [
+        { id: 'slate', label: 'Low-Poly: Deep Slate (สบายตา)', icon: '🌙' },
+        { id: 'glacier', label: 'Low-Poly: Soft Glacier (ฟ้าคราม)', icon: '❄️' },
+        { id: 'violet', label: 'Low-Poly: Soft Indigo (ม่วงคราม)', icon: '🔮' },
+        { id: 'flat', label: 'Classic Dark (พื้นเรียบ)', icon: '⬛' }
+      ];
+      function applyTheme(themeId) {
+        const t = THEMES.find(x => x.id === themeId) || THEMES[0];
+        document.documentElement.setAttribute('data-lowpoly-theme', t.id);
+        const lbl = document.getElementById('lowpoly-theme-label');
+        const btn = document.getElementById('btn-lowpoly-theme-switch');
+        if (lbl) lbl.textContent = t.label;
+        if (btn) {
+          const ic = btn.querySelector('.lp-pill-icon');
+          if (ic) ic.textContent = t.icon;
+        }
+        try { localStorage.setItem('nc_lowpoly_theme_v2', t.id); } catch (_) {}
+      }
+      window.cycleLowPolyTheme = function () {
+        const cur = document.documentElement.getAttribute('data-lowpoly-theme') || 'slate';
+        const idx = THEMES.findIndex(x => x.id === cur);
+        const next = THEMES[(idx + 1) % THEMES.length];
+        applyTheme(next.id);
+      };
+      let saved = 'slate';
+      try { saved = localStorage.getItem('nc_lowpoly_theme_v2') || 'slate'; } catch (_) {}
+      applyTheme(saved);
+    })();
   </script>
 
 </body>

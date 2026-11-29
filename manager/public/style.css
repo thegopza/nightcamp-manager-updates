@@ -6597,3 +6597,250 @@ label {
   animation: pmCaptchaTargetPulse 0.9s ease-in-out infinite;
 }
 
+/* ==========================================================================
+   🌙 EYE-FRIENDLY MATTE LOW-POLY AMBIENT DESIGN SYSTEM (v2.3.52)
+   Calm, Restful Matte Faceted Backdrop + Clean High-Legibility Dark Cards
+   ========================================================================== */
+
+:root,
+html[data-lowpoly-theme="slate"] {
+  --lp-bg-0: #070c17;
+  --lp-bg-1: #0b1425;
+  --lp-bg-2: #08101e;
+  --lp-facet-1: #0b1425;
+  --lp-facet-2: #09111f;
+  --lp-facet-3: #0e192d;
+  --lp-facet-4: #111f37;
+  --lp-facet-5: #142540;
+  --lp-facet-6: #182b49;
+  --lp-poly-a: #1e3a5f;
+  --lp-poly-b: #1e293b;
+  --lp-poly-c: #164e63;
+  --lp-poly-d: #0f766e;
+  --lp-poly-e: #1d4ed8;
+  --lp-wire-color: rgba(148, 163, 184, 0.06);
+  --lp-card-bg: rgba(11, 18, 32, 0.94);
+  --lp-card-inset: rgba(7, 12, 22, 0.86);
+  --lp-card-border: rgba(148, 163, 184, 0.14);
+  --lp-card-border-hover: rgba(56, 189, 248, 0.36);
+  --lp-header-bg: rgba(10, 16, 30, 0.94);
+  --lp-accent-grad: linear-gradient(90deg, rgba(56, 189, 248, 0.65) 0%, rgba(45, 212, 191, 0.55) 52%, rgba(129, 140, 248, 0.55) 100%);
+}
+
+html[data-lowpoly-theme="glacier"] {
+  --lp-bg-0: #06101e;
+  --lp-bg-1: #0a192f;
+  --lp-bg-2: #071426;
+  --lp-facet-1: #0a182e;
+  --lp-facet-2: #081325;
+  --lp-facet-3: #0d203b;
+  --lp-facet-4: #102747;
+  --lp-facet-5: #143054;
+  --lp-facet-6: #183861;
+  --lp-poly-a: #0284c7;
+  --lp-poly-b: #1d4ed8;
+  --lp-poly-c: #0d9488;
+  --lp-poly-d: #0369a1;
+  --lp-poly-e: #2563eb;
+  --lp-wire-color: rgba(125, 211, 252, 0.08);
+  --lp-card-bg: rgba(10, 20, 37, 0.94);
+  --lp-card-inset: rgba(6, 13, 25, 0.86);
+  --lp-card-border: rgba(125, 211, 252, 0.16);
+  --lp-card-border-hover: rgba(45, 212, 191, 0.40);
+  --lp-header-bg: rgba(9, 18, 34, 0.94);
+  --lp-accent-grad: linear-gradient(90deg, rgba(56, 189, 248, 0.72) 0%, rgba(45, 212, 191, 0.62) 52%, rgba(96, 165, 250, 0.62) 100%);
+}
+
+html[data-lowpoly-theme="violet"] {
+  --lp-bg-0: #090817;
+  --lp-bg-1: #111026;
+  --lp-bg-2: #0c0d20;
+  --lp-facet-1: #100f24;
+  --lp-facet-2: #0c0b1d;
+  --lp-facet-3: #15142f;
+  --lp-facet-4: #1a183a;
+  --lp-facet-5: #1f1d45;
+  --lp-facet-6: #252250;
+  --lp-poly-a: #4f46e5;
+  --lp-poly-b: #4338ca;
+  --lp-poly-c: #6d28d9;
+  --lp-poly-d: #0284c7;
+  --lp-poly-e: #0d9488;
+  --lp-wire-color: rgba(165, 180, 252, 0.07);
+  --lp-card-bg: rgba(13, 14, 30, 0.94);
+  --lp-card-inset: rgba(8, 9, 21, 0.86);
+  --lp-card-border: rgba(165, 180, 252, 0.15);
+  --lp-card-border-hover: rgba(129, 140, 248, 0.38);
+  --lp-header-bg: rgba(12, 13, 28, 0.94);
+  --lp-accent-grad: linear-gradient(90deg, rgba(129, 140, 248, 0.68) 0%, rgba(56, 189, 248, 0.60) 52%, rgba(167, 139, 250, 0.60) 100%);
+}
+
+html[data-lowpoly-theme="flat"] {
+  --lp-bg-0: #070b14;
+  --lp-card-bg: rgba(12, 18, 31, 0.96);
+  --lp-card-inset: rgba(7, 11, 20, 0.90);
+  --lp-card-border: rgba(148, 163, 184, 0.13);
+  --lp-card-border-hover: rgba(56, 189, 248, 0.32);
+  --lp-header-bg: rgba(10, 15, 27, 0.96);
+  --lp-accent-grad: linear-gradient(90deg, rgba(56, 189, 248, 0.55), rgba(45, 212, 191, 0.45));
+}
+
+html[data-lowpoly-theme="flat"] #lowpoly-ambient-backdrop {
+  display: none !important;
+}
+
+/* Fixed Full-Screen Low-Poly Matte Ambient Canvas */
+#lowpoly-ambient-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.78;
+}
+
+#lowpoly-ambient-backdrop .lowpoly-bg-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+body {
+  background: var(--lp-bg-0) !important;
+  position: relative;
+}
+
+.app-container {
+  position: relative;
+  z-index: 1;
+}
+
+/* Calm Low-Poly Theme Switcher & Intro Replay Pill in Header */
+.lowpoly-theme-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.lowpoly-theme-pill:hover {
+  background: rgba(30, 41, 59, 0.92);
+  border-color: rgba(125, 211, 252, 0.45);
+  color: #f8fafc;
+}
+
+/* ---------- Clean, Calm App Header ---------- */
+.app-header {
+  position: sticky;
+  overflow: visible;
+  background: var(--lp-header-bg) !important;
+  border: 1px solid var(--lp-card-border) !important;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+
+.app-header::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 1.5px;
+  background: var(--lp-accent-grad);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+/* Hexagonal Low-Poly Brand Logo (Subtle Slate/Cyan Crystal) */
+.brand-logo {
+  clip-path: polygon(25% 2%, 75% 2%, 98% 50%, 75% 98%, 25% 98%, 2% 50%);
+  border-radius: 0 !important;
+  background: linear-gradient(145deg, #132847 0%, #1d3b66 55%, #0f233f 100%) !important;
+  border: none !important;
+  box-shadow: 0 4px 16px rgba(14, 165, 233, 0.22) !important;
+  position: relative;
+  transition: transform 0.18s ease, filter 0.18s ease;
+}
+.brand-logo:hover {
+  transform: scale(1.05);
+  filter: brightness(1.12);
+}
+
+/* ---------- Clean Matte Metric Cards (No Busy Triangle Overlays) ---------- */
+.metric-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--lp-card-bg) !important;
+  border: 1px solid var(--lp-card-border) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.metric-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--lp-card-border-hover) !important;
+}
+
+/* ---------- Clean Section Tabs, Toolbar & Server Group Banners ---------- */
+.tab-bar,
+.toolbar-group {
+  background: var(--lp-card-inset) !important;
+  border: 1px solid var(--lp-card-border) !important;
+}
+
+.server-group-header {
+  background: var(--lp-card-bg) !important;
+  border: 1px solid var(--lp-card-border) !important;
+}
+
+/* ---------- Clean, Restful Profile Cards (Zero Visual Clutter) ---------- */
+.profile-card {
+  background: var(--lp-card-bg) !important;
+  border: 1px solid var(--lp-card-border) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+}
+
+.profile-card:hover {
+  border-color: var(--lp-card-border-hover) !important;
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+.card-hero {
+  background: linear-gradient(180deg, hsla(var(--h), 55%, 42%, 0.11) 0%, rgba(11, 18, 32, 0.25) 100%) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.11) !important;
+}
+
+.char-gauges {
+  background: var(--lp-card-inset) !important;
+  border-color: rgba(148, 163, 184, 0.12) !important;
+}
+
+.card-body {
+  background: rgba(148, 163, 184, 0.10) !important;
+  border-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+.stat-item {
+  background: rgba(10, 16, 29, 0.96) !important;
+}
+
+.modal-card {
+  background: rgba(12, 19, 34, 0.97) !important;
+  border: 1px solid var(--lp-card-border) !important;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.78) !important;
+}
+
+
+

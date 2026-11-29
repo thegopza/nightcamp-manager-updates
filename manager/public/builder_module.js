@@ -8271,7 +8271,7 @@ function repairSkillQueue(queue, insertMissing) {
     if (r === 'ok') { place(id); flush(); return; }
     if (r !== 'prereq') { dropped.push({ id, why: r }); return; }
     const m = getSkillMeta(id);
-    if (insertMissing && !laterSatisfies(m, queue.slice(idx + 1))) {
+    if (insertMissing) {
       const snap = { out: out.length, added: added.length, lv: Object.assign({}, lv), spent: Object.assign({}, spent) };
       if (insertPrereqs(id, 0) && check(id) === 'ok') { place(id); flush(); return; }
       out.length = snap.out; added.length = snap.added;

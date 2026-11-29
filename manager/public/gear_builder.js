@@ -183,6 +183,7 @@
   let cardTargetMode = 'pas'; // 'pas' | 'act' | 'learn_only'
   let cardTargetSlot = 0;
   let cardTargetLevel = 1; // 1..10
+  let activeSetIdx = 0; // Multi-Tier Level Set index (0 = เซ็ต #1, 1 = เซ็ต #2, ...)
 
   const DEFAULT_BASIC_UNIVERSAL_FITS = [
     'arc', 'wildfire', 'frostbite', 'venom', 'shade', 'trap',
@@ -222,12 +223,56 @@
     const p = plan();
     if (!p) return null;
     if (!p.gearPlan || typeof p.gearPlan !== 'object') {
-      p.gearPlan = { enabled: true, startClass: 'traveler', reserveCoins: 50000, steps: [] };
+      p.gearPlan = { enabled: true, startClass: 'traveler', reserveCoins: 50000, steps: [], sets: [] };
     }
     if (p.gearPlan.enabled === undefined) p.gearPlan.enabled = true;
     if (p.gearPlan.reserveCoins === undefined) p.gearPlan.reserveCoins = 50000;
     if (!Array.isArray(p.gearPlan.steps)) p.gearPlan.steps = [];
+    if (!Array.isArray(p.gearPlan.sets) || p.gearPlan.sets.length === 0) {
+      p.gearPlan.sets = [
+        {
+          id: 'set_1',
+          name: 'เซ็ต #1',
+          minLv: 1,
+          maxLv: 20,
+          steps: p.gearPlan.steps
+        }
+      ];
+    }
+    p.gearPlan.sets.forEach((s, idx) => {
+      if (!s || typeof s !== 'object') {
+        p.gearPlan.sets[idx] = { id: 'set_' + (idx + 1), name: `เซ็ต #${idx + 1}`, minLv: idx === 0 ? 1 : 20, maxLv: idx === 0 ? 20 : 40, steps: [] };
+        s = p.gearPlan.sets[idx];
+      }
+      if (!Array.isArray(s.steps)) s.steps = [];
+      const prevMin = idx > 0 ? Math.max(Number(p.gearPlan.sets[idx - 1].minLv) || 1, Number(p.gearPlan.sets[idx - 1].maxLv) || 1) : 1;
+      s.minLv = Math.max(prevMin, Math.min(99, Math.floor(Number(s.minLv) || prevMin)));
+      s.maxLv = Math.max(s.minLv, Math.min(99, Math.floor(Number(s.maxLv) || Math.min(99, s.minLv + 20))));
+      s.name = `เซ็ต #${idx + 1}`;
+    });
+    if (activeSetIdx < 0 || activeSetIdx >= p.gearPlan.sets.length) {
+      activeSetIdx = 0;
+    }
+    const curSet = p.gearPlan.sets[activeSetIdx];
+    p.gearPlan.steps = curSet.steps;
     return p.gearPlan;
+  }
+
+  function getInheritedEquipStepForSlot(slotKey) {
+    const g = gp();
+    if (!g || !Array.isArray(g.sets) || activeSetIdx <= 0) return null;
+    let found = null;
+    let fromSetNo = 0;
+    for (let sIdx = 0; sIdx < activeSetIdx; sIdx++) {
+      const stArr = g.sets[sIdx]?.steps || [];
+      for (const stp of stArr) {
+        if (stp && stp.type === 'buy_equip' && stp.slot === slotKey) {
+          found = stp;
+          fromSetNo = sIdx + 1;
+        }
+      }
+    }
+    return found ? { step: found, fromSetNo } : null;
   }
 
   function renderAtlasIcon(ic, size, fallbackHtml) {
@@ -379,9 +424,12 @@
               ${Object.entries(PRESETS).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('')}
             </select>
             <button type="button" class="btn btn-secondary btn-sm" id="gb-apply-preset">โหลด</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="gb-clear-all" style="color:#fca5a5;">ล้างคิว</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="gb-clear-all" style="color:#fca5a5;">ล้างคิวเซ็ตนี้</button>
           </div>
         </div>
+
+        <!-- Multi-Tier Level Sets Progression Bar (เซ็ต #1 Lv.1-20 -> กด + เพิ่มเซ็ต #2 Lv.20+ ค่อยๆ อัปเกรดแทนที่ทีละชิ้น) -->
+        <div id="gb-tier-sets-bar" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 18px; background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.78)); border-bottom: 1px solid rgba(56, 189, 248, 0.2);"></div>
 
         <div class="gb-main">
           <div class="nc-gb-board-wrap">
@@ -438,13 +486,20 @@
       g.enabled = true;
       g.startClass = preset.startClass;
       g.reserveCoins = preset.reserveCoins;
-      g.steps = JSON.parse(JSON.stringify(preset.steps));
+      const clonedSteps = JSON.parse(JSON.stringify(preset.steps));
+      if (Array.isArray(g.sets) && g.sets[activeSetIdx]) {
+        g.sets[activeSetIdx].steps = clonedSteps;
+      }
+      g.steps = clonedSteps;
       renderAll();
     };
     modal.querySelector('#gb-clear-all').onclick = () => {
       const g = gp();
       if (!g || g.steps.length === 0) return;
-      if (!confirm('ล้างรายการ Set Gear ทั้งหมดในแผนนี้ใช่ไหม?')) return;
+      if (!confirm(`ล้างรายการอุปกรณ์ทั้งหมดใน "เซ็ต #${activeSetIdx + 1}" ใช่ไหม?`)) return;
+      if (Array.isArray(g.sets) && g.sets[activeSetIdx]) {
+        g.sets[activeSetIdx].steps = [];
+      }
       g.steps = [];
       renderAll();
     };
@@ -460,6 +515,7 @@
 
     const slotCardHtml = (s) => {
       const step = getLatestEquipStepForSlot(s.key);
+      const inherited = !step ? getInheritedEquipStepForSlot(s.key) : null;
       const forge = getLatestForgeForSlot(s.key);
       const activeCls = activePanel === s.key ? 'active' : '';
       const filledCls = step ? 'filled' : '';
@@ -472,6 +528,7 @@
         if (forge.grade > 0) parts.push(`G${forge.grade}`);
         if (forge.refine > 0) parts.push(`+${forge.refine}`);
         if (step.maxBuyPrice > 0) parts.push(`≤${Number(step.maxBuyPrice).toLocaleString()}g`);
+        if (activeSetIdx > 0) parts.push(`🔄 แทนที่ทีละชิ้น`);
         subBadge = parts.join(' · ');
         if (step.itemId && catalog && Array.isArray(catalog.items)) {
           const itemMeta = catalog.items.find(x => x.id === step.itemId);
@@ -479,14 +536,25 @@
             iconHtml = renderAtlasIcon(itemMeta.ic, 28, iconHtml);
           }
         }
+      } else if (inherited && inherited.step) {
+        const inhStep = inherited.step;
+        const inhName = inhStep.itemName || inhStep.itemId || s.label;
+        title = `คงของเซ็ต #${inherited.fromSetNo}: ${inhName}`;
+        subBadge = '🛡️ ไม่ถอดของเดิม (คลิกหากต้องการตั้งชิ้นใหม่แทนที่)';
+        if (inhStep.itemId && catalog && Array.isArray(catalog.items)) {
+          const itemMeta = catalog.items.find(x => x.id === inhStep.itemId);
+          if (itemMeta && itemMeta.ic) {
+            iconHtml = renderAtlasIcon(itemMeta.ic, 28, iconHtml);
+          }
+        }
       }
       return `
-        <div class="gb-slot ${filledCls} ${activeCls}" data-panel="${esc(s.key)}">
+        <div class="gb-slot ${filledCls} ${activeCls}" data-panel="${esc(s.key)}" style="${!step && inherited ? 'border-color: rgba(52, 211, 153, 0.38); background: rgba(6, 78, 59, 0.16);' : ''}">
           <div class="gb-slot-icon">${iconHtml}</div>
           <div class="gb-slot-text">
-            <small>${esc(s.label)} ${step ? '<span style="color:#4ade80;">🔒</span>' : ''}</small>
-            <b style="${step ? 'color:#f8fafc;' : ''}">${esc(title)}</b>
-            ${subBadge ? `<small style="color:#fbbf24;">${esc(subBadge)}</small>` : ''}
+            <small>${esc(s.label)} ${step ? '<span style="color:#4ade80;">🔒</span>' : (inherited ? `<span style="color:#6ee7b7;">🛡️ เซ็ต #${inherited.fromSetNo}</span>` : '')}</small>
+            <b style="${step ? 'color:#f8fafc;' : (inherited ? 'color:#a7f3d0;' : '')}">${esc(title)}</b>
+            ${subBadge ? `<small style="color:${step ? '#fbbf24' : '#6ee7b7'};">${esc(subBadge)}</small>` : ''}
           </div>
         </div>
       `;
@@ -1057,6 +1125,7 @@
     const listEl = modal.querySelector('#gb-steps');
     const countEl = modal.querySelector('#gb-step-count');
     if (!g || !listEl) return;
+    renderTierSetsBar();
     if (countEl) countEl.textContent = String(g.steps.length);
 
     if (g.steps.length === 0) {
@@ -1208,6 +1277,13 @@
         let val = isNum ? Math.max(0, Math.floor(Number(el.value) || 0)) : el.value;
         if (f === 'targetLevel') val = clampCardTargetLevel(val);
         else if (f === 'tier') val = Math.max(1, Math.min(3, val || 1));
+        else if (f === 'minLevel') {
+          const setMinLv = Number(g.sets?.[activeSetIdx]?.minLv) || 1;
+          if (val < setMinLv) {
+            val = setMinLv;
+            el.value = String(val);
+          }
+        }
         else if (f === 'skillSlot') {
           const maxSlot = (g.steps[i].type === 'buy_rune' && (g.steps[i].skillId === 'bl_basic' || g.steps[i].skillId === bm.id)) ? 2 : 1;
           val = Math.max(0, Math.min(maxSlot, val || 0));
@@ -1290,6 +1366,141 @@
     });
   }
 
+  function renderTierSetsBar() {
+    const g = gp();
+    const bar = modal && modal.querySelector('#gb-tier-sets-bar');
+    if (!g || !bar) return;
+    const sets = g.sets || [];
+    const curSet = sets[activeSetIdx] || sets[0];
+    const minAllowedStartLv = activeSetIdx > 0
+      ? Math.max(Number(sets[activeSetIdx - 1]?.minLv) || 1, Number(sets[activeSetIdx - 1]?.maxLv) || 1)
+      : 1;
+
+    bar.innerHTML = `
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <span style="font-size: 11.5px; font-weight: 800; color: #7dd3fc;">🪜 ลำดับขั้นเซ็ตอุปกรณ์ตามเลเวล:</span>
+        ${sets.map((s, idx) => {
+          const isOn = idx === activeSetIdx;
+          const cnt = (s.steps || []).length;
+          return `
+            <button type="button" class="skill-round-btn ${isOn ? 'active' : ''}" data-set-idx="${idx}" style="padding: 5px 11px; font-size: 11.5px;">
+              <span>🛡️ เซ็ต #${idx + 1}</span>
+              <span class="skill-round-when">(Lv.${Number(s.minLv) || 1}–${Number(s.maxLv) || 20})</span>
+              <span class="skill-round-pts">${cnt} ชิ้น</span>
+            </button>
+          `;
+        }).join('')}
+        <button type="button" id="gb-add-next-tier-set" class="btn btn-primary btn-sm" style="padding: 4px 10px; font-size: 11px; font-weight: 800; border-radius: 7px;" title="เพิ่มเซ็ตอุปกรณ์ขั้นถัดไป (เลเวลเริ่มจะต่อจากเซ็ตก่อนหน้าอัตโนมัติ ห้ามต่ำกว่าเซ็ตก่อนหน้า)">
+          ➕ เพิ่มเซ็ตขั้นถัดไป (+)
+        </button>
+        ${sets.length > 1 ? `
+          <button type="button" id="gb-del-cur-tier-set" class="btn btn-danger btn-sm" style="padding: 4px 9px; font-size: 11px; border-radius: 7px;" title="ลบเซ็ต #${activeSetIdx + 1}">
+            🗑️ ลบเซ็ต #${activeSetIdx + 1}
+          </button>
+        ` : ''}
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #fde68a; margin: 0;">
+          <span>🎯 เงื่อนไขเลเวล เซ็ต #${activeSetIdx + 1}: เริ่มที่ Lv.</span>
+          <input type="number" id="gb-set-minlv" min="${minAllowedStartLv}" max="99" value="${Number(curSet?.minLv) || minAllowedStartLv}" class="nc-gb-num" style="width: 58px; text-align: center; font-weight: 800;">
+          <span>ถึง Lv.</span>
+          <input type="number" id="gb-set-maxlv" min="${Number(curSet?.minLv) || minAllowedStartLv}" max="99" value="${Number(curSet?.maxLv) || Math.min(99, (Number(curSet?.minLv) || 1) + 20)}" class="nc-gb-num" style="width: 58px; text-align: center; font-weight: 800;">
+        </label>
+        <span style="font-size: 10.5px; color: #94a3b8;">
+          ${activeSetIdx > 0
+            ? `💡 ตั้งเลเวลเริ่มได้ตั้งแต่ <b>Lv.${minAllowedStartLv} ขึ้นไป</b> · เมื่อถึง Lv.${Number(curSet?.minLv) || minAllowedStartLv} บอทจะข้ามไปทำเซ็ต #${activeSetIdx + 1} ทันทีโดยไม่ถอดของเซ็ตเดิมออกทั้งหมด (แทนที่ทีละชิ้นเมื่อซื้อได้)`
+            : '💡 กดปุ่ม <b>➕ เพิ่มเซ็ตขั้นถัดไป (+)</b> เพื่อสร้างเซ็ตอัปเกรดตามช่วงเลเวล (เช่น เซ็ต #1 Lv.1–20 ➔ เซ็ต #2 Lv.20–30)'}
+        </span>
+      </div>
+    `;
+
+    bar.querySelectorAll('[data-set-idx]').forEach(btn => {
+      btn.onclick = () => {
+        activeSetIdx = Number(btn.getAttribute('data-set-idx')) || 0;
+        gp();
+        renderAll();
+      };
+    });
+
+    const addBtn = bar.querySelector('#gb-add-next-tier-set');
+    if (addBtn) {
+      addBtn.onclick = () => {
+        const lastSet = sets[sets.length - 1] || { minLv: 1, maxLv: 20 };
+        const nextMinLv = Math.min(99, Math.max(Number(lastSet.minLv) || 1, Number(lastSet.maxLv) || 20));
+        const nextMaxLv = Math.min(99, nextMinLv + 15);
+        sets.push({
+          id: 'set_' + Date.now(),
+          name: `เซ็ต #${sets.length + 1}`,
+          minLv: nextMinLv,
+          maxLv: nextMaxLv,
+          steps: []
+        });
+        activeSetIdx = sets.length - 1;
+        gp();
+        renderAll();
+        if (typeof showToast === 'function') {
+          showToast(`🛡️ เพิ่ม "เซ็ต #${activeSetIdx + 1} (Lv.${nextMinLv}–${nextMaxLv})" แล้ว — เลือกอุปกรณ์ที่จะอัปเกรดแทนที่ได้เลย!`, 'success');
+        }
+      };
+    }
+
+    const delBtn = bar.querySelector('#gb-del-cur-tier-set');
+    if (delBtn) {
+      delBtn.onclick = () => {
+        if (sets.length <= 1) return;
+        if (!confirm(`ต้องการลบ "เซ็ต #${activeSetIdx + 1} (Lv.${curSet.minLv}–${curSet.maxLv})" ใช่หรือไม่?`)) return;
+        sets.splice(activeSetIdx, 1);
+        activeSetIdx = Math.max(0, activeSetIdx - 1);
+        gp();
+        renderAll();
+      };
+    }
+
+    const minInp = bar.querySelector('#gb-set-minlv');
+    const maxInp = bar.querySelector('#gb-set-maxlv');
+    if (minInp) {
+      minInp.onchange = () => {
+        let raw = Math.floor(Number(minInp.value) || minAllowedStartLv);
+        if (raw < minAllowedStartLv) {
+          alert(`⚠️ ไม่สามารถตั้งเลเวลเริ่มของ "เซ็ต #${activeSetIdx + 1}" ต่ำกว่าเลเวลของเซ็ตก่อนหน้าได้!\n\nกรุณาใส่ตั้งแต่เลเวล ${minAllowedStartLv} ขึ้นไป`);
+          raw = minAllowedStartLv;
+        }
+        curSet.minLv = Math.max(minAllowedStartLv, Math.min(99, raw));
+        if ((Number(curSet.maxLv) || 0) < curSet.minLv) {
+          curSet.maxLv = Math.min(99, curSet.minLv + 10);
+        }
+        // Cascade minimum level to any subsequent sets so order is strictly ascending
+        for (let k = activeSetIdx + 1; k < sets.length; k++) {
+          const floorLv = Math.max(Number(sets[k - 1].minLv) || 1, Number(sets[k - 1].maxLv) || 1);
+          if ((Number(sets[k].minLv) || 1) < floorLv) sets[k].minLv = floorLv;
+          if ((Number(sets[k].maxLv) || 1) < sets[k].minLv) sets[k].maxLv = Math.min(99, sets[k].minLv + 10);
+        }
+        // Also ensure all steps inside this set have minLevel >= curSet.minLv
+        (curSet.steps || []).forEach(stp => {
+          if (stp && (Number(stp.minLevel) || 1) < curSet.minLv) stp.minLevel = curSet.minLv;
+        });
+        gp();
+        renderAll();
+      };
+    }
+    if (maxInp) {
+      maxInp.onchange = () => {
+        const floorLv = Number(curSet.minLv) || minAllowedStartLv;
+        let raw = Math.floor(Number(maxInp.value) || floorLv);
+        if (raw < floorLv) raw = floorLv;
+        curSet.maxLv = Math.max(floorLv, Math.min(99, raw));
+        // If next set exists and its minLv was lower than this set's new maxLv, bump next set's minLv automatically
+        for (let k = activeSetIdx + 1; k < sets.length; k++) {
+          const prevFloor = Math.max(Number(sets[k - 1].minLv) || 1, Number(sets[k - 1].maxLv) || 1);
+          if ((Number(sets[k].minLv) || 1) < prevFloor) sets[k].minLv = prevFloor;
+          if ((Number(sets[k].maxLv) || 1) < sets[k].minLv) sets[k].maxLv = Math.min(99, sets[k].minLv + 10);
+        }
+        gp();
+        renderAll();
+      };
+    }
+  }
+
   function renderTopBar() {
     const g = gp();
     if (!g || !modal) return;
@@ -1299,6 +1510,7 @@
     const opts = getClassOptions();
     sel.innerHTML = opts.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('');
     sel.value = opts.some(o => o.id === g.startClass) ? g.startClass : 'traveler';
+    renderTierSetsBar();
   }
 
   function renderAll() {
@@ -1340,9 +1552,13 @@
     const badge = document.getElementById('plan-gear-count-badge');
     if (!badge || !plan()) return;
     const g = plan().gearPlan;
-    const n = (g && Array.isArray(g.steps)) ? g.steps.length : 0;
+    const sets = Array.isArray(g?.sets) ? g.sets.filter(s => s && Array.isArray(s.steps) && s.steps.length > 0) : [];
+    const n = sets.length > 0
+      ? sets.reduce((acc, s) => acc + (s.steps?.length || 0), 0)
+      : ((g && Array.isArray(g.steps)) ? g.steps.length : 0);
     const on = g && g.enabled !== false && n > 0;
-    badge.textContent = on ? `${n} รายการ` : (n > 0 ? `${n} (ปิด)` : '0 รายการ');
+    const setLbl = sets.length > 1 ? `${sets.length} เซ็ต · ${n} ชิ้น` : `${n} รายการ`;
+    badge.textContent = on ? setLbl : (n > 0 ? `${setLbl} (ปิด)` : '0 รายการ');
     badge.style.background = on ? 'rgba(245, 158, 11, 0.35)' : 'rgba(148, 163, 184, 0.25)';
   }
 

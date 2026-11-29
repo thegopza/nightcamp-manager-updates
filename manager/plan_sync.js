@@ -54,9 +54,15 @@ function createPlanSync({ loadPlans, savePlans, loadProfiles, evalProfilePort })
       const cur = r && r.success ? r.result : null;
       if (!cur) continue;   // offline or bot not loaded yet
       const enablePending = Boolean(data.pendingEnable && data.pendingEnable[p.id]);
-      if (cur.id !== plan.id || (cur.u || null) !== (plan.updatedAt || null) || enablePending) {
-        // Assigned while this client was offline -> switch Plan Script on too
-        const ok = await push(p, plan, enablePending ? true : undefined);
+      const isUserDisabled = Boolean(cur.userDisabled || (data.userDisabled && data.userDisabled[p.id]));
+      if (isUserDisabled && enablePending) {
+        const fresh = loadPlans();
+        if (fresh.pendingEnable) { delete fresh.pendingEnable[p.id]; savePlans(fresh); }
+      }
+      const shouldEnableNow = Boolean(enablePending && !isUserDisabled);
+      if (cur.id !== plan.id || (cur.u || null) !== (plan.updatedAt || null) || shouldEnableNow) {
+        // Only switch Plan Script on if pendingEnable is set AND user has not disabled Plan Script
+        const ok = await push(p, plan, shouldEnableNow ? true : undefined);
         if (ok && enablePending) {
           const fresh = loadPlans();
           if (fresh.pendingEnable) { delete fresh.pendingEnable[p.id]; savePlans(fresh); }
