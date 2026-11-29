@@ -258,11 +258,11 @@
       const statusReason = isBanCard
         ? (`🚫 โดนระงับ: ${p.banReason || 'บัญชีนี้ถูกระงับถาวร'}`)
         : (isIpDevCard
-            ? (`🚨 บล็อค IP/Device (ปิดตาม ${p.ipDeviceBlockedByName || 'จอในวงเดียวกัน'})`)
+            ? (`☣️ มะเร็ง (ปิดตาม ${p.ipDeviceBlockedByName || 'จอในวงเดียวกัน'})`)
             : (`⛓️ ${p.jailedMap || (state && state.map) || 'คุก (Prison)'}`));
       const portrait = (typeof getPortraitSrc === 'function') ? getPortraitSrc(p, state) : '';
       const timeStr = fmtTime(p.bannedAt || p.ipDeviceBlockedAt || p.jailedAt);
-      const clearBtnText = isBanCard ? '✓ ล้างสถานะระงับ' : (isIpDevCard ? '✓ ล้างสถานะบล็อค' : '✓ ล้างสถานะคุก');
+      const clearBtnText = isBanCard ? '✓ ล้างสถานะระงับ' : (isIpDevCard ? '✓ ล้างสถานะมะเร็ง' : '✓ ล้างสถานะคุก');
 
       return `
         <div class="jl-item-card" data-profile-id="${esc(p.id)}" title="คลิกเพื่อเลื่อนหน้าเว็บไปยังการ์ดของ ${esc(p.name)}">

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "b3a48dc0277cb769cd6fd416bd5a990ab8d4b194",
+  "sourceCommit": "ab7a599d21a6b840fb267fa4c8d6577ce48cdb7c",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "b208273d6aea3e43cd177a0f7652e8eb16630972",
-      "sha256": "2cc079d4b0a2a456ddeeecd14061ef85df45e3eb85f879637a82c4e4edd29d43"
+      "sha": "e68f649d2193b765d192b0f20b85747b45f0ed54",
+      "sha256": "88d600d2923979a0a960eeece59ac691705e7a5787ef6190fa4ec0f92e9e8d74"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -334,8 +334,8 @@
     },
     {
       "path": "manager/public/jail_manager.js",
-      "sha": "562160a7bf251b80c1e859c82517ae48af522e05",
-      "sha256": "b6077a45aceb3eb7f97a983984cc550a5ff8e29c72468a587df91b15ab35338e"
+      "sha": "7161d96f8f34b544fe71f46f6f7aed9d5d9539c5",
+      "sha256": "1fb697ae958c2f2600359261e43b5278d417f09b3f2bc07076e7b8a3d1d47080"
     },
     {
       "path": "manager/public/market_overview.css",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "bc3a12c8c63b1babb7ba8af887d725e7230d6b4d",
-      "sha256": "b57baac526572117c170ae3d496e02d28d9e1033072061cf249acd438e40b7fc"
+      "sha": "fb2c6d26b14aaddc5f72fdc34784d839b59f366f",
+      "sha256": "181af3d47ac526fab4bf9e9ed8b024d7b215c67cba3ccd7d501fc4492587970e"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -474,8 +474,8 @@
     },
     {
       "path": "manager/screen_proxy_manager.js",
-      "sha": "eb035eee5f801919666bfcc31746d5fb7ac8ec38",
-      "sha256": "d7f30164fde0046cec946e0dd340fe829b2835162d86d4de427490a17346fe99"
+      "sha": "619ab4a21d2cdb93e54e1105f03afbfd66a59a97",
+      "sha256": "c00d8fdf01eabc97495b69eb52c4f4bc4872b7ea23f5a2d353d9ddaf7fe10519"
     },
     {
       "path": "manager/script_bootstrap.js",
@@ -504,8 +504,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "ca8953e36d37d107539b6e36a161645f1d9b7a1e",
-      "sha256": "9bdf3bcd44c00fc1567b34e7e29c3d8df5d8c3f1956eab2726633b79e3737468"
+      "sha": "5155945f0c018268b004ba2ebb68e4e669f64e4d",
+      "sha256": "947f8f907231ca70e2259c3c5febc324f3145e9600a4b1e13ffe84a51437d503"
     },
     {
       "path": "manager/sim_api.js",

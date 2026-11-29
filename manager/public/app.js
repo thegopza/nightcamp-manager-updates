@@ -1986,7 +1986,7 @@ function buildProfileCard(p) {
     activityText = isOnline ? "🚫 โดนระงับ (เปิดจออยู่)" : "🚫 โดนระงับ (ออฟไลน์)";
     activityTone = "danger";
   } else if (isIpDeviceBlocked) {
-    activityText = isOnline ? "🚨 บล็อค IP/Device (เปิดจออยู่)" : "🚨 บล็อค IP/Device (ออฟไลน์)";
+    activityText = isOnline ? "☣️ มะเร็ง (เปิดจออยู่)" : "☣️ มะเร็ง (ออฟไลน์)";
     activityTone = "danger";
   } else if (isJailed) {
     activityText = isOnline ? "🚨 ติดคุก (เปิดจออยู่)" : "🚨 ติดคุก (ออฟไลน์)";
@@ -2038,16 +2038,16 @@ function buildProfileCard(p) {
           <button type="button" class="btn-clear-jail-badge" onclick="clearProfileBan('${p.id}', event)" title="ล้างสถานะโดนระงับของจอนี้">✓ ล้างสถานะระงับ</button>
         </div>
       </div>` : (isIpDeviceBlocked ? `
-      <div class="card-jail-cross-overlay" title="จอนี้ถูกสั่งปิดอัตโนมัติเนื่องจากอยู่ในวง Device หรือ IP เดียวกับจอที่โดนระงับ (${escapeHTML(p.ipDeviceBlockedByName || '')})">
+      <div class="card-jail-cross-overlay" title="จอนี้ถูกสั่งปิดอัตโนมัติเนื่องจากอยู่ในวง Device หรือ IP เดียวกับจอที่โดนระงับ/ติดคุก (${escapeHTML(p.ipDeviceBlockedByName || '')})">
         <svg class="jail-cross-svg" viewBox="0 0 200 200" preserveAspectRatio="none" aria-hidden="true">
           <line x1="12" y1="12" x2="188" y2="188" />
           <line x1="188" y1="12" x2="12" y2="188" />
         </svg>
         <div class="jail-cross-center-badge">
-          <div class="jail-cross-icon">🚨</div>
-          <div class="jail-cross-title">บล็อค IP/Device · ${isOnline ? 'เปิดจออยู่' : 'จอปิดอยู่'}</div>
-          <div class="jail-cross-sub" style="max-width: 240px; white-space: normal; line-height: 1.35;">${escapeHTML(p.ipDeviceBlockedGroup || 'วง IP / Device เดียวกัน')} · ปิดตาม ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}${p.ipDeviceBlockedAt ? ` · ${formatThaiTime(p.ipDeviceBlockedAt)}` : ''}</div>
-          <button type="button" class="btn-clear-jail-badge" onclick="clearProfileBan('${p.id}', event)" title="ล้างสถานะบล็อค IP/Device ของจอนี้">✓ ล้างสถานะบล็อค</button>
+          <div class="jail-cross-icon">☣️</div>
+          <div class="jail-cross-title" style="color:#ff4d4f;">มะเร็ง · ${isOnline ? 'เปิดจออยู่' : 'จอปิดอยู่'}</div>
+          <div class="jail-cross-sub" style="max-width: 240px; white-space: normal; line-height: 1.35;">${escapeHTML(p.ipDeviceBlockedGroup || 'วง IP / Device เดียวกัน')} · ปิดตาม ${escapeHTML(p.ipDeviceBlockedByName || 'จอในวงเดียวกัน')}${p.ipDeviceBlockedAt ? ` · ${formatThaiTime(p.ipDeviceBlockedAt)}` : ''}</div>
+          <button type="button" class="btn-clear-jail-badge" onclick="clearProfileBan('${p.id}', event)" title="ล้างสถานะมะเร็งของจอนี้">✓ ล้างสถานะมะเร็ง</button>
         </div>
       </div>` : (isJailed ? `
       <div class="card-jail-cross-overlay" title="ตรวจพบตัวละครนี้อยู่ในแมพคุก (แสดงสถานะสีแดงแจ้งเตือนโดยไม่ปิดจออัตโนมัติ)">
@@ -2076,7 +2076,7 @@ function buildProfileCard(p) {
             <div class="card-title-left">
               <h3 class="profile-title" onclick="openNightcampCharacterModal('${p.id}')" style="cursor:pointer;" title="คลิกเพื่อดูข้อมูลตัวละคร / อุปกรณ์ / กระเป๋า">${escapeHTML(p.name)}</h3>
               ${isBanned ? `<span class="jail-card-badge" title="${escapeHTML(banReason || 'บัญชีถูกระงับ')}">🚫 โดนระงับ</span>` : ''}
-              ${isIpDeviceBlocked ? `<span class="jail-card-badge" title="ปิดจออัตโนมัติเพราะอยู่ในวง IP/Device เดียวกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}">🚨 บล็อค IP/Device</span>` : ''}
+              ${isIpDeviceBlocked ? `<span class="jail-card-badge" title="ปิดจออัตโนมัติเพราะอยู่ในวง IP/Device เดียวกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}">☣️ มะเร็ง</span>` : ''}
               ${isJailed ? `<span class="jail-card-badge" title="ตัวละครนี้อยู่ในแมพคุก">⛓️ ติดคุก</span>` : ''}
               ${isPostSellOverweightStop ? `<span class="jail-card-badge" style="background:rgba(239,68,68,0.24);color:#fecaca;border-color:#ef4444;" title="${escapeHTML(postSellStopDetail)}">⚠️ ${escapeHTML(postSellStopReason)}</span>` : ''}
               ${hasPremium ? `<span class="premium-card-badge" title="ตัวละครนี้มีสถานะ Premium">👑 PREMIUM</span>` : ''}

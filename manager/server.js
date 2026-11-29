@@ -8459,6 +8459,29 @@ async function executeJailAutoClose({ mode, triggerProfile, state, mapName, same
     ? 'ทุกวง IP ทั้งหมด'
     : (sameIpTargets?.groupLabel || 'วง IP เดียวกัน');
   const closedNames = targetsToClose.map(p => p.name || p.id);
+
+  // Mark all sibling profiles closed in the same IP/Device group with `isIpDeviceBlocked = true` ("มะเร็ง")
+  try {
+    const fresh = loadProfiles() || [];
+    let changed = false;
+    const closedIdSet = new Set(targetsToClose.map(p => String(p.id)));
+    for (const sib of fresh) {
+      if (!sib || !sib.id) continue;
+      const sibId = String(sib.id);
+      if (sibId === triggerPid || !closedIdSet.has(sibId)) continue;
+      if (sib.isBanned || sib.isJailed) continue;
+      sib.isIpDeviceBlocked = true;
+      sib.ipDeviceBlockedAt = now;
+      sib.ipDeviceBlockedByPid = triggerPid;
+      sib.ipDeviceBlockedByName = triggerProfile.name || triggerPid;
+      sib.ipDeviceBlockedByChar = (state && state.charName) || triggerProfile.lastCharName || '';
+      sib.ipDeviceBlockedGroup = groupLabel;
+      sib.ipDeviceBlockedReason = `จอในวงเดียวกันติดคุก (${mapName})`;
+      changed = true;
+    }
+    if (changed) saveProfiles(fresh);
+  } catch (_) {}
+
   const ev = {
     id: `jac_${now}_${triggerPid}`,
     ts: now,
@@ -12611,6 +12634,105 @@ const server = http.createServer(async (req, res) => {
         };
       }
     );
+
+    // Propagate "มะเร็ง" (`isIpDeviceBlocked`) to all sibling cards sharing the same Proxy IP / Device Group / IP Group
+    // with any banned (`isBanned`) or jailed (`isJailed`) profile, and ensure any still-open screen on a banned IP/Device is closed & IP-blocked!
+    try {
+      const customCfgNow = typeof browserMode !== 'undefined' && browserMode && typeof browserMode.getCustomIpDeviceConfig === 'function'
+        ? browserMode.getCustomIpDeviceConfig()
+        : { ipGroups: [] };
+      const deviceGroupsNow = typeof browserMode !== 'undefined' && browserMode && typeof browserMode.getDeviceGroupsSnapshot === 'function'
+        ? browserMode.getDeviceGroupsSnapshot()
+        : [];
+      const maxPerIpNow = (typeof screenProxy !== 'undefined' && screenProxy && typeof screenProxy.loadSettings === 'function')
+        ? (screenProxy.loadSettings().maxScreensPerIp || 6)
+        : 6;
+      const activeUnbanIdsNow = getActiveUnbanProfileIds();
+      let contagionDirty = false;
+      const contagionUpdates = new Map();
+
+      for (const triggerP of enriched) {
+        if (!triggerP || (!triggerP.isBanned && !triggerP.isJailed)) continue;
+        if (triggerP.isBanned && (!triggerP.banIpBlocked || triggerP.isRunning)) {
+          recordProfileBannedAndBlockIp(triggerP, {
+            accountBanned: true,
+            isBanned: true,
+            banReason: triggerP.banReason || 'บัญชีนี้ถูกระงับถาวร',
+            charName: triggerP.lastCharName || ''
+          }).catch(() => {});
+        }
+        const sameTargets = resolveSameIpGroupTargets(triggerP.id, {
+          allProfiles: enriched,
+          customCfg: customCfgNow,
+          deviceGroups: deviceGroupsNow,
+          getLeaseSnapshot: (id) => (typeof screenProxy !== 'undefined' && screenProxy && typeof screenProxy.getProfileLeaseSnapshot === 'function')
+            ? screenProxy.getProfileLeaseSnapshot(id)
+            : null,
+          maxScreensPerIp: maxPerIpNow
+        });
+        const sameIdSet = new Set(Array.isArray(sameTargets?.profileIds) ? sameTargets.profileIds.map(String) : []);
+        const trigHost = String(triggerP.screenProxy?.proxyHost || triggerP.screenProxy?.ip || '').trim();
+        const trigTs = Number(triggerP.bannedAt || triggerP.jailedAt) || Date.now();
+        const grpLbl = trigHost ? `IP ${trigHost}` : (sameTargets?.groupLabel || 'วง IP / Device เดียวกัน');
+
+        for (const sib of enriched) {
+          if (!sib || sib.id === triggerP.id) continue;
+          if (sib.isBanned || sib.isJailed || activeUnbanIdsNow.has(String(sib.id))) continue;
+          const sibHost = String(sib.screenProxy?.proxyHost || sib.screenProxy?.ip || '').trim();
+          const sharesProxyIp = Boolean(trigHost && sibHost && trigHost === sibHost && !triggerP.screenProxy?.useHomeIp && !sib.screenProxy?.useHomeIp);
+          const sharesDevice = Boolean(
+            (triggerP.deviceId && sib.deviceId && triggerP.deviceId === sib.deviceId) ||
+            (triggerP.deviceGroupIndex && sib.deviceGroupIndex && Number(triggerP.deviceGroupIndex) === Number(sib.deviceGroupIndex))
+          );
+          if (!sameIdSet.has(String(sib.id)) && !sharesProxyIp && !sharesDevice) continue;
+
+          // For a jailed trigger, only mark siblings that were closed/offline (or in the same device/IP when closed); for a banned trigger, always mark & close siblings!
+          if (!triggerP.isBanned && sib.isRunning) continue;
+
+          const sibDismissTs = Number(sib.banDismissedAt || sib.jailDismissedAt) || 0;
+          if (sibDismissTs > 0 && sibDismissTs >= trigTs) continue;
+
+          if (triggerP.isBanned && sib.isRunning && !banStoppingInFlight.has(String(sib.id))) {
+            stopSingleProfile(sib.id).catch(() => {});
+          }
+
+          if (!sib.isIpDeviceBlocked) {
+            sib.isIpDeviceBlocked = true;
+            sib.ipDeviceBlockedAt = sib.ipDeviceBlockedAt || trigTs;
+            sib.ipDeviceBlockedByPid = triggerP.id;
+            sib.ipDeviceBlockedByName = triggerP.name || triggerP.id;
+            sib.ipDeviceBlockedByChar = triggerP.lastCharName || '';
+            sib.ipDeviceBlockedGroup = sibHost ? `IP ${sibHost}` : grpLbl;
+            sib.ipDeviceBlockedReason = triggerP.isBanned
+              ? (triggerP.banReason || 'บัญชีในวงเดียวกันโดนระงับ')
+              : `จอในวงเดียวกันติดคุก (${triggerP.jailedMap || 'คุก'})`;
+            contagionUpdates.set(String(sib.id), {
+              isIpDeviceBlocked: true,
+              ipDeviceBlockedAt: sib.ipDeviceBlockedAt,
+              ipDeviceBlockedByPid: sib.ipDeviceBlockedByPid,
+              ipDeviceBlockedByName: sib.ipDeviceBlockedByName,
+              ipDeviceBlockedByChar: sib.ipDeviceBlockedByChar,
+              ipDeviceBlockedGroup: sib.ipDeviceBlockedGroup,
+              ipDeviceBlockedReason: sib.ipDeviceBlockedReason
+            });
+            contagionDirty = true;
+          }
+        }
+      }
+      if (contagionDirty && contagionUpdates.size > 0) {
+        const freshProfiles = loadProfiles() || [];
+        let savedAny = false;
+        for (const fp of freshProfiles) {
+          if (!fp || !fp.id) continue;
+          const patch = contagionUpdates.get(String(fp.id));
+          if (patch && !fp.isBanned && !fp.isJailed && !fp.isIpDeviceBlocked) {
+            Object.assign(fp, patch);
+            savedAny = true;
+          }
+        }
+        if (savedAny) saveProfiles(freshProfiles);
+      }
+    } catch (_) {}
 
     // Remember last-seen portrait / character / premiumUntil so offline cards still show them.
     // Re-read the file here: other requests may have saved profiles while we awaited.

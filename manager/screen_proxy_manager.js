@@ -379,6 +379,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
 
   const tunnels = new Map();       // profileId -> { server, port, sockets: Set }
   const activeLeases = new Map();  // profileId -> lease object
+  const lastKnownLeases = new Map(); // profileId -> last assigned proxy lease object (preserved across releaseProfile so ban/block after close still blocks the exact IP)
   const stickyHistory = new Map(); // profileId -> proxyId
   const blockedProxies = new Map(); // key (proxyId or ip:x.x.x.x) -> block record
   const jailCooldowns = new Map(); // key (proxyId or ip:x.x.x.x) -> cooldownUntilMs
@@ -785,12 +786,20 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
           }
         }
       }
+      if (savedLeases.lastKnownLeases && typeof savedLeases.lastKnownLeases === 'object') {
+        for (const [pid, l] of Object.entries(savedLeases.lastKnownLeases)) {
+          if (pid && l && typeof l === 'object' && (l.proxyHost || l.ip) && !l.useHomeIp) {
+            lastKnownLeases.set(pid, l);
+          }
+        }
+      }
       if (!savedLeases.machineHwid) {
         writeJson(leasesFile, {
           machineHwid: currentMachineHwid,
           updatedAt: now(),
           sticky: Object.fromEntries(stickyHistory),
-          activeLeases: Object.fromEntries(activeLeases)
+          activeLeases: Object.fromEntries(activeLeases),
+          lastKnownLeases: Object.fromEntries(lastKnownLeases)
         });
       }
     }
@@ -802,13 +811,17 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       for (const [pid, l] of activeLeases.entries()) {
         if (pid && l && l.assigned && !isProxyBlocked(l)) {
           persistedActive[pid] = l;
+          if ((l.proxyHost || l.ip) && !l.useHomeIp) {
+            lastKnownLeases.set(pid, l);
+          }
         }
       }
       writeJson(leasesFile, {
         machineHwid: currentMachineHwid,
         updatedAt: now(),
         sticky: Object.fromEntries(stickyHistory),
-        activeLeases: persistedActive
+        activeLeases: persistedActive,
+        lastKnownLeases: Object.fromEntries(lastKnownLeases)
       });
     } catch (_) {}
   }
@@ -1575,7 +1588,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     const maxPerIp = settings.maxScreensPerIp || DEFAULT_MAX_SCREENS_PER_IP;
 
     let targetProxy = null;
-    const activeLease = pid ? activeLeases.get(pid) : null;
+    const activeLease = pid ? (activeLeases.get(pid) || lastKnownLeases.get(pid)) : null;
     if (activeLease && (activeLease.proxyId || activeLease.ip || activeLease.proxyHost)) {
       targetProxy = proxies.find(p => p.proxyId === activeLease.proxyId) || {
         proxyId: activeLease.proxyId || `px_${crypto.createHash('sha1').update(`${activeLease.proxyHost || activeLease.ip}:${activeLease.proxyPort || 0}`).digest('hex').slice(0, 12)}`,
@@ -2794,6 +2807,10 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
 
   async function releaseProfile(profileId) {
     const hadLease = activeLeases.has(profileId);
+    const oldLease = activeLeases.get(profileId);
+    if (oldLease && (oldLease.proxyId || oldLease.ip || oldLease.proxyHost) && !oldLease.useHomeIp) {
+      lastKnownLeases.set(profileId, { ...oldLease, releasedAt: now() });
+    }
     activeLeases.delete(profileId);
     saveStickyHistory();
     syncDaemonState().catch(() => {});
@@ -2808,6 +2825,11 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
   }
 
   async function releaseAll() {
+    for (const [pid, oldLease] of activeLeases.entries()) {
+      if (oldLease && (oldLease.proxyId || oldLease.ip || oldLease.proxyHost) && !oldLease.useHomeIp) {
+        lastKnownLeases.set(pid, { ...oldLease, releasedAt: now() });
+      }
+    }
     activeLeases.clear();
     saveStickyHistory();
     syncDaemonState().catch(() => {});
