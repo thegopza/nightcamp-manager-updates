@@ -2039,7 +2039,12 @@ function createAuthSync({
       (!isSmailProVerifyMode || smailproSessionLive.ok)
     );
     if (!shouldRunVerifyAutomation) {
-      await callClientOutlookFlow(profile.debugPort, { action: 'close-tab' }, 1500).catch(() => {});
+      if (!profile.__outlookTabClosedOnDisable) {
+        profile.__outlookTabClosedOnDisable = true;
+        await callClientOutlookFlow(profile.debugPort, { action: 'close-tab' }, 1500).catch(() => {});
+      }
+    } else {
+      profile.__outlookTabClosedOnDisable = false;
     }
     if (cur.emailVerifySystemEnabled !== shouldRunVerifyAutomation) {
       await evalProfilePort(profile.debugPort, pushJs({

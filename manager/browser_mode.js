@@ -4975,9 +4975,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     if (oldTargetId && oldTargetId !== c.targetId) {
       await send('Target.closeTarget', { targetId: oldTargetId }, undefined, 4000).catch(() => {});
     }
-    if (c.targetId) {
-      await send('Target.activateTarget', { targetId: c.targetId }, undefined, 3000).catch(() => {});
-    }
+    // IMPORTANT: Never call Target.activateTarget({ targetId: c.targetId }) here!
+    // In Chromium on Windows, Target.activateTarget brings that browser window to the OS foreground
+    // and steals focus from whichever game window the user is currently controlling.
   }
 
   // 100% READ-ONLY DOM inspection script for Tab 2 (zero DOM mutation, zero synthetic clicks, zero globals injected into signup.live.com!)
@@ -5389,8 +5389,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       flow.inMainTab = false;
       try {
         // Tab 1 (`c.targetId`) stays on Nightcamp game; Tab 2 (`tab.targetId`) opens right next to Tab 1 in the SAME window!
+        // Do NOT call Target.activateTarget in background automation so other windows never pop up over the window the user is controlling.
         const tab = await ensureOutlookTab(c, 'https://signup.live.com/signup?lic=1&mkt=th-TH');
-        await send('Target.activateTarget', { targetId: tab.targetId }, undefined, 2500).catch(() => {});
         flow.initialActivated = true;
 
         const evalRes = await send('Runtime.evaluate', {
@@ -5412,9 +5412,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             flow.state = 'ready';
             flow.blockRetryCount = 0;
             flow.readyUsers.add(username.toLowerCase());
-            // Warm up Outlook Web Inbox in Tab 2 and switch focus back to Tab 1 (Nightcamp game)!
+            // Warm up Outlook Web Inbox in Tab 2 without calling Target.activateTarget (which steals OS window focus)!
             send('Page.navigate', { url: 'https://outlook.live.com/mail/0/' }, tab.sessionId, 10000).catch(() => {});
-            await send('Target.activateTarget', { targetId: c.targetId }, undefined, 3000).catch(() => {});
           } else if (step === 'token_expired') {
             flow.state = 'opening';
             flow.activatedForCaptcha = false;
@@ -5451,10 +5450,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             flow.state = 'email_taken';
           } else if (step === 'awaiting_captcha') {
             flow.state = 'awaiting_captcha';
-            if (!flow.activatedForCaptcha) {
-              flow.activatedForCaptcha = true;
-              await send('Target.activateTarget', { targetId: tab.targetId }, undefined, 3000).catch(() => {});
-            }
+            flow.activatedForCaptcha = true;
           } else if (step === 'type_selector_and_next') {
             flow.state = 'filling';
             if (info.selector) {
@@ -5572,7 +5568,6 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           flow.usedOtpCodes.add(code);
           flow.otpCode = code;
           flow.message = val.message || `✅ พบรหัส OTP 6 หลัก (${code})`;
-          await send('Target.activateTarget', { targetId: c.targetId }, undefined, 3000).catch(() => {});
           return {
             success: true,
             status: 'otp_found',
@@ -5604,11 +5599,12 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     const { windowId } = await send('Browser.getWindowForTarget', { targetId: c.targetId });
     const set = bounds => send('Browser.setWindowBounds', { windowId, bounds });
     if (action === 'hide' || action === 'zero-render-on') {
-      await set({ windowState: 'normal' }).catch(() => {});
       await evaluate(c, `typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(true) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(true))`, 4500, true).catch(() => {});
     } else if (action === 'minimize') {
       await set({ windowState: 'minimized' }).catch(() => {});
-    } else if (action === 'show' || action === 'restore' || action === 'top' || action === 'focus' || action === 'zero-render-off') {
+    } else if (action === 'zero-render-off') {
+      await evaluate(c, `typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(false) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(false))`, 4500, true).catch(() => {});
+    } else if (action === 'show' || action === 'restore' || action === 'top' || action === 'focus') {
       await set({ windowState: 'normal' }).catch(() => {});
       if (action === 'top' || action === 'focus') await send('Target.activateTarget', { targetId: c.targetId });
       await evaluate(c, `typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(false) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(false))`, 4500, true).catch(() => {});

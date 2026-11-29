@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "7f9b0322f35d51b28e3585b06c1a4c766fdad994",
+  "sourceCommit": "543c99a4178f12f57e5b33cf88ad23ccbeb3eb25",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "87b5bbad2f268f061b15677e4f7cf893cb45e81d",
-      "sha256": "852ee514e10bc4fd7b7cd772ad2c7548a613a123ed9ab75cb251fb8870117703"
+      "sha": "4324efb32209384a050612e3803bbacc389be486",
+      "sha256": "02c149631b48868288efedecd60441ac76db898b869c3b6dc97c4c2c15330bae"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "a8745606fe87a9c615f9770b4e5de0345696bfca",
-      "sha256": "119f392054258f1a54558efb57c7eb4585ed2a2534f441325d6cd7f9e516c9ca"
+      "sha": "b4821bc474a7657db675754c0c897129cb37d231",
+      "sha256": "d596de89e8fa22f043b0a771afd7781b75cf437c8d1f80b57ef2bbbebb176727"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "660ace480327ac87dc70d0b0f6f2512fa5b71e03",
-      "sha256": "3bb1f3978ef9a0e7694636346428408d8ac4bfbb0f6315f0bd65048eb1eddf4e"
+      "sha": "627851879e9679f41b6968c53bd1e85821bda79d",
+      "sha256": "f0cbde803b18c2360ebfa18c5046439045fce50fdfece5553fcedbc580ecdfe5"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
