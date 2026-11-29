@@ -20119,16 +20119,27 @@ function closeNightcampCharacterModal() {
 }
 window.closeNightcampCharacterModal = closeNightcampCharacterModal;
 
-async function fetchNightcampCharacterInspectData(profileId) {
+let ncSharedCMarketCatalogCache = null;
+
+async function fetchNightcampCharacterInspectData(profileId, opts = null) {
   const prof = currentProfiles.find(x => String(x.id) === String(profileId));
   if (!prof || !prof.isRunning) {
     return { success: false, error: 'จอเกมนี้ยังไม่ได้เปิดออนไลน์ (กรุณาเปิดจอเกมก่อนดูข้อมูลตัวละครและกระเป๋า)' };
   }
+  const wantCatalog = Boolean((opts && opts.includeCatalog) || (!Array.isArray(ncSharedCMarketCatalogCache) || ncSharedCMarketCatalogCache.length === 0));
   const res = await sendWebHudAction(profileId, {
     type: 'eval',
-    code: `(typeof window.__getNightcampCharacterInspect === 'function' ? window.__getNightcampCharacterInspect() : { success: false, error: 'กำลังโหลดสคริปต์ในเกม กรุณารอสักครู่' })`
+    code: `(typeof window.__getNightcampCharacterInspect === 'function' ? window.__getNightcampCharacterInspect({ includeCatalog: ${wantCatalog ? 'true' : 'false'} }) : { success: false, error: 'กำลังโหลดสคริปต์ในเกม กรุณารอสักครู่' })`
   });
-  return res?.result?.result || res?.result || res || { success: false, error: 'ไม่สามารถดึงข้อมูลจากจอเกมได้' };
+  const data = res?.result?.result || res?.result || res || { success: false, error: 'ไม่สามารถดึงข้อมูลจากจอเกมได้' };
+  if (data && data.success && data.cmarket) {
+    if (Array.isArray(data.cmarket.catalogItems) && data.cmarket.catalogItems.length > 0) {
+      ncSharedCMarketCatalogCache = data.cmarket.catalogItems;
+    } else if (Array.isArray(ncSharedCMarketCatalogCache) && ncSharedCMarketCatalogCache.length > 0) {
+      data.cmarket.catalogItems = ncSharedCMarketCatalogCache;
+    }
+  }
+  return data;
 }
 
 async function openNightcampCharacterModal(profileId, initialTab = 'bag', initialMarketSubTab = 'autosell') {
@@ -20346,20 +20357,19 @@ async function runNightcampCharacterAction(actionPayload) {
 window.runNightcampCharacterAction = runNightcampCharacterAction;
 
 function selectNightcampEquipSlotFilter(slotKey) {
-  if (ncCharModalState.selectedSlot === slotKey) {
-    ncCharModalState.selectedSlot = 'all';
-  } else {
-    ncCharModalState.selectedSlot = slotKey;
+  const nextSlot = (!slotKey || slotKey === 'all' || ncCharModalState.selectedSlot === slotKey) ? 'all' : slotKey;
+  ncCharModalState.selectedSlot = nextSlot;
+  if (nextSlot !== 'all') {
     ncCharModalState.activeTab = 'bag';
-    if (slotKey === 'weapon') ncCharModalState.bagSubCat = 'weapon';
-    else if (['acc', 'acc1', 'acc2'].includes(slotKey)) ncCharModalState.bagSubCat = 'acc';
-    else if (['fhat', 'frobe'].includes(slotKey)) ncCharModalState.bagSubCat = 'fashion';
-    else if (slotKey === 'all') ncCharModalState.bagSubCat = 'all';
+    if (nextSlot === 'weapon' || nextSlot === 'shield') ncCharModalState.bagSubCat = 'weapon';
+    else if (['acc', 'acc1', 'acc2'].includes(nextSlot)) ncCharModalState.bagSubCat = 'acc';
+    else if (['fhat', 'frobe'].includes(nextSlot)) ncCharModalState.bagSubCat = 'fashion';
     else ncCharModalState.bagSubCat = 'armor';
   }
   renderNightcampCharacterModal();
 }
 window.selectNightcampEquipSlotFilter = selectNightcampEquipSlotFilter;
+window.filterNightcampBagBySlot = (slotKey) => selectNightcampEquipSlotFilter(slotKey || 'all');
 
 function switchNightcampCharTab(tab) {
   const prevTab = (ncCharModalState.activeTab === 'mats' || ncCharModalState.activeTab === 'equip') ? 'bag' : ncCharModalState.activeTab;
@@ -22233,34 +22243,77 @@ function renderNightcampCMarketTabHtml(d) {
 
 function renderNightcampBagSidebarHtml(d) {
   const q = ncCharModalState.searchQuery.trim().toLowerCase();
-  const slotFilter = ncCharModalState.selectedSlot;
+  const slotFilter = (ncCharModalState.selectedSlot && ncCharModalState.selectedSlot !== 'all')
+    ? ncCharModalState.selectedSlot
+    : '';
   const subCat = ncCharModalState.bagSubCat || 'all';
   const viewMode = ncCharModalState.bagViewMode || 'grid';
 
   const matchesSearch = (it) => {
     if (!q) return true;
-    const hay = `${it.name || ''} ${it.baseName || ''} ${it.id || ''} ${it.slotTh || ''} ${it.kindTh || ''} ${it.desc || ''} ${(it.options || []).map(o => o.text).join(' ')} ${(it.runes || []).map(r => r.name + ' ' + r.statTh).join(' ')}`.toLowerCase();
+    const hay = `${it.name || ''} ${it.baseName || ''} ${it.id || ''} ${it.slot || ''} ${it.slotTh || ''} ${it.kindTh || ''} ${it.abilText || ''} ${it.wskText || ''} ${it.desc || ''} ${(it.options || []).map(o => o.text).join(' ')} ${(it.runes || []).map(r => r.name + ' ' + r.statTh).join(' ')}`.toLowerCase();
     return hay.includes(q);
   };
 
-  const getBagItemCategory = (it) => {
-    if (it.kind === 'gear') {
+  const getBagItemCategory = (it, isGear) => {
+    if (isGear || it.kind === 'gear') {
       const sl = String(it.slot || '');
-      if (sl === 'weapon' || sl === 'offhand') return 'weapon';
+      if (sl === 'weapon' || sl === 'shield' || sl === 'offhand') return 'weapon';
       if (sl === 'acc1' || sl === 'acc2' || sl === 'acc') return 'acc';
-      if (sl === 'fhat' || sl === 'frobe' || it.isFashion) return 'fashion';
+      if (sl === 'fhat' || sl === 'frobe' || it.rarity === 'fashion' || it.isFashion) return 'fashion';
       return 'armor';
     }
-    if (it.kind === 'fashion' || it.isFashion) return 'fashion';
-    if (it.kind === 'potion') return 'potion';
-    if (it.kind === 'rune') return 'rune';
-    if (it.kind === 'card' || /การ์ด|card/i.test(String(it.name || it.id || ''))) return 'card';
+    const cat = String(it.category || it.kind || '').toLowerCase();
+    if (cat === 'fashion' || it.rarity === 'fashion' || it.isFashion) return 'fashion';
+    if (cat === 'card' || /^bl_card_/.test(String(it.id || '')) || /การ์ด|card/i.test(String(it.name || it.id || ''))) return 'card';
+    if (cat === 'rune' || /^bl_rune_/.test(String(it.id || '')) || it.useKind === 'rune_pouch') return 'rune';
+    if (cat === 'potion' || cat === 'food' || cat === 'boost' || cat === 'box' || cat === 'oil_ammo' || it.canUse) return 'potion';
     return 'mat';
   };
 
+  const SLOT_TH_MAP = {
+    weapon: 'อาวุธหลัก',
+    shield: 'โล่ / อาวุธรอง',
+    hat: 'หมวก',
+    glasses: 'แว่น / หน้ากาก',
+    top: 'เสื้อเกราะ',
+    robe: 'ชุดคลุม',
+    pants: 'กางเกง',
+    cape: 'ผ้าคลุม',
+    acc: 'เครื่องประดับ',
+    acc1: 'ประดับ 1',
+    acc2: 'ประดับ 2',
+    fhat: 'แฟชั่นหมวก',
+    frobe: 'แฟชั่นชุด'
+  };
+
   const allBagItems = [
-    ...(d.bagGear || []).map(it => ({ ...it, _cat: getBagItemCategory(it), _key: `gear:${it.uid || it.id}` })),
-    ...(d.consumablesAndMats || []).map(it => ({ ...it, _cat: getBagItemCategory(it), _key: `${it.kind || 'mat'}:${it.uid || it.id}` }))
+    ...(d.bagGear || []).map(it => {
+      const cat = getBagItemCategory(it, true);
+      return {
+        ...it,
+        kind: 'gear',
+        count: 1,
+        qty: 1,
+        reqLv: it.lvReq || it.reqLv || 1,
+        sellPrice: it.salePrice ?? it.sellPrice ?? 0,
+        slotTh: it.slotTh || SLOT_TH_MAP[it.slot] || it.slot || 'อุปกรณ์',
+        _cat: cat,
+        _key: `gear:${it.uid || it.id}`
+      };
+    }),
+    ...(d.consumablesAndMats || []).map(it => {
+      const cat = getBagItemCategory(it, false);
+      return {
+        ...it,
+        kind: cat === 'potion' ? 'potion' : (cat === 'rune' ? 'rune' : (cat === 'card' ? 'card' : 'mat')),
+        count: Number(it.qty ?? it.count ?? 1) || 1,
+        qty: Number(it.qty ?? it.count ?? 1) || 1,
+        sellPrice: it.price ?? it.sellPrice ?? 0,
+        _cat: cat,
+        _key: `${cat}:${it.id}`
+      };
+    })
   ];
 
   const catCounts = {
@@ -22282,7 +22335,7 @@ function renderNightcampBagSidebarHtml(d) {
     if (!matchesSearch(it)) return false;
     if (slotFilter) {
       if (it.kind !== 'gear') return false;
-      if (slotFilter === 'acc1' || slotFilter === 'acc2') return it.slot === 'acc1' || it.slot === 'acc2' || it.slot === 'acc';
+      if (slotFilter === 'acc1' || slotFilter === 'acc2' || slotFilter === 'acc') return it.slot === 'acc1' || it.slot === 'acc2' || it.slot === 'acc';
       if (slotFilter === 'top') return it.slot === 'top' || it.slot === 'robe';
       if (slotFilter === 'fhat') return it.slot === 'fhat' || it.slot === 'frobe';
       return it.slot === slotFilter;
@@ -22308,22 +22361,21 @@ function renderNightcampBagSidebarHtml(d) {
         </div>
       `;
     }
-    const st = getNightcampRarityStyle(it.rarity, it.isBoss);
+    const st = getNightcampRarityStyle(it.rarity, it.starshine || it.isBoss);
     const isGear = it.kind === 'gear';
-    const isPot = it.kind === 'potion';
-    const isRune = it.kind === 'rune';
+    const isPot = it.useKind === 'builtin_potion';
+    const isRune = it._cat === 'rune';
     const mkKind = isGear ? 'item' : (isRune ? 'rune' : (isPot ? 'pot' : 'mat'));
-    const mk = `${mkKind}:${it.id}`;
-    const qty = Number(it.count) || 1;
+    const mktItemId = it.marketItemId || it.id;
+    const mktItemName = it.marketItemName || it.baseName || it.name;
+    const mk = isGear ? resolveNcGearMarketKey(it) : resolveNcMatMarketKey(it);
+    const qty = Number(it.qty ?? it.count) || 1;
     const statLine = isGear ? [
-      it.atk ? `ATK +${it.atk}` : '',
+      Array.isArray(it.dmg) && it.dmg.length >= 2 ? `ATK ${it.dmg[0]}–${it.dmg[1]}` : (it.atk ? `ATK +${it.atk}` : ''),
       it.matk ? `MATK +${it.matk}` : '',
       it.def ? `DEF +${it.def}` : '',
       it.mdef ? `MDEF +${it.mdef}` : '',
-      it.hp ? `HP +${it.hp}` : '',
-      it.sp ? `SP +${it.sp}` : '',
-      it.crit ? `CRIT +${it.crit}%` : '',
-      it.flee ? `FLEE +${it.flee}` : ''
+      it.score > 0 ? `⚡ คะแนน ${it.score}` : ''
     ].filter(Boolean).join(' · ') : '';
 
     return `
@@ -22346,14 +22398,11 @@ function renderNightcampBagSidebarHtml(d) {
         </div>
 
         ${statLine ? `<div style="font-size:10.5px; color:#bae6fd; font-weight:700; background:rgba(2,6,23,0.55); padding:4px 7px; border-radius:6px;">${escapeHTML(statLine)}</div>` : ''}
+        ${it.abilText ? `<div style="font-size:10px; color:#cbd5e1;">• ${escapeHTML(it.abilText)}</div>` : ''}
+        ${it.wskText ? `<div style="font-size:10px; color:#c084fc; font-weight:700;">★ ${escapeHTML(it.wskText)}</div>` : ''}
         ${it.options && it.options.length > 0 ? `
           <div style="display:flex; flex-direction:column; gap:2px;">
             ${it.options.map(o => `<div style="font-size:10px; color:#fde047; font-weight:700;">★ ${escapeHTML(o.text)}</div>`).join('')}
-          </div>
-        ` : ''}
-        ${it.runes && it.runes.length > 0 ? `
-          <div style="display:flex; flex-wrap:wrap; gap:3px;">
-            ${it.runes.map(r => `<span style="font-size:9.5px; color:#d8b4fe; background:rgba(168,85,247,0.16); border:1px solid rgba(192,132,252,0.35); padding:1px 6px; border-radius:4px;">🔮 ${escapeHTML(r.name)}: ${escapeHTML(r.statTh)}</span>`).join('')}
           </div>
         ` : ''}
         ${it.desc ? `<div style="font-size:10px; color:#fde68a; line-height:1.35;">★ ${escapeHTML(it.desc)}</div>` : ''}
@@ -22361,41 +22410,46 @@ function renderNightcampBagSidebarHtml(d) {
         <!-- Quick Action Buttons Row 1 -->
         <div style="display:flex; flex-wrap:wrap; gap:5px; padding-top:4px; border-top:1px solid rgba(255,255,255,0.07);">
           ${isGear ? `
-            <button type="button" onclick="runNightcampCharacterAction({ action: 'equip', uid: ${Number(it.uid) || 0}, itemId: '${escapeHTML(it.id)}' })"
-                    style="background:linear-gradient(135deg,#eab308,#ca8a04); border:1px solid #facc15; color:#090d16; border-radius:6px; padding:4px 10px; font-size:10.5px; font-weight:900; cursor:pointer;">⚡ สวมใส่</button>
-            <button type="button" onclick="runNightcampCharacterAction({ action: 'toggle_lock', uid: ${Number(it.uid) || 0} })"
+            ${it.wornSlot
+              ? `<button type="button" onclick="runNightcampCharacterAction({ action: 'unequip_slot', slot: '${escapeHTML(it.wornSlot)}' })" style="background:rgba(239,68,68,0.2); border:1px solid rgba(248,113,113,0.5); color:#fca5a5; border-radius:6px; padding:4px 10px; font-size:10.5px; font-weight:800; cursor:pointer;">❌ ถอดออก</button>`
+              : `<button type="button" onclick="runNightcampCharacterAction({ action: 'equip_gear', uid: ${Number(it.uid) || 0}, itemId: '${escapeHTML(it.id)}' })" style="background:linear-gradient(135deg,#eab308,#ca8a04); border:1px solid #facc15; color:#090d16; border-radius:6px; padding:4px 10px; font-size:10.5px; font-weight:900; cursor:pointer;">⚡ สวมใส่</button>`
+            }
+            <button type="button" onclick="runNightcampCharacterAction({ action: 'toggle_lock_gear', uid: ${Number(it.uid) || 0} })"
                     style="background:rgba(148,163,184,0.16); border:1px solid rgba(148,163,184,0.35); color:#e2e8f0; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">${it.locked ? '🔓 ปลดล็อก' : '🔒 ล็อก'}</button>
-            <button type="button" onclick="runNightcampCharacterAction({ action: 'refine', uid: ${Number(it.uid) || 0} })"
+            <button type="button" onclick="runNightcampCharacterAction({ action: 'refine_gear', uid: ${Number(it.uid) || 0} })"
                     style="background:rgba(168,85,247,0.18); border:1px solid rgba(192,132,252,0.45); color:#e9d5ff; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">🔨 ตีบวก</button>
-            <button type="button" onclick="runNightcampCharacterAction({ action: 'deposit_gear', uid: ${Number(it.uid) || 0} })"
-                    style="background:rgba(14,165,233,0.18); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">📦 ฝากคลัง</button>
-            ${!it.locked ? `
-              <button type="button" onclick="if(confirm('ยืนยันขาย ${escapeHTML(it.name)} ให้ร้านลุงโกโก้ (${it.sellPrice}g)?')) runNightcampCharacterAction({ action: 'sell_gear', uid: ${Number(it.uid) || 0} })"
+            ${!it.wornSlot ? `
+              <button type="button" onclick="runNightcampCharacterAction({ action: 'store_gear', uid: ${Number(it.uid) || 0} })"
+                      style="background:rgba(14,165,233,0.18); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">📦 ฝากคลัง</button>
+            ` : ''}
+            ${!it.wornSlot && !it.locked ? `
+              <button type="button" onclick="runNightcampCharacterAction({ action: 'sell_gear', uid: ${Number(it.uid) || 0} })"
                       style="background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.45); color:#fde047; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">💰 ขาย NPC</button>
             ` : ''}
-          ` : ''}
-          ${isPot ? `
-            <button type="button" onclick="runNightcampCharacterAction({ action: 'use_potion', itemId: '${escapeHTML(it.id)}' })"
-                    style="background:linear-gradient(135deg,#eab308,#ca8a04); border:1px solid #facc15; color:#090d16; border-radius:6px; padding:4px 11px; font-size:10.5px; font-weight:900; cursor:pointer;">🧪 ใช้</button>
-          ` : ''}
-          ${!isGear ? `
-            <button type="button" onclick="runNightcampCharacterAction({ action: 'deposit_stack', kind: '${escapeHTML(it.kind)}', itemId: '${escapeHTML(it.id)}', uid: ${Number(it.uid) || 0} })"
-                    style="background:rgba(14,165,233,0.18); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">📦 ฝากคลัง</button>
-            ${it.canSellShop ? `
-              <button type="button" onclick="if(confirm('ยืนยันขาย ${escapeHTML(it.name)} x${qty} ให้ร้านลุงโกโก้?')) runNightcampCharacterAction({ action: 'sell_mat', itemId: '${escapeHTML(it.id)}' })"
+          ` : `
+            ${it.canUse ? `
+              <button type="button" onclick="runNightcampCharacterAction({ action: 'use_item', itemId: '${escapeHTML(it.id)}', useKind: '${escapeHTML(it.useKind || 'mat_main')}' })"
+                      style="background:linear-gradient(135deg,#eab308,#ca8a04); border:1px solid #facc15; color:#090d16; border-radius:6px; padding:4px 11px; font-size:10.5px; font-weight:900; cursor:pointer;">${escapeHTML(it.useLabel || '🧪 ใช้')}</button>
+            ` : ''}
+            ${it.useKind !== 'builtin_potion' && !it.noStore && it.useKind !== 'rune_pouch' ? `
+              <button type="button" onclick="runNightcampCharacterAction({ action: 'store_mat', itemId: '${escapeHTML(it.id)}', qty: ${qty} })"
+                      style="background:rgba(14,165,233,0.18); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">📦 ฝากคลัง</button>
+            ` : ''}
+            ${it.useKind !== 'builtin_potion' && !it.locked ? `
+              <button type="button" onclick="runNightcampCharacterAction({ action: 'sell_mat', itemId: '${escapeHTML(it.id)}' })"
                       style="background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.45); color:#fde047; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">💰 ขาย NPC</button>
             ` : ''}
-          ` : ''}
+          `}
         </div>
 
         <!-- Quick Action Buttons Row 2: Central Market Integration (like Aetheria) -->
-        ${!it.bound && !it.locked ? `
+        ${!it.bound && !it.locked && !it.wornSlot ? `
           <div style="display:flex; gap:6px;">
-            <button type="button" onclick="quickAddNightcampCMarketRuleFromBag('${escapeHTML(it.id)}', '${escapeHTML(it.baseName || it.name)}', '${escapeHTML(mkKind)}', ${isGear || isRune ? 1 : Math.min(10, Math.max(1, qty))})"
+            <button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(mktItemId)}', '${escapeHTML(mktItemName)}', '${escapeHTML(mkKind)}', ${isGear || isRune || it._cat === 'card' || it.category === 'box' ? 1 : Math.min(10, Math.max(1, qty))})"
                     style="flex:1; background:rgba(15,23,42,0.9); border:1px solid rgba(250,204,21,0.45); color:#fde047; border-radius:7px; padding:5px 8px; font-size:10.5px; font-weight:800; cursor:pointer;">
               🏷️ เพิ่ม Auto Sell
             </button>
-            <button type="button" onclick="openNightcampManualSellForBagItem('${escapeHTML(mkKind)}', '${escapeHTML(it.id)}')"
+            <button type="button" onclick="openNightcampMarketSellForBagItem('${escapeHTML(mktItemId)}', ${Number(it.uid) || 0})"
                     style="flex:1; background:linear-gradient(135deg,#9333ea,#7e22ce); border:1px solid #c084fc; color:#fff; border-radius:7px; padding:5px 8px; font-size:10.5px; font-weight:800; cursor:pointer;">
               🏪 ขายลงตลาด
             </button>
@@ -22457,8 +22511,8 @@ function renderNightcampBagSidebarHtml(d) {
 
       ${slotFilter ? `
         <div style="display:flex; align-items:center; justify-content:space-between; background:rgba(14,165,233,0.14); border:1px solid rgba(56,189,248,0.4); border-radius:7px; padding:4px 8px; font-size:10.5px; color:#7dd3fc;">
-          <span>🎯 กรองเฉพาะช่อง: <b>${escapeHTML(slotFilter.toUpperCase())}</b></span>
-          <button type="button" onclick="filterNightcampBagBySlot('')" style="background:transparent; border:none; color:#fca5a5; font-size:10.5px; font-weight:800; cursor:pointer;">✕ ล้าง</button>
+          <span>🎯 กรองเฉพาะช่อง: <b>${escapeHTML(SLOT_TH_MAP[slotFilter] || slotFilter.toUpperCase())}</b></span>
+          <button type="button" onclick="selectNightcampEquipSlotFilter('all')" style="background:transparent; border:none; color:#fca5a5; font-size:10.5px; font-weight:800; cursor:pointer;">✕ ล้าง</button>
         </div>
       ` : ''}
     </div>
@@ -22469,27 +22523,27 @@ function renderNightcampBagSidebarHtml(d) {
         viewMode === 'grid' ? `
           <div style="display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px;">
             ${filteredItems.map(it => {
-              const st = getNightcampRarityStyle(it.rarity, it.isBoss);
+              const st = getNightcampRarityStyle(it.rarity, it.starshine || it.isBoss);
               const isSel = selectedItem && selectedItem._key === it._key;
-              const qty = Number(it.count) || 1;
+              const qty = Number(it.qty ?? it.count) || 1;
               const isGear = it.kind === 'gear';
-              const isRune = it.kind === 'rune';
-              const isPot = it.kind === 'potion';
-              const mk = `${isGear ? 'item' : (isRune ? 'rune' : (isPot ? 'pot' : 'mat'))}:${it.id}`;
+              const mk = isGear ? resolveNcGearMarketKey(it) : resolveNcMatMarketKey(it);
               const hoverAttrs = buildNcMarketHoverAttrs({
                 key: mk,
                 name: it.name,
                 rarity: it.rarity || 'common',
                 icon: it.icon || '',
-                extra: isGear ? (it.slotTh || '') : (it.desc || '')
+                npcPrice: it.sellPrice,
+                extra: isGear ? [it.slotTh, it.abilText, ...(it.options || []).map(o => '✦ ' + o.text)].filter(Boolean).join(' · ') : (it.desc || '')
               });
               return `
                 <div ${hoverAttrs}
                      onclick="selectNightcampBagItem('${escapeHTML(it._key)}')"
-                     ondblclick="${isGear ? `runNightcampCharacterAction({ action: 'equip', uid: ${Number(it.uid) || 0}, itemId: '${escapeHTML(it.id)}' })` : (isPot ? `runNightcampCharacterAction({ action: 'use_potion', itemId: '${escapeHTML(it.id)}' })` : '')}"
+                     ondblclick="${isGear ? `runNightcampCharacterAction({ action: 'equip_gear', uid: ${Number(it.uid) || 0}, itemId: '${escapeHTML(it.id)}' })` : (it.canUse ? `runNightcampCharacterAction({ action: 'use_item', itemId: '${escapeHTML(it.id)}', useKind: '${escapeHTML(it.useKind || 'mat_main')}' })` : '')}"
                      style="aspect-ratio:1/1; border-radius:9px; background:${isSel ? 'rgba(234,179,8,0.18)' : 'rgba(15,23,42,0.85)'}; border:${isSel ? '2px solid #facc15' : `1px solid ${st.border}`}; display:flex; align-items:center; justify-content:center; position:relative; cursor:pointer; box-sizing:border-box; padding:4px; transition:transform 0.1s;">
                   ${it.icon ? `<img src="${escapeHTML(it.icon)}" alt="" style="width:82%; height:82%; object-fit:contain;">` : `<span style="font-size:18px;">🎒</span>`}
-                  ${it.refine > 0 ? `<span style="position:absolute; top:2px; left:3px; font-size:9px; font-weight:900; color:#fde047; background:rgba(2,6,23,0.82); padding:0 3px; border-radius:3px;">+${it.refine}</span>` : ''}
+                  ${it.grade > 0 ? `<span style="position:absolute; top:2px; left:3px; font-size:8.5px; font-weight:900; color:#fde047; background:rgba(2,6,23,0.86); padding:0 3px; border-radius:3px;">G${it.grade}</span>` : (it.refine > 0 ? `<span style="position:absolute; top:2px; left:3px; font-size:9px; font-weight:900; color:#fde047; background:rgba(2,6,23,0.82); padding:0 3px; border-radius:3px;">+${it.refine}</span>` : '')}
+                  ${it.wornSlot ? `<span style="position:absolute; bottom:2px; left:3px; font-size:8.5px; font-weight:900; color:#6ee7b7; background:rgba(6,78,59,0.9); padding:0 3px; border-radius:3px;">E</span>` : ''}
                   ${it.locked ? `<span style="position:absolute; top:2px; right:3px; font-size:9px;">🔒</span>` : ''}
                   ${qty > 1 ? `<span style="position:absolute; bottom:2px; right:4px; font-size:10px; font-weight:900; color:#f8fafc; text-shadow:0 1px 3px #000, 0 0 4px #000;">${qty > 9999 ? `${Math.floor(qty / 1000)}k` : qty}</span>` : ''}
                 </div>
@@ -22498,7 +22552,7 @@ function renderNightcampBagSidebarHtml(d) {
           </div>
         ` : `
           <div style="display:flex; flex-direction:column; gap:6px;">
-            ${filteredItems.map(it => it.kind === 'gear' ? renderNightcampBagGearCard(it, 'bag') : renderNightcampMatCard(it, 'bag')).join('')}
+            ${filteredItems.map(it => it.kind === 'gear' ? renderNightcampGearCardHtml(it, { isStorage: false }) : renderNightcampMatCardHtml(it)).join('')}
           </div>
         `
       ) : `
@@ -22517,7 +22571,7 @@ function renderNightcampBagSidebarHtml(d) {
           <span style="color:#94a3b8;">เหรียญ <b style="color:#facc15; font-size:13px;">${d.coins.toLocaleString()} g</b></span>
           <div style="display:flex; gap:4px;">
             ${!d.nearShop ? `<button type="button" onclick="runNightcampCharacterAction({ action: 'walk_to_coco' })" style="background:rgba(15,23,42,0.9); border:1px solid rgba(148,163,184,0.3); color:#cbd5e1; border-radius:6px; padding:2px 8px; font-size:10px; font-weight:700; cursor:pointer;">🛒 ไปหาลุงโกโก้</button>` : ''}
-            <button type="button" onclick="runNightcampCharacterAction({ action: 'deposit_all_mats' })" title="ฝากวัตถุดิบในกระเป๋าเข้าคลังค่าย" style="background:rgba(15,23,42,0.9); border:1px solid rgba(148,163,184,0.3); color:#cbd5e1; border-radius:6px; padding:2px 8px; font-size:10px; font-weight:700; cursor:pointer;">📥 ฝากวัสดุ</button>
+            <button type="button" onclick="runNightcampCharacterAction({ action: 'store_all_mats' })" title="ฝากวัตถุดิบในกระเป๋าเข้าคลังค่าย" style="background:rgba(15,23,42,0.9); border:1px solid rgba(148,163,184,0.3); color:#cbd5e1; border-radius:6px; padding:2px 8px; font-size:10px; font-weight:700; cursor:pointer;">📥 ฝากวัสดุ</button>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; font-size:10.5px; color:#94a3b8;">

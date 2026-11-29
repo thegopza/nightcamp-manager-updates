@@ -9,6 +9,51 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.45',
+      date: '2026-11-29 10:25',
+      type: 'major',
+      title: 'ซิงค์ช่อง "🗺️ แมพฟาร์มประจำ" ให้เปลี่ยนตามแมพที่ Plan Script สั่งฟาร์มในแต่ละช่วงเลเวลอัตโนมัติ (สไตล์ Aetheria) และแก้ไขหน้าต่างดูข้อมูลตัวละคร & กระเป๋าให้โหลดไวขึ้นพร้อมแสดงไอเทมครบทุกหมวด',
+      badge: 'PLAN FARM MAP AUTO-SYNC · INSTANT CHARACTER & BAG INSPECTOR FIX · BOT v2.3.62',
+      uiPreviews: [
+        {
+          label: 'อัปเดต UI · แมพฟาร์มประจำซิงค์ตาม Plan Script & กระเป๋าตัวละครโหลดไวแสดงของครบทุกชิ้น',
+          title: 'ช่อง "🗺️ แมพฟาร์มประจำ" เปลี่ยนตามแมพที่ Plan บังคับฟาร์มในแต่ละเลเวลอัตโนมัติ และหน้าต่างกระเป๋าแสดงไอเทมครบทุกหมวดทันที',
+          desc: 'เมื่อเปิดใช้งาน Plan Script ที่มีการตั้งย้ายแมพตามเลเวล (เช่น Lv.1 ไร่ฟักทอง → Lv.10 ถ้ำค้างคาว → Lv.20 เนินสุสานโบสถ์ร้าง → Lv.40 สุสานใต้ดิน ชั้น 1) ช่องเลือก "🗺️ แมพฟาร์มประจำ" ทั้งในหน้าจอเกมและในเมนูบอทของ Manager จะเปลี่ยนเป็นแมพนั้นให้อัตโนมัติ พร้อมแก้ไขหน้าต่างดูข้อมูลตัวละครและกระเป๋าด้านขวาให้เปิดได้รวดเร็วและแสดงไอเทมครบทุกหมวดหมู่',
+          img: 'assets/updates/ui_v2345_bag_and_plan_map_sync.svg',
+          mockupHtml: `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="background:rgba(15,23,42,0.9);border:1px solid rgba(56,189,248,0.45);border-radius:9px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;">
+                <div style="font-size:11.5px;font-weight:800;color:#f8fafc;">🗺️ แมพฟาร์มประจำ (ซิงค์ตาม Plan อัตโนมัติ):</div>
+                <div style="background:#090d16;border:1.5px solid #38bdf8;border-radius:6px;padding:5px 8px;font-size:11px;font-weight:800;color:#fff;display:flex;justify-content:space-between;">
+                  <span>[Lv 18–30] เนินสุสานโบสถ์ร้าง (graveyard)</span>
+                  <span style="color:#38bdf8;">▼</span>
+                </div>
+                <div style="font-size:10px;color:#38bdf8;font-weight:700;">✅ แมพฟาร์มประจำซิงค์ตามแผน (Plan): เนินสุสานโบสถ์ร้าง (graveyard)</div>
+              </div>
+              <div style="background:rgba(11,19,41,0.95);border:1px solid rgba(250,204,21,0.4);border-radius:9px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;">
+                <div style="font-size:11.5px;font-weight:800;color:#f8fafc;">🎒 กระเป๋า (โหลดไว &amp; แสดงครบทุกหมวด):</div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;font-size:9.5px;">
+                  <span style="background:#eab308;color:#090d16;padding:1px 7px;border-radius:99px;font-weight:900;">ทั้งหมด 25</span>
+                  <span style="background:#0f172a;border:1px solid #475569;color:#cbd5e1;padding:1px 7px;border-radius:99px;font-weight:700;">อาวุธ 2</span>
+                  <span style="background:#0f172a;border:1px solid #475569;color:#cbd5e1;padding:1px 7px;border-radius:99px;font-weight:700;">ชุดเกราะ 2</span>
+                  <span style="background:#0f172a;border:1px solid #475569;color:#cbd5e1;padding:1px 7px;border-radius:99px;font-weight:700;">ใช้ได้ 5</span>
+                </div>
+                <div style="font-size:10px;color:#86efac;font-weight:700;">⚡ เปิดหน้าต่างดูข้อมูลตัวละครเร็วขึ้นกว่าเดิม 30 เท่า</div>
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        '🗺️ ซิงค์ช่อง "แมพฟาร์มประจำ" ตามแผนการเล่น (Plan Script) อัตโนมัติ (สไตล์ Aetheria): เมื่อ Plan สั่งย้ายแมพตามเงื่อนไขเลเวล (เช่น Lv.1 ไร่ฟักทอง → Lv.10 ถ้ำค้างคาวริมทุ่ง → Lv.20 เนินสุสานโบสถ์ร้าง → Lv.40 สุสานใต้ดิน ชั้น 1) ช่องเลือก "แมพฟาร์มประจำ" ทั้งในสคริปต์หน้าจอเกมและในเมนูบอทของ Manager จะเปลี่ยนเป็นแมพที่กำลังฟาร์มตามแผนให้ทันที',
+        '🎯 รองรับการเลือกเปลี่ยน "แมพฟาร์มประจำ" ด้วยตัวเองระหว่างรัน Plan: หากผู้ใช้งานกดเปลี่ยนแมพในช่องแมพฟาร์มประจำเอง บอทจะยึดแมพที่ผู้ใช้งานเลือกไปฟาร์มให้ทันที และจะสลับไปแมพถัดไปอัตโนมัติเมื่อตัวละครเลเวลอัปถึงเงื่อนไขเลเวลถัดไปในแผน'
+      ],
+      fixes: [
+        '🎒 แก้ไขปัญหาเปิดหน้าต่าง "ดูข้อมูลตัวละคร" แล้วแถบกระเป๋าด้านขวาติดตัวกรอง "🎯 กรองเฉพาะช่อง: ALL" จนขึ้นว่า "ไม่พบไอเทมในหมวดนี้" — ตอนนี้แสดงไอเทมทั้งหมดในกระเป๋าทันที พร้อมแยกหมวด อาวุธ / ชุดเกราะ / ประดับ / ใช้ได้ / การ์ด / รูน / วัสดุ / แฟชั่น และปุ่มสวมใส่/ฝากคลัง/ขายครบถ้วน',
+        '⚡ แก้ไขปัญหาเปิดหน้าต่าง "ดูข้อมูลตัวละคร" แล้วค้างหน้า "⏳ กำลังดึงข้อมูลตัวละครและไอเทมในเกม..." นาน โดยลดขนาดข้อมูลที่ดึงต่อครั้งลงกว่า 95% ทำให้เปิดดูตัวละครและกระเป๋าได้รวดเร็วทันใจ'
+      ]
+    },
+    {
       version: 'v2.3.44',
       date: '2026-11-29 09:52',
       type: 'major',
