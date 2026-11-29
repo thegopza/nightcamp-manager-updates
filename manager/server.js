@@ -207,6 +207,87 @@ function savePresets(presets) {
   try { writeJsonAtomic(PRESETS_BACKUP_FILE, presets); } catch (_) {}
 }
 
+const DEFAULT_CMARKET_AUTOSELL_RULES = [
+  { id: 'cmrule_def_rune_split', itemId: 'bl_rune_split_1', itemName: 'รูนแยก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_duel', itemId: 'bl_rune_duel_1', itemName: 'รูนดวลปืน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_ambush', itemId: 'bl_rune_ambush_1', itemName: 'รูนซุ่ม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_rapidbounce', itemId: 'bl_rune_rapidbounce_1', itemName: 'รูนชิ่งรัว I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_wpierce', itemId: 'bl_rune_wpierce_1', itemName: 'รูนเจาะเวท I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_apierce', itemId: 'bl_rune_apierce_1', itemName: 'รูนเจาะเกราะ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_splord', itemId: 'bl_rune_splord_1', itemName: 'รูนเจ้าแห่งอสนี I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_moonrite', itemId: 'bl_rune_moonrite_1', itemName: 'รูนจันทร์ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_skillrhythm', itemId: 'bl_rune_skillrhythm_1', itemName: 'รูนจังหวะสกิล I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_shade', itemId: 'bl_rune_shade_1', itemName: 'รูนเงาตีซ้ำ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_pal', itemId: 'bl_rune_pal_1', itemName: 'รูนคู่หู I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_linger', itemId: 'bl_rune_linger_1', itemName: 'รูนค้าง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_wide', itemId: 'bl_rune_wide_1', itemName: 'รูนขยาย I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_bloodward', itemId: 'bl_rune_bloodward_1', itemName: 'รูนเกราะเลือด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_trap', itemId: 'bl_rune_trap_1', itemName: 'รูนกับดัก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_corrode', itemId: 'bl_rune_corrode_1', itemName: 'รูนกัดกร่อน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_echo', itemId: 'bl_rune_echo_1', itemName: 'รูนก้อง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_deepcut', itemId: 'bl_rune_deepcut_1', itemName: 'รูนกรีดลึก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_ricochet', itemId: 'bl_rune_ricochet_1', itemName: 'รูนกระสุนชิ่ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_stagger', itemId: 'bl_rune_stagger_1', itemName: 'รูนกระแทก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_splash', itemId: 'bl_rune_splash_1', itemName: 'รูนกระเซ็น I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_arc', itemId: 'bl_rune_arc_1', itemName: 'รูนสายฟ้าแตก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_curse', itemId: 'bl_rune_curse_1', itemName: 'รูนสาป I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_pierce', itemId: 'bl_rune_pierce_1', itemName: 'รูนทะลุ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_bounce', itemId: 'bl_rune_bounce_1', itemName: 'รูนสะท้อน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_focus', itemId: 'bl_rune_focus_1', itemName: 'รูนหดแน่น I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_pull', itemId: 'bl_rune_pull_1', itemName: 'รูนดูด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_corpse', itemId: 'bl_rune_corpse_1', itemName: 'รูนระเบิดศพ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_haste', itemId: 'bl_rune_haste_1', itemName: 'รูนเร็ว I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_heavy', itemId: 'bl_rune_heavy_1', itemName: 'รูนหนัก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_blood', itemId: 'bl_rune_blood_1', itemName: 'รูนเลือด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_execute', itemId: 'bl_rune_execute_1', itemName: 'รูนประหาร I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_burn', itemId: 'bl_rune_burn_1', itemName: 'รูนเผา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_skyfall', itemId: 'bl_rune_skyfall_1', itemName: 'รูนตกฟ้า I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_rush', itemId: 'bl_rune_rush_1', itemName: 'รูนพุ่ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_share', itemId: 'bl_rune_share_1', itemName: 'รูนแบ่งปัน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_shell', itemId: 'bl_rune_shell_1', itemName: 'รูนเปลือก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_boil', itemId: 'bl_rune_boil_1', itemName: 'รูนเลือดเดือด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_lastgasp', itemId: 'bl_rune_lastgasp_1', itemName: 'รูนเฮือกสุดท้าย I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_bloodsip', itemId: 'bl_rune_bloodsip_1', itemName: 'รูนดื่มเลือดยามเจ็บ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_bloodseal', itemId: 'bl_rune_bloodseal_1', itemName: 'รูนผนึกโลหิต I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_wildfire', itemId: 'bl_rune_wildfire_1', itemName: 'รูนไฟลาม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_frostbite', itemId: 'bl_rune_frostbite_1', itemName: 'รูนฟรอสต์ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_venom', itemId: 'bl_rune_venom_1', itemName: 'รูนพิษซ้อน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_spmeteor', itemId: 'bl_rune_spmeteor_1', itemName: 'รูนอุกกาบาตถล่ม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_spthunder', itemId: 'bl_rune_spthunder_1', itemName: 'รูนสายฟ้าฟาด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_spfrost', itemId: 'bl_rune_spfrost_1', itemName: 'รูนวงน้ำแข็ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_spquake', itemId: 'bl_rune_spquake_1', itemName: 'รูนหินแหลมพสุธา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_spmagnus', itemId: 'bl_rune_spmagnus_1', itemName: 'รูนวงเวทแสงขับมาร I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_spwhirl', itemId: 'bl_rune_spwhirl_1', itemName: 'รูนดาบพายุหมุน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_spshadow', itemId: 'bl_rune_spshadow_1', itemName: 'รูนอุกกาบาตเงา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_grenade', itemId: 'bl_rune_grenade_1', itemName: 'รูนระเบิดมือ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_hollow', itemId: 'bl_rune_hollow_1', itemName: 'รูนหัวกระสุนระเบิด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_dragon', itemId: 'bl_rune_dragon_1', itemName: 'รูนลูกปรายเพลิง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_barrel', itemId: 'bl_rune_barrel_1', itemName: 'รูนสองลำกล้อง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_recoil', itemId: 'bl_rune_recoil_1', itemName: 'รูนแรงถีบ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_icestorm', itemId: 'bl_rune_icestorm_1', itemName: 'รูนพายุคลั่ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_icelance', itemId: 'bl_rune_icelance_1', itemName: 'รูนหอกเยือกแข็ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_icecrack', itemId: 'bl_rune_icecrack_1', itemName: 'รูนผลึกร้าว I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_iceshatter', itemId: 'bl_rune_iceshatter_1', itemName: 'รูนแตกลึก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_lavapool', itemId: 'bl_rune_lavapool_1', itemName: 'รูนบ่อลาวา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_flarejump', itemId: 'bl_rune_flarejump_1', itemName: 'รูนเปลวกระโดด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_minimeteor', itemId: 'bl_rune_minimeteor_1', itemName: 'รูนดาวตกเล็ก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_firefan', itemId: 'bl_rune_firefan_1', itemName: 'รูนพัดเพลิง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_farshot', itemId: 'bl_rune_farshot_1', itemName: 'รูนเล็งไกล I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_focusfire', itemId: 'bl_rune_focusfire_1', itemName: 'รูนรวมยิง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_cluster', itemId: 'bl_rune_cluster_1', itemName: 'รูนแตกปลาย I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_boomerang', itemId: 'bl_rune_boomerang_1', itemName: 'รูนวกกลับ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_tempo', itemId: 'bl_rune_tempo_1', itemName: 'รูนเร่งจังหวะ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_rend', itemId: 'bl_rune_rend_1', itemName: 'รูนบาดลึก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_charge', itemId: 'bl_rune_charge_1', itemName: 'รูนสะสมพลัง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_leech', itemId: 'bl_rune_leech_1', itemName: 'รูนดูดชีพ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_thornstab', itemId: 'bl_rune_thornstab_1', itemName: 'รูนหนามปัก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_woundburst', itemId: 'bl_rune_woundburst_1', itemName: 'รูนแผลระเบิด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_bloodspread', itemId: 'bl_rune_bloodspread_1', itemName: 'รูนเลือดลาม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_woundsip', itemId: 'bl_rune_woundsip_1', itemName: 'รูนดูดแผล I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_rune_thornmantle', itemId: 'bl_rune_thornmantle_1', itemName: 'รูนหนามคลุม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_card_zombie', itemId: 'bl_card_zombie', itemName: 'การ์ดซอมบี้ชาวนา', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true }
+];
+
 function mergeCMarketRulesDedup(existingRules, incomingRules) {
   const out = [];
   const seenIds = new Set();
@@ -13534,6 +13615,10 @@ const server = http.createServer(async (req, res) => {
           autoStart: data.autoStart !== false,
           notes: data.notes || "",
           whitelist: data.whitelist || "Phracon, Rough Elunium, Enchant Rune, Composite Bow, Crossbow, Gakkung, Hunter Bow",
+          cmarketAutoSellConfig: {
+            enabled: false,
+            rules: JSON.parse(JSON.stringify(DEFAULT_CMARKET_AUTOSELL_RULES))
+          },
           createdAt: Date.now()
         };
         profiles.push(newProfile);
@@ -13888,9 +13973,9 @@ const server = http.createServer(async (req, res) => {
     const profileFS = (profile.sellConfig && typeof profile.sellConfig.forceSellList === "string")
       ? profile.sellConfig.forceSellList
       : (typeof profile.forceSellList === "string" ? profile.forceSellList : "");
-    const profileCMRules = Array.isArray(profile.cmarketAutoSellConfig?.rules)
+    const profileCMRules = (Array.isArray(profile.cmarketAutoSellConfig?.rules) && (profile.cmarketAutoSellConfig.rules.length > 0 || profile.cmarketAutoSellConfig.__userClearedRules))
       ? profile.cmarketAutoSellConfig.rules
-      : [];
+      : JSON.parse(JSON.stringify(DEFAULT_CMARKET_AUTOSELL_RULES));
 
     const replyPayload = (wl, fsList, cmRules, online) => sendJSON({
       success: true,
@@ -13999,11 +14084,16 @@ const server = http.createServer(async (req, res) => {
             p.sellConfig.forceSellList = newForceSellList;
           }
           if (updateCM) {
-            const existingRules = Array.isArray(p.cmarketAutoSellConfig?.rules) ? p.cmarketAutoSellConfig.rules : [];
+            const existingRules = (Array.isArray(p.cmarketAutoSellConfig?.rules) && (p.cmarketAutoSellConfig.rules.length > 0 || p.cmarketAutoSellConfig.__userClearedRules))
+              ? p.cmarketAutoSellConfig.rules
+              : JSON.parse(JSON.stringify(DEFAULT_CMARKET_AUTOSELL_RULES));
             const nextRules = mergeCM
               ? mergeCMarketRulesDedup(existingRules, JSON.parse(JSON.stringify(newCMRules)))
               : JSON.parse(JSON.stringify(newCMRules));
-            p.cmarketAutoSellConfig = Object.assign({}, p.cmarketAutoSellConfig || {}, { rules: nextRules });
+            p.cmarketAutoSellConfig = Object.assign({}, p.cmarketAutoSellConfig || {}, {
+              rules: nextRules,
+              __userClearedRules: nextRules.length === 0
+            });
           }
         };
 

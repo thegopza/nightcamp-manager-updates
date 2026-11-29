@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "1de78b1ca9504546b57c16ae968b8212ffa89ce1",
+  "sourceCommit": "010a083d160382f3d00c6e9db43bc1db999147bd",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "5180aa7216a2b770a2406aa90c8c0a63d7d8049e",
-      "sha256": "f25776e82a0b7d4c66279eed57f75ac21778571e48d850bef1c198f54da60b51"
+      "sha": "7fffe4e1441b2bc102572e5f0678d5b663c580b2",
+      "sha256": "1ea027ff4319bef786c2fc1163031a7956c4ad6b1a23758485dca229a3fdcd96"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "f211d574fff802a57d4b78fa6e4a322d9cab360a",
-      "sha256": "555648b5b25e8b1162036ba718ec3309fa0b546b190cca72360c0d020fbca0a5"
+      "sha": "8def8d67a2726b8c536d00aa413e7000ebfb401f",
+      "sha256": "f01578231cb26afb8e824c8d2c64364a0001cfbcdcd72f0c0748362caffb247c"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -314,8 +314,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "fe1289759eba94f614e869a9d4d4de6420cc1fd4",
-      "sha256": "ac0a24ea8ef23a9a84df85d1570b07106622f55548eeec0c99c6470f166f7d4a"
+      "sha": "f4ae13b4a65a6d8695736dc997ef75b86069f3ff",
+      "sha256": "692147859700a30196575b72af132d6dd7ef974d7b449db3acf4d855fa4a3be4"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "7d9e6b62ade619b59bb407eb3a9c9eb009fbb015",
-      "sha256": "620c03638edd6744863474ac176e6754749b5c3420517bab19644db96bdea493"
+      "sha": "6587d64621214ff30ffd529e8285e16f71faabc6",
+      "sha256": "67cf5f2c6a7f8b80271d17f2a0ea6b8e2e01ae01e6506b4d2e85c5db1bf55e58"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -504,8 +504,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "1fe513bbf4c3fc6496efabf938f3de85771fa150",
-      "sha256": "d8cbed08bf5782b3f40aae8066a9c835fa5c419479261a1f9fdbc3f17dca1257"
+      "sha": "056b5e5d9a1ab61206510be90e43b438ba2624dc",
+      "sha256": "ce91dc589e2b930fdb9b552f77c3914736f01f666ea2c49afae9c146eb05daa5"
     },
     {
       "path": "manager/sim_api.js",
@@ -514,8 +514,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "6d7156bfb339d0091fedeee4aad75897397c7c81",
-      "sha256": "3688f88b524cf5389300fdafc1db51f5e6c6844a890884d8f4f82aaaf47d6d27"
+      "sha": "5893447e411dd69c540ae2c1e11c19047c88ca46",
+      "sha256": "1ddbfb03b879053d169af62146cd6c7b929adc8e119629800a977dfc4d862c33"
     },
     {
       "path": "manager/test_isolation.js",

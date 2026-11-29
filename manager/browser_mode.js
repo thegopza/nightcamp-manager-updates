@@ -2664,10 +2664,25 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         await connect();
         const tRes = await send('Target.getTargets', {}, undefined, isRealSession ? 15000 : 4000);
         if (isRealSession && clients.size === 0) {
-          const hasGamePage = (tRes?.targetInfos || []).some(t => t.type === 'page' && typeof t.url === 'string' && (t.url.includes('nightcamp.app') || t.url.includes('smailpro.com') || t.url.includes('sonjj.com')));
-          if (!hasGamePage) {
+          const hasActivePage = (tRes?.targetInfos || []).some(t =>
+            t.type === 'page' &&
+            typeof t.url === 'string' &&
+            (
+              t.url.includes('nightcamp.app') ||
+              t.url.includes('smailpro.com') ||
+              t.url.includes('sonjj.com') ||
+              t.url.includes('google.com') ||
+              t.url.includes('live.com') ||
+              t.url.includes('microsoft.com')
+            )
+          );
+          if (!hasActivePage) {
             const runningKind = await detectRunningBrowserKind();
-            if (runningKind && runningKind !== desiredKind && findBrowser(desiredKind)) {
+            const resolvedExe = findBrowser(desiredKind) || '';
+            const resolvedDesiredKind = /msedge\.exe$/i.test(resolvedExe)
+              ? 'edge'
+              : (/chrome\.exe$/i.test(resolvedExe) ? 'chrome' : desiredKind);
+            if (runningKind && runningKind !== resolvedDesiredKind && resolvedExe) {
               if (ws) { try { ws.close(); } catch (_) {} ws = null; }
               forceClean = true;
             }
@@ -7693,17 +7708,35 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     let ticks = 0;
     smailproWebState.monitorTimer = setInterval(async () => {
       ticks++;
-      if (ticks > 150 || !smailproWebState.sessionId) {
+      if (ticks > 300 || !smailproWebState.sessionId) {
         clearInterval(smailproWebState.monitorTimer);
         smailproWebState.monitorTimer = null;
         return;
       }
+      try {
+        const tRes = await send('Target.getTargets', {}, undefined, 4000).catch(() => null);
+        const targets = Array.isArray(tRes?.targetInfos) ? tRes.targetInfos : [];
+        const curTab = targets.find(t =>
+          t.type === 'page' &&
+          (t.targetId === smailproWebState.targetId || /smailpro\.com|my\.sonjj\.com|accounts\.google\.com/i.test(String(t.url || '')))
+        );
+        if (!curTab) {
+          clearInterval(smailproWebState.monitorTimer);
+          smailproWebState.monitorTimer = null;
+          return;
+        }
+        const curUrl = String(curTab.url || '');
+        // Do NOT run DOM evaluation or touch the page while the user is actively on Google OAuth / my.sonjj.com!
+        if (/accounts\.google\.com|google\.com\/o\/oauth|my\.sonjj\.com/i.test(curUrl)) {
+          return;
+        }
+      } catch (_) {}
       const snap = await inspectAndHarvestSmailProTab(smailproWebState.sessionId);
       if (!snap) {
         clearInterval(smailproWebState.monitorTimer);
         smailproWebState.monitorTimer = null;
       }
-    }, 2200);
+    }, 2500);
     smailproWebState.monitorTimer.unref?.();
   }
 
@@ -7717,16 +7750,25 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       t.type === 'page' &&
       (t.targetId === smailproWebState.targetId || /smailpro\.com|my\.sonjj\.com|accounts\.google\.com/i.test(String(t.url || '')))
     );
-    // Close any duplicate smailpro.com tabs automatically so at most 1 tab ever exists
-    if (matchingTabs.length > 1) {
+    // Prioritize an active login tab (Google OAuth / my.sonjj.com) if one is open so we never interrupt it
+    const activeLoginTab = matchingTabs.find(t => /accounts\.google\.com|my\.sonjj\.com/i.test(String(t.url || ''))) || null;
+    // Only close duplicate tabs if NO login flow tab is active and the duplicate is strictly a redundant smailpro.com tab
+    if (!activeLoginTab && matchingTabs.length > 1) {
       for (let i = 1; i < matchingTabs.length; i++) {
-        await send('Target.closeTarget', { targetId: matchingTabs[i].targetId }, undefined, 2500).catch(() => {});
+        if (/smailpro\.com/i.test(String(matchingTabs[i].url || ''))) {
+          await send('Target.closeTarget', { targetId: matchingTabs[i].targetId }, undefined, 2500).catch(() => {});
+        }
       }
     }
-    let target = matchingTabs[0] || null;
+    let target = activeLoginTab || matchingTabs[0] || null;
+    const isTargetInAuthFlow = Boolean(target && /accounts\.google\.com|my\.sonjj\.com/i.test(String(target.url || '')));
 
-    // If openVisibleWindow is requested and existing target was accidentally attached to a game window, close it and create a standalone window
-    if (target && openVisibleWindow) {
+    if (isTargetInAuthFlow && requireSmailProOrigin) {
+      throw new Error('กรุณาล็อกอินในหน้าต่าง SmailPro (Google / my.sonjj.com) ที่เปิดอยู่ให้เสร็จก่อน');
+    }
+
+    // If openVisibleWindow is requested and existing target was accidentally attached to a game window (and NOT in auth flow), close it and create a standalone window
+    if (target && openVisibleWindow && !isTargetInAuthFlow) {
       try {
         const smWin = await send('Browser.getWindowForTarget', { targetId: target.targetId }, undefined, 2500).catch(() => null);
         if (smWin && smWin.windowId) {
@@ -7775,6 +7817,26 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     if (!sessionId) throw new Error('ไม่สามารถเชื่อมต่อ CDP กับแท็บ SmailPro ได้');
     smailproWebState.sessionId = sessionId;
 
+    // If user is currently on Google OAuth or my.sonjj.com, do NOT inject cookies or navigate or evaluate scripts!
+    if (isTargetInAuthFlow) {
+      if (openVisibleWindow) {
+        await send('Target.activateTarget', { targetId: target.targetId }, undefined, 3000).catch(() => {});
+      }
+      return {
+        sessionId,
+        targetId: target.targetId,
+        snapshot: {
+          targetId: target.targetId,
+          href: String(target.url || ''),
+          host: /accounts\.google\.com/i.test(String(target.url || '')) ? 'accounts.google.com' : 'my.sonjj.com',
+          userLoggingIn: true,
+          isLoggedIn: smailproWebState.isLoggedIn,
+          isPremium: smailproWebState.isPremium,
+          cookieHeader: smailproWebState.cookieHeader
+        }
+      };
+    }
+
     await send('Page.enable', {}, sessionId, 4000).catch(() => {});
     await send('Network.enable', {}, sessionId, 4000).catch(() => {});
 
@@ -7800,7 +7862,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       await send('Page.bringToFront', {}, sessionId, 2500).catch(() => {});
     }
 
-    // Wait for document ready — NEVER hijack/navigate away if user is currently on my.sonjj.com logging in!
+    // Wait for document ready — NEVER hijack/navigate away if user is currently on my.sonjj.com or Google logging in!
+    let detectedAuthHost = false;
     for (let i = 0; i < 20; i++) {
       const r = await send('Runtime.evaluate', {
         expression: `({ href: location.href, host: location.hostname, ready: document.readyState })`,
@@ -7811,10 +7874,14 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       if (val && val.ready && val.ready !== 'loading' && val.href !== 'about:blank') {
         const hostLow = String(val.host || '').toLowerCase();
         const isUserLoggingInOnSonjj = hostLow.includes('sonjj.com') || hostLow.includes('google.com') || hostLow.includes('googleusercontent.com') || hostLow.includes('gstatic.com');
-        if (requireSmailProOrigin && hostLow !== 'smailpro.com') {
-          if (isUserLoggingInOnSonjj) {
+        if (isUserLoggingInOnSonjj) {
+          detectedAuthHost = true;
+          if (requireSmailProOrigin) {
             throw new Error('กรุณาล็อกอินในหน้าต่าง SmailPro (my.sonjj.com / Google) ที่เปิดอยู่ให้เสร็จก่อน');
           }
+          break;
+        }
+        if (requireSmailProOrigin && hostLow !== 'smailpro.com') {
           await send('Page.navigate', { url: 'https://smailpro.com/temporary-email' }, sessionId, 8000).catch(() => {});
           await new Promise(res => setTimeout(res, 1200));
           continue;
@@ -7824,11 +7891,25 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       await new Promise(res => setTimeout(res, 350));
     }
 
-    if (createdNew || cookieHeaderToInject) {
-      if (effectiveCookieToInject) {
+    if (!detectedAuthHost && (createdNew || cookieHeaderToInject)) {
+      if (effectiveCookieToInject && createdNew) {
         await send('Page.navigate', { url: 'https://smailpro.com/temporary-email' }, sessionId, 8000).catch(() => {});
+        await new Promise(res => setTimeout(res, 900));
       }
-      await new Promise(res => setTimeout(res, 900));
+    }
+
+    if (detectedAuthHost) {
+      return {
+        sessionId,
+        targetId: target.targetId,
+        snapshot: {
+          targetId: target.targetId,
+          userLoggingIn: true,
+          isLoggedIn: smailproWebState.isLoggedIn,
+          isPremium: smailproWebState.isPremium,
+          cookieHeader: smailproWebState.cookieHeader
+        }
+      };
     }
 
     const snap = await inspectAndHarvestSmailProTab(sessionId);
@@ -7883,8 +7964,22 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const targets = Array.isArray(tRes?.targetInfos) ? tRes.targetInfos : [];
       const existing = targets.find(t =>
         t.type === 'page' &&
-        (t.targetId === smailproWebState.targetId || /smailpro\.com|my\.sonjj\.com/i.test(String(t.url || '')))
+        (t.targetId === smailproWebState.targetId || /smailpro\.com|my\.sonjj\.com|accounts\.google\.com/i.test(String(t.url || '')))
       );
+      if (existing && /my\.sonjj\.com|accounts\.google\.com/i.test(String(existing.url || ''))) {
+        return {
+          success: true,
+          browserOpen: true,
+          tabOpen: true,
+          userLoggingIn: true,
+          host: /accounts\.google\.com/i.test(String(existing.url || '')) ? 'accounts.google.com' : 'my.sonjj.com',
+          isLoggedIn: smailproWebState.isLoggedIn,
+          isPremium: smailproWebState.isPremium,
+          userText: smailproWebState.userText,
+          csrfToken: smailproWebState.csrfToken,
+          cookieHeader: smailproWebState.cookieHeader
+        };
+      }
       if (!existing && !ensureTab) {
         return {
           success: true,

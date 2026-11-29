@@ -1135,11 +1135,24 @@ function createSmailProService({
             tabSnap = await Promise.race([
               browserModeRef.smailproWebAction({
                 action: 'check-session',
-                ensureTab: Boolean(force || latest.smailproWebLoggedIn || latest.smailproWebCookie),
+                ensureTab: false,
                 cookieHeader: latest.smailproWebCookie || ''
               }),
               new Promise(r => setTimeout(() => r(null), 9000))
             ]);
+            if (tabSnap && tabSnap.userLoggingIn) {
+              const pendingRes = {
+                ok: Boolean(latest.smailproWebLoggedIn),
+                isLoggedIn: Boolean(latest.smailproWebLoggedIn),
+                isPremium: Boolean(latest.smailproWebIsPremium),
+                userLoggingIn: true,
+                sessionExpired: false,
+                error: '⏳ กำลังรอผู้ใช้งานล็อกอิน Google / SmailPro ในหน้าต่างที่เปิดอยู่ให้เสร็จก่อน...'
+              };
+              lastLiveSessionVerifyAt = Date.now();
+              lastLiveSessionResult = pendingRes;
+              return pendingRes;
+            }
             if (tabSnap && (tabSnap.host === 'smailpro.com' || tabSnap.cookieHeader)) {
               onWebSessionHarvested(tabSnap);
             }
@@ -1222,7 +1235,7 @@ function createSmailProService({
     const sessionCheck = await verifySmailProWebSessionLive({ force: false, allowTabRefresh: true });
     if (!sessionCheck.ok) {
       const err = new Error(sessionCheck.error || '⚠️ บัญชี SmailPro หลุด / Cookie หมดอายุ — กรุณา Login เว็บ SmailPro ใหม่');
-      err.sessionExpired = true;
+      err.sessionExpired = !sessionCheck.userLoggingIn;
       throw err;
     }
     const s = loadSettings();
