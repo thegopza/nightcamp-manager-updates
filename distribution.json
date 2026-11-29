@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "9203809ab41f2892eeaaea60ae3a4475b568bae0",
+  "sourceCommit": "7cbac01d162cfac37701165b076623553e1cd16e",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -514,8 +514,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "5be7ecbb8ace2db5d5a7ae127e9d40c741e975a6",
-      "sha256": "74eb211e241a9995002575e0ed7813e64989c9198b9c283b6fee647bf3de5fbb"
+      "sha": "895f1095d892a459986a6df19d86a9ff769cd39c",
+      "sha256": "c5a740e7937bd51fbd3b78f98eb84660b38f283faf2d46776d2e37ffd1de4e91"
     },
     {
       "path": "manager/test_isolation.js",

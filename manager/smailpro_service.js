@@ -1544,7 +1544,7 @@ function createSmailProService({
     throw lastErr || new Error('ไม่สามารถขออีเมลใหม่ที่ไม่ซ้ำจาก SmailPro ได้');
   }
 
-  async function webFetchInboxMessages({ email, timestamp, key }) {
+  async function webFetchInboxMessages({ email, timestamp, key, forceRestoreKey = false }) {
     const sessionCheck = await verifySmailProWebSessionLive({ force: false, allowTabRefresh: true });
     if (!sessionCheck.ok) {
       const err = new Error(sessionCheck.error || '⚠️ บัญชี SmailPro หลุด / Cookie หมดอายุ — กรุณา Login เว็บ SmailPro ใหม่ก่อนรับรหัส OTP');
@@ -1553,7 +1553,7 @@ function createSmailProService({
     }
     const s = loadSettings();
     const diskInfo = getEmailInboxKey(email);
-    let curKey = String(key || diskInfo?.key || '').trim();
+    let curKey = forceRestoreKey ? '' : String(key || diskInfo?.key || '').trim();
     let curTs = Number(timestamp) || Number(diskInfo?.timestamp) || Math.floor(Date.now() / 1000);
     // Use a 2-hour lookback window when querying /app/inbox so clock skew or key restoration never hides a newly arrived OTP email
     const getQueryTs = (tsVal) => Math.max(0, (Number(tsVal) || Math.floor(Date.now() / 1000)) - 7200);
@@ -1663,7 +1663,7 @@ function createSmailProService({
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           if (!curKey && attempt > 0) {
-            const refreshed = await webFetchInboxMessages({ email, timestamp: diskInfo?.timestamp || 0, key: '' }).catch(() => null);
+            const refreshed = await webFetchInboxMessages({ email, timestamp: diskInfo?.timestamp || 0, key: '', forceRestoreKey: true }).catch(() => null);
             if (refreshed && refreshed.key) curKey = String(refreshed.key);
           }
           const qParams = { email, mid };
@@ -1682,7 +1682,7 @@ function createSmailProService({
           }
         } catch (_) {
           if (attempt === 0) {
-            const refreshed = await webFetchInboxMessages({ email, timestamp: diskInfo?.timestamp || 0, key: '' }).catch(() => null);
+            const refreshed = await webFetchInboxMessages({ email, timestamp: diskInfo?.timestamp || 0, key: '', forceRestoreKey: true }).catch(() => null);
             if (refreshed && refreshed.key) curKey = String(refreshed.key);
           }
         }
