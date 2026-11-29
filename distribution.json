@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "9606811b14571e7d9390790666fbec2c2a2345c1",
+  "sourceCommit": "e1ebd3fa23143de00689df6d1f516027f106c958",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -309,8 +309,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "b1d3e7f3825dd1981b688c79abbd89a0ed8fe5dd",
-      "sha256": "ac314e68c325cebf2a47b4427e61eb4b8905db48435672c7f9cbfd32f6e2c1dd"
+      "sha": "006a98032f6e63f9748694a7d41b493f26c0a461",
+      "sha256": "25e977135f77ed1ae0641fb61a26fe806b73104ae5fff1b2bc37fd189071f637"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -414,8 +414,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "f83edb4529094213f2f8ede2c459dd578f77c712",
-      "sha256": "5bfff51ac6a357bcdc290147a1d681e6b5aae81adc83770abe52ba4c3076c926"
+      "sha": "7c272b45d85f083b6952c14dc0d4bb70c5f2913b",
+      "sha256": "4d296367f35513c7d91fd15423dc6a354e29dafcb39ae5a807f220099fad1acd"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
