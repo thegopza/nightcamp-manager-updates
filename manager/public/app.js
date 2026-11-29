@@ -1691,7 +1691,7 @@ function getProfileTradeLockMsg(p) {
 function isProfileTradeEligible(p) {
   if (isProfileAutoFarmActive(p)) return false;
   if (getProfileTradeLockMsg(p)) return false;
-  return isProfilePremium(p) || getProfileBaseLevel(p) >= getProfileTradeMinLevel(p);
+  return getProfileBaseLevel(p) >= getProfileTradeMinLevel(p);
 }
 
 const captchaHighlightUntilMap = new Map();
@@ -7629,7 +7629,7 @@ function patchZenyIpGroupCardEl(card, g, activeTasksByIp, sameIpOnly, activeRece
             disabled: false
           };
         })
-      : [{ value: "", label: "🔒 ไม่มีตัวละครที่พร้อมเทรด (Lv.31+ หรือมี 👑 Premium) ในวงนี้", disabled: false }];
+      : [{ value: "", label: "🔒 ไม่มีตัวละครเลเวล Lv.31+ ในวงนี้", disabled: false }];
     const selectedId = (g.receiver && g.premiumProfiles.length > 0) ? g.receiver.id : "";
     // Only disable the receiver dropdown if THIS specific IP group is currently consolidating
     const isSelDisabled = g.premiumProfiles.length === 0 || isCurrentRunningIp;
@@ -7688,7 +7688,7 @@ function updateZenyConsolidationView() {
   if (onlineCountEl) onlineCountEl.innerText = `${onlineProfiles.length}`;
 
   const sendersBadge = document.getElementById("zeny-senders-count-badge");
-  if (sendersBadge) sendersBadge.innerText = `${currentProfiles.length} จอ (${onlinePremiumProfiles.length} จอ Lv.31+ / 👑 Premium ออนไลน์)`;
+  if (sendersBadge) sendersBadge.innerText = `${currentProfiles.length} จอ (${onlinePremiumProfiles.length} จอ Lv.31+ ออนไลน์)`;
 
   const curRecProfile = currentProfiles.find(p => p.id === selectedReceiverProfileId);
   if (!selectedReceiverProfileId || !curRecProfile || !isProfileTradeEligible(curRecProfile)) {
@@ -7729,13 +7729,12 @@ function updateZenyConsolidationView() {
     let receiverOpts = [];
     if (premiumProfiles.length === 0) {
       receiverOpts = [
-        { value: "", label: "⚠️ ไม่มีตัวละครที่พร้อมเทรด (ต้อง Lv.31+ หรือมี 👑 Premium)", disabled: true },
+        { value: "", label: "⚠️ ไม่มีตัวละครที่พร้อมเทรด (ต้องเลเวล Lv.31+)", disabled: true },
         ...currentProfiles.map(p => {
           const charName = p.liveState?.charName || p.lastCharName || p.name;
-          const hasPrem = isProfilePremium(p);
           const lv = getProfileBaseLevel(p);
           const reqLv = getProfileTradeMinLevel(p);
-          const lockReason = isProfileAutoFarmActive(p) ? "💎 กำลังฟาร์มเพชร" : (!hasPrem && lv < reqLv ? `Lv.${lv}/${reqLv}` : "ติดล็อกเทรด");
+          const lockReason = isProfileAutoFarmActive(p) ? "💎 กำลังฟาร์มเพชร" : (lv < reqLv ? `Lv.${lv}/${reqLv}` : "ติดล็อกเทรด");
           const ipKey = getProfileIpGroupKey(p);
           return {
             value: p.id,
@@ -7757,7 +7756,7 @@ function updateZenyConsolidationView() {
         const mainStar = p.isMain ? "⭐ " : "";
         const premPrefix = canTrade
           ? (hasPrem ? "👑 " : "✅ ")
-          : (isProfileAutoFarmActive(p) ? "💎 [กำลังฟาร์มเพชร] " : (!hasPrem && lv < reqLv ? `🔒 [Lv.${lv}/${reqLv}] ` : "🔒 [ติดล็อกเทรด] "));
+          : (isProfileAutoFarmActive(p) ? "💎 [กำลังฟาร์มเพชร] " : (lv < reqLv ? `🔒 [Lv.${lv}/${reqLv}] ` : "🔒 [ติดล็อกเทรด] "));
         const ipKey = getProfileIpGroupKey(p);
         return {
           value: p.id,
@@ -7912,8 +7911,8 @@ function updateZenyConsolidationView() {
         statusBadge = `<span class="zeny-badge-status offline" style="color: #7dd3fc; border-color: rgba(56, 189, 248, 0.42); background: rgba(14, 165, 233, 0.14);" title="จอนี้กำลังรันระบบฟาร์มเพชรอยู่ — ระบบรวมเงินข้ามให้อัตโนมัติเพื่อไม่ให้กระทบ (กดหยุดจอนั้นก่อนหากต้องการใช้รวมเงิน)">💎 กำลังฟาร์มเพชร (ข้ามอัตโนมัติ)</span>`;
       } else if (isReceiver) {
         statusBadge = `<span class="zeny-badge-receiver">👑 ตัวรับเงิน (Receiver)</span>`;
-      } else if (!hasPrem && !lvOk) {
-        statusBadge = `<span class="zeny-badge-status offline" style="color: #fdba74; border-color: rgba(249, 115, 22, 0.42); background: rgba(249, 115, 22, 0.14);" title="เกมกำหนดให้ตัวละครต้องถึง Lv.${reqTradeLv}+ หรือมีสถานะ 👑 Premium จึงจะเทรดกับผู้เล่นได้ (ตอนนี้ Lv.${baseLv})">🔒 Lv.${baseLv}/${reqTradeLv} (เทรดไม่ได้)</span>`;
+      } else if (!lvOk) {
+        statusBadge = `<span class="zeny-badge-status offline" style="color: #fdba74; border-color: rgba(249, 115, 22, 0.42); background: rgba(249, 115, 22, 0.14);" title="เกมกำหนดให้ตัวละครต้องถึง Lv.${reqTradeLv}+ จึงจะเทรดกับผู้เล่นได้ (ตอนนี้ Lv.${baseLv})">🔒 Lv.${baseLv}/${reqTradeLv} (เทรดไม่ได้)</span>`;
       } else if (tradeLockMsg) {
         statusBadge = `<span class="zeny-badge-status offline" style="color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.12);" title="${escapeHTML(tradeLockMsg)}">🔒 ติดล็อกเทรด</span>`;
       } else if (!isOnline) {
@@ -7934,8 +7933,8 @@ function updateZenyConsolidationView() {
 
       const cbTitle = isProfileAutoFarmActive(p)
         ? 'ข้ามอัตโนมัติ: จอนี้กำลังรันระบบฟาร์มเพชรอยู่ (กดหยุดจอนั้นก่อนหากต้องการใช้รวมเงิน)'
-        : (!hasPrem && !lvOk
-          ? `เลือกไม่ได้: ตัวละคร Lv.${baseLv} ต่ำกว่าเกณฑ์เทรดของเกม (ต้อง Lv.${reqTradeLv}+ หรือมี 👑 Premium)`
+        : (!lvOk
+          ? `เลือกไม่ได้: ตัวละคร Lv.${baseLv} ต่ำกว่าเกณฑ์เทรดของเกม (ต้องเลเวล Lv.${reqTradeLv}+)`
           : (tradeLockMsg
             ? `เลือกไม่ได้: ${tradeLockMsg}`
             : (!isOnline
@@ -9006,7 +9005,7 @@ function initZenyConsolidationEvents() {
         }
       });
       updateZenyConsolidationView();
-      showToast(`🌐 เลือกทุกจอที่พร้อมเทรด (Lv.31+ / 👑 Premium) ออนไลน์ครบทุกวง IP (${selectedSenderIds.size} จอ) เรียบร้อยแล้ว`, "success");
+      showToast(`🌐 เลือกทุกจอที่เลเวล Lv.31+ ออนไลน์ครบทุกวง IP (${selectedSenderIds.size} จอ) เรียบร้อยแล้ว`, "success");
     };
   }
 
@@ -9065,8 +9064,8 @@ function initZenyConsolidationEvents() {
           const reqLv = prof ? getProfileTradeMinLevel(prof) : 31;
           const msg = isProfileAutoFarmActive(prof)
             ? "💎 จอนี้กำลังรันระบบฟาร์มเพชรอยู่ — ระบบรวมเงินข้ามให้อัตโนมัติเพื่อไม่ให้กระทบ"
-            : (!prof || (!isProfilePremium(prof) && getProfileBaseLevel(prof) < reqLv)
-              ? `⚠️ ตัวละครนี้ Lv.${prof ? getProfileBaseLevel(prof) : 0} ต่ำกว่าเกณฑ์เทรดของเกม (ต้อง Lv.${reqLv}+ หรือมี 👑 Premium)`
+            : (!prof || getProfileBaseLevel(prof) < reqLv
+              ? `⚠️ ตัวละครนี้ Lv.${prof ? getProfileBaseLevel(prof) : 0} ต่ำกว่าเกณฑ์เทรดของเกม (ต้องเลเวล Lv.${reqLv}+)`
               : `⚠️ ${getProfileTradeLockMsg(prof) || 'ตัวละครนี้ติดล็อกการเทรด'}`);
           showToast(msg, "warning");
           return;
@@ -9240,7 +9239,7 @@ function initZenyConsolidationEvents() {
         const groups = buildIpConsolidationGroups();
         const grp = groups.find(g => g.ip === ip);
         if (!grp || !grp.receiver) {
-          showToast("⚠️ ไม่มีตัวรับเงินที่พร้อมเทรด (Lv.31+ หรือมี 👑 Premium) ในวง IP นี้", "warning");
+          showToast("⚠️ ไม่มีตัวรับเงินที่เลเวล Lv.31+ ในวง IP นี้", "warning");
           return;
         }
         selectedReceiverProfileId = grp.receiver.id;
@@ -9261,7 +9260,7 @@ function initZenyConsolidationEvents() {
         const groups = buildIpConsolidationGroups();
         const grp = groups.find(g => g.ip === ip);
         if (!grp || !grp.canConsolidate || !grp.receiver) {
-          alert(`วง IP [${ip}] ยังไม่มีตัวรับหรือผู้โอนที่ออนไลน์และเข้าเกณฑ์เทรด (Lv.31+ หรือมี 👑 Premium) พร้อมโอน`);
+          alert(`วง IP [${ip}] ยังไม่มีตัวรับหรือผู้โอนที่ออนไลน์และเลเวล Lv.31+ พร้อมโอน`);
           return;
         }
         const recName = grp.receiver.liveState?.charName || grp.receiver.name;
@@ -9334,9 +9333,9 @@ function initZenyConsolidationEvents() {
       if (!selectedReceiverProfileId || !recProfile || !isProfileTradeEligible(recProfile)) {
         const reqLv = recProfile ? getProfileTradeMinLevel(recProfile) : 31;
         const recErr = !recProfile
-          ? `กรุณาเลือกตัวรับเงิน (Receiver) ที่มีเลเวล Lv.${reqLv}+ (หรือมีสถานะ 👑 Premium) ก่อน`
-          : (!isProfilePremium(recProfile) && getProfileBaseLevel(recProfile) < reqLv
-            ? `ตัวรับเงิน (${recProfile.name}) เลเวล ${getProfileBaseLevel(recProfile)} ต่ำกว่าเกณฑ์เทรด Lv.${reqLv} (ต้อง Lv.${reqLv}+ หรือมี 👑 Premium จึงจะเทรดได้)`
+          ? `กรุณาเลือกตัวรับเงิน (Receiver) ที่มีเลเวล Lv.${reqLv}+ ก่อน`
+          : (getProfileBaseLevel(recProfile) < reqLv
+            ? `ตัวรับเงิน (${recProfile.name}) เลเวล ${getProfileBaseLevel(recProfile)} ต่ำกว่าเกณฑ์เทรด Lv.${reqLv} (ต้องเลเวล Lv.${reqLv}+ จึงจะเทรดได้)`
             : `ตัวรับเงิน (${recProfile.name}) ติดล็อกการเทรด: ${getProfileTradeLockMsg(recProfile)}`);
         alert(recErr);
         return;
@@ -9363,8 +9362,8 @@ function initZenyConsolidationEvents() {
       if (senderList.length === 0) {
         const reqLv = getProfileTradeMinLevel(recProfile);
         alert(sameIpOnly
-          ? `ไม่มีจอผู้โอนที่ว่างอยู่ในวง IP เดียวกับตัวรับ (${recIp}) ที่มีเลเวล Lv.${reqLv}+ (หรือมี 👑 Premium)`
-          : `กรุณาเลือกจอผู้โอนที่ว่างและมีเลเวล Lv.${reqLv}+ (หรือมีสถานะ 👑 Premium) อย่างน้อย 1 จอ`);
+          ? `ไม่มีจอผู้โอนที่ว่างอยู่ในวง IP เดียวกับตัวรับ (${recIp}) ที่มีเลเวล Lv.${reqLv}+`
+          : `กรุณาเลือกจอผู้โอนที่ว่างและมีเลเวล Lv.${reqLv}+ อย่างน้อย 1 จอ`);
         return;
       }
 
@@ -13080,9 +13079,8 @@ function populateWebHudData(profileId, data) {
     const rawReqTradeLv = Number(st.cmarketSummary?.tradeLevel || st.tradeLevel) || 31;
     const reqTradeLv = rawReqTradeLv === 45 ? 31 : rawReqTradeLv;
     const curLv = Number(st.baseLv) || 0;
-    const hasPrem = Boolean(st.hasPremium);
     const lockMsg = String(st.cmarketSummary?.tradeLockMsg || st.tradeLockMsg || '').trim() ||
-      (!hasPrem && curLv > 0 && curLv < reqTradeLv ? `ซื้อขายตลาดกลางได้เมื่อตัวละครถึง Lv.${reqTradeLv} หรือมี Premium (ตอนนี้ Lv.${curLv})` : '');
+      (curLv > 0 && curLv < reqTradeLv ? `ซื้อขายตลาดกลางได้เมื่อตัวละครถึง Lv.${reqTradeLv} (ตอนนี้ Lv.${curLv})` : '');
     if (lockMsg) {
       cmStatEl.textContent = `🔒 ${lockMsg}`;
       cmStatEl.style.color = '#fca5a5';
@@ -21445,11 +21443,10 @@ function renderNightcampCMarketTabHtml(d) {
   const rawReqTradeLv = Number(cm.tradeLevel || d.tradeLevel) || 31;
   const reqTradeLv = rawReqTradeLv === 45 ? 31 : rawReqTradeLv;
   const baseLvNum = Number(d.baseLv) || 0;
-  const hasPrem = Boolean(d.hasPremium);
   const unclaimedMailCount = Number(cm.unclaimedMailCount) || 0;
   const effectiveTradeLockMsg = String(cm.tradeLockMsg || d.tradeLockMsg || '').trim() ||
-    (!hasPrem && baseLvNum > 0 && baseLvNum < reqTradeLv
-      ? `ซื้อขายกับผู้เล่นและตลาดกลางได้เมื่อตัวละครถึง Lv.${reqTradeLv} หรือมี Premium (ตอนนี้ Lv.${baseLvNum})`
+    (baseLvNum > 0 && baseLvNum < reqTradeLv
+      ? `ซื้อขายกับผู้เล่นและตลาดกลางได้เมื่อตัวละครถึง Lv.${reqTradeLv} (ตอนนี้ Lv.${baseLvNum})`
       : '');
   const isMarketLocked = Boolean(effectiveTradeLockMsg);
 
