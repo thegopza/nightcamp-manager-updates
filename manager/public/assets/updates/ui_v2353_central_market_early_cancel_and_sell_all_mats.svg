@@ -4,87 +4,57 @@
       <stop offset="0%" stop-color="#090d16"/>
       <stop offset="100%" stop-color="#0f172a"/>
     </linearGradient>
-    <linearGradient id="cardBan" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#2a0f17"/>
-      <stop offset="100%" stop-color="#1a0b12"/>
+    <linearGradient id="cardDelay" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#181430"/>
+      <stop offset="100%" stop-color="#0f172a"/>
     </linearGradient>
     <linearGradient id="cardPlan" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0f1c36"/>
       <stop offset="100%" stop-color="#0c1528"/>
     </linearGradient>
-    <radialGradient id="fabGrad" cx="30%" cy="25%" r="75%">
-      <stop offset="0%" stop-color="#0284c7"/>
-      <stop offset="60%" stop-color="#1e1b4b"/>
-      <stop offset="100%" stop-color="#0f172a"/>
-    </radialGradient>
   </defs>
 
   <rect width="820" height="260" rx="14" fill="url(#bg)" stroke="#334155" stroke-width="1.5"/>
 
-  <text x="18" y="27" fill="#38bdf8" font-family="sans-serif" font-size="13.5" font-weight="800">📜 ปุ่มวงกลมลอย [Plan Script] มุมซ้ายล่าง (ขยาย Dialog จากปุ่ม) · 👑 SmailPro เสถียร · 🔐 กันเมลซ้ำ/ไม่ทับรหัสเดิม · 🚫 ปิดยกวงเมื่อโดนแบน</text>
+  <text x="18" y="27" fill="#38bdf8" font-family="sans-serif" font-size="13" font-weight="800">⚙️ ปุ่ม [Setting] ขอบขวา ➔ Dialog ตั้งค่ากลางจอ (1. Device Setting · 2. Delay Launch ปิดทุกจอ &amp; สุ่มเวลาทยอยเปิดเมื่อหลุดพร้อมกัน)</text>
 
-  <!-- Left Card: Floating Plan Script FAB + SmailPro Stability & Password Protection -->
+  <!-- Left Card: Central Settings Dialog (1. Device Setting + 2. Delay Launch Setting) -->
   <g transform="translate(16, 40)">
-    <rect width="386" height="204" rx="12" fill="url(#cardPlan)" stroke="#38bdf8" stroke-width="1.8"/>
-    <text x="14" y="24" fill="#7dd3fc" font-family="sans-serif" font-size="12.5" font-weight="800">📜 ปุ่มวงกลมลอย Plan Script + ระบบสมัครเมล SmailPro เสถียร 100%</text>
+    <rect width="420" height="204" rx="12" fill="url(#cardDelay)" stroke="#a78bfa" stroke-width="1.8"/>
+    <text x="14" y="23" fill="#e9d5ff" font-family="sans-serif" font-size="12" font-weight="800">⚙️ ปุ่ม [Setting] ด้านข้าง ➔ หน้าต่างตั้งค่ากลางจอ (1. Device · 2. Delay Launch)</text>
 
-    <!-- Floating Circular FAB Visual -->
-    <g transform="translate(16, 128)">
-      <circle cx="32" cy="32" r="34" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.7"/>
-      <circle cx="32" cy="32" r="28" fill="url(#fabGrad)" stroke="#38bdf8" stroke-width="2.2"/>
-      <text x="32" y="29" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="18">📜</text>
-      <text x="32" y="45" text-anchor="middle" fill="#bae6fd" font-family="sans-serif" font-size="8.5" font-weight="900">PLAN</text>
-      <rect x="68" y="13" width="132" height="38" rx="19" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2"/>
-      <text x="80" y="29" fill="#f8fafc" font-family="sans-serif" font-size="10.5" font-weight="800">📜 Plan Script</text>
-      <text x="80" y="43" fill="#7dd3fc" font-family="sans-serif" font-size="9">คลิกเพื่อขยาย Dialog ↗</text>
-    </g>
+    <!-- 1. Device Setting Mini Card -->
+    <rect x="14" y="33" width="392" height="52" rx="8" fill="#0c1528" stroke="#38bdf8" stroke-width="1.2"/>
+    <text x="24" y="51" fill="#7dd3fc" font-family="sans-serif" font-size="10.5" font-weight="800">1. 🖥️ Device Setting (1 IP : 6 จอ · แบ่งกลุ่ม Device · โหมดจำลอง PC / Android)</text>
+    <text x="24" y="68" fill="#bae6fd" font-family="sans-serif" font-size="9.2">• ตั้งจำนวนจอต่อ 1 IP, สลับ PC/Android, Re-IP ทุกวง และเปิดแผงจัดการแยกวง IP พิเศษ</text>
 
-    <!-- Expand Arrow & Mini Dialog Preview -->
-    <path d="M 165 130 Q 190 95 215 88" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3"/>
-    <rect x="218" y="38" width="154" height="84" rx="9" fill="#090d16" stroke="#38bdf8" stroke-width="1.5"/>
-    <text x="228" y="55" fill="#bae6fd" font-family="sans-serif" font-size="10" font-weight="800">📜 Plan Scripts &amp; Cloud</text>
-    <rect x="228" y="63" width="134" height="22" rx="5" fill="#1e293b"/>
-    <text x="235" y="77" fill="#34d399" font-family="sans-serif" font-size="9" font-weight="700">✓ ขยายออกจากปุ่มมุมซ้ายล่าง</text>
-    <rect x="228" y="90" width="134" height="22" rx="5" fill="#1e293b"/>
-    <text x="235" y="104" fill="#fde68a" font-family="sans-serif" font-size="9" font-weight="700">✓ ตั้งแผน &amp; Auto-Quest ทุกจอ</text>
+    <!-- 2. Delay Launch Setting Mini Card -->
+    <rect x="14" y="92" width="392" height="102" rx="8" fill="#130f26" stroke="#a78bfa" stroke-width="1.4"/>
+    <text x="24" y="111" fill="#ddd6fe" font-family="sans-serif" font-size="10.5" font-weight="800">2. ⏱️ Delay Launch Setting (ค่าเริ่มต้น: ปิด · เปิด/ปิดได้)</text>
+    <rect x="296" y="98" width="98" height="18" rx="9" fill="#065f46" stroke="#34d399" stroke-width="1"/>
+    <text x="345" y="110" text-anchor="middle" fill="#ecfdf5" font-family="sans-serif" font-size="8.8" font-weight="800">🟢 เปิด / ⚪ ปิด</text>
 
-    <!-- SmailPro & Password Protection Box -->
-    <rect x="14" y="36" width="194" height="84" rx="8" fill="#091526" stroke="#10b981" stroke-width="1.2"/>
-    <text x="22" y="54" fill="#6ee7b7" font-family="sans-serif" font-size="10.5" font-weight="800">✅ SmailPro Web 👑 PREMIUM</text>
-    <text x="22" y="71" fill="#d1fae5" font-family="sans-serif" font-size="9.2">• ไม่เด้งแดงหลุดหลอกตอนสมัครไอดี</text>
-    <text x="22" y="87" fill="#fde68a" font-family="sans-serif" font-size="9.2">• กันใช้เมลซ้ำ 100% (เปลี่ยนเมลใหม่ออโต้)</text>
-    <text x="22" y="103" fill="#bae6fd" font-family="sans-serif" font-size="9.2">• ล็อกรหัสเดิม ไม่สุ่มรหัสใหม่ทับรหัสเก่า</text>
+    <text x="24" y="129" fill="#f3e8ff" font-family="sans-serif" font-size="9.2">• เมื่อตัวละครหลุดพร้อมกัน (โดยไม่ใช่เซิร์ฟอัปเดต) ➔ สั่งปิดทุกจอทันทีกันเกมเก็บ Log</text>
+    <text x="24" y="145" fill="#fde68a" font-family="sans-serif" font-size="9.2">• สุ่มเวลาทยอยเปิดแต่ละจอ เช่น [ 1 ] ถึง [ 10 ] นาที (ตั้งช่วงนาทีได้อิสระ)</text>
+    <text x="24" y="161" fill="#6ee7b7" font-family="sans-serif" font-size="9.2">• เลือกโหมดได้: [🖥️ ต่อ 1 จอ] หรือ [📦 ต่อ 1 Device (2 จอ · ดีเลย์จอที่ 2 อีก 5–10 วิ)]</text>
+    <text x="24" y="177" fill="#7dd3fc" font-family="sans-serif" font-size="9.2">• มีแถบนับถอยหลังคิวเปิดจอแบบ Real-time + ปุ่มเปิดคิวถัดไปทันที / ยกเลิกคิว</text>
   </g>
 
-  <!-- Right Card: Banned & Sibling Cancer Red X Overlays -->
-  <g transform="translate(418, 40)">
-    <rect width="386" height="204" rx="12" fill="url(#cardBan)" stroke="#ef4444" stroke-width="1.8"/>
-    <text x="14" y="24" fill="#fca5a5" font-family="sans-serif" font-size="12.5" font-weight="800">🚫 บล็อค IP ถาวร + ปิดยกวง Device &amp; IP ("โดนระงับ" / "มะเร็ง")</text>
+  <!-- Right Card: Default 77 Runes + Zombie Card Market List + Floating Plan FAB + Anti-Ban -->
+  <g transform="translate(450, 40)">
+    <rect width="354" height="204" rx="12" fill="url(#cardPlan)" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="14" y="23" fill="#7dd3fc" font-family="sans-serif" font-size="12" font-weight="800">🏪 Default ตลาดกลาง · 📜 ปุ่มลอย Plan · 🚫 ปิดยกวงแบน</text>
 
-    <!-- Mini Card 1: Banned -->
-    <g transform="translate(14, 36)">
-      <rect width="172" height="154" rx="10" fill="#1f0b12" stroke="#ef4444" stroke-width="1.5"/>
-      <line x1="8" y1="8" x2="164" y2="146" stroke="#ef4444" stroke-width="10" stroke-linecap="round" opacity="0.45"/>
-      <line x1="164" y1="8" x2="8" y2="146" stroke="#ef4444" stroke-width="10" stroke-linecap="round" opacity="0.45"/>
-      <text x="12" y="22" fill="#fecaca" font-family="sans-serif" font-size="11" font-weight="800">จอที่ 21 · TimeZ68</text>
-      <rect x="20" y="42" width="132" height="78" rx="9" fill="#0d0609" stroke="#ef4444" stroke-width="1.5"/>
-      <text x="86" y="64" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="11" font-weight="800">🚫 โดนระงับ · จอปิดอยู่</text>
-      <text x="86" y="81" text-anchor="middle" fill="#fca5a5" font-family="sans-serif" font-size="8.8">บล็อค IP 119.42.39.189 ถาวร</text>
-      <rect x="34" y="91" width="104" height="20" rx="5" fill="#b91c1c" stroke="#f87171" stroke-width="1"/>
-      <text x="86" y="105" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="9" font-weight="700">✓ ล้างสถานะระงับ</text>
-    </g>
+    <rect x="14" y="34" width="326" height="50" rx="8" fill="#091526" stroke="#10b981" stroke-width="1.2"/>
+    <text x="23" y="51" fill="#6ee7b7" font-family="sans-serif" font-size="10" font-weight="800">🏪 ค่า Default ตลาดกลางโปรไฟล์ใหม่ (78 รายการ)</text>
+    <text x="23" y="67" fill="#d1fae5" font-family="sans-serif" font-size="9">• รูนทั้งหมดครบ 77 ชนิด (I/II/III) + การ์ดซอมบี้ชาวนา (ลบอาวุธออก)</text>
 
-    <!-- Mini Card 2: Sibling Device/IP Cancer -->
-    <g transform="translate(198, 36)">
-      <rect width="172" height="154" rx="10" fill="#1f0b12" stroke="#ef4444" stroke-width="1.5"/>
-      <line x1="8" y1="8" x2="164" y2="146" stroke="#ef4444" stroke-width="10" stroke-linecap="round" opacity="0.45"/>
-      <line x1="164" y1="8" x2="8" y2="146" stroke="#ef4444" stroke-width="10" stroke-linecap="round" opacity="0.45"/>
-      <text x="12" y="22" fill="#fecaca" font-family="sans-serif" font-size="11" font-weight="800">จอที่ 7 SF · Boba72</text>
-      <rect x="20" y="42" width="132" height="78" rx="9" fill="#0d0609" stroke="#ef4444" stroke-width="1.5"/>
-      <text x="86" y="64" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="11" font-weight="800">☣️ มะเร็ง · จอปิดอยู่</text>
-      <text x="86" y="81" text-anchor="middle" fill="#fde68a" font-family="sans-serif" font-size="8.8">ปิดยกวง Device/IP กันแบนลาม</text>
-      <rect x="34" y="91" width="104" height="20" rx="5" fill="#b91c1c" stroke="#f87171" stroke-width="1"/>
-      <text x="86" y="105" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="9" font-weight="700">✓ ล้างสถานะมะเร็ง</text>
-    </g>
+    <rect x="14" y="91" width="326" height="50" rx="8" fill="#091526" stroke="#38bdf8" stroke-width="1.2"/>
+    <text x="23" y="108" fill="#7dd3fc" font-family="sans-serif" font-size="10" font-weight="800">📜 ปุ่มวงกลมลอย [Plan Script] มุมซ้ายล่าง &amp; SmailPro</text>
+    <text x="23" y="124" fill="#e0f2fe" font-family="sans-serif" font-size="9">• กดขยาย Dialog จากปุ่มมุมซ้ายล่าง · แก้หน้า Login Gmail เด้งปิดเอง</text>
+
+    <rect x="14" y="148" width="326" height="46" rx="8" fill="#2a0f17" stroke="#ef4444" stroke-width="1.2"/>
+    <text x="23" y="165" fill="#fca5a5" font-family="sans-serif" font-size="10" font-weight="800">🚫 ไอดีโดนระงับ ➔ บล็อค IP &amp; ปิดยกวง ("โดนระงับ" / "มะเร็ง")</text>
+    <text x="23" y="181" fill="#fde68a" font-family="sans-serif" font-size="9">• ปิดทุกจอในวง Device &amp; IP เดียวกันทันที พร้อมคาดกากบาทสีแดง</text>
   </g>
 </svg>

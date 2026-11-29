@@ -451,7 +451,9 @@ async function fetchProfiles() {
               customGroupLeases: data.customGroupLeases,
               ipSurchargeConfig: data.ipSurchargeConfig || (data.screenProxySummary ? data.screenProxySummary.surchargeConfig : undefined),
               screenProxySummary: data.screenProxySummary,
-              lastJailAutoCloseEvent: data.lastJailAutoCloseEvent
+              lastJailAutoCloseEvent: data.lastJailAutoCloseEvent,
+              delayLaunchConfig: data.delayLaunchConfig,
+              delayLaunchQueue: data.delayLaunchQueue
             }
           );
         }
@@ -1769,8 +1771,14 @@ function refreshKnownSmailProEmailSet(force = false) {
     fetch(`${API_BASE}/api/email-reg/export-txt`).then(r => r.ok ? r.text() : '').catch(() => '')
   ]).then(([statusData, txtData]) => {
     let added = 0;
+    const prevSysEnabled = window.__emailVerificationSystemEnabled;
+    if (statusData && statusData.settings) {
+      window.__emailVerificationSystemEnabled = Boolean(statusData.settings.enabled);
+    }
     if (statusData && Array.isArray(statusData.accounts)) {
       for (const a of statusData.accounts) {
+        const prov = String(a?.provider || '').trim().toLowerCase();
+        if (prov && !prov.startsWith('smailpro')) continue;
         const em = String(a?.email || a?.username || '').trim().toLowerCase();
         if (em && em.includes('@') && !knownSmailProEmailSet.has(em)) {
           knownSmailProEmailSet.add(em);
@@ -1783,6 +1791,8 @@ function refreshKnownSmailProEmailSet(force = false) {
       for (const ln of lines) {
         if (!ln || ln.startsWith('#')) continue;
         const parts = ln.split('|').map(x => x.trim());
+        const prov = String(parts[3] || '').trim().toLowerCase();
+        if (prov && !prov.startsWith('smailpro')) continue;
         for (const cand of [parts[0], parts[2]]) {
           const em = String(cand || '').toLowerCase();
           if (em && em.includes('@') && !knownSmailProEmailSet.has(em)) {
@@ -1794,7 +1804,7 @@ function refreshKnownSmailProEmailSet(force = false) {
     }
     const wasLoaded = smailProEmailSetLoaded;
     smailProEmailSetLoaded = true;
-    if ((!wasLoaded || added > 0) && typeof renderProfiles === 'function') {
+    if ((!wasLoaded || added > 0 || prevSysEnabled !== window.__emailVerificationSystemEnabled) && typeof renderProfiles === 'function') {
       renderProfiles();
     }
   }).finally(() => {
@@ -1854,6 +1864,9 @@ function resolveProfileEmailVerifyInfo(p, state) {
   }
 
   if (isVerified === false) {
+    if (window.__emailVerificationSystemEnabled === false && !p?.forceEmailChangeFromSmailPro && !p?.pendingAccountSyncEmail) {
+      return null;
+    }
     const chgLeft = (state && typeof state.emailChangeLeft === 'number') ? state.emailChangeLeft : 1;
     return {
       tone: 'unverified',

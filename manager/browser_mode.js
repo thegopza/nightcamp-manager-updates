@@ -8288,15 +8288,18 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   }
                 }
               }
-              for (const srv of ['1', '2', '3']) {
-                for (const tp of ['alias', 'real']) {
+              for (const tp of ['real', 'alias']) {
+                for (const srv of ['2', '1', '3']) {
                   const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
                   const rRes = await fetch('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }).catch(() => null);
                   if (rRes && rRes.ok) {
                     const rData = await rRes.json().catch(() => null);
                     if (rData && rData.key) {
                       curKey = String(rData.key);
-                      curTs = Number(rData.timestamp) || curTs;
+                      const rTs = Number(rData.timestamp) || 0;
+                      if (!curTs || (rTs > 0 && rTs < curTs)) {
+                        curTs = rTs;
+                      }
                       if (app && app.emailManager) {
                         const dup = await app.emailManager.getEmail(addr, true).catch(() => null);
                         if (dup) await app.emailManager.permanentlyDeleteEmail(addr).catch(() => {});
@@ -8316,12 +8319,13 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             }
 
             let payloadToken = '';
+            const queryTs = Math.max(0, (Number(curTs) || Math.floor(Date.now() / 1000)) - 7200);
             for (let attempt = 0; attempt < 2; attempt++) {
               const pRes = await fetch('/app/inbox', {
                 method: 'POST',
                 headers,
                 credentials: 'same-origin',
-                body: JSON.stringify([{ address: addr, timestamp: curTs, key: curKey }])
+                body: JSON.stringify([{ address: addr, timestamp: queryTs, key: curKey }])
               });
               if (pRes.ok) {
                 const pArr = await pRes.json().catch(() => null);
@@ -8383,6 +8387,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     if (action === 'web-message') {
       const address = String(payload?.address || '').trim().toLowerCase();
       const mid = String(payload?.mid || '').trim();
+      const key = String(payload?.key || '').trim();
       if (!address || !mid) throw new Error('Missing address or mid for web-message');
 
       const { sessionId } = await ensureSmailProWebTab({
@@ -8397,20 +8402,64 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           try {
             const addr = ${JSON.stringify(address)};
             const mid = ${JSON.stringify(mid)};
+            let curKey = ${JSON.stringify(key)};
+            const localPart = addr.split('@')[0] || '';
             const domain = addr.split('@')[1] || '';
             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-            const headers = { 'Content-Type': 'application/json' };
+            const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
             if (csrf) headers['X-CSRF-TOKEN'] = csrf;
 
-            const q = new URLSearchParams({ email: addr, mid }).toString();
-            const pRes = await fetch('/app/message?' + q, {
-              method: 'GET',
-              headers,
-              credentials: 'same-origin'
-            });
-            const payloadToken = (await pRes.text().catch(() => '')).trim();
-            if (!pRes.ok || !payloadToken) {
-              return { success: false, error: 'HTTP ' + pRes.status + ' cannot fetch message payload' };
+            const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
+            const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
+            if (!curKey && app && app.emailManager && typeof app.emailManager.getEmail === 'function') {
+              const stored = await app.emailManager.getEmail(addr, true).catch(() => null);
+              if (stored && stored.key) curKey = String(stored.key);
+            }
+            const restoreMsgKey = async () => {
+              if (!localPart || !domain) return false;
+              for (const tp of ['real', 'alias']) {
+                for (const srv of ['2', '1', '3']) {
+                  const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
+                  const rRes = await fetch('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }).catch(() => null);
+                  if (rRes && rRes.ok) {
+                    const rData = await rRes.json().catch(() => null);
+                    if (rData && rData.key) {
+                      curKey = String(rData.key);
+                      return true;
+                    }
+                  }
+                }
+              }
+              return false;
+            };
+            if (!curKey) {
+              await restoreMsgKey();
+            }
+
+            let payloadToken = '';
+            let lastStatus = 0;
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const qObj = { email: addr, mid };
+              if (curKey) qObj.key = curKey;
+              const q = new URLSearchParams(qObj).toString();
+              const pRes = await fetch('/app/message?' + q, {
+                method: 'GET',
+                headers,
+                credentials: 'same-origin'
+              });
+              lastStatus = pRes.status;
+              const txt = (await pRes.text().catch(() => '')).trim();
+              if (pRes.ok && txt && !txt.startsWith('{')) {
+                payloadToken = txt;
+                break;
+              }
+              if (attempt === 0) {
+                const ok = await restoreMsgKey();
+                if (!ok) break;
+              }
+            }
+            if (!payloadToken) {
+              return { success: false, error: 'HTTP ' + lastStatus + ' cannot fetch message payload' };
             }
 
             const isGoogle = domain === 'gmail.com' || domain === 'googlemail.com';

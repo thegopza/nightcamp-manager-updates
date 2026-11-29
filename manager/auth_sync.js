@@ -380,6 +380,9 @@ const READ_JS = `(() => {
         }
         window.__ncForceEmailChangeFromSmailPro = false;
         try { window.NC?.OnlineVerify?.close?.(); } catch (_) {}
+      } else if (!emailVerifyEnabledInGame && inWorld) {
+        inWorldVerifyOpen = false;
+        try { window.NC?.OnlineVerify?.close?.(); } catch (_) {}
       } else if (emailVerifyEnabledInGame) {
         if (vfSt.bad && (vfSt.kind === 'wrong_code' || /รหัสไม่ถูกต้อง/i.test(vfSt.note || '')) && window.__lastSubmittedNightcampOtpCode) {
           window.__ncLastRejectedOtpCode = window.__lastSubmittedNightcampOtpCode;
@@ -808,6 +811,9 @@ const pushJs = cfg => `(() => {
         window.__ncLastInWorldVerifySendAt = 0;
       }
       delete patch.forceEmailChangeFromSmailPro;
+    }
+    if (patch.emailVerifySystemEnabled === false && !window.__ncForceEmailChangeFromSmailPro) {
+      try { window.NC?.OnlineVerify?.close?.(); } catch (_) {}
     }
     if (patch.triggerEmailChangeNow) {
       delete patch.triggerEmailChangeNow;
@@ -1343,6 +1349,10 @@ function createAuthSync({
 
   function commitSuccessfulRegistration(profile, username, password) {
     const cred = pendingCreds.get(profile.id);
+    const emailSysEnabled = Boolean(smailproService && typeof smailproService.loadSettings === 'function' && smailproService.loadSettings()?.enabled);
+    const isSmailModeNow = Boolean(emailSysEnabled && smailproService && smailproService.getMode() === 'smailpro');
+    const isSmailAccount = Boolean(cred?.isSmailPro || (isSmailModeNow && smailproService?.isKnownManagedEmail?.(username)));
+    const isRealBuiltinOutlook = Boolean(emailSysEnabled && !isSmailAccount && /@(outlook|hotmail|live)\.com$/i.test(username || ''));
     const resolvedEmail = String(profile.email || (String(username || '').includes('@') ? username : '')).trim();
     credentials.setPassword(profile.id, password);
     const updated = updateProfile(profile.id, {
@@ -1350,7 +1360,8 @@ function createAuthSync({
       ...(resolvedEmail ? { email: resolvedEmail } : {}),
       autoRegister: false,
       generatedAccount: true,
-      outlookCreated: true,
+      outlookCreated: Boolean(isSmailAccount || isRealBuiltinOutlook),
+      ...(isSmailAccount ? { emailVerifySource: 'smailpro', smailproManaged: true } : {}),
       registeredAt: Date.now(),
       proxyRegistrationState: 'done',
       registerError: '',
@@ -1358,13 +1369,16 @@ function createAuthSync({
       lastAuthSyncPushAt: Date.now()
     });
     if (smailproService && typeof smailproService.recordRegisteredAccount === 'function') {
+      const provTag = isSmailAccount
+        ? `smailpro_${cred?.smailproFamily || 'auto'}`
+        : (isRealBuiltinOutlook ? 'builtin_outlook' : 'auto_no_verify');
       smailproService.recordRegisteredAccount({
         profileId: profile.id,
         profileName: profile.name || profile.id,
         username,
         password,
         email: resolvedEmail || username,
-        provider: cred?.isSmailPro ? `smailpro_${cred.smailproFamily || 'auto'}` : 'builtin_outlook',
+        provider: provTag,
         charName: profile.lastCharName || profile.charName || cred?.charName || '',
         serverName: profile.serverName || ''
       }).catch(() => {});
@@ -1692,13 +1706,19 @@ function createAuthSync({
         console.log(`[AuthSync] ✅ ${profile.name}: สมัครบัญชีผ่านหน้าเกม "${cur.username}" สำเร็จ`);
         return;
       }
-      if (!isEmailTakenOnServer && cur.awaitingEmailOtp && cur.username) {
+      const isAutoRegEmailVerifyOn = Boolean(smailproService && typeof smailproService.loadSettings === 'function' && smailproService.loadSettings()?.enabled);
+      if (isAutoRegEmailVerifyOn && !isEmailTakenOnServer && cur.awaitingEmailOtp && cur.username) {
         const cred = getCandidateCreds(profile);
-        const useSmailProOtp = Boolean(
+        const isManagedBySmailPro = Boolean(
           smailproService &&
-          (smailproService.getMode() === 'smailpro' || cred.isSmailPro || !/@(outlook|hotmail|live)\.com$/i.test(cur.username || ''))
+          (
+            smailproService.getMode() === 'smailpro' ||
+            cred.isSmailPro ||
+            (typeof smailproService.isKnownManagedEmail === 'function' && smailproService.isKnownManagedEmail(cur.username || cred.username)) ||
+            !/@(outlook|hotmail|live)\.com$/i.test(cur.username || '')
+          )
         );
-        if (useSmailProOtp) {
+        if (isManagedBySmailPro) {
           const otpRes = await smailproService.pollOtp({
             profileId: profile.id,
             email: cur.username || cred.username,
@@ -1717,7 +1737,7 @@ function createAuthSync({
             scheduleReadyWakeup(profile.id, nowFn() + 2800);
             return;
           }
-        } else if (/@(outlook|hotmail|live)\.com$/i.test(cur.username || '')) {
+        } else if (/@(outlook|hotmail|live)\.com$/i.test(cur.username || '') && cred.outlookReady) {
           const otpRes = await callClientOutlookFlow(profile.debugPort, {
             action: 'poll-otp',
             username: cur.username || cred.username,
@@ -2018,6 +2038,9 @@ function createAuthSync({
       (isEmailVerificationEnabled || profile.forceEmailChangeFromSmailPro || profile.pendingAccountSyncEmail) &&
       (!isSmailProVerifyMode || smailproSessionLive.ok)
     );
+    if (!shouldRunVerifyAutomation) {
+      await callClientOutlookFlow(profile.debugPort, { action: 'close-tab' }, 1500).catch(() => {});
+    }
     if (cur.emailVerifySystemEnabled !== shouldRunVerifyAutomation) {
       await evalProfilePort(profile.debugPort, pushJs({
         emailVerifySystemEnabled: shouldRunVerifyAutomation,
@@ -2381,12 +2404,19 @@ function createAuthSync({
         profile.email = matched;
       }
     }
-    if ((shouldRunVerifyAutomation || cur.awaitingEmailOtp) && !profile.userOwnEmail && cur.awaitingEmailOtp && activeEmailForOtp.includes('@')) {
-      const useSmailProOtp = Boolean(
+    if (shouldRunVerifyAutomation && !profile.userOwnEmail && cur.awaitingEmailOtp && activeEmailForOtp.includes('@')) {
+      const isManagedBySmailPro = Boolean(
         smailproService &&
-        (smailproService.getMode() === 'smailpro' || profile.pendingAccountSyncEmail)
+        (
+          smailproService.getMode() === 'smailpro' ||
+          profile.pendingAccountSyncEmail ||
+          profile.emailVerifySource === 'smailpro' ||
+          profile.smailproManaged ||
+          (typeof smailproService.isKnownManagedEmail === 'function' && smailproService.isKnownManagedEmail(activeEmailForOtp)) ||
+          !/@(outlook|hotmail|live)\.com$/i.test(activeEmailForOtp)
+        )
       );
-      if (useSmailProOtp) {
+      if (isManagedBySmailPro) {
         const otpRes = await smailproService.pollOtp({
           profileId: profile.id,
           email: activeEmailForOtp,
@@ -2406,7 +2436,7 @@ function createAuthSync({
           }
           scheduleReadyWakeup(profile.id, nowFn() + 2800);
         }
-      } else if (/@(outlook|hotmail|live)\.com$/i.test(activeEmailForOtp)) {
+      } else if (/@(outlook|hotmail|live)\.com$/i.test(activeEmailForOtp) && profile.outlookCreated && isEmailVerificationEnabled) {
         const otpRes = await callClientOutlookFlow(profile.debugPort, {
           action: 'poll-otp',
           username: activeEmailForOtp,

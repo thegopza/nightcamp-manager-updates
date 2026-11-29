@@ -8195,6 +8195,570 @@ async function stopAllProfiles() {
   return { success: true };
 }
 
+// ============================================================================
+// ⏱️ DELAY LAUNCH ENGINE (Auto Close All & Randomized Staggered Relaunch on Non-Update Mass Disconnect)
+// ============================================================================
+const DELAY_LAUNCH_CONFIG_FILE = path.join(DATA_DIR, "delay_launch_config.json");
+const DEFAULT_DELAY_LAUNCH_CONFIG = {
+  enabled: false, // ค่าเริ่มต้น: ปิด (Default OFF)
+  launchUnit: "per_screen", // 'per_screen' (ต่อ 1 จอ) | 'per_device' (ต่อ 1 Device = 2 จอ)
+  minDelayMinutes: 1, // สุ่มขั้นต่ำกี่นาที (เช่น 1 นาที)
+  maxDelayMinutes: 10, // สุ่มสูงสุดกี่นาที (เช่น 10 นาที)
+  intraDeviceMinSec: 5, // ดีเลย์เปิดจอที่ 2 ใน Device เดียวกัน ขั้นต่ำ (วินาที)
+  intraDeviceMaxSec: 10, // ดีเลย์เปิดจอที่ 2 ใน Device เดียวกัน สูงสุด (วินาที)
+  minSimultaneousDisconnects: 2, // จำนวนจอหลุดพร้อมกันขั้นต่ำที่จะทริกเกอร์ระบบ
+  disconnectWindowSec: 25 // หน้าต่างเวลาตรวจจับว่าหลุดพร้อมกัน (วินาที)
+};
+
+let cachedDelayLaunchConfig = null;
+const delayLaunchProfileTracker = new Map(); // profileId -> { confirmedInGameAt, lastInGameAt, wasBotRunning, disconnectedAt, lastPhase }
+const userManualStopAtByProfile = new Map();
+let lastUserStopAllAt = 0;
+let lastServerUpdateOrMaintDetectedAt = 0;
+let delayLaunchTriggerInFlight = false;
+
+const delayLaunchQueueState = {
+  active: false,
+  triggeredAt: 0,
+  triggerReason: "",
+  triggerType: "", // 'auto_disconnect' | 'manual_trigger'
+  launchUnit: "per_screen",
+  minDelayMinutes: 1,
+  maxDelayMinutes: 10,
+  intraDeviceMinSec: 5,
+  intraDeviceMaxSec: 10,
+  totalCount: 0,
+  launchedCount: 0,
+  items: [], // [{ profileId, profileName, charName, deviceKey, deviceLabel, slotInDevice, delayMsFromPrev, scheduledAt, status: 'pending'|'launching'|'launched'|'failed', launchedAt, error }]
+  lastEvent: null
+};
+
+function sanitizeDelayLaunchConfig(raw = {}) {
+  const base = Object.assign({}, DEFAULT_DELAY_LAUNCH_CONFIG, (raw && typeof raw === "object") ? raw : {});
+  const enabled = Boolean(base.enabled);
+  const launchUnit = base.launchUnit === "per_device" ? "per_device" : "per_screen";
+  let minDelayMinutes = Number(base.minDelayMinutes);
+  if (!Number.isFinite(minDelayMinutes) || minDelayMinutes < 0.1) minDelayMinutes = 1;
+  minDelayMinutes = Math.min(180, Math.round(minDelayMinutes * 10) / 10);
+  let maxDelayMinutes = Number(base.maxDelayMinutes);
+  if (!Number.isFinite(maxDelayMinutes) || maxDelayMinutes < minDelayMinutes) maxDelayMinutes = Math.max(minDelayMinutes, 10);
+  maxDelayMinutes = Math.min(240, Math.round(maxDelayMinutes * 10) / 10);
+  let intraDeviceMinSec = Math.round(Number(base.intraDeviceMinSec));
+  if (!Number.isFinite(intraDeviceMinSec) || intraDeviceMinSec < 1) intraDeviceMinSec = 5;
+  intraDeviceMinSec = Math.min(300, intraDeviceMinSec);
+  let intraDeviceMaxSec = Math.round(Number(base.intraDeviceMaxSec));
+  if (!Number.isFinite(intraDeviceMaxSec) || intraDeviceMaxSec < intraDeviceMinSec) intraDeviceMaxSec = Math.max(intraDeviceMinSec, 10);
+  intraDeviceMaxSec = Math.min(600, intraDeviceMaxSec);
+  let minSimultaneousDisconnects = Math.round(Number(base.minSimultaneousDisconnects));
+  if (!Number.isFinite(minSimultaneousDisconnects) || minSimultaneousDisconnects < 1) minSimultaneousDisconnects = 2;
+  minSimultaneousDisconnects = Math.min(50, minSimultaneousDisconnects);
+  let disconnectWindowSec = Math.round(Number(base.disconnectWindowSec));
+  if (!Number.isFinite(disconnectWindowSec) || disconnectWindowSec < 8) disconnectWindowSec = 25;
+  disconnectWindowSec = Math.min(120, disconnectWindowSec);
+
+  return {
+    enabled,
+    launchUnit,
+    minDelayMinutes,
+    maxDelayMinutes,
+    intraDeviceMinSec,
+    intraDeviceMaxSec,
+    minSimultaneousDisconnects,
+    disconnectWindowSec
+  };
+}
+
+function loadDelayLaunchConfig() {
+  if (cachedDelayLaunchConfig) return cachedDelayLaunchConfig;
+  try {
+    if (fs.existsSync(DELAY_LAUNCH_CONFIG_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(DELAY_LAUNCH_CONFIG_FILE, "utf8"));
+      cachedDelayLaunchConfig = sanitizeDelayLaunchConfig(parsed);
+      return cachedDelayLaunchConfig;
+    }
+  } catch (_) {}
+  cachedDelayLaunchConfig = sanitizeDelayLaunchConfig(DEFAULT_DELAY_LAUNCH_CONFIG);
+  return cachedDelayLaunchConfig;
+}
+
+function saveDelayLaunchConfig(patch = {}) {
+  const current = loadDelayLaunchConfig();
+  const next = sanitizeDelayLaunchConfig(Object.assign({}, current, patch));
+  cachedDelayLaunchConfig = next;
+  try {
+    writeJsonAtomic(DELAY_LAUNCH_CONFIG_FILE, next);
+  } catch (_) {}
+  return next;
+}
+
+async function syncDelayLaunchFlagToOpenClients(enabledVal) {
+  const en = Boolean(enabledVal);
+  const profiles = loadProfiles() || [];
+  await Promise.allSettled(
+    profiles
+      .filter(p => p && p.debugPort && browserMode.isOpen(p.id))
+      .map(p => evalProfilePort(p.debugPort, `window.__pmDelayLaunchEnabled = ${en};`, 1800))
+  );
+}
+
+function markProfileBotResumeInStorage(profileId) {
+  if (!profileId) return;
+  try {
+    const bsDir = path.join(SESSIONS_DIR, "_browser_storage");
+    if (!fs.existsSync(bsDir)) fs.mkdirSync(bsDir, { recursive: true });
+    const bsFile = path.join(bsDir, `${profileId}.json`);
+    let bsData = {};
+    if (fs.existsSync(bsFile)) {
+      try { bsData = JSON.parse(fs.readFileSync(bsFile, "utf8")) || {}; } catch (_) { bsData = {}; }
+    }
+    bsData[`pelican_${profileId}__bot_running`] = "true";
+    bsData[`pelican_${profileId}__auto_loop`] = "true";
+    const authKey = `pelican_${profileId}__auth_cfg`;
+    try {
+      const prevAuth = JSON.parse(bsData[authKey] || "{}") || {};
+      prevAuth.autoResumeBot = true;
+      bsData[authKey] = JSON.stringify(prevAuth);
+    } catch (_) {}
+    writeJsonAtomic(bsFile, bsData);
+  } catch (_) {}
+}
+
+async function launchSingleProfileFromDelayQueue(profileId, { resumeBot = true } = {}) {
+  const allProfiles = loadAllRuntimeProfiles();
+  const p0 = allProfiles.find(p => p && p.id === profileId);
+  if (!p0) throw new Error("ไม่พบโปรไฟล์ " + profileId);
+  if (p0.isBanned || p0.isJailed || p0.isIpDeviceBlocked) {
+    throw new Error("ข้ามการเปิดจอเนื่องจากติดสถานะระงับ/คุก/มะเร็ง");
+  }
+  if (resumeBot) {
+    markProfileBotResumeInStorage(profileId);
+  }
+  const profile = (!browserMode.isOpen(profileId)) ? ((await ensureUsableDebugPort(profileId)) || p0) : p0;
+  if (isBrowserMode()) {
+    const res = await browserMode.launch(profile);
+    const delayCfg = loadDelayLaunchConfig();
+    setTimeout(() => {
+      evalProfilePort(
+        profile.debugPort,
+        `(() => {
+          window.__pmDelayLaunchEnabled = ${Boolean(delayCfg.enabled)};
+          if (${Boolean(resumeBot)}) {
+            try { localStorage.setItem('pelican_bot_running', 'true'); localStorage.setItem('pelican_auto_loop', 'true'); } catch (_) {}
+            if (window.__authConfig) window.__authConfig.autoResumeBot = true;
+          }
+        })()`,
+        2500
+      ).catch(() => {});
+      scriptCoordinator.cycle?.().catch(() => {});
+    }, 2200);
+    if (profile.autoRegister || profile.loginSyncPending) {
+      setImmediate(() => authSync.syncOne(loadAllRuntimeProfiles().find(x => x.id === profile.id) || profile).catch(() => {}));
+      setTimeout(() => authSync.syncOne(loadAllRuntimeProfiles().find(x => x.id === profile.id) || profile).catch(() => {}), 3000);
+    }
+    return res;
+  }
+  return { success: false, error: "Unsupported mode" };
+}
+
+function getDelayLaunchQueueSnapshot() {
+  const now = Date.now();
+  const pendingItems = delayLaunchQueueState.items.filter(it => it.status === "pending");
+  const nextItem = pendingItems[0] || null;
+  return {
+    active: Boolean(delayLaunchQueueState.active),
+    triggeredAt: delayLaunchQueueState.triggeredAt || 0,
+    triggerReason: delayLaunchQueueState.triggerReason || "",
+    triggerType: delayLaunchQueueState.triggerType || "",
+    launchUnit: delayLaunchQueueState.launchUnit || "per_screen",
+    minDelayMinutes: delayLaunchQueueState.minDelayMinutes,
+    maxDelayMinutes: delayLaunchQueueState.maxDelayMinutes,
+    intraDeviceMinSec: delayLaunchQueueState.intraDeviceMinSec,
+    intraDeviceMaxSec: delayLaunchQueueState.intraDeviceMaxSec,
+    totalCount: delayLaunchQueueState.totalCount || 0,
+    launchedCount: delayLaunchQueueState.items.filter(it => it.status === "launched").length,
+    pendingCount: pendingItems.length,
+    nextProfileId: nextItem ? nextItem.profileId : null,
+    nextProfileName: nextItem ? nextItem.profileName : null,
+    nextDeviceLabel: nextItem ? nextItem.deviceLabel : null,
+    nextScheduledAt: nextItem ? nextItem.scheduledAt : 0,
+    nextRemainingSec: nextItem ? Math.max(0, Math.ceil((nextItem.scheduledAt - now) / 1000)) : 0,
+    items: delayLaunchQueueState.items.map(it => ({
+      ...it,
+      remainingSec: it.status === "pending" ? Math.max(0, Math.ceil((it.scheduledAt - now) / 1000)) : 0
+    })),
+    lastEvent: delayLaunchQueueState.lastEvent || null
+  };
+}
+
+function buildDelayLaunchSchedule(profilesToQueue, cfg) {
+  const minMs = Math.max(5000, Math.round(cfg.minDelayMinutes * 60 * 1000));
+  const maxMs = Math.max(minMs, Math.round(cfg.maxDelayMinutes * 60 * 1000));
+  const intraMinMs = Math.max(1000, Math.round(cfg.intraDeviceMinSec * 1000));
+  const intraMaxMs = Math.max(intraMinMs, Math.round(cfg.intraDeviceMaxSec * 1000));
+  const randInt = (a, b) => Math.floor(a + Math.random() * Math.max(1, b - a + 1));
+
+  const now = Date.now();
+  let cursorMs = now;
+  const items = [];
+
+  if (cfg.launchUnit === "per_device") {
+    // Group profiles by Device Group (max 2 screens per Device bucket)
+    const buckets = [];
+    const byDevKey = new Map();
+    for (const p of profilesToQueue) {
+      const rawKey = String(
+        (p.ipIsolation && p.ipIsolation.deviceGroupId) ||
+        (p.deviceGroupIndex ? `dev_grp_${p.deviceGroupIndex}` : "") ||
+        p.deviceId ||
+        p.id
+      );
+      let bucket = byDevKey.get(rawKey);
+      if (!bucket || bucket.members.length >= 2) {
+        const subIdx = bucket ? (bucket.subIdx + 1) : 1;
+        const devLabel = (p.ipIsolation && p.ipIsolation.deviceGroupName)
+          ? p.ipIsolation.deviceGroupName
+          : (p.deviceGroupIndex ? `Device Group #${p.deviceGroupIndex}` : `Device #${buckets.length + 1}`);
+        bucket = {
+          key: `${rawKey}_${subIdx}`,
+          subIdx,
+          label: devLabel,
+          members: []
+        };
+        buckets.push(bucket);
+        byDevKey.set(rawKey, bucket);
+      }
+      bucket.members.push(p);
+    }
+
+    buckets.forEach((b, bIdx) => {
+      const deviceDelayMs = randInt(minMs, maxMs);
+      cursorMs += deviceDelayMs;
+      b.members.forEach((p, mIdx) => {
+        let stepWaitMs = deviceDelayMs;
+        if (mIdx > 0) {
+          stepWaitMs = randInt(intraMinMs, intraMaxMs);
+          cursorMs += stepWaitMs;
+        }
+        items.push({
+          profileId: p.id,
+          profileName: p.name || p.id,
+          charName: (p.liveState && p.liveState.charName) || p.lastCharName || p.charName || "",
+          deviceKey: b.key,
+          deviceIndex: bIdx + 1,
+          deviceLabel: b.label,
+          slotInDevice: mIdx + 1,
+          screensInDevice: b.members.length,
+          delayMsFromPrev: stepWaitMs,
+          scheduledAt: cursorMs,
+          resumeBot: p._shouldResumeBot !== false,
+          status: "pending",
+          launchedAt: 0,
+          error: ""
+        });
+      });
+    });
+  } else {
+    // 'per_screen' (ต่อ 1 จอ)
+    profilesToQueue.forEach((p, idx) => {
+      const waitMs = randInt(minMs, maxMs);
+      cursorMs += waitMs;
+      const devLabel = (p.ipIsolation && p.ipIsolation.deviceGroupName)
+        ? p.ipIsolation.deviceGroupName
+        : (p.deviceGroupIndex ? `Device #${p.deviceGroupIndex}` : `จอที่ ${idx + 1}`);
+      items.push({
+        profileId: p.id,
+        profileName: p.name || p.id,
+        charName: (p.liveState && p.liveState.charName) || p.lastCharName || p.charName || "",
+        deviceKey: `screen_${p.id}`,
+        deviceIndex: idx + 1,
+        deviceLabel: devLabel,
+        slotInDevice: 1,
+        screensInDevice: 1,
+        delayMsFromPrev: waitMs,
+        scheduledAt: cursorMs,
+        resumeBot: p._shouldResumeBot !== false,
+        status: "pending",
+        launchedAt: 0,
+        error: ""
+      });
+    });
+  }
+
+  return items;
+}
+
+async function startDelayLaunchQueueFromProfiles(targetProfiles, { reason = "ตรวจพบตัวละครหลุดพร้อมกัน", triggerType = "auto_disconnect" } = {}) {
+  if (delayLaunchTriggerInFlight) return getDelayLaunchQueueSnapshot();
+  delayLaunchTriggerInFlight = true;
+  try {
+    const cfg = loadDelayLaunchConfig();
+    const eligible = (Array.isArray(targetProfiles) ? targetProfiles : []).filter(p => p && p.id && !p.isBanned && !p.isJailed && !p.isIpDeviceBlocked);
+    if (eligible.length === 0) {
+      return getDelayLaunchQueueSnapshot();
+    }
+
+    // 1. Mark bot resume in storage for every profile before closing all screens
+    for (const p of eligible) {
+      if (p._shouldResumeBot !== false) {
+        markProfileBotResumeInStorage(p.id);
+      }
+      delayLaunchProfileTracker.delete(p.id);
+    }
+
+    // 2. Immediately close all open game windows so no client stays stuck on reconnect / character select logging simultaneous attempts
+    console.warn(`[DelayLaunch] 🚨 ${reason} -> สั่งปิดทุกจอทันที (${eligible.length} จอ) และเริ่มคิวทยอยเปิดแบบสุ่มเวลา (${cfg.minDelayMinutes}–${cfg.maxDelayMinutes} นาที · โหมด ${cfg.launchUnit === "per_device" ? "ต่อ 1 Device (2 จอ)" : "ต่อ 1 จอ"})`);
+    await stopAllProfiles().catch(() => {});
+
+    // 3. Build randomized schedule
+    const scheduleItems = buildDelayLaunchSchedule(eligible, cfg);
+    delayLaunchQueueState.active = scheduleItems.length > 0;
+    delayLaunchQueueState.triggeredAt = Date.now();
+    delayLaunchQueueState.triggerReason = reason;
+    delayLaunchQueueState.triggerType = triggerType;
+    delayLaunchQueueState.launchUnit = cfg.launchUnit;
+    delayLaunchQueueState.minDelayMinutes = cfg.minDelayMinutes;
+    delayLaunchQueueState.maxDelayMinutes = cfg.maxDelayMinutes;
+    delayLaunchQueueState.intraDeviceMinSec = cfg.intraDeviceMinSec;
+    delayLaunchQueueState.intraDeviceMaxSec = cfg.intraDeviceMaxSec;
+    delayLaunchQueueState.totalCount = scheduleItems.length;
+    delayLaunchQueueState.launchedCount = 0;
+    delayLaunchQueueState.items = scheduleItems;
+    delayLaunchQueueState.lastEvent = {
+      at: Date.now(),
+      type: "triggered",
+      reason,
+      totalCount: scheduleItems.length,
+      launchUnit: cfg.launchUnit
+    };
+
+    return getDelayLaunchQueueSnapshot();
+  } finally {
+    delayLaunchTriggerInFlight = false;
+  }
+}
+
+function cancelDelayLaunchQueue(reason = "ผู้ใช้งานสั่งยกเลิกคิวทยอยเปิดจอ") {
+  delayLaunchQueueState.active = false;
+  for (const it of delayLaunchQueueState.items) {
+    if (it.status === "pending") {
+      it.status = "cancelled";
+    }
+  }
+  delayLaunchQueueState.lastEvent = {
+    at: Date.now(),
+    type: "cancelled",
+    reason
+  };
+  return getDelayLaunchQueueSnapshot();
+}
+
+async function launchNextInDelayQueueNow() {
+  if (!delayLaunchQueueState.active) return getDelayLaunchQueueSnapshot();
+  const pending = delayLaunchQueueState.items.filter(it => it.status === "pending");
+  if (pending.length === 0) {
+    delayLaunchQueueState.active = false;
+    return getDelayLaunchQueueSnapshot();
+  }
+  const first = pending[0];
+  const now = Date.now();
+  const timeSavedMs = Math.max(0, first.scheduledAt - now);
+  first.scheduledAt = now;
+  // If per_device mode and there's a 2nd screen in the same device, shift it to now + 5-10s, and shift subsequent items by timeSavedMs
+  for (let i = 1; i < pending.length; i++) {
+    pending[i].scheduledAt = Math.max(now + 2000, pending[i].scheduledAt - timeSavedMs);
+  }
+  await tickDelayLaunchQueue();
+  return getDelayLaunchQueueSnapshot();
+}
+
+let delayLaunchTickInFlight = false;
+async function tickDelayLaunchQueue() {
+  if (!delayLaunchQueueState.active || delayLaunchTickInFlight) return;
+  const now = Date.now();
+  const dueItem = delayLaunchQueueState.items.find(it => it.status === "pending" && now >= it.scheduledAt);
+  if (!dueItem) {
+    if (!delayLaunchQueueState.items.some(it => it.status === "pending" || it.status === "launching")) {
+      delayLaunchQueueState.active = false;
+      delayLaunchQueueState.lastEvent = {
+        at: Date.now(),
+        type: "completed",
+        reason: `ทยอยเปิดจอครบทั้งหมด ${delayLaunchQueueState.totalCount} จอเรียบร้อยแล้ว`
+      };
+    }
+    return;
+  }
+
+  delayLaunchTickInFlight = true;
+  dueItem.status = "launching";
+  try {
+    console.log(`[DelayLaunch] 🚀 ถึงคิวเปิดจอ "${dueItem.profileName}" (${dueItem.deviceLabel} · จอ ${dueItem.slotInDevice}/${dueItem.screensInDevice})`);
+    await launchSingleProfileFromDelayQueue(dueItem.profileId, { resumeBot: dueItem.resumeBot !== false });
+    dueItem.status = "launched";
+    dueItem.launchedAt = Date.now();
+    delayLaunchQueueState.launchedCount = delayLaunchQueueState.items.filter(it => it.status === "launched").length;
+  } catch (err) {
+    dueItem.status = "failed";
+    dueItem.error = err && err.message ? err.message : String(err);
+    dueItem.launchedAt = Date.now();
+  } finally {
+    delayLaunchTickInFlight = false;
+    if (!delayLaunchQueueState.items.some(it => it.status === "pending" || it.status === "launching")) {
+      delayLaunchQueueState.active = false;
+      delayLaunchQueueState.lastEvent = {
+        at: Date.now(),
+        type: "completed",
+        reason: `ทยอยเปิดจอครบทั้งหมด ${delayLaunchQueueState.totalCount} จอเรียบร้อยแล้ว`
+      };
+    }
+  }
+}
+
+setInterval(() => {
+  tickDelayLaunchQueue().catch(() => {});
+}, 1000).unref?.();
+
+function evaluateMassDisconnectAndTriggerDelayLaunch(enrichedProfiles) {
+  const cfg = loadDelayLaunchConfig();
+  if (!cfg.enabled) {
+    return;
+  }
+  if (delayLaunchQueueState.active || delayLaunchTriggerInFlight) {
+    return;
+  }
+  const now = Date.now();
+  if (now - lastUserStopAllAt < 30000) {
+    return;
+  }
+
+  const list = Array.isArray(enrichedProfiles) ? enrichedProfiles : [];
+  // 1. Check if any open screen reports a Game Patch Update or Server Maintenance notice
+  const anyServerUpdateOrMaint = list.some(p => {
+    if (!p || !p.isRunning || !p.liveState) return false;
+    const s = p.liveState;
+    if (s.isGameUpdateOffer || s.isServerMaintNotice) return true;
+    const combinedTxt = [s.screenPhaseLabel, s.screenDetail, s.screenError, s.botStatus].filter(Boolean).join(" ");
+    return /ต้องอัปเดตเกมก่อนเล่นต่อ|กดอัปเดตเพื่อเล่นต่อ|ประกาศอัปเดต|กำลังอัปเดต|ปิดปรับปรุง|maintenance/i.test(combinedTxt);
+  });
+
+  if (anyServerUpdateOrMaint) {
+    lastServerUpdateOrMaintDetectedAt = now;
+    for (const trk of delayLaunchProfileTracker.values()) {
+      trk.disconnectedAt = 0;
+    }
+    return;
+  }
+  // Cool down for 90s after a server update / maintenance notice so normal patch reloads never trigger mass-close
+  if (now - lastServerUpdateOrMaintDetectedAt < 90000) {
+    return;
+  }
+
+  const windowMs = Math.max(10000, (Number(cfg.disconnectWindowSec) || 25) * 1000);
+  const activeInGameOrRecent = [];
+  const disconnectedInWindow = [];
+
+  for (const p of list) {
+    if (!p || !p.id) continue;
+    if (p.isBanned || p.isJailed || p.isIpDeviceBlocked) {
+      delayLaunchProfileTracker.delete(p.id);
+      continue;
+    }
+    const manualStopAt = userManualStopAtByProfile.get(p.id) || 0;
+    if (now - manualStopAt < 35000) {
+      delayLaunchProfileTracker.delete(p.id);
+      continue;
+    }
+
+    let trk = delayLaunchProfileTracker.get(p.id);
+    if (!trk) {
+      trk = { confirmedInGameAt: 0, lastInGameAt: 0, wasBotRunning: false, disconnectedAt: 0, lastPhase: "" };
+      delayLaunchProfileTracker.set(p.id, trk);
+    }
+
+    const s = p.liveState;
+    const isRealInGame = Boolean(
+      p.isRunning &&
+      s &&
+      !s.error &&
+      !s._syntheticLoading &&
+      !s._cachedFallback &&
+      (!s.screenPhase || s.screenPhase === "in_game")
+    );
+
+    if (isRealInGame) {
+      if (!trk.confirmedInGameAt) trk.confirmedInGameAt = now;
+      trk.lastInGameAt = now;
+      trk.disconnectedAt = 0;
+      trk.lastPhase = "in_game";
+      if (s.isBotRunning || s.autoLoop || p.isAutoFarmRunning) {
+        trk.wasBotRunning = true;
+      }
+      activeInGameOrRecent.push({ profile: p, trk });
+      continue;
+    }
+
+    // Was this profile confirmed in-game within the last 90 seconds?
+    const wasRecentlyInGame = trk.lastInGameAt > 0 && (now - trk.lastInGameAt < 90000);
+    if (!wasRecentlyInGame) continue;
+
+    // Ignore intentional Humanize AFK idle breaks
+    if (s && s.isHumanizeIdleDisconnect) {
+      trk.disconnectedAt = 0;
+      continue;
+    }
+
+    activeInGameOrRecent.push({ profile: p, trk });
+
+    // It dropped out of in_game (either to reconnecting / char_select / login / loading / cachedFallback / closed unexpectedly)
+    const droppedOut = Boolean(
+      !p.isRunning ||
+      !s ||
+      s._cachedFallback ||
+      s._syntheticLoading ||
+      (s.screenPhase && s.screenPhase !== "in_game") ||
+      (s.unexpectedDisconnectAt && Number(s.unexpectedDisconnectAt) > 0)
+    );
+    if (droppedOut) {
+      if (!trk.disconnectedAt) {
+        trk.disconnectedAt = (s && Number(s.unexpectedDisconnectAt) > 0) ? Number(s.unexpectedDisconnectAt) : now;
+      }
+      trk.lastPhase = (s && s.screenPhase) ? s.screenPhase : (!p.isRunning ? "window_closed" : "disconnected");
+      if (now - trk.disconnectedAt <= windowMs) {
+        disconnectedInWindow.push({ profile: p, trk });
+      }
+    }
+  }
+
+  if (activeInGameOrRecent.length === 0 || disconnectedInWindow.length === 0) {
+    return;
+  }
+
+  const requiredCount = Math.min(
+    Math.max(1, Number(cfg.minSimultaneousDisconnects) || 2),
+    activeInGameOrRecent.length
+  );
+
+  if (disconnectedInWindow.length >= requiredCount) {
+    // Collect ALL open / recently-in-game profiles to close and queue for staggered relaunch
+    const allOpenOrRecent = list.filter(p => {
+      if (!p || !p.id || p.isBanned || p.isJailed || p.isIpDeviceBlocked) return false;
+      const trk = delayLaunchProfileTracker.get(p.id);
+      return Boolean(p.isRunning || (trk && trk.lastInGameAt > 0 && (now - trk.lastInGameAt < 120000)));
+    }).map(p => {
+      const trk = delayLaunchProfileTracker.get(p.id);
+      return {
+        ...p,
+        _shouldResumeBot: Boolean((trk && trk.wasBotRunning) || (p.liveState && (p.liveState.isBotRunning || p.liveState.autoLoop)) || p.isAutoFarmRunning || p.autoResumeBot || p.autoStart !== false)
+      };
+    });
+
+    const reasonMsg = `ตรวจพบตัวละครหลุดออกจากเซิร์ฟเวอร์พร้อมกัน ${disconnectedInWindow.length}/${activeInGameOrRecent.length} จอ (โดยไม่ใช่การอัปเดตเซิร์ฟเวอร์)`;
+    startDelayLaunchQueueFromProfiles(allOpenOrRecent, {
+      reason: reasonMsg,
+      triggerType: "auto_disconnect"
+    }).catch(err => console.error("[DelayLaunch] Auto trigger failed:", err));
+  }
+}
+
 
 const discordService = createDiscordBotService({
   dataDir: path.join(__dirname, "data"),
@@ -12897,6 +13461,10 @@ const server = http.createServer(async (req, res) => {
       totalEstDayBytes: 0
     });
 
+    try {
+      evaluateMassDisconnectAndTriggerDelayLaunch(enriched);
+    } catch (_) {}
+
     return sendJSON({
       success: true,
       profiles: enriched,
@@ -12912,8 +13480,99 @@ const server = http.createServer(async (req, res) => {
       allWindowsHidden,
       captchaStats: getCaptchaStats(),
       channelCheckMode: getEffectiveChannelCheckMode(),
-      lastJailAutoCloseEvent
+      lastJailAutoCloseEvent,
+      delayLaunchConfig: loadDelayLaunchConfig(),
+      delayLaunchQueue: getDelayLaunchQueueSnapshot()
     });
+  }
+
+  // GET /api/delay-launch/status
+  if (req.method === "GET" && pathname === "/api/delay-launch/status") {
+    return sendJSON({
+      success: true,
+      config: loadDelayLaunchConfig(),
+      queue: getDelayLaunchQueueSnapshot()
+    });
+  }
+
+  // POST /api/delay-launch/config
+  if (req.method === "POST" && pathname === "/api/delay-launch/config") {
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 16384) req.destroy();
+    });
+    req.on("end", async () => {
+      try {
+        const payload = JSON.parse(body || "{}");
+        const saved = saveDelayLaunchConfig(payload);
+        await syncDelayLaunchFlagToOpenClients(saved.enabled).catch(() => {});
+        return sendJSON({
+          success: true,
+          config: saved,
+          queue: getDelayLaunchQueueSnapshot()
+        });
+      } catch (e) {
+        return sendJSON({ success: false, error: e.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // POST /api/delay-launch/action (cancel | launch_next_now | trigger_now)
+  if (req.method === "POST" && pathname === "/api/delay-launch/action") {
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 32768) req.destroy();
+    });
+    req.on("end", async () => {
+      try {
+        const payload = JSON.parse(body || "{}");
+        const action = String(payload.action || "").trim();
+        if (action === "cancel") {
+          const queue = cancelDelayLaunchQueue("ผู้ใช้งานสั่งยกเลิกคิวทยอยเปิดจอ");
+          return sendJSON({ success: true, config: loadDelayLaunchConfig(), queue });
+        }
+        if (action === "launch_next_now") {
+          const queue = await launchNextInDelayQueueNow();
+          return sendJSON({ success: true, config: loadDelayLaunchConfig(), queue });
+        }
+        if (action === "trigger_now") {
+          const allProfiles = loadProfiles() || [];
+          const enrichedForQueue = allProfiles
+            .filter(p => p && p.id && !p.isBanned && !p.isJailed && !p.isIpDeviceBlocked)
+            .filter(p => payload.includeAllProfiles ? true : browserMode.isOpen(p.id))
+            .map(p => ({
+              ...p,
+              deviceId: typeof browserMode.ensureProfileDeviceId === "function" ? browserMode.ensureProfileDeviceId(p.id) : p.deviceId,
+              deviceGroupIndex: typeof browserMode.ensureProfileDeviceGroupIndex === "function" ? browserMode.ensureProfileDeviceGroupIndex(p.id) : p.deviceGroupIndex,
+              ipIsolation: getProfileIpIsolationInfo(p.id),
+              _shouldResumeBot: true
+            }));
+          const targets = enrichedForQueue.length > 0
+            ? enrichedForQueue
+            : allProfiles
+                .filter(p => p && p.id && !p.isBanned && !p.isJailed && !p.isIpDeviceBlocked)
+                .map(p => ({
+                  ...p,
+                  deviceId: typeof browserMode.ensureProfileDeviceId === "function" ? browserMode.ensureProfileDeviceId(p.id) : p.deviceId,
+                  deviceGroupIndex: typeof browserMode.ensureProfileDeviceGroupIndex === "function" ? browserMode.ensureProfileDeviceGroupIndex(p.id) : p.deviceGroupIndex,
+                  ipIsolation: getProfileIpIsolationInfo(p.id),
+                  _shouldResumeBot: true
+                }));
+          const queue = await startDelayLaunchQueueFromProfiles(targets, {
+            reason: payload.reason || "สั่งปิดทุกจอและเริ่มคิวทยอยเปิดแบบสุ่มเวลา (Delay Launch)",
+            triggerType: "manual_trigger"
+          });
+          return sendJSON({ success: true, config: loadDelayLaunchConfig(), queue });
+        }
+        return sendJSON({ success: false, error: "ไม่รู้จักคำสั่ง: " + action }, 400);
+      } catch (e) {
+        return sendJSON({ success: false, error: e.message }, 400);
+      }
+    });
+    return;
   }
 
   // GET / POST /api/channel-check-mode
@@ -14566,6 +15225,8 @@ const server = http.createServer(async (req, res) => {
   // 6. POST /api/profiles/:id/stop
   if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/stop$/)) {
     const id = pathname.split("/")[3];
+    userManualStopAtByProfile.set(id, Date.now());
+    delayLaunchProfileTracker.delete(id);
     await stopSingleProfile(id).catch(() => {});
     return sendJSON({ success: true });
   }
@@ -14752,6 +15413,11 @@ const server = http.createServer(async (req, res) => {
 
   // 8. POST /api/stop-all
   if (req.method === "POST" && pathname === "/api/stop-all") {
+    lastUserStopAllAt = Date.now();
+    delayLaunchProfileTracker.clear();
+    if (delayLaunchQueueState.active) {
+      cancelDelayLaunchQueue("ผู้ใช้งานกดปุ่มปิดทุกจอ");
+    }
     await stopAllProfiles().catch(() => {});
     return sendJSON({ success: true });
   }

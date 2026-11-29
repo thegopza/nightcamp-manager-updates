@@ -361,10 +361,10 @@
     const tab = document.createElement('button');
     tab.id = 'dv-tab';
     tab.type = 'button';
-    tab.title = 'จัดการ Device Spoof & แยก IP/Device พิเศษ (คลิกเพื่อดูและตั้งค่า)';
+    tab.title = 'ตั้งค่าระบบ (System Settings): 1. Device Setting & 2. Delay Launch Setting';
     tab.innerHTML = `
       <span class="dv-tab-icon">⚙️</span>
-      <span class="dv-tab-label">Device</span>
+      <span class="dv-tab-label">Setting</span>
       <span class="dv-tab-count" id="dv-tab-count">0</span>
     `;
     tab.addEventListener('click', () => toggleDrawer());
@@ -382,7 +382,7 @@
 
     const drawer = document.createElement('aside');
     drawer.id = 'dv-drawer';
-    drawer.setAttribute('aria-label', 'จัดการ Device Spoof & แยก IP พิเศษ');
+    drawer.setAttribute('aria-label', 'ตั้งค่าระบบ Manager: 1. Device Setting & 2. Delay Launch Setting');
     drawer.innerHTML = `
       <header class="dv-header">
         <div class="dv-header-top">
@@ -393,7 +393,16 @@
               <p id="dv-header-sub-text">จัดกลุ่มอัตโนมัติ หรือแยก IP/Device พิเศษเฉพาะจอที่ต้องการ</p>
             </div>
           </div>
-          <button type="button" class="dv-btn dv-close-btn" id="dv-close-btn" title="ปิดแถบ (Esc)">✕</button>
+          <button type="button" class="dv-btn dv-close-btn" id="dv-close-btn" title="ปิดหน้าต่างตั้งค่า (Esc)">✕</button>
+        </div>
+        <div class="pm-cs-nav" id="dv-top-setting-nav" style="padding:8px 0 2px 0;background:transparent;border-bottom:none;">
+          <button type="button" class="pm-cs-nav-btn active" id="dv-top-nav-device" data-top-setting="device">
+            <span>1. 🖥️ Device Setting (จัดการ Device Spoof &amp; แยก IP พิเศษ)</span>
+          </button>
+          <button type="button" class="pm-cs-nav-btn" id="dv-top-nav-delay" data-top-setting="delay">
+            <span>2. ⏱️ Delay Launch Setting (ปิดทุกจอ &amp; สุ่มเวลาทยอยเปิดเมื่อหลุดพร้อมกัน)</span>
+            <span id="dv-top-nav-delay-badge" style="font-size:10.5px;padding:1px 7px;border-radius:999px;background:rgba(148,163,184,0.25);color:#cbd5e1;">ปิดอยู่</span>
+          </button>
         </div>
         <div class="dv-header-actions" id="dv-header-actions-row">
           <button type="button" class="dv-btn dv-btn-reip-header" id="dv-reip-all-btn" title="หา IP ว่างชุดใหม่ในระบบแล้วสลับให้ทุกวง IP ที่เปิดใช้งานอยู่พร้อมกัน">🔄 Re-IP ทุกวง</button>
@@ -402,78 +411,82 @@
         </div>
       </header>
 
-      <div class="dv-mode-tabs" role="tablist">
-        <button type="button" class="dv-mode-tab active" id="dv-mode-tab-auto" data-dv-tab="auto" role="tab">
-          <span>📦 อัตโนมัติ</span>
-          <span class="dv-mode-badge" id="dv-mode-badge-auto">0 จอ</span>
-        </button>
-        <button type="button" class="dv-mode-tab" id="dv-mode-tab-custom" data-dv-tab="custom" role="tab">
-          <span>🎯 แยก IP พิเศษ</span>
-          <span class="dv-mode-badge" id="dv-mode-badge-custom">0 วง</span>
-        </button>
-        <button type="button" class="dv-mode-tab" id="dv-mode-tab-unban" data-dv-tab="unban" role="tab">
-          <span>🔓 โหมดปลด</span>
-          <span class="dv-mode-badge" id="dv-mode-badge-unban">0</span>
-        </button>
-      </div>
-
-      <div class="dv-jail-stop-bar" id="dv-jail-stop-bar">
-        <div class="dv-jail-stop-row">
-          <span class="dv-jail-stop-lbl">🚨 ระบบปิดจอเมื่อติดคุก:</span>
-          <div class="dv-jail-stop-group" id="dv-jail-stop-group">
-            <button type="button" class="dv-jail-stop-btn active" data-dv-jail-stop-mode="off" title="ปิดระบบ: หยุดเฉพาะบอทในตัวที่ติดคุก ไม่ปิดหน้าต่างจออื่น">⚪ ปิดไว้</button>
-            <button type="button" class="dv-jail-stop-btn" data-dv-jail-stop-mode="same_ip" title="เมื่อมีตัวใดตัวหนึ่งในวง IP ติดคุก จะปิดทุกจอในวง IP นั้นทันที">🌐 ปิดเฉพาะวง IP นั้น</button>
-            <button type="button" class="dv-jail-stop-btn" data-dv-jail-stop-mode="all_ips" title="เมื่อมีตัวใดตัวหนึ่งติดคุก จะปิดทุกจอในทุกวง IP ทั้งหมดทันที">🛑 ปิดทุกวง IP</button>
-          </div>
-        </div>
-        <div class="dv-jail-stop-hint" id="dv-jail-stop-hint">เมื่อมีตัวติดคุก จะหยุดเฉพาะบอทในจอนั้น (ไม่สั่งปิดหน้าต่างจออื่น)</div>
-      </div>
-
-      <div id="dv-auto-controls-wrap">
-        <div class="dv-ip-config-bar">
-          <div class="dv-ip-config-left">
-            <span class="dv-ip-config-lbl">🌐 1 IP ใช้กี่จอ:</span>
-            <input type="number" id="dv-screens-per-ip-input" min="1" max="20" value="6" class="dv-ip-config-input" title="กำหนดจำนวนจอต่อ 1 IP (มาตรฐาน 1:6 ไม่บวกเพิ่ม)">
-            <span style="font-size: 11px; color: #94a3b8;">จอ</span>
-            <div class="dv-ip-preset-group" id="dv-ip-preset-group">
-              <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="1" title="1 IP = 1 จอ">1</button>
-              <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="2" title="1 IP = 2 จอ">2</button>
-              <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="3" title="1 IP = 3 จอ">3</button>
-              <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="4" title="1 IP = 4 จอ">4</button>
-              <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="5" title="1 IP = 5 จอ">5</button>
-              <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="6" title="1 IP = 6 จอ (มาตรฐาน +0%)">6</button>
-            </div>
-            <span class="dv-surcharge-hint is-std" id="dv-auto-surcharge-hint">+0% มาตรฐาน</span>
-          </div>
-          <button type="button" class="dv-open-proxy-btn" id="dv-open-proxy-modal-btn" title="เปิดหน้าต่างตั้งค่า Proxy แยก IP รายจอ">
-            🛡️ ตั้งค่า Proxy IP
+      <div id="dv-device-setting-pane" style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;">
+        <div class="dv-mode-tabs" role="tablist">
+          <button type="button" class="dv-mode-tab active" id="dv-mode-tab-auto" data-dv-tab="auto" role="tab">
+            <span>📦 อัตโนมัติ</span>
+            <span class="dv-mode-badge" id="dv-mode-badge-auto">0 จอ</span>
+          </button>
+          <button type="button" class="dv-mode-tab" id="dv-mode-tab-custom" data-dv-tab="custom" role="tab">
+            <span>🎯 แยก IP พิเศษ</span>
+            <span class="dv-mode-badge" id="dv-mode-badge-custom">0 วง</span>
+          </button>
+          <button type="button" class="dv-mode-tab" id="dv-mode-tab-unban" data-dv-tab="unban" role="tab">
+            <span>🔓 โหมดปลด</span>
+            <span class="dv-mode-badge" id="dv-mode-badge-unban">0</span>
           </button>
         </div>
-        <div class="dv-platform-mode-bar" id="dv-platform-mode-bar">
-          <span class="dv-platform-mode-lbl">📱 โหมดจำลองอุปกรณ์:</span>
-          <div class="dv-platform-mode-group" id="dv-platform-mode-group">
-            <button type="button" class="dv-platform-mode-btn active" data-dv-platform-mode="pc" title="จำลองทุกกลุ่มอัตโนมัติเป็นเครื่องคอมพิวเตอร์ Windows PC">🖥️ PC ทั้งหมด</button>
-            <button type="button" class="dv-platform-mode-btn" data-dv-platform-mode="android" title="จำลองทุกกลุ่มอัตโนมัติเป็นมือถือ/แท็บเล็ต Android (Adreno/Mali + Touch)">📱 Android ทั้งหมด</button>
-            <button type="button" class="dv-platform-mode-btn" data-dv-platform-mode="mixed" title="สลับอัตโนมัติ: ใน 1 IP ให้ Device 1 เป็น PC และ Device 2 เป็น Android">🔀 ผสม PC + Android</button>
+
+        <div class="dv-jail-stop-bar" id="dv-jail-stop-bar">
+          <div class="dv-jail-stop-row">
+            <span class="dv-jail-stop-lbl">🚨 ระบบปิดจอเมื่อติดคุก:</span>
+            <div class="dv-jail-stop-group" id="dv-jail-stop-group">
+              <button type="button" class="dv-jail-stop-btn active" data-dv-jail-stop-mode="off" title="ปิดระบบ: หยุดเฉพาะบอทในตัวที่ติดคุก ไม่ปิดหน้าต่างจออื่น">⚪ ปิดไว้</button>
+              <button type="button" class="dv-jail-stop-btn" data-dv-jail-stop-mode="same_ip" title="เมื่อมีตัวใดตัวหนึ่งในวง IP ติดคุก จะปิดทุกจอในวง IP นั้นทันที">🌐 ปิดเฉพาะวง IP นั้น</button>
+              <button type="button" class="dv-jail-stop-btn" data-dv-jail-stop-mode="all_ips" title="เมื่อมีตัวใดตัวหนึ่งติดคุก จะปิดทุกจอในทุกวง IP ทั้งหมดทันที">🛑 ปิดทุกวง IP</button>
+            </div>
           </div>
-        </div>
-        <div class="dv-ip-split-banner" id="dv-ip-split-banner">
-          ⚙️ 1 IP (6 จอ) ➜ แบ่งเป็น <b>3 กลุ่ม · 3 Device</b> (2 + 2 + 2 จอ)
+          <div class="dv-jail-stop-hint" id="dv-jail-stop-hint">เมื่อมีตัวติดคุก จะหยุดเฉพาะบอทในจอนั้น (ไม่สั่งปิดหน้าต่างจออื่น)</div>
         </div>
 
-        <div class="dv-summary-bar">
-          <div class="dv-summary-pills">
-            <span class="dv-summary-pill">🌐 บล็อก IP: <b id="dv-summary-ips">0</b> IP</span>
-            <span class="dv-summary-pill dv-summary-pill-free" id="dv-summary-free-ips-pill" style="display:none;" title="จำนวน Proxy IP ที่ว่างพร้อมสลับใช้งานในระบบขณะนี้">✨ IP ว่าง: <b id="dv-summary-free-ips">0</b> IP</span>
-            <span class="dv-summary-pill">📦 กลุ่ม Device: <b id="dv-summary-groups">0</b> กลุ่ม</span>
-            <span class="dv-summary-pill">🖥️ จออัตโนมัติ: <b id="dv-summary-profiles">0</b> จอ</span>
-            <span class="dv-summary-pill">🟢 ออนไลน์: <b id="dv-summary-online">0</b> จอ</span>
+        <div id="dv-auto-controls-wrap">
+          <div class="dv-ip-config-bar">
+            <div class="dv-ip-config-left">
+              <span class="dv-ip-config-lbl">🌐 1 IP ใช้กี่จอ:</span>
+              <input type="number" id="dv-screens-per-ip-input" min="1" max="20" value="6" class="dv-ip-config-input" title="กำหนดจำนวนจอต่อ 1 IP (มาตรฐาน 1:6 ไม่บวกเพิ่ม)">
+              <span style="font-size: 11px; color: #94a3b8;">จอ</span>
+              <div class="dv-ip-preset-group" id="dv-ip-preset-group">
+                <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="1" title="1 IP = 1 จอ">1</button>
+                <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="2" title="1 IP = 2 จอ">2</button>
+                <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="3" title="1 IP = 3 จอ">3</button>
+                <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="4" title="1 IP = 4 จอ">4</button>
+                <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="5" title="1 IP = 5 จอ">5</button>
+                <button type="button" class="dv-ip-preset-btn" data-dv-per-ip="6" title="1 IP = 6 จอ (มาตรฐาน +0%)">6</button>
+              </div>
+              <span class="dv-surcharge-hint is-std" id="dv-auto-surcharge-hint">+0% มาตรฐาน</span>
+            </div>
+            <button type="button" class="dv-open-proxy-btn" id="dv-open-proxy-modal-btn" title="เปิดหน้าต่างตั้งค่า Proxy แยก IP รายจอ">
+              🛡️ ตั้งค่า Proxy IP
+            </button>
           </div>
-          <span style="font-size: 10.5px; color: #94a3b8;">คลิกที่จอเพื่อเลื่อนไปหาการ์ด</span>
+          <div class="dv-platform-mode-bar" id="dv-platform-mode-bar">
+            <span class="dv-platform-mode-lbl">📱 โหมดจำลองอุปกรณ์:</span>
+            <div class="dv-platform-mode-group" id="dv-platform-mode-group">
+              <button type="button" class="dv-platform-mode-btn active" data-dv-platform-mode="pc" title="จำลองทุกกลุ่มอัตโนมัติเป็นเครื่องคอมพิวเตอร์ Windows PC">🖥️ PC ทั้งหมด</button>
+              <button type="button" class="dv-platform-mode-btn" data-dv-platform-mode="android" title="จำลองทุกกลุ่มอัตโนมัติเป็นมือถือ/แท็บเล็ต Android (Adreno/Mali + Touch)">📱 Android ทั้งหมด</button>
+              <button type="button" class="dv-platform-mode-btn" data-dv-platform-mode="mixed" title="สลับอัตโนมัติ: ใน 1 IP ให้ Device 1 เป็น PC และ Device 2 เป็น Android">🔀 ผสม PC + Android</button>
+            </div>
+          </div>
+          <div class="dv-ip-split-banner" id="dv-ip-split-banner">
+            ⚙️ 1 IP (6 จอ) ➜ แบ่งเป็น <b>3 กลุ่ม · 3 Device</b> (2 + 2 + 2 จอ)
+          </div>
+
+          <div class="dv-summary-bar">
+            <div class="dv-summary-pills">
+              <span class="dv-summary-pill">🌐 บล็อก IP: <b id="dv-summary-ips">0</b> IP</span>
+              <span class="dv-summary-pill dv-summary-pill-free" id="dv-summary-free-ips-pill" style="display:none;" title="จำนวน Proxy IP ที่ว่างพร้อมสลับใช้งานในระบบขณะนี้">✨ IP ว่าง: <b id="dv-summary-free-ips">0</b> IP</span>
+              <span class="dv-summary-pill">📦 กลุ่ม Device: <b id="dv-summary-groups">0</b> กลุ่ม</span>
+              <span class="dv-summary-pill">🖥️ จออัตโนมัติ: <b id="dv-summary-profiles">0</b> จอ</span>
+              <span class="dv-summary-pill">🟢 ออนไลน์: <b id="dv-summary-online">0</b> จอ</span>
+            </div>
+            <span style="font-size: 10.5px; color: #94a3b8;">คลิกที่จอเพื่อเลื่อนไปหาการ์ด</span>
+          </div>
         </div>
+
+        <div class="dv-body" id="dv-list-body"></div>
       </div>
 
-      <div class="dv-body" id="dv-list-body"></div>
+      <div class="dv-body" id="dv-delay-setting-pane" style="display:none;padding:14px 16px;"></div>
       <div id="dv-picker-host"></div>
     `;
 
@@ -505,6 +518,13 @@
     document.getElementById('dv-rotate-stuck-btn').addEventListener('click', () => rotateStuckProfiles());
     document.getElementById('dv-rotate-all-btn').addEventListener('click', () => rotateAllGroups());
     document.getElementById('dv-reip-all-btn').addEventListener('click', () => reIpAllRings());
+
+    drawer.querySelectorAll('[data-top-setting]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-top-setting') === 'delay' ? 'delay' : 'device';
+        switchTopSettingPane(val);
+      });
+    });
 
     drawer.querySelectorAll('[data-dv-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -602,22 +622,16 @@
     }
     document.body.classList.toggle('dv-open', isOpen);
     if (isOpen) {
-      renderDrawerList(true);
-      refreshCustomIpDevices(activeTab === 'custom');
-      refreshProxyFreeIpSummary();
-    }
-  }
-
-  async function refreshProxyFreeIpSummary() {
-    try {
-      const st = await fetch('/api/screen-proxy/status').then(r => r.json());
-      if (st && st.success && st.settings) {
-        cachedScreenProxySummary = st.settings;
-        if (Array.isArray(st.customGroupLeases)) cachedCustomLeases = st.customGroupLeases;
-        if (st.surchargeConfig) mergeSurchargeConfig(st.surchargeConfig);
-        if (isOpen) renderDrawerList(true);
+      updateTopSettingNavUI();
+      if (activeTopSettingPane === 'delay') {
+        renderDelayLaunchPaneInsideDrawer(true);
+        refreshDelayLaunchStatus();
+      } else {
+        renderDrawerList(true);
+        refreshCustomIpDevices(activeTab === 'custom');
+        refreshProxyFreeIpSummary();
       }
-    } catch (_) {}
+    }
   }
 
   function toggleDrawer(force) {
@@ -625,7 +639,8 @@
   }
 
   function openDeviceDrawerTab(tabName) {
-    activeTab = tabName === 'custom' ? 'custom' : 'auto';
+    activeTopSettingPane = 'device';
+    activeTab = tabName === 'custom' ? 'custom' : (tabName === 'unban' ? 'unban' : 'auto');
     editingTitleState = null;
     pendingDeleteState = null;
     setOpen(true);
@@ -2151,15 +2166,37 @@
       if (extra.screenProxySummary) {
         cachedScreenProxySummary = extra.screenProxySummary;
       }
+      if (extra.delayLaunchConfig) {
+        cachedDelayLaunchConfig = Object.assign({}, cachedDelayLaunchConfig, extra.delayLaunchConfig);
+      }
+      if (extra.delayLaunchQueue) {
+        cachedDelayLaunchQueue = extra.delayLaunchQueue;
+      }
     }
     mountShell();
+    renderDelayLaunchTopBanner();
+    updateTopSettingNavUI();
     const list = typeof currentProfiles !== 'undefined' && Array.isArray(currentProfiles) ? currentProfiles : cachedProfiles;
     const groups = buildGroupsFromProfiles(list, cachedGroups);
     const customGroups = Array.isArray(cachedCustomConfig?.ipGroups) ? cachedCustomConfig.ipGroups : [];
     const customDevCount = customGroups.reduce((s, ig) => s + (Array.isArray(ig.deviceGroups) ? ig.deviceGroups.length : 0), 0);
     const tabCount = document.getElementById('dv-tab-count');
-    if (tabCount) tabCount.textContent = String(groups.length + customDevCount);
+    if (tabCount) {
+      if (cachedDelayLaunchQueue && cachedDelayLaunchQueue.active) {
+        tabCount.textContent = `⏱️${cachedDelayLaunchQueue.pendingCount || 0}`;
+        tabCount.style.background = 'rgba(124, 58, 237, 0.85)';
+        tabCount.style.color = '#fff';
+      } else {
+        tabCount.textContent = String(groups.length + customDevCount);
+        tabCount.style.background = '';
+        tabCount.style.color = '';
+      }
+    }
     if (isOpen) {
+      if (activeTopSettingPane === 'delay') {
+        renderDelayLaunchPaneInsideDrawer(false);
+        return;
+      }
       if (activeTab === 'custom' && (editingTitleState || pendingDeleteState || pickerState)) {
         return;
       }
@@ -2666,6 +2703,490 @@
   }, 5000);
 
   // ====================== END UNBAN MODE UI ======================
+
+  async function refreshProxyFreeIpSummary() {
+    try {
+      const st = await fetch('/api/screen-proxy/status').then(r => r.json());
+      if (st && st.success && st.settings) {
+        cachedScreenProxySummary = st.settings;
+        if (Array.isArray(st.customGroupLeases)) cachedCustomLeases = st.customGroupLeases;
+        if (st.surchargeConfig) mergeSurchargeConfig(st.surchargeConfig);
+        if (isOpen && activeTopSettingPane === 'device') renderDrawerList(true);
+      }
+    } catch (_) {}
+  }
+
+  // ====================== CENTRAL SETTINGS DIALOG (1. Device Setting + 2. Delay Launch Setting) ======================
+  let activeTopSettingPane = 'device'; // 'device' | 'delay'
+  let cachedDelayLaunchConfig = {
+    enabled: false,
+    launchUnit: 'per_screen',
+    minDelayMinutes: 1,
+    maxDelayMinutes: 10,
+    intraDeviceMinSec: 5,
+    intraDeviceMaxSec: 10,
+    minSimultaneousDisconnects: 2,
+    disconnectWindowSec: 25
+  };
+  let cachedDelayLaunchQueue = {
+    active: false,
+    totalCount: 0,
+    launchedCount: 0,
+    pendingCount: 0,
+    items: []
+  };
+  let savingDelayLaunch = false;
+
+  function formatSecToMmSs(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+
+  function updateTopSettingNavUI() {
+    const devBtn = document.getElementById('dv-top-nav-device');
+    const delBtn = document.getElementById('dv-top-nav-delay');
+    const delBadge = document.getElementById('dv-top-nav-delay-badge');
+    const devPane = document.getElementById('dv-device-setting-pane');
+    const delPane = document.getElementById('dv-delay-setting-pane');
+    const headerActions = document.getElementById('dv-header-actions-row');
+    const titleEl = document.getElementById('dv-header-title-text');
+    const subEl = document.getElementById('dv-header-sub-text');
+
+    if (devBtn) devBtn.classList.toggle('active', activeTopSettingPane === 'device');
+    if (delBtn) delBtn.classList.toggle('active', activeTopSettingPane === 'delay');
+    if (delBadge) {
+      if (cachedDelayLaunchQueue && cachedDelayLaunchQueue.active) {
+        delBadge.textContent = `⏱️ คิว ${cachedDelayLaunchQueue.launchedCount}/${cachedDelayLaunchQueue.totalCount}`;
+        delBadge.style.background = 'rgba(124, 58, 237, 0.85)';
+        delBadge.style.color = '#fff';
+      } else if (cachedDelayLaunchConfig && cachedDelayLaunchConfig.enabled) {
+        delBadge.textContent = `🟢 เปิด (${cachedDelayLaunchConfig.minDelayMinutes}–${cachedDelayLaunchConfig.maxDelayMinutes}น.)`;
+        delBadge.style.background = 'rgba(16, 185, 129, 0.25)';
+        delBadge.style.color = '#6ee7b7';
+      } else {
+        delBadge.textContent = '⚪ ปิดอยู่';
+        delBadge.style.background = 'rgba(148, 163, 184, 0.22)';
+        delBadge.style.color = '#cbd5e1';
+      }
+    }
+
+    if (activeTopSettingPane === 'delay') {
+      if (devPane) devPane.style.display = 'none';
+      if (delPane) delPane.style.display = 'block';
+      if (headerActions) headerActions.style.display = 'none';
+      if (titleEl) titleEl.textContent = '⏱️ Delay Launch Setting (ระบบปิดทุกจอ & ทยอยเปิดใหม่เมื่อตัวละครหลุดพร้อมกัน)';
+      if (subEl) subEl.textContent = 'เมื่อตัวละครหลุดพร้อมกันโดยไม่ใช่เซิร์ฟอัปเดต ระบบจะปิดทุกจอทันทีแล้วสุ่มเวลาทยอยเปิดทีละจอ หรือทีละ Device (2 จอ)';
+    } else {
+      if (devPane) devPane.style.display = 'flex';
+      if (delPane) delPane.style.display = 'none';
+      if (headerActions) headerActions.style.display = '';
+    }
+  }
+
+  function switchTopSettingPane(pane) {
+    activeTopSettingPane = pane === 'delay' ? 'delay' : 'device';
+    updateTopSettingNavUI();
+    if (activeTopSettingPane === 'delay') {
+      renderDelayLaunchPaneInsideDrawer(true);
+      refreshDelayLaunchStatus();
+    } else {
+      renderDrawerList(true);
+    }
+  }
+
+  async function refreshDelayLaunchStatus() {
+    try {
+      const res = await fetch('/api/delay-launch/status').then(r => r.json());
+      if (res && res.success) {
+        if (res.config) cachedDelayLaunchConfig = Object.assign({}, cachedDelayLaunchConfig, res.config);
+        if (res.queue) cachedDelayLaunchQueue = res.queue;
+        renderDelayLaunchTopBanner();
+        updateTopSettingNavUI();
+        if (isOpen && activeTopSettingPane === 'delay') {
+          renderDelayLaunchPaneInsideDrawer(false);
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function saveDelayLaunchConfigApi(patch, toastMsg) {
+    if (savingDelayLaunch) return;
+    savingDelayLaunch = true;
+    try {
+      const nextPayload = Object.assign({}, cachedDelayLaunchConfig, patch || {});
+      const res = await fetch('/api/delay-launch/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextPayload)
+      }).then(r => r.json());
+      if (!res || !res.success) {
+        throw new Error((res && res.error) || 'บันทึกไม่สำเร็จ');
+      }
+      if (res.config) cachedDelayLaunchConfig = res.config;
+      if (res.queue) cachedDelayLaunchQueue = res.queue;
+      renderDelayLaunchTopBanner();
+      updateTopSettingNavUI();
+      if (isOpen && activeTopSettingPane === 'delay') {
+        renderDelayLaunchPaneInsideDrawer(true);
+      }
+      if (toastMsg && typeof showToast === 'function') {
+        showToast(toastMsg, 'success');
+      }
+    } catch (e) {
+      if (typeof showToast === 'function') {
+        showToast(`❌ ${e.message}`, 'error');
+      }
+    } finally {
+      savingDelayLaunch = false;
+    }
+  }
+
+  async function runDelayLaunchActionApi(action, extraPayload = {}, toastMsg = '') {
+    try {
+      const res = await fetch('/api/delay-launch/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.assign({ action }, extraPayload))
+      }).then(r => r.json());
+      if (!res || !res.success) {
+        throw new Error((res && res.error) || 'ดำเนินการไม่สำเร็จ');
+      }
+      if (res.config) cachedDelayLaunchConfig = res.config;
+      if (res.queue) cachedDelayLaunchQueue = res.queue;
+      renderDelayLaunchTopBanner();
+      updateTopSettingNavUI();
+      if (isOpen && activeTopSettingPane === 'delay') {
+        renderDelayLaunchPaneInsideDrawer(true);
+      }
+      if (typeof fetchProfiles === 'function') fetchProfiles();
+      if (toastMsg && typeof showToast === 'function') {
+        showToast(toastMsg, 'success');
+      }
+    } catch (e) {
+      if (typeof showToast === 'function') {
+        showToast(`❌ ${e.message}`, 'error');
+      }
+    }
+  }
+
+  function renderDelayLaunchTopBanner() {
+    let banner = document.getElementById('pm-delay-launch-live-banner');
+    if (!banner) {
+      const host = document.querySelector('.container') || document.body;
+      const anchor = document.getElementById('smailpro-disconnect-banner') || document.querySelector('.main-tabs-bar');
+      banner = document.createElement('div');
+      banner.id = 'pm-delay-launch-live-banner';
+      if (anchor && anchor.parentNode) {
+        anchor.parentNode.insertBefore(banner, anchor);
+      } else {
+        host.prepend(banner);
+      }
+    }
+    const q = cachedDelayLaunchQueue;
+    if (!q || !q.active) {
+      banner.style.display = 'none';
+      return;
+    }
+    banner.style.display = 'flex';
+    const nextTxt = q.nextProfileName
+      ? `คิวถัดไป: <b style="color:#fde047;">${esc(q.nextProfileName)}</b> (${esc(q.nextDeviceLabel || '')}) จะเปิดในอีก <b style="color:#6ee7b7;font-family:'JetBrains Mono',monospace;font-size:13px;">${formatSecToMmSs(q.nextRemainingSec)}</b> นาที`
+      : 'กำลังเตรียมเปิดจอถัดไป...';
+    banner.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span style="font-size:20px;">⏱️</span>
+        <div>
+          <div style="font-size:12.5px;font-weight:800;color:#f3e8ff;">
+            ระบบ Delay Launch กำลังทยอยเปิดจอใหม่ (${q.launchUnit === 'per_device' ? 'โหมดต่อ 1 Device = 2 จอ' : 'โหมดต่อ 1 จอ'} · สุ่ม ${q.minDelayMinutes}–${q.maxDelayMinutes} นาที)
+          </div>
+          <div style="font-size:11.5px;color:#ddd6fe;margin-top:2px;">
+            เปิดแล้ว <b>${q.launchedCount}/${q.totalCount} จอ</b> · ${nextTxt}
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="dv-btn dv-btn-primary" style="background:linear-gradient(135deg,#059669,#10b981);border-color:#34d399;font-size:11px;padding:5px 11px;" onclick="window.__pmDelayLaunchNextNow()">
+          ⚡ เปิดคิวถัดไปทันที
+        </button>
+        <button type="button" class="dv-btn" style="font-size:11px;padding:5px 11px;" onclick="window.openCentralSettingsModal('delay')">
+          ⚙️ ดูคิว / ตั้งค่า
+        </button>
+        <button type="button" class="dv-btn" style="background:rgba(239,68,68,0.22);border-color:rgba(248,113,113,0.5);color:#fecaca;font-size:11px;padding:5px 11px;" onclick="window.__pmDelayLaunchCancel()">
+          ⏹ ยกเลิกคิว
+        </button>
+      </div>
+    `;
+  }
+
+  function renderDelayLaunchPaneInsideDrawer(force = false) {
+    const paneEl = document.getElementById('dv-delay-setting-pane');
+    if (!paneEl) return;
+    if (!force && document.activeElement && paneEl.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') {
+      updateLiveQueueInsideCentralModal();
+      return;
+    }
+
+    const list = typeof currentProfiles !== 'undefined' && Array.isArray(currentProfiles) ? currentProfiles : cachedProfiles;
+    const onlineCount = list.filter(p => p && p.isRunning).length;
+    const dl = cachedDelayLaunchConfig;
+    const q = cachedDelayLaunchQueue;
+    const unitLabel = dl.launchUnit === 'per_device' ? 'ต่อ 1 Device (2 จอ)' : 'ต่อ 1 จอ';
+
+    paneEl.innerHTML = `
+      <section class="pm-cs-section-card is-delay-card">
+        <div class="pm-cs-sec-head">
+          <div style="flex:1;min-width:260px;">
+            <div class="pm-cs-sec-title">
+              <span>⏱️ Delay Launch Setting (ปิดทุกจอ &amp; ทยอยเปิดใหม่เมื่อตัวละครหลุดพร้อมกัน)</span>
+              <span class="dv-chip" style="background:${dl.enabled ? 'rgba(16,185,129,0.22)' : 'rgba(100,116,139,0.25)'};border:1px solid ${dl.enabled ? 'rgba(52,211,153,0.55)' : 'rgba(148,163,184,0.35)'};color:${dl.enabled ? '#6ee7b7' : '#cbd5e1'};font-size:11px;padding:2px 10px;border-radius:999px;font-weight:800;">
+                ${dl.enabled ? `🟢 เปิดใช้งาน (สุ่ม ${dl.minDelayMinutes}–${dl.maxDelayMinutes} นาที ${unitLabel})` : '⚪ ปิดอยู่ (ค่าเริ่มต้น: ปิด)'}
+              </span>
+            </div>
+            <div class="pm-cs-sec-desc">
+              เมื่อตัวละครหลุดออกจากเซิร์ฟเวอร์พร้อมกัน (เช่น เน็ตหลุด หรือหลุดพร้อมกันทุกจอ โดย<b>ไม่ใช่</b>การอัปเดตแพทช์เกมหรือเซิร์ฟเวอร์ปิดปรับปรุง)
+              ระบบจะสั่ง<b>ปิดหน้าต่างเกมทุกจอทันที</b> เพื่อไม่ให้จอค้างอยู่หน้าเชื่อมต่อ/หน้าเลือกตัวละคร แล้วค่อยๆ <b>ทยอยเปิดจอใหม่ทีละตัวแบบสุ่มเวลา</b> เพื่อป้องกันเกมเก็บ Log การเชื่อมต่อพร้อมกัน
+            </div>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:9px;padding:8px 14px;border-radius:10px;background:${dl.enabled ? 'rgba(16,185,129,0.18)' : 'rgba(15,23,42,0.85)'};border:1px solid ${dl.enabled ? '#34d399' : 'rgba(148,163,184,0.35)'};cursor:pointer;user-select:none;">
+            <input type="checkbox" id="pm-dl-enabled-chk" ${dl.enabled ? 'checked' : ''} onchange="window.__pmDlToggleEnabled(this.checked)" style="width:18px;height:18px;accent-color:#10b981;cursor:pointer;">
+            <span style="font-size:12.5px;font-weight:800;color:${dl.enabled ? '#6ee7b7' : '#e2e8f0'};">
+              ${dl.enabled ? 'เปิดใช้งาน Delay Launch' : 'เปิดใช้งาน Delay Launch (Default: ปิด)'}
+            </span>
+          </label>
+        </div>
+
+        <div>
+          <div style="font-size:12px;font-weight:800;color:#ddd6fe;margin-bottom:7px;">🎯 เลือกรูปแบบการทยอยเปิดจอ:</div>
+          <div class="pm-dl-unit-grid">
+            <button type="button" class="pm-dl-unit-card ${dl.launchUnit === 'per_screen' ? 'active' : ''}" onclick="window.__pmDlSetUnit('per_screen')">
+              <div style="font-size:13px;font-weight:800;color:#f8fafc;display:flex;align-items:center;justify-content:space-between;">
+                <span>🖥️ ต่อ 1 จอ (Per Screen)</span>
+                ${dl.launchUnit === 'per_screen' ? '<span style="color:#a78bfa;">● เลือกอยู่</span>' : ''}
+              </div>
+              <div style="font-size:11px;color:#cbd5e1;line-height:1.45;">
+                ทยอยเปิดทีละ <b>1 จอ</b> โดยแต่ละจอจะสุ่มรอเวลา <b>${dl.minDelayMinutes} – ${dl.maxDelayMinutes} นาที</b> ก่อนเปิดจอถัดไป
+              </div>
+            </button>
+
+            <button type="button" class="pm-dl-unit-card ${dl.launchUnit === 'per_device' ? 'active' : ''}" onclick="window.__pmDlSetUnit('per_device')">
+              <div style="font-size:13px;font-weight:800;color:#f8fafc;display:flex;align-items:center;justify-content:space-between;">
+                <span>📦 ต่อ 1 Device (1 Device = 2 จอ)</span>
+                ${dl.launchUnit === 'per_device' ? '<span style="color:#a78bfa;">● เลือกอยู่</span>' : ''}
+              </div>
+              <div style="font-size:11px;color:#cbd5e1;line-height:1.45;">
+                ทยอยเปิดทีละ <b>1 Device (2 จอ)</b> สุ่มรอ <b>${dl.minDelayMinutes} – ${dl.maxDelayMinutes} นาที</b> ต่อ 1 Device และดีเลย์ระหว่างจอที่ 1 กับจอที่ 2 ใน Device เดียวกัน <b>${dl.intraDeviceMinSec} – ${dl.intraDeviceMaxSec} วินาที</b>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+          <div style="background:rgba(9,13,22,0.82);border:1px solid rgba(167,139,250,0.32);border-radius:10px;padding:11px 13px;display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:12px;font-weight:800;color:#e9d5ff;">
+              ⏳ สุ่มเวลาเปิดแต่ละ ${dl.launchUnit === 'per_device' ? 'Device (2 จอ)' : 'จอ'} (นาที):
+            </div>
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <span style="font-size:11.5px;color:#cbd5e1;">สุ่มตั้งแต่</span>
+              <input type="number" id="pm-dl-min-min" class="pm-dl-input" min="0.5" max="180" step="0.5" value="${dl.minDelayMinutes}">
+              <span style="font-size:11.5px;color:#cbd5e1;">ถึง</span>
+              <input type="number" id="pm-dl-max-min" class="pm-dl-input" min="0.5" max="240" step="0.5" value="${dl.maxDelayMinutes}">
+              <span style="font-size:11.5px;color:#fde047;font-weight:700;">นาที (${unitLabel})</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+              <span style="font-size:10.5px;color:#94a3b8;">ตั้งด่วน:</span>
+              <button type="button" class="pm-dl-preset-btn" onclick="window.__pmDlSetMinMaxPreset(1, 3)">1 - 3 นาที</button>
+              <button type="button" class="pm-dl-preset-btn" onclick="window.__pmDlSetMinMaxPreset(1, 5)">1 - 5 นาที</button>
+              <button type="button" class="pm-dl-preset-btn" onclick="window.__pmDlSetMinMaxPreset(1, 10)">1 - 10 นาที</button>
+              <button type="button" class="pm-dl-preset-btn" onclick="window.__pmDlSetMinMaxPreset(2, 15)">2 - 15 นาที</button>
+            </div>
+          </div>
+
+          <div style="background:rgba(9,13,22,0.82);border:1px solid ${dl.launchUnit === 'per_device' ? 'rgba(52,211,153,0.45)' : 'rgba(148,163,184,0.22)'};border-radius:10px;padding:11px 13px;display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:12px;font-weight:800;color:${dl.launchUnit === 'per_device' ? '#6ee7b7' : '#cbd5e1'};">
+              ⚡ ดีเลย์เปิดจอที่ 2 ใน Device เดียวกัน (วินาที):
+            </div>
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <span style="font-size:11.5px;color:#cbd5e1;">สุ่มหน่วง</span>
+              <input type="number" id="pm-dl-intra-min-sec" class="pm-dl-input" min="1" max="120" step="1" value="${dl.intraDeviceMinSec}">
+              <span style="font-size:11.5px;color:#cbd5e1;">ถึง</span>
+              <input type="number" id="pm-dl-intra-max-sec" class="pm-dl-input" min="1" max="300" step="1" value="${dl.intraDeviceMaxSec}">
+              <span style="font-size:11.5px;color:#6ee7b7;font-weight:700;">วินาที</span>
+            </div>
+            <div style="font-size:10.5px;color:#94a3b8;line-height:1.4;">
+              ใช้ในโหมด <b>ต่อ 1 Device (2 จอ)</b>: เมื่อถึงคิวเปิด Device นั้น จอแรกจะเปิดทันที และจอที่ 2 ใน Device เดียวกันจะรออีก ${dl.intraDeviceMinSec}–${dl.intraDeviceMaxSec} วินาทีแล้วเปิดตาม
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:rgba(9,13,22,0.65);border:1px solid rgba(148,163,184,0.2);border-radius:10px;padding:10px 13px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:11.5px;color:#cbd5e1;font-weight:700;">🚨 ทริกเกอร์เมื่อตัวละครที่กำลังออนไลน์หลุดพร้อมกันตั้งแต่:</span>
+            <input type="number" id="pm-dl-min-sim" class="pm-dl-input" style="width:58px;" min="1" max="50" step="1" value="${dl.minSimultaneousDisconnects}">
+            <span style="font-size:11.5px;color:#cbd5e1;">จอขึ้นไป (โดยไม่ใช่เซิร์ฟอัปเดต)</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <button type="button" class="dv-btn dv-btn-primary" style="background:linear-gradient(135deg,#7c3aed,#2563eb);border-color:#a78bfa;padding:7px 14px;font-size:12px;"
+              onclick="window.__pmDlSaveInputs()">
+              💾 บันทึกการตั้งค่า Delay Launch
+            </button>
+            <button type="button" class="dv-btn" style="background:rgba(245,158,11,0.18);border-color:rgba(251,191,36,0.55);color:#fde68a;padding:7px 12px;font-size:11.5px;"
+              onclick="window.__pmDlTriggerNow()" title="สั่งปิดทุกจอตอนนี้แล้วเริ่มคิวทยอยเปิดตามเวลาสุ่มที่ตั้งไว้ทันที">
+              🧪 ปิดทุกจอ &amp; เริ่มทยอยเปิดเดี๋ยวนี้ (${onlineCount > 0 ? `${onlineCount} จอที่เปิดอยู่` : `${list.length} จอ`})
+            </button>
+          </div>
+        </div>
+
+        <div id="pm-dl-live-queue-box">${buildDelayLaunchQueueBoxHtml(q)}</div>
+      </section>
+    `;
+  }
+
+  function buildDelayLaunchQueueBoxHtml(q) {
+    if (!q || (!q.active && (!Array.isArray(q.items) || q.items.length === 0))) {
+      return `
+        <div style="padding:10px 12px;border-radius:9px;background:rgba(15,23,42,0.55);border:1px dashed rgba(148,163,184,0.25);font-size:11.5px;color:#94a3b8;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span>✅ ขณะนี้ยังไม่มีคิวทยอยเปิดจอที่กำลังทำงาน (ระบบจะเริ่มทำงานอัตโนมัติเมื่อเปิดสวิตช์ไว้และตรวจพบตัวละครหลุดพร้อมกัน)</span>
+        </div>
+      `;
+    }
+    const items = Array.isArray(q.items) ? q.items : [];
+    const rowsHtml = items.map((it, idx) => {
+      const stBadge = it.status === 'launched'
+        ? `<span style="color:#4ade80;font-weight:800;">✅ เปิดจอแล้ว</span>`
+        : (it.status === 'launching'
+            ? `<span style="color:#38bdf8;font-weight:800;">🚀 กำลังเปิดจอ...</span>`
+            : (it.status === 'cancelled'
+                ? `<span style="color:#94a3b8;">⚪ ยกเลิก</span>`
+                : (it.status === 'failed'
+                    ? `<span style="color:#f87171;">❌ ${esc(it.error || 'ไม่สำเร็จ')}</span>`
+                    : `<span style="color:#fde047;font-family:'JetBrains Mono',monospace;font-weight:800;">⏳ อีก ${formatSecToMmSs(it.remainingSec)} นาที</span>`)));
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:7px;background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.16);font-size:11.5px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="color:#94a3b8;font-family:'JetBrains Mono',monospace;">#${idx + 1}</span>
+            <b style="color:#f8fafc;">${esc(it.profileName)}</b>
+            ${it.charName ? `<span style="color:#7dd3fc;">(${esc(it.charName)})</span>` : ''}
+            <span style="font-size:10.5px;padding:1px 7px;border-radius:999px;background:rgba(124,58,237,0.22);border:1px solid rgba(167,139,250,0.4);color:#ddd6fe;">
+              ${esc(it.deviceLabel || 'Device')} · จอ ${it.slotInDevice || 1}/${it.screensInDevice || 1}
+            </span>
+          </div>
+          <div>${stBadge}</div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div style="background:rgba(15,23,42,0.9);border:1px solid ${q.active ? 'rgba(167,139,250,0.65)' : 'rgba(148,163,184,0.25)'};border-radius:10px;padding:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+          <div>
+            <div style="font-size:12.5px;font-weight:800;color:${q.active ? '#e9d5ff' : '#cbd5e1'};">
+              ${q.active ? `⏱️ กำลังทยอยเปิดจอตามคิว: เปิดแล้ว ${q.launchedCount}/${q.totalCount} จอ (เหลือ ${q.pendingCount} จอ)` : `📋 ประวัติคิวทยอยเปิดล่าสุด (${q.launchedCount}/${q.totalCount} จอ)`}
+            </div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${esc(q.triggerReason || '')}</div>
+          </div>
+          ${q.active ? `
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="dv-btn dv-btn-primary" style="background:linear-gradient(135deg,#059669,#10b981);border-color:#34d399;font-size:11px;padding:5px 10px;" onclick="window.__pmDelayLaunchNextNow()">
+                ⚡ เปิดคิวถัดไปทันที
+              </button>
+              <button type="button" class="dv-btn" style="background:rgba(239,68,68,0.22);border-color:rgba(248,113,113,0.5);color:#fecaca;font-size:11px;padding:5px 10px;" onclick="window.__pmDelayLaunchCancel()">
+                ⏹ ยกเลิกคิว
+              </button>
+            </div>
+          ` : ''}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;max-height:240px;overflow-y:auto;padding-right:4px;">
+          ${rowsHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function updateLiveQueueInsideCentralModal() {
+    const box = document.getElementById('pm-dl-live-queue-box');
+    if (box) {
+      box.innerHTML = buildDelayLaunchQueueBoxHtml(cachedDelayLaunchQueue);
+    }
+  }
+
+  function readDelayLaunchInputsFromDom() {
+    const minEl = document.getElementById('pm-dl-min-min');
+    const maxEl = document.getElementById('pm-dl-max-min');
+    const intraMinEl = document.getElementById('pm-dl-intra-min-sec');
+    const intraMaxEl = document.getElementById('pm-dl-intra-max-sec');
+    const simEl = document.getElementById('pm-dl-min-sim');
+    const chkEl = document.getElementById('pm-dl-enabled-chk');
+    return {
+      enabled: chkEl ? Boolean(chkEl.checked) : Boolean(cachedDelayLaunchConfig.enabled),
+      launchUnit: cachedDelayLaunchConfig.launchUnit,
+      minDelayMinutes: minEl ? Number(minEl.value) || 1 : cachedDelayLaunchConfig.minDelayMinutes,
+      maxDelayMinutes: maxEl ? Number(maxEl.value) || 10 : cachedDelayLaunchConfig.maxDelayMinutes,
+      intraDeviceMinSec: intraMinEl ? Number(intraMinEl.value) || 5 : cachedDelayLaunchConfig.intraDeviceMinSec,
+      intraDeviceMaxSec: intraMaxEl ? Number(intraMaxEl.value) || 10 : cachedDelayLaunchConfig.intraDeviceMaxSec,
+      minSimultaneousDisconnects: simEl ? Number(simEl.value) || 2 : cachedDelayLaunchConfig.minSimultaneousDisconnects
+    };
+  }
+
+  window.openCentralSettingsModal = (tab) => {
+    activeTopSettingPane = tab === 'delay' ? 'delay' : 'device';
+    setOpen(true);
+  };
+  window.toggleCentralSettingsModal = toggleDrawer;
+  window.__pmDlToggleEnabled = (checked) => {
+    const patch = Object.assign(readDelayLaunchInputsFromDom(), { enabled: Boolean(checked) });
+    saveDelayLaunchConfigApi(
+      patch,
+      checked
+        ? `🟢 เปิดระบบ Delay Launch แล้ว (สุ่ม ${patch.minDelayMinutes}–${patch.maxDelayMinutes} นาที · ${patch.launchUnit === 'per_device' ? 'ต่อ 1 Device (2 จอ)' : 'ต่อ 1 จอ'})`
+        : '⚪ ปิดระบบ Delay Launch แล้ว'
+    );
+  };
+  window.__pmDlSetUnit = (unit) => {
+    const nextUnit = unit === 'per_device' ? 'per_device' : 'per_screen';
+    const patch = Object.assign(readDelayLaunchInputsFromDom(), { launchUnit: nextUnit });
+    cachedDelayLaunchConfig.launchUnit = nextUnit;
+    saveDelayLaunchConfigApi(
+      patch,
+      nextUnit === 'per_device'
+        ? `📦 ตั้งค่ารูปแบบการทยอยเปิดเป็น "ต่อ 1 Device (2 จอ · ดีเลย์ใน Device ${patch.intraDeviceMinSec}–${patch.intraDeviceMaxSec} วินาที)"`
+        : `🖥️ ตั้งค่ารูปแบบการทยอยเปิดเป็น "ต่อ 1 จอ"`
+    );
+  };
+  window.__pmDlSetMinMaxPreset = (minM, maxM) => {
+    const patch = Object.assign(readDelayLaunchInputsFromDom(), { minDelayMinutes: minM, maxDelayMinutes: maxM });
+    saveDelayLaunchConfigApi(patch, `⏱️ ตั้งเวลาสุ่มเปิดจอเป็น ${minM} – ${maxM} นาทีเรียบร้อย`);
+  };
+  window.__pmDlSaveInputs = () => {
+    const patch = readDelayLaunchInputsFromDom();
+    saveDelayLaunchConfigApi(
+      patch,
+      `💾 บันทึกการตั้งค่า Delay Launch เรียบร้อย (${patch.enabled ? 'เปิดใช้งาน' : 'ปิดอยู่'} · สุ่ม ${patch.minDelayMinutes}–${patch.maxDelayMinutes} นาที ${patch.launchUnit === 'per_device' ? `ต่อ 1 Device (ดีเลย์ ${patch.intraDeviceMinSec}–${patch.intraDeviceMaxSec} วิ)` : 'ต่อ 1 จอ'})`
+    );
+  };
+  window.__pmDlTriggerNow = async () => {
+    const patch = readDelayLaunchInputsFromDom();
+    await saveDelayLaunchConfigApi(patch, '');
+    await runDelayLaunchActionApi(
+      'trigger_now',
+      { reason: 'ผู้ใช้งานกดสั่งปิดทุกจอและเริ่มคิวทยอยเปิดแบบสุ่มเวลา (Delay Launch)' },
+      '⏱️ สั่งปิดทุกจอและเริ่มคิวทยอยเปิดจอตามเวลาสุ่มเรียบร้อยแล้ว!'
+    );
+  };
+  window.__pmDelayLaunchNextNow = () => {
+    runDelayLaunchActionApi('launch_next_now', {}, '⚡ สั่งเปิดจอคิวถัดไปทันทีแล้ว!');
+  };
+  window.__pmDelayLaunchCancel = () => {
+    runDelayLaunchActionApi('cancel', {}, '⏹ ยกเลิกคิวทยอยเปิดจอเรียบร้อยแล้ว');
+  };
+
+  setInterval(() => {
+    if ((isOpen && activeTopSettingPane === 'delay') || (cachedDelayLaunchQueue && cachedDelayLaunchQueue.active)) {
+      refreshDelayLaunchStatus();
+    }
+  }, 2000);
+
+  // ====================== END CENTRAL SETTINGS DIALOG ======================
 
   window.updateDeviceManagerFromProfiles = updateDeviceManagerFromProfiles;
   window.toggleDeviceDrawer = toggleDrawer;

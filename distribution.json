@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "010a083d160382f3d00c6e9db43bc1db999147bd",
+  "sourceCommit": "9203809ab41f2892eeaaea60ae3a4475b568bae0",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "0fc9bee8d132e6e33a40c0fcca31dc8c5438fb0f",
-      "sha256": "262d02e5cbdc8614ec702eb37a79d6be3a3fdbab88f995b753942e9c7133c31a"
+      "sha": "87b5bbad2f268f061b15677e4f7cf893cb45e81d",
+      "sha256": "852ee514e10bc4fd7b7cd772ad2c7548a613a123ed9ab75cb251fb8870117703"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "7fffe4e1441b2bc102572e5f0678d5b663c580b2",
-      "sha256": "1ea027ff4319bef786c2fc1163031a7956c4ad6b1a23758485dca229a3fdcd96"
+      "sha": "a8745606fe87a9c615f9770b4e5de0345696bfca",
+      "sha256": "119f392054258f1a54558efb57c7eb4585ed2a2534f441325d6cd7f9e516c9ca"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "8def8d67a2726b8c536d00aa413e7000ebfb401f",
-      "sha256": "f01578231cb26afb8e824c8d2c64364a0001cfbcdcd72f0c0748362caffb247c"
+      "sha": "4989643ee6751308dad1bf739c2ac418a42a5351",
+      "sha256": "aac986f72bdebea1054673bdfdd778ebce888b09ee465df8ae1375956c6a950d"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -204,8 +204,8 @@
     },
     {
       "path": "manager/public/assets/updates/ui_v2353_central_market_early_cancel_and_sell_all_mats.svg",
-      "sha": "4d662c48a742d438c9858cfde0b87620605fca9e",
-      "sha256": "8949400166cf37580193c3c16368120d8095d0455bfff936c9142e43a447c7a1"
+      "sha": "2cc3d0e7093fef7f01c6c41365ffc2de76a06367",
+      "sha256": "e4570e0214cf2145ffc77d3334159eb0be474fcc54ae5c4a6295b7ecd991b63b"
     },
     {
       "path": "manager/public/bot_update.css",
@@ -259,13 +259,13 @@
     },
     {
       "path": "manager/public/device_manager.css",
-      "sha": "b011c19185e678da0e35584a886f8943fd26f159",
-      "sha256": "abb6ecff0c7bec342f34bcd437c40630de61af98619b4f20386aa619f5a9a9be"
+      "sha": "296ccffb66ad09d184dd392f517b15a04c361f7d",
+      "sha256": "28a8700c728594e3d4705356ab08aab9c55cd6b69fef9e58f8e0d427b500faef"
     },
     {
       "path": "manager/public/device_manager.js",
-      "sha": "f62b3179ac0f9371a7a7f6e6b0576e1a7eca0f5f",
-      "sha256": "c5c0bcdfe832fad9f8ce68b9a11442eeab8c4716c8dc15796f84e0c4ced0d122"
+      "sha": "b07a80d094ee08003289c10cc25eb404c72bf037",
+      "sha256": "483605dca79e1a0fb9a0af47d7648f42497594de231bd58c19900b5053f76c43"
     },
     {
       "path": "manager/public/fleet_dashboard.css",
@@ -314,8 +314,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "f4ae13b4a65a6d8695736dc997ef75b86069f3ff",
-      "sha256": "692147859700a30196575b72af132d6dd7ef974d7b449db3acf4d855fa4a3be4"
+      "sha": "ed1488c46c73ba9e3daa13a096f7602156580157",
+      "sha256": "2a9c297c9cad8aab9de34103a61ce286b0d7d125838b35ae8242e02dffd8739b"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "6587d64621214ff30ffd529e8285e16f71faabc6",
-      "sha256": "67cf5f2c6a7f8b80271d17f2a0ea6b8e2e01ae01e6506b4d2e85c5db1bf55e58"
+      "sha": "0372eee43f99c683e8f4a4d774adf18b0d0b456a",
+      "sha256": "4b1abbc04e6977d45fdc8323d5efdaaeab15e9376fde4ef62d42da6495510418"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -504,8 +504,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "056b5e5d9a1ab61206510be90e43b438ba2624dc",
-      "sha256": "ce91dc589e2b930fdb9b552f77c3914736f01f666ea2c49afae9c146eb05daa5"
+      "sha": "ac74056b754589fc56ea840b40b57a52262fac0b",
+      "sha256": "bc1914dfa032a3236a86dee3b3929788b27daf4015d3fc4bde7a4a2582ed95f8"
     },
     {
       "path": "manager/sim_api.js",
@@ -514,8 +514,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "5893447e411dd69c540ae2c1e11c19047c88ca46",
-      "sha256": "1ddbfb03b879053d169af62146cd6c7b929adc8e119629800a977dfc4d862c33"
+      "sha": "5be7ecbb8ace2db5d5a7ae127e9d40c741e975a6",
+      "sha256": "74eb211e241a9995002575e0ed7813e64989c9198b9c283b6fee647bf3de5fbb"
     },
     {
       "path": "manager/test_isolation.js",
