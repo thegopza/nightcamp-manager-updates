@@ -992,8 +992,11 @@
             <button type="button" class="tab-btn active" data-tab="profiles" role="tab">
               <span class="icon">🎮</span> รายชื่อจอเกมและบอท <span class="tab-count" id="tab-count-profiles">0</span>
             </button>
-            <button type="button" class="tab-btn" data-tab="fleet" id="tab-btn-fleet" role="tab">
-              <span class="icon">🖥️</span> เครื่องทั้งหมด <span class="tab-count" id="tab-count-fleet">0</span>
+            <button type="button" class="tab-btn" data-tab="zeny" id="tab-btn-zeny" role="tab">
+              <span class="icon">💰</span> ระบบรวมเงิน
+            </button>
+            <button type="button" class="tab-btn" data-tab="market" id="tab-btn-market" role="tab">
+              <span class="icon">🏪</span> ตลาดกลาง <span class="tab-count" id="tab-count-market">0</span><span class="tab-alert-dot" id="tab-alert-market" style="display:none;"></span>
             </button>
             <button type="button" class="tab-btn" data-tab="autofarm" id="tab-btn-autofarm" role="tab" style="display:none;">
               <span class="icon">💎</span> ระบบ Auto Farm <span class="tab-count" id="tab-count-autofarm">0</span>
@@ -1003,12 +1006,6 @@
             </button>
             <button type="button" class="tab-btn" data-tab="buildsim" data-external="/build_sim.html" id="tab-btn-buildsim" role="tab" title="เปิด Build Simulate & DPS Lab เต็มจอในแท็บใหม่">
               <span class="icon">🧪</span> Build Simulate <span class="tab-count" style="background:rgba(168,85,247,0.28);color:#e9d5ff;border:1px solid rgba(192,132,252,0.5);">SIM</span>
-            </button>
-            <button type="button" class="tab-btn" data-tab="zeny" id="tab-btn-zeny" role="tab">
-              <span class="icon">💰</span> ระบบรวมเงิน
-            </button>
-            <button type="button" class="tab-btn nc-aetheria-only" data-tab="market" id="tab-btn-market" role="tab">
-              <span class="icon">🏪</span> ตลาดกลาง <span class="tab-count" id="tab-count-market">0</span><span class="tab-alert-dot" id="tab-alert-market" style="display:none;"></span>
             </button>
           </nav>
           <span class="live-pill" id="live-polling-badge"><i></i> Realtime Sync · 2s</span>
@@ -1859,6 +1856,9 @@
             <div style="display: flex; gap: 6px;">
               <button type="button" id="btn-confirm-cloud-upload" class="btn btn-success btn-sm" onclick="confirmUploadPlanToCloud()" style="padding: 6px 13px; font-weight: 800; font-size: 11.5px; white-space: nowrap;">
                 ☁️ ยืนยันแชร์ขึ้น Cloud
+              </button>
+              <button type="button" id="btn-delete-cloud-upload-plan" class="btn btn-danger btn-sm" style="display: none; padding: 6px 11px; font-weight: 800; font-size: 11.5px; white-space: nowrap;" title="ลบแผนที่คุณแชร์ไว้ออกจากคลัง Cloud (แผนในเครื่องยังอยู่เหมือนเดิม)">
+                🗑️ ลบจาก Cloud
               </button>
             </div>
           </div>
@@ -2738,6 +2738,7 @@
   <script src="card_manager.js?v=nc2.3.38"></script>
   <script src="jail_manager.js?v=nc1.9.4"></script>
   <script src="device_manager.js?v=nc2.3.43"></script>
+  <script src="market_overview.js?v=nc2.3.54"></script>
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>

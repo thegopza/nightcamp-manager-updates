@@ -21,7 +21,7 @@ function sanitizeGlobalMarketSettings(raw) {
   const durationHours = [12, 24, 48].includes(dh) ? dh : 24;
   const autoCancelEnabled = Boolean(cfg.autoCancelEnabled);
   const cuh = Number(cfg.cancelUnderHours);
-  const cancelUnderHours = Number.isFinite(cuh) && cuh >= 1 && cuh <= 47 ? Math.round(cuh * 10) / 10 : 6;
+  const cancelUnderHours = Number.isFinite(cuh) && cuh >= 1 && cuh <= 167 ? Math.round(cuh * 10) / 10 : 6;
   const autoCollectAfterCancel = cfg.autoCollectAfterCancel !== false;
   return {
     durationHours,
@@ -2111,11 +2111,19 @@ function buildHalloweenUseNowCode(payload) {
 // ==========================================================================
 const overviewMarketCache = new Map(); // profileId -> { updatedAt, active, closed, deliveries, activeLimit, premium, zeny }
 
-function buildMarketGlobalRuntimeSnippet(globalSettings) {
+function buildMarketGlobalRuntimeSnippet(globalSettings, syncNightcamp = false) {
   const gs = sanitizeGlobalMarketSettings(globalSettings);
   return `(() => {
     const gs = ${JSON.stringify(gs)};
     window.__pmMarketGlobalSettings = gs;
+    if (${Boolean(syncNightcamp)} && typeof window.__setCMarketAutoSellConfig === 'function') {
+      try {
+        window.__setCMarketAutoSellConfig({
+          autoCancelEnabled: Boolean(gs.autoCancelEnabled),
+          cancelUnderHours: Math.max(1, Math.min(167, Math.round(Number(gs.cancelUnderHours) || 6)))
+        });
+      } catch (_) {}
+    }
     let storedCfg = null;
     try {
       const pid = window.__pmProfileId;
@@ -2806,10 +2814,40 @@ function buildMarketGlobalRuntimeSnippet(globalSettings) {
 }
 
 function buildCancelUnderHoursProfileCode(underHours, autoCollect = true) {
-  const safeHours = Math.max(1, Math.min(47, Number(underHours) || 6));
+  const safeHours = Math.max(1, Math.min(167, Number(underHours) || 6));
   const globalSettings = loadGlobalMarketSettings();
   return `(async () => {
-    ${buildMarketGlobalRuntimeSnippet(globalSettings)};
+    ${buildMarketGlobalRuntimeSnippet(globalSettings, false)};
+    if (typeof window.__runNightcampCharAction === 'function') {
+      const r = await window.__runNightcampCharAction({
+        action: 'cmarket_unlist_under_hours',
+        underHours: ${safeHours}
+      });
+      const insp = (r && r.data) || (typeof window.__getNightcampCharacterInspect === 'function' ? window.__getNightcampCharacterInspect(false) : null);
+      const cm = (insp && insp.cmarket) || {};
+      const openList = (Array.isArray(cm.mineListings) ? cm.mineListings : []).filter(l => l && l.state === 'open' && Number(l.n) > 0);
+      return {
+        success: Boolean(r && r.success !== false),
+        cancelledCount: Number(r && r.canceledCount) || 0,
+        queuedCampTrip: Boolean(r && r.queuedCampTrip),
+        message: (r && r.message) || '',
+        cancelledItems: [],
+        active: openList.map(l => ({
+          id: l.id,
+          listingId: l.id,
+          qty: Number(l.n) || 1,
+          price: Number(l.totalPrice) || (Number(l.price || 0) * Number(l.n || 1)),
+          unitPrice: Number(l.price) || 0,
+          expiresAt: Number(l.expires) || 0,
+          item: { id: l.itemId, name: l.name, icon: l.icon, rarity: l.rarity || 'common', qty: Number(l.n) || 1, affixes: l.options || [] }
+        })),
+        closed: [],
+        deliveries: [],
+        activeLimit: Number(cm.maxSlots) || (cm.isPremium ? 20 : 3),
+        premium: Boolean(cm.isPremium),
+        zeny: Number(insp && insp.coins) || 0
+      };
+    }
     const room = ${ROOM_JS};
     if (!room || !room.connection?.isOpen) return { success: false, error: 'ไม่ได้เชื่อมต่อเกม' };
     const awaitReply = ${AWAIT_REPLY_JS};
@@ -2908,16 +2946,99 @@ function buildCancelUnderHoursProfileCode(underHours, autoCollect = true) {
 function buildCancelMatchedProfileCode({ query = '', mode = 'search', explicitIds = [], profileName = '', removeFromAutoSell = false, autoCollect = true }) {
   const safeQuery = String(query || '').trim().toLowerCase();
   const safeMode = mode === 'unconfigured' ? 'unconfigured' : 'search';
-  const safeExplicitIds = (Array.isArray(explicitIds) ? explicitIds : []).map(x => Number(x)).filter(x => x > 0);
+  const safeExplicitIds = (Array.isArray(explicitIds) ? explicitIds : []).map(x => String(x)).filter(Boolean);
   const globalSettings = loadGlobalMarketSettings();
   return `(async () => {
-    ${buildMarketGlobalRuntimeSnippet(globalSettings)};
-    const room = ${ROOM_JS};
+    ${buildMarketGlobalRuntimeSnippet(globalSettings, false)};
     const q = ${JSON.stringify(safeQuery)};
     const mode = ${JSON.stringify(safeMode)};
     const explicitSet = new Set(${JSON.stringify(safeExplicitIds)});
     const profNameLower = ${JSON.stringify(String(profileName || '').trim().toLowerCase())};
     const removeAs = ${Boolean(removeFromAutoSell)};
+
+    if (typeof window.__runNightcampCharAction === 'function' && typeof window.__getNightcampCharacterInspect === 'function') {
+      let removedRulesCount = 0;
+      if (removeAs && q && window.__cmarketAutoSellConfig && Array.isArray(window.__cmarketAutoSellConfig.rules)) {
+        const beforeRules = window.__cmarketAutoSellConfig.rules;
+        const filteredRules = beforeRules.filter(r => {
+          if (!r) return false;
+          const nm = String(r.itemName || r.itemId || '').trim().toLowerCase();
+          return !nm.includes(q);
+        });
+        removedRulesCount = Math.max(0, beforeRules.length - filteredRules.length);
+        if (removedRulesCount > 0 && typeof window.__setCMarketAutoSellConfig === 'function') {
+          window.__setCMarketAutoSellConfig({ rules: filteredRules });
+        }
+      }
+      if (mode === 'unconfigured') {
+        const r = await window.__runNightcampCharAction({ action: 'cmarket_unlist_non_autosell' });
+        const insp = (r && r.data) || window.__getNightcampCharacterInspect(false);
+        const cm = (insp && insp.cmarket) || {};
+        const openList = (Array.isArray(cm.mineListings) ? cm.mineListings : []).filter(l => l && l.state === 'open' && Number(l.n) > 0);
+        return {
+          success: true,
+          cancelledCount: Number(r && r.canceledCount) || 0,
+          cancelledItems: [],
+          lockedAuctionCount: 0,
+          removedRulesCount,
+          active: openList.map(l => ({
+            id: l.id,
+            listingId: l.id,
+            qty: Number(l.n) || 1,
+            price: Number(l.totalPrice) || (Number(l.price || 0) * Number(l.n || 1)),
+            unitPrice: Number(l.price) || 0,
+            expiresAt: Number(l.expires) || 0,
+            item: { id: l.itemId, name: l.name, icon: l.icon, rarity: l.rarity || 'common', qty: Number(l.n) || 1, affixes: l.options || [] }
+          })),
+          closed: [],
+          deliveries: [],
+          activeLimit: Number(cm.maxSlots) || (cm.isPremium ? 20 : 3),
+          premium: Boolean(cm.isPremium),
+          zeny: Number(insp && insp.coins) || 0
+        };
+      }
+      const insp0 = window.__getNightcampCharacterInspect(false);
+      const cm0 = (insp0 && insp0.cmarket) || {};
+      const charLower = String((insp0 && insp0.charName) || '').trim().toLowerCase();
+      const open0 = (Array.isArray(cm0.mineListings) ? cm0.mineListings : []).filter(l => l && l.state === 'open' && Number(l.n) > 0);
+      const matched = open0.filter(l => {
+        if (explicitSet.has(String(l.id))) return true;
+        if (!q) return false;
+        const nm = String(l.name || l.itemId || '').toLowerCase();
+        return nm.includes(q) || charLower.includes(q) || profNameLower.includes(q);
+      });
+      const cancelledItems = [];
+      for (const t of matched) {
+        await window.__runNightcampCharAction({ action: 'cmarket_unlist', listingId: t.id });
+        cancelledItems.push({ listingId: t.id, name: t.name, qty: Number(t.n) || 1, price: Number(t.totalPrice) || 0 });
+      }
+      const inspAfter = window.__getNightcampCharacterInspect(false);
+      const cmAfter = (inspAfter && inspAfter.cmarket) || {};
+      const openAfter = (Array.isArray(cmAfter.mineListings) ? cmAfter.mineListings : []).filter(l => l && l.state === 'open' && Number(l.n) > 0);
+      return {
+        success: true,
+        cancelledCount: cancelledItems.length,
+        cancelledItems,
+        lockedAuctionCount: 0,
+        removedRulesCount,
+        active: openAfter.map(l => ({
+          id: l.id,
+          listingId: l.id,
+          qty: Number(l.n) || 1,
+          price: Number(l.totalPrice) || (Number(l.price || 0) * Number(l.n || 1)),
+          unitPrice: Number(l.price) || 0,
+          expiresAt: Number(l.expires) || 0,
+          item: { id: l.itemId, name: l.name, icon: l.icon, rarity: l.rarity || 'common', qty: Number(l.n) || 1, affixes: l.options || [] }
+        })),
+        closed: [],
+        deliveries: [],
+        activeLimit: Number(cmAfter.maxSlots) || (cmAfter.isPremium ? 20 : 3),
+        premium: Boolean(cmAfter.isPremium),
+        zeny: Number(inspAfter && inspAfter.coins) || 0
+      };
+    }
+
+    const room = ${ROOM_JS};
 
     let removedRulesCount = 0;
     if (removeAs && q && window.__autoMarketSellConfig && Array.isArray(window.__autoMarketSellConfig.rules)) {
@@ -3082,7 +3203,130 @@ function buildCancelMatchedProfileCode({ query = '', mode = 'search', explicitId
 function buildOverviewProfileCode(fetchMine = true) {
   const globalSettings = loadGlobalMarketSettings();
   return `(async () => {
-    ${buildMarketGlobalRuntimeSnippet(globalSettings)};
+    ${buildMarketGlobalRuntimeSnippet(globalSettings, false)};
+    if (typeof window.__getNightcampCharacterInspect === 'function') {
+      try {
+        if (${Boolean(fetchMine)} && window.NC?.OnlineWorld?.ready && typeof window.NC.OnlineWorld.send === 'function') {
+          window.NC.OnlineWorld.send({ action: 'cmarket', kind: 'mine' });
+          await new Promise(r => setTimeout(r, 380));
+        }
+      } catch (_) {}
+      const insp = window.__getNightcampCharacterInspect(false);
+      if (!insp || !insp.success) return { success: false };
+      const cm = insp.cmarket || {};
+      const cmCfg = cm.autoSellConfig || window.__cmarketAutoSellConfig || {};
+      const nowMs = Date.now();
+      const rawMine = Array.isArray(cm.mineListings) ? cm.mineListings : [];
+      const openList = rawMine.filter(l => l && l.state === 'open' && Number(l.n) > 0 && !(Number(l.expires) > 0 && nowMs >= Number(l.expires)));
+      const expiredOrClosed = rawMine.filter(l => l && (l.state !== 'open' || !(Number(l.n) > 0) || (Number(l.expires) > 0 && nowMs >= Number(l.expires))));
+      const active = openList.map(l => ({
+        id: l.id,
+        listingId: l.id,
+        qty: Number(l.n) || 1,
+        price: Number(l.totalPrice) || (Number(l.price || 0) * Number(l.n || 1)),
+        unitPrice: Number(l.price) || 0,
+        expiresAt: Number(l.expires) || 0,
+        item: {
+          id: l.itemId,
+          name: l.name,
+          icon: l.icon,
+          rarity: l.rarity || 'common',
+          qty: Number(l.n) || 1,
+          affixes: Array.isArray(l.options) ? l.options : []
+        }
+      }));
+      const deliveries = [];
+      for (const expL of rawMine.filter(l => l && l.state === 'open' && Number(l.n) > 0 && Number(l.expires) > 0 && nowMs >= Number(l.expires))) {
+        deliveries.push({
+          id: expL.id,
+          deliveryId: expL.id,
+          reason: 'expired',
+          zeny: 0,
+          name: expL.name,
+          note: 'หมดเวลาบนชั้น · กดถอนคืนที่ลุงโกโก้',
+          item: { id: expL.itemId, name: expL.name, icon: expL.icon, rarity: expL.rarity || 'common', qty: Number(expL.n) || 1 }
+        });
+      }
+      let mailCount = Number(cm.unclaimedMailCount) || 0;
+      if (mailCount > 0 && cmCfg.autoClaimMail !== false && window.NC?.Online?.rpc) {
+        try {
+          const claimRes = await window.NC.Online.rpc('nc_mail_claim_all', {}).catch(() => null);
+          if (claimRes && claimRes.ok !== false) {
+            const skippedArr = Array.isArray(claimRes.skipped) ? claimRes.skipped : [];
+            mailCount = skippedArr.length;
+            if (typeof window.NC?.MailWin?.setCount === 'function') {
+              try { window.NC.MailWin.setCount(mailCount); } catch (_) {}
+            }
+            if (window.NC?.KMail?.state) {
+              window.NC.KMail.state.unclaimed = mailCount;
+            }
+          }
+        } catch (_) {}
+      }
+      if (mailCount > 0) {
+        deliveries.push({
+          id: 'mail_claim_all',
+          deliveryId: 'mail_claim_all',
+          reason: 'sold',
+          zeny: 0,
+          name: 'จดหมายรอรับ (' + mailCount + ' ฉบับ)',
+          note: 'ของในกล่องจดหมายรอเคลียร์กระเป๋าก่อนรับ'
+        });
+      }
+      const rsMap = {};
+      for (const rs of (Array.isArray(cm.ruleStates) ? cm.ruleStates : [])) {
+        if (!rs || !rs.id) continue;
+        rsMap[rs.id] = {
+          ready: Boolean(rs.ready),
+          bagQty: Number(rs.bagQty) || 0,
+          sellableQty: Number(rs.sellableQty) || 0,
+          statusKey: rs.statusKey || '',
+          statusLabel: rs.statusLabel || ''
+        };
+      }
+      const holdings = (Array.isArray(cm.tradableHoldings) ? cm.tradableHoldings : [])
+        .filter(h => h && !h.locked && Number(h.freeQty) > 0)
+        .map(h => ({
+          id: h.id,
+          name: h.name,
+          qty: Number(h.freeQty) || 1,
+          icon: h.icon || '',
+          rarity: h.rarity || 'common'
+        }));
+      return {
+        success: true,
+        isNightcamp: true,
+        charName: insp.charName || '',
+        job: insp.jobName || insp.jobId || '',
+        baseLv: Number(insp.baseLv) || 1,
+        jobLv: Number(insp.jobLv) || 1,
+        currentMap: insp.mapName || insp.mapId || '',
+        zeny: Number(insp.coins) || 0,
+        premium: Boolean(cm.isPremium),
+        activeLimit: Number(cm.maxSlots) || (cm.isPremium ? 20 : 3),
+        weight: Number(insp.weightCur) || 0,
+        weightLimit: Number(insp.weightCap) || 0,
+        isBotRunning: Boolean(window.__isBotRunning),
+        hasMine: true,
+        fetchedMine: true,
+        autoCancelledCount: 0,
+        active,
+        closed: expiredOrClosed.slice(0, 15),
+        deliveries,
+        autoSell: {
+          config: {
+            enabled: Boolean(cmCfg.enabled),
+            priceStrategy: cmCfg.priceStrategy || 'undercut_1',
+            durationHours: 168,
+            autoCancelEnabled: Boolean(cmCfg.autoCancelEnabled),
+            cancelUnderHours: Number(cmCfg.cancelUnderHours) || 6,
+            rules: Array.isArray(cmCfg.rules) ? cmCfg.rules : []
+          },
+          ruleStates: rsMap,
+          bagItemsSummary: holdings
+        }
+      };
+    }
     const room = ${ROOM_JS};
     const awaitReply = ${AWAIT_REPLY_JS};
     const icon = ${ICON_JS};
@@ -3413,7 +3657,7 @@ async function handleInventoryMarketRoute(req, res, pathname, ctx) {
         } catch (_) {}
 
         const onlineProfiles = profiles.filter(p => p && p.debugPort);
-        const runtimeCode = buildMarketGlobalRuntimeSnippet(nextSettings);
+        const runtimeCode = buildMarketGlobalRuntimeSnippet(nextSettings, true);
         await runWithConcurrency(onlineProfiles, 6, async (p) => {
           try {
             const existing = loadProfileAutoSellStore(p.id);
@@ -3444,7 +3688,7 @@ async function handleInventoryMarketRoute(req, res, pathname, ctx) {
       if (op === 'cancel_under_hours') {
         const curGs = loadGlobalMarketSettings();
         const rawHours = payload.underHours !== undefined ? Number(payload.underHours) : curGs.cancelUnderHours;
-        const underHours = Number.isFinite(rawHours) && rawHours >= 1 && rawHours <= 47
+        const underHours = Number.isFinite(rawHours) && rawHours >= 1 && rawHours <= 167
           ? Math.round(rawHours * 10) / 10
           : (curGs.cancelUnderHours || 6);
         const globalSettings = saveGlobalMarketSettings({ cancelUnderHours: underHours });
@@ -3615,29 +3859,44 @@ async function handleInventoryMarketRoute(req, res, pathname, ctx) {
           return true;
         }
         const marketOp = op === 'collect_profile' ? 'collect_all' : op;
-        const built = buildMarketCode({
-          op: marketOp,
-          listingId: payload.listingId,
-          deliveryId: payload.deliveryId
-        });
-        if (built.error) {
-          sendJSON({ success: false, error: built.error }, 400);
-          return true;
-        }
-        const r = await evalProfilePort(profile.debugPort, built.code, built.timeout || 7000);
-        const resObj = r && r.result ? r.result : { success: false, error: r?.error || 'สั่งงานตลาดไม่สำเร็จ' };
-        if (resObj && resObj.success) {
-          overviewMarketCache.set(profile.id, {
-            updatedAt: Date.now(),
-            active: Array.isArray(resObj.active) ? resObj.active : [],
-            closed: Array.isArray(resObj.closed) ? resObj.closed : [],
-            deliveries: Array.isArray(resObj.deliveries) ? resObj.deliveries : [],
-            activeLimit: Number(resObj.activeLimit) || (resObj.premium ? 20 : 5),
-            premium: Boolean(resObj.premium),
-            zeny: Number(resObj.zeny) || 0
+        const ncDirectCode = `(async () => {
+          if (typeof window.__runNightcampCharAction === 'function') {
+            const mOp = ${JSON.stringify(marketOp)};
+            const lid = ${JSON.stringify(payload.listingId ?? payload.deliveryId ?? '')};
+            if (mOp === 'cancel') {
+              return await window.__runNightcampCharAction({ action: 'cmarket_unlist', listingId: lid });
+            }
+            if (lid && lid !== 'mail_claim_all' && mOp === 'collect') {
+              await window.__runNightcampCharAction({ action: 'cmarket_unlist', listingId: lid });
+            }
+            const claimOut = await window.__runNightcampCharAction({ action: 'cmarket_claim_mail', goCampIfSkipped: true });
+            try {
+              const claimRes = await window.NC?.Online?.rpc?.('nc_mail_claim_all', {}).catch(() => null);
+              const rem = Array.isArray(claimRes?.skipped) ? claimRes.skipped.length : 0;
+              if (typeof window.NC?.MailWin?.setCount === 'function') window.NC.MailWin.setCount(rem);
+            } catch (_) {}
+            return claimOut;
+          }
+          return null;
+        })()`;
+        let resObj = null;
+        const ncR = await evalProfilePort(profile.debugPort, ncDirectCode, 7500);
+        if (ncR && ncR.result) {
+          resObj = ncR.result;
+        } else {
+          const built = buildMarketCode({
+            op: marketOp,
+            listingId: payload.listingId,
+            deliveryId: payload.deliveryId
           });
+          if (built.error) {
+            sendJSON({ success: false, error: built.error }, 400);
+            return true;
+          }
+          const r = await evalProfilePort(profile.debugPort, built.code, built.timeout || 7000);
+          resObj = r && r.result ? r.result : { success: false, error: r?.error || 'สั่งงานตลาดไม่สำเร็จ' };
         }
-        const updatedClient = await querySingleProfileOverview(profile, evalProfilePort, false);
+        const updatedClient = await querySingleProfileOverview(profile, evalProfilePort, true);
         sendJSON(Object.assign({}, resObj, { client: updatedClient }));
         return true;
       }
@@ -3652,6 +3911,23 @@ async function handleInventoryMarketRoute(req, res, pathname, ctx) {
         let claimedCount = 0;
         await runWithConcurrency(onlineProfiles, 6, async (p) => {
           try {
+            const ncCode = `(async () => {
+              if (typeof window.__runNightcampCharAction === 'function') {
+                const claimOut = await window.__runNightcampCharAction({ action: 'cmarket_claim_mail', goCampIfSkipped: true });
+                try {
+                  const claimRes = await window.NC?.Online?.rpc?.('nc_mail_claim_all', {}).catch(() => null);
+                  const rem = Array.isArray(claimRes?.skipped) ? claimRes.skipped.length : 0;
+                  if (typeof window.NC?.MailWin?.setCount === 'function') window.NC.MailWin.setCount(rem);
+                } catch (_) {}
+                return claimOut;
+              }
+              return null;
+            })()`;
+            const ncR = await evalProfilePort(p.debugPort, ncCode, 7500);
+            if (ncR && ncR.result) {
+              if (ncR.result.success) claimedCount++;
+              return;
+            }
             const r = await evalProfilePort(p.debugPort, built.code, built.timeout || 7000);
             const resObj = r && r.result;
             if (resObj && resObj.success) {
@@ -3669,7 +3945,7 @@ async function handleInventoryMarketRoute(req, res, pathname, ctx) {
           } catch (_) {}
         });
         const clients = await runWithConcurrency(profiles, 6, p =>
-          querySingleProfileOverview(p, evalProfilePort, false)
+          querySingleProfileOverview(p, evalProfilePort, true)
         );
         sendJSON({
           success: true,
@@ -3686,21 +3962,19 @@ async function handleInventoryMarketRoute(req, res, pathname, ctx) {
           return true;
         }
         let stored = loadProfileAutoSellStore(profile.id);
-        if (profile.debugPort && (!Array.isArray(stored.rules) || stored.rules.length === 0)) {
-          try {
-            const curR = await evalProfilePort(profile.debugPort, buildAutoSellReadCode(), 3500);
-            if (curR && curR.result && curR.result.config && Array.isArray(curR.result.config.rules) && curR.result.config.rules.length > 0) {
-              stored = curR.result.config;
-            }
-          } catch (_) {}
-        }
         stored.enabled = Boolean(payload.enabled);
         const cleanCfg = saveProfileAutoSellStore(profile.id, stored, { allowEmptyOverwrite: false, preserveEnabled: false });
         if (profile.debugPort) {
+          await evalProfilePort(profile.debugPort, `(() => {
+            if (typeof window.__setCMarketAutoSellConfig === 'function') {
+              return window.__setCMarketAutoSellConfig({ enabled: ${Boolean(payload.enabled)} });
+            }
+            return null;
+          })()`, 4000).catch(() => {});
           await evalProfilePort(profile.debugPort, buildAutoSellSaveCode(cleanCfg, { allowEmptyOverwrite: false }), 4000).catch(() => {});
         }
         const updatedClient = await querySingleProfileOverview(profile, evalProfilePort, false);
-        sendJSON({ success: true, enabled: cleanCfg.enabled, client: updatedClient });
+        sendJSON({ success: true, enabled: Boolean(payload.enabled), client: updatedClient });
         return true;
       }
 
@@ -3732,16 +4006,16 @@ async function handleInventoryMarketRoute(req, res, pathname, ctx) {
         }
         let restoredCount = 0;
         await runWithConcurrency(targets, 6, async (tp) => {
-          const nextRules = bestSource.rules.map((r, idx) => ({
-            id: `rule_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          const nextRules = bestSource.rules.map((r, idx) => Object.assign({}, r, {
+            id: `cmrule_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
             itemName: String(r.itemName || '').trim(),
             minQty: Math.max(1, Number(r.minQty) || 1),
-            sellMode: r.sellMode === 'min' ? 'min' : 'all',
+            sellMode: r.sellMode || 'all',
             enabled: r.enabled !== false
           }));
           const cleanCfg = saveProfileAutoSellStore(tp.id, {
             enabled: true,
-            priceStrategy: bestSource.priceStrategy || 'median',
+            priceStrategy: bestSource.priceStrategy || 'undercut_1',
             durationHours: bestSource.durationHours || loadGlobalMarketSettings().durationHours || 24,
             checkIntervalSec: bestSource.checkIntervalSec || 25,
             maxActiveListings: bestSource.maxActiveListings || 10,
@@ -3749,6 +4023,12 @@ async function handleInventoryMarketRoute(req, res, pathname, ctx) {
           }, { allowEmptyOverwrite: false });
           restoredCount++;
           if (tp.debugPort) {
+            await evalProfilePort(tp.debugPort, `(() => {
+              if (typeof window.__setCMarketAutoSellConfig === 'function') {
+                return window.__setCMarketAutoSellConfig({ enabled: true, rules: ${JSON.stringify(nextRules)} });
+              }
+              return null;
+            })()`, 4000).catch(() => {});
             await evalProfilePort(tp.debugPort, buildAutoSellSaveCode(cleanCfg, { allowEmptyOverwrite: false }), 4000).catch(() => {});
           }
         });
@@ -3774,6 +4054,13 @@ async function handleInventoryMarketRoute(req, res, pathname, ctx) {
           return true;
         }
         const code = `(async () => {
+          if (typeof window.__runNightcampCharAction === 'function') {
+            return await window.__runNightcampCharAction({ action: 'cmarket_trigger_autosell' });
+          }
+          if (typeof window.__triggerCMarketAutoSellNow === 'function') {
+            window.__triggerCMarketAutoSellNow();
+            return { success: true };
+          }
           if (typeof window.runAutoMarketSellCycle === 'function') {
             await window.runAutoMarketSellCycle(true);
           }

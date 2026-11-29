@@ -50,43 +50,39 @@ async function runNightcampConsolidationWorkflow(ctx) {
   const safeFinishProfile = async (prof, opts = {}) => {
     if (!prof || !prof.debugPort || finishedProfileIds.has(prof.id)) return;
     finishedProfileIds.add(prof.id);
+    const evalTimeoutMs = opts.waitReturnToFarm ? Math.max(18000, (Number(opts.returnTimeoutMs) || 14000) + 5000) : 10000;
     try {
       await evalProfilePort(
         prof.debugPort,
         `window.__ncConsolidationFinish ? window.__ncConsolidationFinish(${JSON.stringify(opts)}) : (() => { window.__isConsolidating = false; window.__consolidationReceiverMode = false; if (${opts.resumeBot ? 'true' : 'false'} && !window.__isBotRunning && typeof window.startMasterBot === 'function') window.startMasterBot(); return { ok: true }; })()`,
-        10000
+        evalTimeoutMs
       );
     } catch (_) {}
   };
 
   try {
     // -------------------------------------------------------------
-    // STEP 1: หยุดบอท, รับเงินจากตลาดกลาง, วาร์ปกลับค่าย & เปิดคลังร่วม
+    // STEP 1: เตรียมเฉพาะ "ตัวรับเงิน" วาร์ปกลับค่ายหน้าลุงโกโก้ & ตั้งจุดนัดพบ (CH)
+    //         (ส่วนจอผู้โอนทั้งหมดยังคงฟาร์มอยู่ในแมพฟาร์มตามปกติ และจะถูกเรียกมาทีละ 2 ตัว = รวมตัวรับเป็น 3 ตัว)
     // -------------------------------------------------------------
-    setTaskStep(1, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}หยุดบอท, รับจดหมายตลาด และวาร์ปกลับค่ายหน้าลุงโกโก้...`);
+    setTaskStep(1, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}เตรียมตัวรับเงิน ${receiverProfile.name} วาร์ปกลับค่ายหน้าลุงโกโก้ (ทยอยเรียกผู้โอนทีละ 2 ตัว)...`);
     const meetX = 1616;
     const meetY = 2627;
 
-    const allInvolved = [receiverProfile, ...senderProfiles];
-    const prepResults = new Map();
-
-    await Promise.all(allInvolved.map(async (prof) => {
-      const isRec = prof.id === receiverProfile.id;
-      try {
-        const raw = await evalProfilePort(
-          prof.debugPort,
-          `window.__ncConsolidationPrepare ? window.__ncConsolidationPrepare(${JSON.stringify({ isReceiver: isRec, claimMail: true, meetX, meetY, warpTimeoutMs: 36000 })}) : { ok: false, error: 'bot-too-old-reload-required' }`,
-          44000
-        );
-        prepResults.set(prof.id, unpackEvalResult(raw));
-      } catch (e) {
-        prepResults.set(prof.id, { ok: false, error: String(e?.message || e) });
-      }
-    }));
+    let recPrep = null;
+    try {
+      const rawRecPrep = await evalProfilePort(
+        receiverProfile.debugPort,
+        `window.__ncConsolidationPrepare ? window.__ncConsolidationPrepare(${JSON.stringify({ isReceiver: true, claimMail: true, meetX, meetY, warpTimeoutMs: 36000 })}) : { ok: false, error: 'bot-too-old-reload-required' }`,
+        44000
+      );
+      recPrep = unpackEvalResult(rawRecPrep);
+    } catch (e) {
+      recPrep = { ok: false, error: String(e?.message || e) };
+    }
 
     if (isTaskAborted()) throw new Error('ผู้ใช้สั่งยกเลิกกระบวนการรวมเงิน');
 
-    const recPrep = prepResults.get(receiverProfile.id);
     if (!recPrep || !recPrep.ok) {
       throw new Error(`ตัวรับเงิน (${receiverProfile.name}) เตรียมความพร้อมไม่สำเร็จ: ${recPrep?.error || 'unknown'}`);
     }
@@ -105,99 +101,10 @@ async function runNightcampConsolidationWorkflow(ctx) {
     }
     logTask(`🏕️ ตัวรับ ${receiverCharName} พร้อมที่ค่ายกลางป่า (CH ${recPrep.channel || '?'}) · ติดตัว ${(recPrep.freeGold || 0).toLocaleString()}g + คลังร่วม ${(recPrep.vaultCoins || 0).toLocaleString()}g`, 'info');
 
-    // -------------------------------------------------------------
-    // STEP 2: คำนวณยอดโอนจริง (ติดตัว + คลังร่วม) & เบิกจากคลังร่วม
-    // -------------------------------------------------------------
-    setTaskStep(2, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}เบิกเงินจากคลังร่วมไอดีและคำนวณยอดโอนแต่ละจอ...`);
-
-    const readySenders = [];
-    for (const sp of senderProfiles) {
-      if (isTaskAborted()) throw new Error('ผู้ใช้สั่งยกเลิกกระบวนการรวมเงิน');
-      const pr = prepResults.get(sp.id);
-      if (!pr || !pr.ok) {
-        logTask(`⚠️ ข้ามจอ ${sp.name}: เตรียมความพร้อมไม่สำเร็จ (${pr?.error || 'offline'})`, 'warning');
-        await safeFinishProfile(sp, { resumeBot: true });
-        continue;
-      }
-      const sName = pr.name || sp.lastCharName || sp.name;
-      const rawSenderReqLv = Number(pr.tradeLevel) || 31;
-      const senderReqLv = rawSenderReqLv === 45 ? 31 : rawSenderReqLv;
-      if ((pr.lv || 1) < senderReqLv) {
-        logTask(`🔒 ข้าม ${sName}: เลเวล ${pr.lv} ต่ำกว่าเกณฑ์เทรด Lv.${senderReqLv} (ต้องเลเวล Lv.${senderReqLv}+)`, 'warning');
-        await safeFinishProfile(sp, { resumeBot: true });
-        continue;
-      }
-      if (pr.tradeLockMsg) {
-        logTask(`🔒 ข้าม ${sName}: ${pr.tradeLockMsg}`, 'warning');
-        await safeFinishProfile(sp, { resumeBot: true });
-        continue;
-      }
-      if (pr.claimedDelta > 0) {
-        logTask(`🛒 ${sName} รับเงินจากตลาดกลางเพิ่ม +${pr.claimedDelta.toLocaleString()} g`, 'success');
-      }
-
-      const totalAvail = Math.max(0, Number(pr.totalCoins ?? ((pr.freeGold || 0) + (pr.vaultCoins || 0))));
-      const transferCoins = calcSenderTransferZeny(totalAvail);
-
-      if (transferCoins <= 0 && !tradeItemsEnabled) {
-        logTask(`⏭️ ข้าม ${sName}: ยอดรวมพร้อมโอน ${totalAvail.toLocaleString()}g (หลังหักเหลือติดตัว ${Number(keepZeny || 0).toLocaleString()}g${roundHundredK ? ' / ตัดเศษแสน' : ''}) = 0g`, 'info');
-        await safeFinishProfile(sp, { resumeBot: true });
-        continue;
-      }
-
-      // Withdraw exact coins & matching items from Shared Vault onto hand
-      let wRes = null;
-      try {
-        const rawW = await evalProfilePort(
-          sp.debugPort,
-          `window.__ncConsolidationWithdrawForTrade ? window.__ncConsolidationWithdrawForTrade(${transferCoins}, ${Number(keepZeny) || 0}, ${JSON.stringify(tradeItemsEnabled ? tradeItemsList : [])}) : { ok: false, error: 'no-withdraw-helper' }`,
-          24000
-        );
-        wRes = unpackEvalResult(rawW);
-      } catch (e) {
-        wRes = { ok: false, error: String(e?.message || e) };
-      }
-
-      if (!wRes || !wRes.ok) {
-        logTask(`⚠️ ข้าม ${sName}: เบิกคลังไม่สำเร็จ (${wRes?.error || 'unknown'})`, 'warning');
-        await safeFinishProfile(sp, { resumeBot: true });
-        continue;
-      }
-
-      const finalTransferCoins = Math.min(transferCoins, Math.max(0, Number(wRes.freeGold) || 0));
-      if (wRes.withdrawnCoins > 0 || wRes.withdrawnItems > 0) {
-        logTask(`🏦 ${sName} เบิกจากคลังร่วม +${(wRes.withdrawnCoins || 0).toLocaleString()}g${wRes.withdrawnItems ? ` + ${wRes.withdrawnItems} ชิ้น` : ''} (พร้อมโอน ${finalTransferCoins.toLocaleString()}g)`, 'info');
-      }
-
-      if (finalTransferCoins <= 0 && !tradeItemsEnabled) {
-        logTask(`⏭️ ข้าม ${sName}: เงินไม่ผูกตัวพร้อมโอน 0g`, 'info');
-        await safeFinishProfile(sp, { resumeBot: true });
-        continue;
-      }
-
-      readySenders.push({
-        profile: sp,
-        charName: sName,
-        channel: pr.channel,
-        originChannel: Number(pr.channel) || null,
-        movedForConsolidation: false,
-        transferCoins: finalTransferCoins
-      });
-    }
-
-    if (readySenders.length === 0) {
-      logTask(`ℹ️ ไม่มีจอผู้โอนที่มียอดพร้อมโอนในรอบนี้ — กำลังเริ่มบอทกลับฟาร์ม`, 'info');
-      await safeFinishProfile(receiverProfile, { depositToVault: false, resumeBot: true });
-      return { ok: true, taskId, ip: receiverIpKey, receiverId: receiverProfile.id, receiverName: receiverCharName, groupTransferredZeny: 0, groupTransferredItems: 0 };
-    }
-
-    // -------------------------------------------------------------
-    // STEP 3: ตัวหลักตั้งจุดนัดพบ (CH) — ใช้ CH เดิมของตัวหลักเพื่อลดโอกาสติดคูลดาวน์ 5 นาที
-    // -------------------------------------------------------------
-    setTaskStep(3, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}ตั้งจุดนัดพบตัวรับ ${receiverCharName} ที่ค่ายกลางป่า...`);
+    // ตั้งจุดนัดพบ (CH) ของตัวรับก่อนเริ่มเรียกผู้โอน
+    setTaskStep(2, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}ตั้งจุดนัดพบตัวรับ ${receiverCharName} ที่ค่ายกลางป่า...`);
     let targetCh = Number(recPrep.channel) || 1;
     if (activeConsolidationChannels.has(targetCh) && activeConsolidationChannels.get(targetCh) !== taskId) {
-      // Another parallel IP group is already using this CH -> pick a free CH
       for (let c = 1; c <= 40; c++) {
         if (!activeConsolidationChannels.has(c)) {
           targetCh = c;
@@ -218,108 +125,233 @@ async function runNightcampConsolidationWorkflow(ctx) {
     }
     activeConsolidationChannels.set(targetCh, taskId);
     task.targetChannel = targetCh;
-    logTask(`👑 ตัวรับ ${receiverCharName} ประจำจุดเทรดที่ค่ายกลางป่า CH ${targetCh}`, 'success');
+    logTask(`👑 ตัวรับ ${receiverCharName} ประจำจุดเทรดที่ค่ายกลางป่า CH ${targetCh} — เริ่มทยอยเรียกผู้โอนทีละ 2 ตัว (รวมตัวรับเป็น 3 ตัวในค่าย)`, 'success');
 
     // -------------------------------------------------------------
-    // STEP 4: จอรองย้าย CH ตามตัวหลัก (เฉพาะจอที่อยู่คนละ CH)
+    // STEP 3–5: ทยอยเรียกผู้โอนวาร์ปกลับค่ายทีละ 2 ตัว (รวมตัวรับเป็น 3 ตัว)
+    //           พอ 2 ตัวนั้นเบิกคลัง + ย้าย CH + เทรดรวมเงินเสร็จ -> วาร์ปกลับแมพฟาร์มให้เรียบร้อยก่อนเรียก 2 ตัวถัดไป!
     // -------------------------------------------------------------
-    setTaskStep(4, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}ย้ายจอผู้โอนมาค่ายกลางป่า CH ${targetCh} ตามตัวรับ...`);
-    const chReadySenders = [];
-    for (const s of readySenders) {
+    const BATCH_SIZE = 2;
+    const totalBatches = Math.ceil(senderProfiles.length / BATCH_SIZE);
+    let globalSenderIdx = 0;
+
+    for (let batchIdx = 0; batchIdx < totalBatches; batchIdx++) {
       if (isTaskAborted()) throw new Error('ผู้ใช้สั่งยกเลิกกระบวนการรวมเงิน');
-      if (Number(s.channel) === targetCh) {
-        logTask(`✅ ${s.charName} อยู่ CH ${targetCh} เดียวกับตัวรับอยู่แล้ว (พร้อมเทรดทันที)`, 'info');
-        chReadySenders.push(s);
+      const batchProfiles = senderProfiles.slice(batchIdx * BATCH_SIZE, (batchIdx + 1) * BATCH_SIZE);
+      const batchLabel = `ชุดที่ ${batchIdx + 1}/${totalBatches}`;
+      const batchNamesPreview = batchProfiles.map(p => p.lastCharName || p.name).join(', ');
+
+      setTaskStep(3, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}[${batchLabel}] เรียกผู้โอน ${batchProfiles.length} ตัว (${batchNamesPreview}) วาร์ปกลับค่าย...`);
+      logTask(`📣 [${batchLabel}] เรียกผู้โอน ${batchProfiles.length} ตัว (${batchNamesPreview}) วาร์ปกลับค่ายหน้าลุงโกโก้ (รวมตัวรับเป็น ${batchProfiles.length + 1} ตัว)...`, 'info');
+
+      // 3A. วาร์ปกลับค่ายเฉพาะ 2 ตัวในชุดนี้พร้อมกัน (จอชุดอื่นยังฟาร์มต่อในแมพฟาร์ม)
+      const batchPrepResults = new Map();
+      await Promise.all(batchProfiles.map(async (prof, iInBatch) => {
+        const offsetMeetX = meetX + (iInBatch === 0 ? -16 : 16);
+        try {
+          const raw = await evalProfilePort(
+            prof.debugPort,
+            `window.__ncConsolidationPrepare ? window.__ncConsolidationPrepare(${JSON.stringify({ isReceiver: false, claimMail: true, meetX: offsetMeetX, meetY, warpTimeoutMs: 36000 })}) : { ok: false, error: 'bot-too-old-reload-required' }`,
+            44000
+          );
+          batchPrepResults.set(prof.id, unpackEvalResult(raw));
+        } catch (e) {
+          batchPrepResults.set(prof.id, { ok: false, error: String(e?.message || e) });
+        }
+      }));
+
+      if (isTaskAborted()) throw new Error('ผู้ใช้สั่งยกเลิกกระบวนการรวมเงิน');
+
+      // 3B. คำนวณยอดโอนจริง & เบิกจากคลังร่วมสำหรับ 2 ตัวในชุดนี้
+      const batchReadySenders = [];
+      const batchSkippedToReturn = [];
+
+      for (const sp of batchProfiles) {
+        if (isTaskAborted()) throw new Error('ผู้ใช้สั่งยกเลิกกระบวนการรวมเงิน');
+        const pr = batchPrepResults.get(sp.id);
+        if (!pr || !pr.ok) {
+          logTask(`⚠️ ข้ามจอ ${sp.name}: เตรียมความพร้อมไม่สำเร็จ (${pr?.error || 'offline'})`, 'warning');
+          batchSkippedToReturn.push({ profile: sp, charName: sp.lastCharName || sp.name, movedForConsolidation: false });
+          continue;
+        }
+        const sName = pr.name || sp.lastCharName || sp.name;
+        const rawSenderReqLv = Number(pr.tradeLevel) || 31;
+        const senderReqLv = rawSenderReqLv === 45 ? 31 : rawSenderReqLv;
+        if ((pr.lv || 1) < senderReqLv) {
+          logTask(`🔒 ข้าม ${sName}: เลเวล ${pr.lv} ต่ำกว่าเกณฑ์เทรด Lv.${senderReqLv} (ต้องเลเวล Lv.${senderReqLv}+)`, 'warning');
+          batchSkippedToReturn.push({ profile: sp, charName: sName, movedForConsolidation: false });
+          continue;
+        }
+        if (pr.tradeLockMsg) {
+          logTask(`🔒 ข้าม ${sName}: ${pr.tradeLockMsg}`, 'warning');
+          batchSkippedToReturn.push({ profile: sp, charName: sName, movedForConsolidation: false });
+          continue;
+        }
+        if (pr.claimedDelta > 0) {
+          logTask(`🛒 ${sName} รับเงินจากตลาดกลางเพิ่ม +${pr.claimedDelta.toLocaleString()} g`, 'success');
+        }
+
+        const totalAvail = Math.max(0, Number(pr.totalCoins ?? ((pr.freeGold || 0) + (pr.vaultCoins || 0))));
+        const transferCoins = calcSenderTransferZeny(totalAvail);
+
+        if (transferCoins <= 0 && !tradeItemsEnabled) {
+          logTask(`⏭️ ข้าม ${sName}: ยอดรวมพร้อมโอน ${totalAvail.toLocaleString()}g (หลังหักเหลือติดตัว ${Number(keepZeny || 0).toLocaleString()}g${roundHundredK ? ' / ตัดเศษแสน' : ''}) = 0g`, 'info');
+          markSenderCompleted(sp.id);
+          batchSkippedToReturn.push({ profile: sp, charName: sName, movedForConsolidation: false });
+          continue;
+        }
+
+        let wRes = null;
+        try {
+          const rawW = await evalProfilePort(
+            sp.debugPort,
+            `window.__ncConsolidationWithdrawForTrade ? window.__ncConsolidationWithdrawForTrade(${transferCoins}, ${Number(keepZeny) || 0}, ${JSON.stringify(tradeItemsEnabled ? tradeItemsList : [])}) : { ok: false, error: 'no-withdraw-helper' }`,
+            24000
+          );
+          wRes = unpackEvalResult(rawW);
+        } catch (e) {
+          wRes = { ok: false, error: String(e?.message || e) };
+        }
+
+        if (!wRes || !wRes.ok) {
+          logTask(`⚠️ ข้าม ${sName}: เบิกคลังไม่สำเร็จ (${wRes?.error || 'unknown'})`, 'warning');
+          batchSkippedToReturn.push({ profile: sp, charName: sName, movedForConsolidation: false });
+          continue;
+        }
+
+        const finalTransferCoins = Math.min(transferCoins, Math.max(0, Number(wRes.freeGold) || 0));
+        if (wRes.withdrawnCoins > 0 || wRes.withdrawnItems > 0) {
+          logTask(`🏦 ${sName} เบิกจากคลังร่วม +${(wRes.withdrawnCoins || 0).toLocaleString()}g${wRes.withdrawnItems ? ` + ${wRes.withdrawnItems} ชิ้น` : ''} (พร้อมโอน ${finalTransferCoins.toLocaleString()}g)`, 'info');
+        }
+
+        if (finalTransferCoins <= 0 && !tradeItemsEnabled) {
+          logTask(`⏭️ ข้าม ${sName}: เงินไม่ผูกตัวพร้อมโอน 0g`, 'info');
+          markSenderCompleted(sp.id);
+          batchSkippedToReturn.push({ profile: sp, charName: sName, movedForConsolidation: false });
+          continue;
+        }
+
+        batchReadySenders.push({
+          profile: sp,
+          charName: sName,
+          channel: pr.channel,
+          originChannel: Number(pr.channel) || null,
+          movedForConsolidation: false,
+          transferCoins: finalTransferCoins
+        });
+      }
+
+      // Send any skipped senders in this batch right back to farm
+      if (batchSkippedToReturn.length > 0) {
+        await Promise.all(batchSkippedToReturn.map(s =>
+          safeFinishProfile(s.profile, { resumeBot: true, waitReturnToFarm: true, returnTimeoutMs: 12000 })
+        ));
+      }
+
+      if (batchReadySenders.length === 0) {
         continue;
       }
-      logTask(`📡 กำลังย้าย ${s.charName} จาก CH ${s.channel || '?'} ➜ CH ${targetCh}...`, 'info');
-      let mvRes = null;
-      try {
-        const rawMv = await evalProfilePort(
-          s.profile.debugPort,
-          `window.__ncConsolidationMoveChannel ? window.__ncConsolidationMoveChannel(${targetCh}, 28000) : { ok: false, error: 'no-ch-helper' }`,
+
+      // 3C. ย้าย CH ของผู้โอน 2 ตัวในชุดนี้มาที่ CH ของตัวรับ
+      setTaskStep(4, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}[${batchLabel}] ย้ายผู้โอนมา CH ${targetCh} ตามตัวรับ...`);
+      const batchChReadySenders = [];
+      for (const s of batchReadySenders) {
+        if (isTaskAborted()) throw new Error('ผู้ใช้สั่งยกเลิกกระบวนการรวมเงิน');
+        if (Number(s.channel) === targetCh) {
+          logTask(`✅ ${s.charName} อยู่ CH ${targetCh} เดียวกับตัวรับอยู่แล้ว (พร้อมเทรดทันที)`, 'info');
+          batchChReadySenders.push(s);
+          continue;
+        }
+        logTask(`📡 กำลังย้าย ${s.charName} จาก CH ${s.channel || '?'} ➜ CH ${targetCh}...`, 'info');
+        let mvRes = null;
+        try {
+          const rawMv = await evalProfilePort(
+            s.profile.debugPort,
+            `window.__ncConsolidationMoveChannel ? window.__ncConsolidationMoveChannel(${targetCh}, 28000) : { ok: false, error: 'no-ch-helper' }`,
+            34000
+          );
+          mvRes = unpackEvalResult(rawMv);
+        } catch (e) {
+          mvRes = { ok: false, error: String(e?.message || e) };
+        }
+        if (!mvRes || !mvRes.ok) {
+          logTask(`⚠️ ข้าม ${s.charName} รอบนี้: ย้ายมา CH ${targetCh} ไม่สำเร็จ (${mvRes?.error || 'unknown'}) — ส่งกลับแมพฟาร์ม`, 'warning');
+          await safeFinishProfile(s.profile, { resumeBot: true, waitReturnToFarm: true, returnTimeoutMs: 12000 });
+          continue;
+        }
+        logTask(`✅ ${s.charName} ย้ายมา CH ${targetCh} สำเร็จ!`, 'success');
+        s.movedForConsolidation = true;
+        movedSendersInfo.set(s.profile.id, { movedFromChannel: s.originChannel, consolidatedOnChannel: targetCh });
+        batchChReadySenders.push(s);
+        await sleep(300);
+      }
+
+      // 3D. เทรดรวมเงินทีละตัวสำหรับ 2 ตัวในชุดนี้
+      for (let idx = 0; idx < batchChReadySenders.length; idx++) {
+        if (isTaskAborted()) throw new Error('ผู้ใช้สั่งยกเลิกกระบวนการรวมเงิน');
+        const s = batchChReadySenders[idx];
+        globalSenderIdx++;
+        task.currentSender = s.profile.name;
+        setTaskStep(5, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}[${batchLabel}] กำลังเทรด ${s.charName} ➜ ${receiverCharName} (${s.transferCoins.toLocaleString()} g)...`);
+
+        logTask(`🤝 [${batchLabel}] เริ่มเทรด ${s.charName} ➜ ${receiverCharName} (ยอด ${s.transferCoins.toLocaleString()} g${tradeItemsEnabled ? ' + ไอเทมที่เลือก' : ''})`, 'info');
+
+        const recPromise = evalProfilePort(
+          receiverProfile.debugPort,
+          `window.__ncConsolidationTradeReceive ? window.__ncConsolidationTradeReceive(${JSON.stringify(s.charName)}, 28000) : { ok: false, error: 'no-recv-helper' }`,
           34000
+        ).catch(e => ({ ok: false, error: String(e?.message || e) }));
+
+        await sleep(450);
+
+        const sendPromise = evalProfilePort(
+          s.profile.debugPort,
+          `window.__ncConsolidationTradeSend ? window.__ncConsolidationTradeSend(${JSON.stringify(receiverCharName)}, ${s.transferCoins}, ${JSON.stringify(tradeItemsEnabled ? tradeItemsList : [])}) : { ok: false, error: 'no-send-helper' }`,
+          34000
+        ).catch(e => ({ ok: false, error: String(e?.message || e) }));
+
+        const [rawRec, rawSend] = await Promise.all([recPromise, sendPromise]);
+        const recRes = unpackEvalResult(rawRec);
+        const sendRes = unpackEvalResult(rawSend);
+
+        if (sendRes.skipped) {
+          logTask(`⏭️ ${s.charName}: ไม่มีเงินหรือไอเทมพร้อมโอน`, 'info');
+          markSenderCompleted(s.profile.id);
+        } else if (sendRes.ok && recRes.ok) {
+          const movedCoins = Number(recRes.receivedCoins || sendRes.tradedCoins || s.transferCoins || 0);
+          const movedItems = Number(recRes.receivedItemsCount || sendRes.tradedItemsCount || 0);
+          groupTransferredZeny += movedCoins;
+          groupTransferredItems += movedItems;
+          task.transferredZeny = groupTransferredZeny;
+          task.transferredItems = groupTransferredItems;
+          consolidationState.totalTransferredZeny += movedCoins;
+          consolidationState.totalTransferredItems += movedItems;
+          markSenderCompleted(s.profile.id);
+          logTask(`✅ เทรดสำเร็จ! ${s.charName} ➜ ${receiverCharName}: +${movedCoins.toLocaleString()} g${movedItems > 0 ? ` + ${movedItems} ชิ้น` : ''}`, 'success');
+        } else {
+          logTask(`❌ เทรดไม่สำเร็จ (${s.charName} ➜ ${receiverCharName}): ผู้ส่ง=${sendRes.error || (sendRes.ok ? 'ok' : 'fail')}, ผู้รับ=${recRes.error || (recRes.ok ? 'ok' : 'fail')}`, 'error');
+        }
+        await sleep(300);
+      }
+
+      // 3E. ส่งผู้โอนทั้ง 2 ตัวในชุดนี้วาร์ปกลับแมพฟาร์มให้เรียบร้อยก่อนเรียกชุดถัดไป!
+      if (batchChReadySenders.length > 0) {
+        const returningNames = batchChReadySenders.map(s => s.charName).join(', ');
+        setTaskStep(5, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}[${batchLabel}] ส่ง ${returningNames} วาร์ปกลับแมพฟาร์มก่อนเรียกชุดถัดไป...`);
+        await Promise.all(batchChReadySenders.map(s =>
+          safeFinishProfile(s.profile, {
+            resumeBot: true,
+            waitReturnToFarm: true,
+            returnTimeoutMs: 14000,
+            movedFromChannel: s.movedForConsolidation ? s.originChannel : null,
+            consolidatedOnChannel: s.movedForConsolidation ? targetCh : null
+          })
+        ));
+        logTask(
+          `🏞️ [${batchLabel}] ส่ง ${returningNames} วาร์ปกลับแมพฟาร์มเรียบร้อยแล้ว${batchIdx + 1 < totalBatches ? ' — กำลังเรียกผู้โอน 2 ตัวถัดไป...' : ''}`,
+          'info'
         );
-        mvRes = unpackEvalResult(rawMv);
-      } catch (e) {
-        mvRes = { ok: false, error: String(e?.message || e) };
       }
-      if (!mvRes || !mvRes.ok) {
-        logTask(`⚠️ ข้าม ${s.charName} รอบนี้: ย้ายมา CH ${targetCh} ไม่สำเร็จ (${mvRes?.error || 'unknown'}) — เริ่มบอทกลับฟาร์มให้แล้ว`, 'warning');
-        await safeFinishProfile(s.profile, { resumeBot: true });
-        continue;
-      }
-      logTask(`✅ ${s.charName} ย้ายมา CH ${targetCh} สำเร็จ!`, 'success');
-      s.movedForConsolidation = true;
-      movedSendersInfo.set(s.profile.id, { movedFromChannel: s.originChannel, consolidatedOnChannel: targetCh });
-      chReadySenders.push(s);
-      await sleep(350);
-    }
-
-    // -------------------------------------------------------------
-    // STEP 5: ทยอยเทรดรวมเงิน (xtrade) ทีละจอ & ส่งจอนั้นกลับฟาร์มทันที
-    // -------------------------------------------------------------
-    setTaskStep(5, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}เริ่มทยอยเทรดรวมเงินเข้า ${receiverCharName} (${chReadySenders.length} จอ)...`);
-    for (let idx = 0; idx < chReadySenders.length; idx++) {
-      if (isTaskAborted()) throw new Error('ผู้ใช้สั่งยกเลิกกระบวนการรวมเงิน');
-      const s = chReadySenders[idx];
-      task.currentSender = s.profile.name;
-      setTaskStep(5, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}กำลังเทรด [${idx + 1}/${chReadySenders.length}] ${s.charName} ➜ ${receiverCharName} (${s.transferCoins.toLocaleString()} g)...`);
-
-      logTask(`🤝 เริ่มเทรด [${idx + 1}/${chReadySenders.length}] ${s.charName} ➜ ${receiverCharName} (ยอด ${s.transferCoins.toLocaleString()} g${tradeItemsEnabled ? ' + ไอเทมที่เลือก' : ''})`, 'info');
-
-      // Start Receiver listener FIRST, then Sender ask 450ms later (eliminates race conditions!)
-      const recPromise = evalProfilePort(
-        receiverProfile.debugPort,
-        `window.__ncConsolidationTradeReceive ? window.__ncConsolidationTradeReceive(${JSON.stringify(s.charName)}, 28000) : { ok: false, error: 'no-recv-helper' }`,
-        34000
-      ).catch(e => ({ ok: false, error: String(e?.message || e) }));
-
-      await sleep(450);
-
-      const sendPromise = evalProfilePort(
-        s.profile.debugPort,
-        `window.__ncConsolidationTradeSend ? window.__ncConsolidationTradeSend(${JSON.stringify(receiverCharName)}, ${s.transferCoins}, ${JSON.stringify(tradeItemsEnabled ? tradeItemsList : [])}) : { ok: false, error: 'no-send-helper' }`,
-        34000
-      ).catch(e => ({ ok: false, error: String(e?.message || e) }));
-
-      const [rawRec, rawSend] = await Promise.all([recPromise, sendPromise]);
-      const recRes = unpackEvalResult(rawRec);
-      const sendRes = unpackEvalResult(rawSend);
-
-      if (sendRes.skipped) {
-        logTask(`⏭️ ${s.charName}: ไม่มีเงินหรือไอเทมพร้อมโอน`, 'info');
-        markSenderCompleted(s.profile.id);
-      } else if (sendRes.ok && recRes.ok) {
-        const movedCoins = Number(recRes.receivedCoins || sendRes.tradedCoins || s.transferCoins || 0);
-        const movedItems = Number(recRes.receivedItemsCount || sendRes.tradedItemsCount || 0);
-        groupTransferredZeny += movedCoins;
-        groupTransferredItems += movedItems;
-        task.transferredZeny = groupTransferredZeny;
-        task.transferredItems = groupTransferredItems;
-        consolidationState.totalTransferredZeny += movedCoins;
-        consolidationState.totalTransferredItems += movedItems;
-        markSenderCompleted(s.profile.id);
-        logTask(`✅ เทรดสำเร็จ! ${s.charName} ➜ ${receiverCharName}: +${movedCoins.toLocaleString()} g${movedItems > 0 ? ` + ${movedItems} ชิ้น` : ''}`, 'success');
-      } else {
-        logTask(`❌ เทรดไม่สำเร็จ (${s.charName} ➜ ${receiverCharName}): ผู้ส่ง=${sendRes.error || (sendRes.ok ? 'ok' : 'fail')}, ผู้รับ=${recRes.error || (recRes.ok ? 'ok' : 'fail')}`, 'error');
-      }
-
-      // Immediately resume this sender back to its farm map while the next sender trades!
-      // If this sender moved onto the receiver's CH, arm automatic post-consolidation channel spread
-      // so once Nightcamp's 5-min channel-move cooldown clears, it automatically separates off the train!
-      await safeFinishProfile(s.profile, {
-        resumeBot: true,
-        movedFromChannel: s.movedForConsolidation ? s.originChannel : null,
-        consolidatedOnChannel: s.movedForConsolidation ? targetCh : null
-      });
-      logTask(
-        s.movedForConsolidation
-          ? `🚀 ส่ง ${s.charName} กลับฟาร์มต่อแล้ว (⏳ ครบดีเลย์ย้าย CH 5 นาทีจะกระจายแยกแนลอัตโนมัติ)`
-          : `🚀 ส่ง ${s.charName} กลับไปฟาร์มต่อเรียบร้อย`,
-        'info'
-      );
-      await sleep(400);
     }
 
     task.currentSender = null;

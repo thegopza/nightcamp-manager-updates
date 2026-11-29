@@ -59,6 +59,10 @@ function createSmailProService({
   let centralRestoredEmailsCache = new Set();
   let centralRestoredAt = 0;
   let browserModeRef = null;
+  let lastLiveSessionVerifyAt = 0;
+  let lastLiveSessionResult = null;
+  let liveSessionVerifyPromise = null;
+  let sessionDisconnectAlert = '';
 
   function setBrowserMode(bm) {
     browserModeRef = bm || null;
@@ -221,6 +225,15 @@ function createSmailProService({
       if (snapshot.isLoggedIn) {
         patch.mode = 'smailpro';
         patch.smailproAuthMode = 'web';
+        sessionDisconnectAlert = '';
+        lastLiveSessionVerifyAt = Date.now();
+        lastLiveSessionResult = {
+          ok: true,
+          isLoggedIn: true,
+          isPremium: Boolean(snapshot.isPremium),
+          sessionExpired: false,
+          error: ''
+        };
       }
     }
     saveSettings(patch);
@@ -354,10 +367,15 @@ function createSmailProService({
   let lastCloudHistorySyncAt = 0;
   async function syncSmailProCloudHistory(force = false) {
     const s = loadSettings();
-    if (s.mode !== 'smailpro') return;
-    if (!force && Date.now() - lastCloudHistorySyncAt < 25000) return;
+    if (s.mode !== 'smailpro') return { ok: false, skipped: true };
+    const sessionCheck = await verifySmailProWebSessionLive({ force: Boolean(force), allowTabRefresh: true });
+    if (!sessionCheck.ok) {
+      return { ok: false, sessionExpired: true, error: sessionCheck.error };
+    }
+    if (!force && Date.now() - lastCloudHistorySyncAt < 25000) return { ok: true, cached: true };
     lastCloudHistorySyncAt = Date.now();
-    if (s.smailproWebLoggedIn && s.smailproWebCookie) {
+    const sLatest = loadSettings();
+    if (sLatest.smailproWebLoggedIn && sLatest.smailproWebCookie) {
       try {
         const res = await nodeSmailProWebRequest('/app/history', { method: 'GET' });
         if (res && Array.isArray(res.items) && res.items.length > 0) {
@@ -373,6 +391,7 @@ function createSmailProService({
         }
       } catch (_) {}
     }
+    return { ok: true, sessionExpired: false };
   }
 
   async function findEmailByMaskOrHistory(maskedEmail, profileId = '', { forceSync = false, requireManaged = false } = {}) {
@@ -735,6 +754,7 @@ function createSmailProService({
       }
       const req = https.request(url, {
         method: 'GET',
+        family: 4,
         headers: {
           'Accept': 'application/json',
           'X-Api-Key': apiKey,
@@ -829,6 +849,7 @@ function createSmailProService({
     return new Promise((resolve, reject) => {
       const req = https.request(url, {
         method,
+        family: 4,
         headers,
         timeout: timeoutMs
       }, res => {
@@ -854,6 +875,10 @@ function createSmailProService({
           if (res.statusCode >= 200 && res.statusCode < 300 && parsed !== null) {
             return resolve(parsed);
           }
+          if (isSmailProHost && (res.statusCode === 401 || /Unauthenticated/i.test(String(parsed?.message || parsed?.msg || '')))) {
+            lastLiveSessionResult = null;
+            lastLiveSessionVerifyAt = 0;
+          }
           const msg = parsed?.msg || parsed?.message || parsed?.detail?.error?.message || `HTTP ${res.statusCode}`;
           const err = new Error(msg);
           err.statusCode = res.statusCode;
@@ -870,8 +895,203 @@ function createSmailProService({
     });
   }
 
+  // Live HTTP probe of https://smailpro.com/app/history to verify whether the stored cookie is still logged in
+  function probeSmailProHtmlSession(cookieHeaderStr = '', userAgentStr = '', timeoutMs = 10000) {
+    const cookieStr = String(cookieHeaderStr || '').trim();
+    if (!cookieStr) {
+      return Promise.resolve({
+        statusCode: 0,
+        isLoggedIn: false,
+        isPremium: false,
+        csrfToken: '',
+        nextCookie: ''
+      });
+    }
+    return new Promise((resolve) => {
+      const url = new URL('https://smailpro.com/app/history');
+      const req = https.request(url, {
+        method: 'GET',
+        family: 4,
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'X-Requested-With': 'XMLHttpRequest',
+          'Cookie': cookieStr,
+          'Referer': 'https://smailpro.com/temporary-email',
+          'User-Agent': userAgentStr || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+        },
+        timeout: timeoutMs
+      }, res => {
+        const setCookie = res.headers['set-cookie'];
+        const nextCookie = (Array.isArray(setCookie) && setCookie.length > 0)
+          ? mergeSetCookieHeaders(cookieStr, setCookie)
+          : cookieStr;
+        let raw = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => { raw += chunk; });
+        res.on('end', () => {
+          let parsed = null;
+          try { parsed = JSON.parse(raw || '{}'); } catch (_) {}
+          const status = Number(res.statusCode) || 0;
+          if (status >= 200 && status < 300 && parsed && (parsed.code === 200 || Array.isArray(parsed.items))) {
+            if (Array.isArray(parsed.items) && parsed.items.length > 0) {
+              mergeSmailProHistoryItems(parsed.items);
+            }
+            return resolve({
+              statusCode: status,
+              isLoggedIn: true,
+              isPremium: true,
+              csrfToken: '',
+              nextCookie
+            });
+          }
+          if (status === 401 || status === 403 || status === 419 || /Unauthenticated/i.test(String(parsed?.message || parsed?.msg || ''))) {
+            return resolve({
+              statusCode: status,
+              isLoggedIn: false,
+              isPremium: false,
+              csrfToken: '',
+              nextCookie
+            });
+          }
+          resolve({
+            statusCode: status,
+            isLoggedIn: false,
+            isPremium: false,
+            csrfToken: '',
+            nextCookie,
+            networkError: status >= 500 || status === 0
+          });
+        });
+      });
+      req.on('timeout', () => {
+        try { req.destroy(); } catch (_) {}
+        resolve({ statusCode: 0, isLoggedIn: false, isPremium: false, csrfToken: '', nextCookie: cookieStr, networkError: true });
+      });
+      req.on('error', () => {
+        resolve({ statusCode: 0, isLoggedIn: false, isPremium: false, csrfToken: '', nextCookie: cookieStr, networkError: true });
+      });
+      req.end();
+    });
+  }
+
+  // Pre-verify SmailPro Web Cookie / Session before creating any new email or requesting/polling OTP
+  async function verifySmailProWebSessionLive({ force = false, allowTabRefresh = true } = {}) {
+    const s = loadSettings();
+    if (s.smailproAuthMode === 'api_key' && s.smailproApiKey) {
+      return { ok: true, isLoggedIn: true, isPremium: true, sessionExpired: false, via: 'api_key', error: '' };
+    }
+    if (!force && lastLiveSessionResult && (Date.now() - lastLiveSessionVerifyAt < 15000)) {
+      return lastLiveSessionResult;
+    }
+    if (liveSessionVerifyPromise) {
+      return liveSessionVerifyPromise;
+    }
+
+    liveSessionVerifyPromise = (async () => {
+      try {
+        // 1. Directly probe https://smailpro.com/app/history with stored cookie first (fast JSON check, zero CDP lock)
+        const latest = loadSettings();
+        if (latest.smailproWebCookie) {
+          const probe = await probeSmailProHtmlSession(latest.smailproWebCookie, latest.smailproWebUserAgent);
+          if (probe.networkError && latest.smailproWebLoggedIn) {
+            return {
+              ok: true,
+              isLoggedIn: true,
+              isPremium: Boolean(latest.smailproWebIsPremium),
+              sessionExpired: false,
+              error: ''
+            };
+          }
+          if (probe.isLoggedIn) {
+            saveSettings({
+              smailproWebLoggedIn: true,
+              smailproWebIsPremium: Boolean(probe.isPremium),
+              smailproWebCsrf: probe.csrfToken || latest.smailproWebCsrf,
+              smailproWebCookie: probe.nextCookie || latest.smailproWebCookie,
+              smailproWebCheckedAt: Date.now()
+            });
+            sessionDisconnectAlert = '';
+            const okRes = {
+              ok: true,
+              isLoggedIn: true,
+              isPremium: Boolean(probe.isPremium),
+              sessionExpired: false,
+              error: ''
+            };
+            lastLiveSessionVerifyAt = Date.now();
+            lastLiveSessionResult = okRes;
+            return okRes;
+          }
+        }
+
+        // 2. If stored cookie is expired/missing, check if an open SmailPro tab in browser has a newer logged-in session
+        if (allowTabRefresh && browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
+          try {
+            const tabSnap = await Promise.race([
+              browserModeRef.smailproWebAction({ action: 'check-session', ensureTab: false }),
+              new Promise(r => setTimeout(() => r(null), 4000))
+            ]);
+            if (tabSnap && tabSnap.tabOpen && tabSnap.host === 'smailpro.com') {
+              onWebSessionHarvested(tabSnap);
+              if (tabSnap.isLoggedIn && tabSnap.cookieHeader) {
+                const reProbe = await probeSmailProHtmlSession(tabSnap.cookieHeader, tabSnap.userAgent || latest.smailproWebUserAgent);
+                if (reProbe.isLoggedIn) {
+                  sessionDisconnectAlert = '';
+                  const okRes = {
+                    ok: true,
+                    isLoggedIn: true,
+                    isPremium: Boolean(tabSnap.isPremium),
+                    sessionExpired: false,
+                    error: ''
+                  };
+                  lastLiveSessionVerifyAt = Date.now();
+                  lastLiveSessionResult = okRes;
+                  return okRes;
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 3. Cookie is missing or expired (isLoggedIn: false)
+        const disconnectMsg = latest.smailproWebCookie
+          ? '⚠️ บัญชี SmailPro หลุด / เซสชันหมดอายุ! กรุณากดปุ่ม "⚙️ ตั้งค่าสมัครเมล" แล้วกด "🌐 เปิดหน้าเว็บ SmailPro เพื่อ Login" เพื่อเข้าสู่ระบบใหม่'
+          : '⚠️ ยังไม่ได้ Login เว็บ SmailPro! กรุณากดปุ่ม "⚙️ ตั้งค่าสมัครเมล" แล้วกด "🌐 เปิดหน้าเว็บ SmailPro เพื่อ Login"';
+        sessionDisconnectAlert = disconnectMsg;
+        if (latest.smailproWebLoggedIn || latest.smailproWebIsPremium) {
+          console.warn(`[SmailPro] 🚨 ตรวจพบว่าเซสชัน/Cookie ของเว็บ SmailPro หลุดหรือหมดอายุ (isLoggedIn: false) -> อัปเดตสถานะและแจ้งเตือนให้ผู้ใช้ Login ใหม่ทันที`);
+        }
+        saveSettings({
+          smailproWebLoggedIn: false,
+          smailproWebIsPremium: false,
+          smailproWebCheckedAt: Date.now()
+        });
+        const failRes = {
+          ok: false,
+          isLoggedIn: false,
+          isPremium: false,
+          sessionExpired: true,
+          error: disconnectMsg
+        };
+        lastLiveSessionVerifyAt = Date.now();
+        lastLiveSessionResult = failRes;
+        return failRes;
+      } finally {
+        liveSessionVerifyPromise = null;
+      }
+    })();
+
+    return liveSessionVerifyPromise;
+  }
+
   // Create 1 email via SmailPro Web Premium Session (Headless Node.js first, automatic CDP fallback if Cloudflare/Cookie needs refresh)
   async function requestOneSmailProWebEmail({ providerFamily, addressType = 'real', server = '2' }) {
+    const sessionCheck = await verifySmailProWebSessionLive({ force: false, allowTabRefresh: true });
+    if (!sessionCheck.ok) {
+      const err = new Error(sessionCheck.error || '⚠️ บัญชี SmailPro หลุด / Cookie หมดอายุ — กรุณา Login เว็บ SmailPro ใหม่');
+      err.sessionExpired = true;
+      throw err;
+    }
     const s = loadSettings();
     let query;
     if (providerFamily === 'gmail') {
@@ -1025,6 +1245,14 @@ function createSmailProService({
     }
 
     let lastErr = null;
+    if (useWebFirst && !settings.smailproApiKey) {
+      const sessionCheck = await verifySmailProWebSessionLive({ force: false, allowTabRefresh: true });
+      if (!sessionCheck.ok) {
+        const err = new Error(sessionCheck.error || '⚠️ บัญชี SmailPro หลุด / Cookie หมดอายุ — กรุณา Login เว็บ SmailPro ใหม่ก่อนสมัครเมล');
+        err.sessionExpired = true;
+        throw err;
+      }
+    }
     // Sync SmailPro Cloud History (/app/history) before allocating so multiple machines sharing 1 SmailPro account never pick the same email!
     await syncSmailProCloudHistory(false).catch(() => {});
     for (let i = 0; i < sequence.length; i++) {
@@ -1138,6 +1366,12 @@ function createSmailProService({
   }
 
   async function webFetchInboxMessages({ email, timestamp, key }) {
+    const sessionCheck = await verifySmailProWebSessionLive({ force: false, allowTabRefresh: true });
+    if (!sessionCheck.ok) {
+      const err = new Error(sessionCheck.error || '⚠️ บัญชี SmailPro หลุด / Cookie หมดอายุ — กรุณา Login เว็บ SmailPro ใหม่ก่อนรับรหัส OTP');
+      err.sessionExpired = true;
+      throw err;
+    }
     const s = loadSettings();
     let curKey = String(key || '');
     let curTs = Number(timestamp) || Math.floor(Date.now() / 1000);
@@ -1424,9 +1658,12 @@ function createSmailProService({
     } catch (err) {
       return {
         success: false,
-        status: 'polling_otp',
+        status: err.sessionExpired ? 'session_expired' : 'polling_otp',
+        sessionExpired: Boolean(err.sessionExpired),
         email: cleanEmail,
-        message: `⚠️ SmailPro OTP: ${err.message}`
+        message: err.sessionExpired
+          ? String(err.message)
+          : `⚠️ SmailPro OTP: ${err.message}`
       };
     }
   }
@@ -1448,26 +1685,38 @@ function createSmailProService({
   }
 
   async function checkWebSession({ ensureTab = false, cookieHeader = '' } = {}) {
-    if (!browserModeRef || typeof browserModeRef.smailproWebAction !== 'function') {
-      return { success: false, error: 'ระบบ Browser Mode ยังไม่พร้อมใช้งาน' };
-    }
     const cleanInject = String(cookieHeader || '').trim();
     const s = loadSettings();
     const isNewManualCookie = Boolean(cleanInject && cleanInject !== String(s.smailproWebCookie || '').trim());
     if (isNewManualCookie) {
       saveSettings({ smailproWebCookie: cleanInject, mode: 'smailpro', smailproAuthMode: 'web' });
     }
-    const res = await browserModeRef.smailproWebAction({
-      action: isNewManualCookie ? 'inject-cookies' : 'check-session',
-      ensureTab,
-      cookieHeader: isNewManualCookie ? cleanInject : ''
-    });
-    if (res && res.success) {
-      onWebSessionHarvested(res);
+    let tabRes = null;
+    if (browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
+      try {
+        tabRes = await Promise.race([
+          browserModeRef.smailproWebAction({
+            action: isNewManualCookie ? 'inject-cookies' : 'check-session',
+            ensureTab,
+            cookieHeader: isNewManualCookie ? cleanInject : ''
+          }),
+          new Promise(r => setTimeout(() => r(null), 4500))
+        ]);
+        if (tabRes && tabRes.success && tabRes.host === 'smailpro.com') {
+          onWebSessionHarvested(tabRes);
+        }
+      } catch (_) {}
     }
+    const liveRes = await verifySmailProWebSessionLive({ force: true, allowTabRefresh: true });
+    const latest = loadSettings();
     return {
-      ...res,
-      settings: loadSettings()
+      ...(tabRes || {}),
+      success: true,
+      isLoggedIn: Boolean(liveRes.isLoggedIn),
+      isPremium: Boolean(liveRes.isPremium),
+      sessionExpired: Boolean(liveRes.sessionExpired),
+      error: liveRes.ok ? '' : (liveRes.error || ''),
+      settings: latest
     };
   }
 
@@ -1529,6 +1778,9 @@ function createSmailProService({
 
   function getStatusSummary() {
     const settings = loadSettings();
+    if (settings.mode === 'smailpro' && settings.smailproAuthMode !== 'api_key' && (Date.now() - lastLiveSessionVerifyAt > 20000)) {
+      verifySmailProWebSessionLive({ force: false, allowTabRefresh: true }).catch(() => {});
+    }
     const reg = loadRegistry();
     const mergedAccounts = mergeWithOwnerCentralDbAccounts(reg.accounts);
     const { usedEmails: centralDbUsed } = readOwnerCentralDbAccounts();
@@ -1537,9 +1789,25 @@ function createSmailProService({
       ...Array.from(centralDbUsed),
       ...Array.from(centralRestoredEmailsCache)
     ]);
+    const isWebSessionDisconnected = Boolean(
+      settings.mode === 'smailpro' &&
+      settings.smailproAuthMode !== 'api_key' &&
+      !settings.smailproWebLoggedIn &&
+      !settings.smailproApiKey
+    );
     return {
       settings,
       effectiveMode: getMode(),
+      sessionAlert: {
+        sessionExpired: Boolean(settings.enabled && isWebSessionDisconnected),
+        isDisconnected: isWebSessionDisconnected,
+        isLoggedIn: Boolean(settings.smailproWebLoggedIn),
+        isPremium: Boolean(settings.smailproWebIsPremium),
+        checkedAt: Number(settings.smailproWebCheckedAt) || 0,
+        message: isWebSessionDisconnected
+          ? (sessionDisconnectAlert || '⚠️ บัญชี SmailPro หลุด / เซสชันหมดอายุ! กรุณากดปุ่ม "🌐 เปิดหน้าเว็บ SmailPro เพื่อ Login" เพื่อเข้าสู่ระบบใหม่')
+          : ''
+      },
       stats: {
         totalUsedEmails: totalUsedSet.size,
         totalRegisteredAccounts: mergedAccounts.filter(a => a.password).length,
@@ -1575,12 +1843,20 @@ function createSmailProService({
     return lines.join('\r\n') + '\r\n';
   }
 
+  setTimeout(() => {
+    const s = loadSettings();
+    if (s.mode === 'smailpro' || s.smailproWebCookie) {
+      verifySmailProWebSessionLive({ force: true, allowTabRefresh: true }).catch(() => {});
+    }
+  }, 1200);
+
   return {
     setBrowserMode,
     onWebSessionHarvested,
     loadSettings,
     saveSettings,
     getMode,
+    verifySmailProWebSessionLive,
     isEmailUsedLocally,
     allocateUniqueSmailProEmail,
     pollOtp,

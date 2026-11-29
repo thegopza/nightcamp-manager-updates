@@ -10357,7 +10357,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         </label>
         <button type="button" id="p-btn-nc-toggle-upgrade-ai" title="ย่อ/ขยายเมนูย่อยของ Upgrade BOT AI" style="padding:2px 8px; border-radius:4px; border:1px solid rgba(56,189,248,0.48); background:rgba(2,6,23,0.65); color:#bae6fd; font-size:9.5px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;">${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? '▶ แสดง' : '▼ ซ่อน'}</button>
       </div>
-      <div id="p-nc-upgrade-ai-summary" style="display:${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? 'block' : 'none'}; font-size:9px; color:#93c5fd; padding-left:18px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">👑 Premium · 🎁 Event · ⚰️ Respawn · ⚔️ Gear · 🔨 ซ่อม (กด "แสดง" เพื่อตั้งค่า)</div>
+      <div id="p-nc-upgrade-ai-summary" style="display:${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? 'block' : 'none'}; font-size:9px; color:#93c5fd; padding-left:18px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">👑 Premium · 🎁 Event · 🛡️ หลบบอส · ⚰️ Respawn · ⚔️ Gear · 🔨 ซ่อม (กด "แสดง" เพื่อตั้งค่า)</div>
       <div id="p-nc-upgrade-ai-subpanel" style="display:${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? 'none' : 'flex'}; flex-direction:column; gap:6px;">
       <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#fde68a; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะกดใช้ไอเทมที่ได้ Premium ทั้งหมดในกระเป๋าอัตโนมัติ (ตั๋วบัตรกองไฟ 12 ชม./1/3/7/14/15/30 วัน และตั๋ว AUTO Premium รวมถึงแบบผูกตัว)">
         <input type="checkbox" id="p-nc-auto-use-premium-items" ${state?.autoUsePremiumItemsEnabled !== false ? 'checked' : ''} style="accent-color:#f59e0b;">
@@ -10366,6 +10366,10 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
       <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#86efac; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะกดรับรางวัลในหน้ากิจกรรม (Event) ทั้งหมดอัตโนมัติ: ลอยกระทง · เช็คอิน · งานรายวัน · หีบสัปดาห์ · ใบสั่งงาน · พาสฤดูกาล · จดหมายรางวัล">
         <input type="checkbox" id="p-nc-auto-claim-events" ${state?.autoClaimEventsEnabled !== false ? 'checked' : ''} style="accent-color:#22c55e;">
         <span>🎁 รับรางวัล Event / กิจกรรมทั้งหมดอัตโนมัติ</span>
+      </label>
+      <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:700; color:#67e8f9; cursor:pointer; padding-left:18px;" title="เมื่อเจอบอสในแมพฟาร์มเดินเข้ามาใกล้ตัวละคร ระบบจะวาร์ปหลบแล้วย้ายไปแชนแนลอื่นให้อัตโนมัติ (ค่าเริ่มต้น: เปิด)">
+        <input type="checkbox" id="p-nc-avoid-boss-enabled" ${state?.avoidBossEnabled !== false ? 'checked' : ''} style="accent-color:#06b6d4;">
+        <span>🛡️ หลบบอสอัตโนมัติ (บอสเดินเข้าใกล้ ➔ ย้าย Channel)</span>
       </label>
       <div style="margin-left:16px; padding:5px 7px; border-radius:5px; background:rgba(15,23,42,0.55); border:1px solid rgba(56,189,248,0.28); display:flex; flex-direction:column; gap:3px;">
         <div style="font-size:9.6px; font-weight:700; color:#bae6fd;" title="ค่อยๆ กดใช้ใบคูณทีละ 1 ใบเมื่อบัพชนิดนั้นหมดลงแล้วเท่านั้น (ไม่กดรวดเดียวจนหมด · ปิดเป็นค่าเริ่มต้น)">✨ ใช้ใบคูณอัตโนมัติ (ทีละใบเมื่อบัพหมด)</div>
@@ -10701,6 +10705,10 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
           </select>
         </div>
       </div>
+      <label style="display:flex; align-items:center; gap:5px; color:#fde047; font-weight:700; cursor:pointer; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.38); border-radius:5px; padding:4px 6px; margin-top:2px;" title="เมื่อแวะร้านลุงโกโก้ จะกดปุ่มสีเหลือง 'ขายวัสดุทั้งหมด' ให้อัตโนมัติ (ไม่ขายของล็อก/เมล็ด/รูน/การ์ด/หินออฟ/หินขัด/ของเควส/ของใน WL ตลาดกลาง)">
+        <input type="checkbox" id="p-nc-sell-all-mats-btn" ${sc.sellAllMatsBtn !== false ? 'checked' : ''} style="accent-color:#eab308;">
+        <span>🟡 กดปุ่ม "ขายวัสดุทั้งหมด" ของลุงโกโก้อัตโนมัติ (ค่าเริ่มต้น: เปิด)</span>
+      </label>
     </div>
 
     <div class="p-card" style="background:rgba(168,85,247,0.1); border:1px solid rgba(192,132,252,0.35); border-radius:7px; padding:8px; display:flex; flex-direction:column; gap:5px; font-size:10px; min-width:0;">
@@ -10741,9 +10749,9 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
 
     <div class="p-card" style="background:rgba(16,185,129,0.09); border:1px solid rgba(52,211,153,0.35); border-radius:7px; padding:8px; display:flex; flex-direction:column; gap:5px; font-size:10px;">
       <div style="font-size:10.5px; font-weight:700; color:#6ee7b7;">📦 ฝากคลังค่าย & รายการยกเว้น (คั่นด้วย ,):</div>
-      <label style="display:flex; align-items:center; gap:5px; color:#d1fae5; cursor:pointer;" title="บอทจะต้มยาและขายของให้เสร็จก่อน แล้วจึงฝากวัตถุดิบที่เหลือเข้าคลังค่าย">
-        <input type="checkbox" id="p-nc-sell-store-mats" ${sc.storeMats !== false ? 'checked' : ''} style="accent-color:#10b981;">
-        <span>📦 ฝากวัตถุดิบที่เหลือเข้าคลังแคมป์อัตโนมัติ (หลังต้มยา/ขายของ)</span>
+      <label style="display:flex; align-items:center; gap:5px; color:#d1fae5; cursor:pointer;" title="บอทจะต้มยาและขายของให้เสร็จก่อน แล้วจึงฝากวัตถุดิบที่เหลือเข้าคลังค่าย (ค่าเริ่มต้น: ปิด)">
+        <input type="checkbox" id="p-nc-sell-store-mats" ${sc.storeMats ? 'checked' : ''} style="accent-color:#10b981;">
+        <span>📦 ฝากวัตถุดิบที่เหลือเข้าคลังแคมป์อัตโนมัติ (ค่าเริ่มต้น: ปิด)</span>
       </label>
       <label style="display:flex; align-items:center; gap:5px; color:#d1fae5; cursor:pointer;">
         <input type="checkbox" id="p-nc-sell-store-gear" ${sc.storeGear ? 'checked' : ''} style="accent-color:#10b981;">
@@ -10823,6 +10831,19 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
           <input type="checkbox" id="p-nc-cm-auto-unlist" ${state?.cmarketAutoSellConfig?.autoUnlistExpired !== false ? 'checked' : ''} style="accent-color:#38bdf8;">
           <span>🔄 ถอนของหมดเวลาออโต้</span>
         </label>
+      </div>
+
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:5px; background:rgba(127,29,29,0.28); border:1px solid rgba(248,113,113,0.42); border-radius:6px; padding:4px 6px; font-size:9.5px; color:#fecaca;" title="ทุกครั้งที่ตัวละครกลับค่าย (ไปเติมยา / ขายของน้ำหนักเกิน / ซ่อมของ) จะเช็คตลาดกลางไปด้วย หากรายการไหนเหลือเวลาน้อยกว่าที่ตั้งไว้ จะยกเลิกของแล้วนำมาตั้งราคาลงขายใหม่ตามเงื่อนไข Auto-Sell ทันที">
+        <label style="display:flex; align-items:center; gap:4px; cursor:pointer; font-weight:700;">
+          <input type="checkbox" id="p-nc-cm-auto-cancel-early" ${state?.cmarketAutoSellConfig?.autoCancelEnabled ? 'checked' : ''} style="accent-color:#ef4444;">
+          <span>🚫 ยกเลิกก่อนเวลาเมื่อเหลือ &lt;</span>
+        </label>
+        <div style="display:flex; align-items:center; gap:3px;">
+          <input type="number" id="p-nc-cm-cancel-days" min="0" max="6" step="1" value="${Math.floor(Math.max(1, Math.min(167, Number(state?.cmarketAutoSellConfig?.cancelUnderHours) || 6)) / 24)}" style="width:34px; background:#090d16; border:1px solid rgba(248,113,113,0.55); color:#fca5a5; font-weight:800; border-radius:4px; font-size:9.5px; padding:1px 3px; text-align:center;">
+          <span>วัน</span>
+          <input type="number" id="p-nc-cm-cancel-hours" min="0" max="23" step="1" value="${Math.max(1, Math.min(167, Number(state?.cmarketAutoSellConfig?.cancelUnderHours) || 6)) % 24}" style="width:36px; background:#090d16; border:1px solid rgba(248,113,113,0.55); color:#fca5a5; font-weight:800; border-radius:4px; font-size:9.5px; padding:1px 3px; text-align:center;">
+          <span>ชม. (ขายใหม่)</span>
+        </div>
       </div>
 
       <div style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:5px; min-width:0;">
@@ -11728,6 +11749,19 @@ async function openWebBotHUD(profileId) {
     };
   }
 
+  const avoidBossEnableCb = hudEl.querySelector('#p-nc-avoid-boss-enabled');
+  if (avoidBossEnableCb) {
+    avoidBossEnableCb.onchange = async () => {
+      markCentralControlEdited(avoidBossEnableCb);
+      try {
+        await sendWebHudAction(profileId, {
+          type: 'eval',
+          code: `(typeof window.__setAvoidBossEnabled === 'function' ? window.__setAvoidBossEnabled(${Boolean(avoidBossEnableCb.checked)}) : (window.__avoidBossEnabled = ${Boolean(avoidBossEnableCb.checked)}))`
+        });
+      } catch (_) {}
+    };
+  }
+
   for (const [sel, key] of [
     ['#p-nc-auto-boost-exp', 'exp'],
     ['#p-nc-auto-boost-job', 'job'],
@@ -12075,6 +12109,7 @@ async function openWebBotHUD(profileId) {
     ['#p-nc-sell-armor-grade', 'armorMaxGrade', 'num'],
     ['#p-nc-sell-acc-grade', 'accMaxGrade', 'num'],
     ['#p-nc-sell-mat-mode', 'materialMode', 'str'],
+    ['#p-nc-sell-all-mats-btn', 'sellAllMatsBtn', 'bool'],
     ['#p-nc-sell-keep-best', 'keepBestCopy', 'bool'],
     ['#p-nc-sell-keep-refined', 'keepRefined', 'bool'],
     ['#p-nc-sell-keep-special', 'keepSpecial', 'bool'],
@@ -12202,6 +12237,27 @@ async function openWebBotHUD(profileId) {
       } catch (_) {}
     };
   }
+
+  const cmEarlyCancelCb = hudEl.querySelector('#p-nc-cm-auto-cancel-early');
+  const cmCancelDaysInp = hudEl.querySelector('#p-nc-cm-cancel-days');
+  const cmCancelHoursInp = hudEl.querySelector('#p-nc-cm-cancel-hours');
+  const sendCmEarlyCancelPatch = async (editedEl) => {
+    if (editedEl) markCentralControlEdited(editedEl);
+    const d = Math.max(0, Math.min(6, Math.floor(Number(cmCancelDaysInp?.value) || 0)));
+    const h = Math.max(0, Math.min(23, Math.floor(Number(cmCancelHoursInp?.value) || 0)));
+    const totalH = Math.max(1, Math.min(167, d * 24 + h));
+    if (cmCancelDaysInp) cmCancelDaysInp.value = String(Math.floor(totalH / 24));
+    if (cmCancelHoursInp) cmCancelHoursInp.value = String(totalH % 24);
+    try {
+      await sendWebHudAction(profileId, {
+        type: 'eval',
+        code: `(typeof window.__setCMarketAutoSellConfig === 'function' ? window.__setCMarketAutoSellConfig({ autoCancelEnabled: ${Boolean(cmEarlyCancelCb?.checked)}, cancelUnderHours: ${totalH} }) : null)`
+      });
+    } catch (_) {}
+  };
+  if (cmEarlyCancelCb) cmEarlyCancelCb.onchange = () => sendCmEarlyCancelPatch(cmEarlyCancelCb);
+  if (cmCancelDaysInp) cmCancelDaysInp.onchange = () => sendCmEarlyCancelPatch(cmCancelDaysInp);
+  if (cmCancelHoursInp) cmCancelHoursInp.onchange = () => sendCmEarlyCancelPatch(cmCancelHoursInp);
 
   const cmAddToggleBtn = hudEl.querySelector('#p-btn-nc-cm-add-toggle');
   const cmAddBox = hudEl.querySelector('#p-nc-cm-add-box');
@@ -12859,6 +12915,7 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-upgrade-ai-enabled', 'bool', st => Boolean(st.upgradeBotAiEnabled)],
   ['#p-nc-auto-use-premium-items', 'bool', st => st.autoUsePremiumItemsEnabled !== false],
   ['#p-nc-auto-claim-events', 'bool', st => st.autoClaimEventsEnabled !== false],
+  ['#p-nc-avoid-boss-enabled', 'bool', st => st.avoidBossEnabled !== false],
   ['#p-nc-auto-boost-exp', 'bool', st => st.autoUseBoostConfig?.exp === true],
   ['#p-nc-auto-boost-job', 'bool', st => st.autoUseBoostConfig?.job === true],
   ['#p-nc-auto-boost-drop', 'bool', st => st.autoUseBoostConfig?.drop === true],
@@ -12895,13 +12952,14 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-sell-armor-grade', 'select', st => String(st.sellConfig?.armorMaxGrade ?? 1)],
   ['#p-nc-sell-acc-grade', 'select', st => String(st.sellConfig?.accMaxGrade ?? 0)],
   ['#p-nc-sell-mat-mode', 'select', st => String(st.sellConfig?.materialMode || 'common')],
+  ['#p-nc-sell-all-mats-btn', 'bool', st => st.sellConfig?.sellAllMatsBtn !== false],
   ['#p-nc-sell-keep-best', 'bool', st => st.sellConfig?.keepBestCopy !== false],
   ['#p-nc-sell-keep-refined', 'bool', st => st.sellConfig?.keepRefined !== false],
   ['#p-nc-sell-keep-special', 'bool', st => st.sellConfig?.keepSpecial !== false],
   ['#p-nc-sell-keep-polish', 'select', st => String(st.sellConfig?.keepPolishMinGrade ?? 3)],
   ['#p-nc-sell-keep-boss', 'bool', st => st.sellConfig?.keepBossGear !== false],
   ['#p-nc-sell-auto-repair', 'bool', st => st.sellConfig?.autoRepair !== false],
-  ['#p-nc-sell-store-mats', 'bool', st => st.sellConfig?.storeMats !== false],
+  ['#p-nc-sell-store-mats', 'bool', st => Boolean(st.sellConfig?.storeMats)],
   ['#p-nc-sell-store-gear', 'bool', st => Boolean(st.sellConfig?.storeGear)],
   ['#p-nc-sell-store-coins', 'bool', st => Boolean(st.sellConfig?.storeCoinsEnabled)],
   ['#p-nc-sell-keep-coins', 'text', st => String(st.sellConfig?.keepCoinsOnHand ?? 1000)],
@@ -12913,6 +12971,9 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-cm-keep-top-rune', 'select', st => String(Number(st.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 90))],
   ['#p-nc-cm-auto-claim', 'bool', st => st.cmarketAutoSellConfig?.autoClaimMail !== false],
   ['#p-nc-cm-auto-unlist', 'bool', st => st.cmarketAutoSellConfig?.autoUnlistExpired !== false],
+  ['#p-nc-cm-auto-cancel-early', 'bool', st => Boolean(st.cmarketAutoSellConfig?.autoCancelEnabled)],
+  ['#p-nc-cm-cancel-days', 'text', st => String(Math.floor(Math.max(1, Math.min(167, Number(st.cmarketAutoSellConfig?.cancelUnderHours) || 6)) / 24))],
+  ['#p-nc-cm-cancel-hours', 'text', st => String(Math.max(1, Math.min(167, Number(st.cmarketAutoSellConfig?.cancelUnderHours) || 6)) % 24)],
   ['#p-nc-gather-enabled', 'bool', st => Boolean(st.gatherConfig?.enabled)],
   ['#p-nc-gather-radius', 'select', st => String(st.gatherConfig?.scanRadius ?? 650)],
   ['#p-nc-gather-defend', 'bool', st => st.gatherConfig?.defendOnAggro !== false],
@@ -13151,6 +13212,7 @@ function populateWebHudData(profileId, data) {
   if (typeof st.upgradeBotAiEnabled === 'boolean') setField('#p-nc-upgrade-ai-enabled', st.upgradeBotAiEnabled, true);
   if (typeof st.autoUsePremiumItemsEnabled === 'boolean') setField('#p-nc-auto-use-premium-items', st.autoUsePremiumItemsEnabled, true);
   if (typeof st.autoClaimEventsEnabled === 'boolean') setField('#p-nc-auto-claim-events', st.autoClaimEventsEnabled, true);
+  if (typeof st.avoidBossEnabled === 'boolean') setField('#p-nc-avoid-boss-enabled', st.avoidBossEnabled, true);
   if (st.autoUseBoostConfig && typeof st.autoUseBoostConfig === 'object') {
     const abc = st.autoUseBoostConfig;
     setField('#p-nc-auto-boost-exp', abc.exp === true, true);
@@ -13216,13 +13278,14 @@ function populateWebHudData(profileId, data) {
     setField('#p-nc-sell-armor-grade', sc.armorMaxGrade ?? 1, false);
     setField('#p-nc-sell-acc-grade', sc.accMaxGrade ?? 0, false);
     setField('#p-nc-sell-mat-mode', sc.materialMode || 'common', false);
+    setField('#p-nc-sell-all-mats-btn', sc.sellAllMatsBtn !== false, true);
     setField('#p-nc-sell-keep-best', sc.keepBestCopy !== false, true);
     setField('#p-nc-sell-keep-refined', sc.keepRefined !== false, true);
     setField('#p-nc-sell-keep-special', sc.keepSpecial !== false, true);
     setField('#p-nc-sell-keep-polish', sc.keepPolishMinGrade ?? 3, false);
     setField('#p-nc-sell-keep-boss', sc.keepBossGear !== false, true);
     setField('#p-nc-sell-auto-repair', sc.autoRepair !== false, true);
-    setField('#p-nc-sell-store-mats', sc.storeMats !== false, true);
+    setField('#p-nc-sell-store-mats', Boolean(sc.storeMats), true);
     setField('#p-nc-sell-store-gear', !!sc.storeGear, true);
     setField('#p-nc-sell-store-coins', !!sc.storeCoinsEnabled, true);
     setField('#p-nc-sell-keep-coins', sc.keepCoinsOnHand ?? 1000, false);
@@ -13241,6 +13304,10 @@ function populateWebHudData(profileId, data) {
     setField('#p-nc-cm-keep-top-rune', String(Number(cmc.keepTopRuneQualityPct ?? 90)), false);
     setField('#p-nc-cm-auto-claim', cmc.autoClaimMail !== false, true);
     setField('#p-nc-cm-auto-unlist', cmc.autoUnlistExpired !== false, true);
+    setField('#p-nc-cm-auto-cancel-early', Boolean(cmc.autoCancelEnabled), true);
+    const totalH = Math.max(1, Math.min(167, Math.round(Number(cmc.cancelUnderHours) || 6)));
+    setField('#p-nc-cm-cancel-days', Math.floor(totalH / 24), false);
+    setField('#p-nc-cm-cancel-hours', totalH % 24, false);
   }
   const cmStatEl = hud.querySelector('#p-nc-cm-autosell-status');
   if (cmStatEl) {
@@ -13371,6 +13438,7 @@ function populateWebHudData(profileId, data) {
     const parts = [];
     if (st.autoUsePremiumItemsEnabled !== false) parts.push('👑 Premium');
     if (st.autoClaimEventsEnabled !== false) parts.push('🎁 Event');
+    if (st.avoidBossEnabled !== false) parts.push('🛡️ หลบบอส');
     const bOn = [];
     if (st.autoUseBoostConfig?.exp) bOn.push('EXP');
     if (st.autoUseBoostConfig?.job) bOn.push('Job');
@@ -15248,8 +15316,13 @@ function renderPlanProfilesList() {
               ⚡ ${isAssigned ? 'เลือกจอ' : 'ใช้งาน'}
             </button>
             <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.14); color: #7dd3fc;" onclick="openUploadPlanToCloudDialog('${plan.id}')" title="แชร์แผนนี้ขึ้นคลัง Cloud (ตั้งค่าส่วนบุญในการดาวน์โหลดได้)">
-              ☁️ ${cm?.cloudIsAuthor ? 'อัปเดต' : 'แชร์'}
+              ☁️ ${(cm?.cloudIsAuthor || (cm?.cloudPlanId && getCurrentManagerUsername() && String(cm?.cloudUploader || '').trim().toLowerCase() === getCurrentManagerUsername().toLowerCase())) ? 'อัปเดต' : 'แชร์'}
             </button>
+            ${(cm?.cloudPlanId && (cm?.cloudIsAuthor || (getCurrentManagerUsername() && String(cm?.cloudUploader || '').trim().toLowerCase() === getCurrentManagerUsername().toLowerCase()))) ? `
+              <button type="button" class="btn btn-danger btn-sm" style="padding: 3px 7px; font-size: 10.5px; background: rgba(239, 68, 68, 0.18); border-color: rgba(248, 113, 113, 0.5); color: #fca5a5;" onclick="deleteCloudPlan('${escapeHTML(cm.cloudPlanId)}', '${escapeHTML(cm.cloudName || plan.name)}', '${escapeHTML(plan.id)}')" title="ลบแผนที่คุณแชร์ไว้ออกจากคลัง Cloud (แผนในเครื่องยังอยู่เหมือนเดิม)">
+                🗑️ ลบ Cloud
+              </button>
+            ` : ''}
             <button type="button" class="btn btn-secondary btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="duplicatePlanProfile('${plan.id}')" title="ทำสำเนาแผนนี้">📋</button>
             <button type="button" class="btn btn-secondary btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="exportPlanProfiles(['${plan.id}'])" title="ส่งออกไฟล์ .json">📤</button>
             <button type="button" class="btn btn-danger btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="deletePlanProfile('${plan.id}')" title="ลบแผนนี้">➖</button>
@@ -15558,6 +15631,13 @@ async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
 
 async function pollCloudPlanAutoUpdates() {
   try {
+    const mRes = await fetch(`${API_BASE}/api/manager-update/status`).catch(() => null);
+    if (mRes && mRes.ok) {
+      const mSt = await mRes.json().catch(() => null);
+      if (mSt && (mSt.applying || (Array.isArray(mSt.pending) && mSt.pending.length > 0) || (mSt.lastApplied?.at && mSt.serverStartedAt && Number(mSt.lastApplied.at) > Number(mSt.serverStartedAt)) || mSt.note)) {
+        return;
+      }
+    }
     const res = await fetch(`${API_BASE}/api/cloud-plans`);
     if (!res.ok) return;
     const data = await res.json();
@@ -15569,8 +15649,8 @@ async function pollCloudPlanAutoUpdates() {
 }
 setTimeout(() => {
   pollCloudPlanAutoUpdates();
-  setInterval(pollCloudPlanAutoUpdates, 45000);
-}, 15000);
+  setInterval(pollCloudPlanAutoUpdates, 60000);
+}, 35000);
 
 function renderCloudPlansList() {
   const listEl = document.getElementById("plan-cloud-list-container");
@@ -15622,10 +15702,12 @@ function renderCloudPlansList() {
     return;
   }
 
+  const myUserLow = String(getCurrentManagerUsername() || '').trim().toLowerCase();
   listEl.innerHTML = filtered.map(cp => {
     const updatedStr = cp.updatedAt ? new Date(cp.updatedAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '-';
     const soc = getEnrichedPlanSocialStats(cp.planId, cp);
     const authorName = String(cp.uploaderUsername || 'ไม่ระบุ').trim();
+    const isPlanMine = Boolean(cp.isMine || (myUserLow && authorName.toLowerCase() === myUserLow));
     const costBadgeHtml = soc.downloadCostMerit > 0
       ? (soc.isUnlocked
           ? `<span class="pcc-cost-badge unlocked" title="ปลดล็อกแผนนี้แล้ว (โหลดซ้ำและซิงก์อัปเดตฟรี)">🔓 ปลดล็อกแล้ว (${soc.downloadCostMerit} บุญ)</span>`
@@ -15633,7 +15715,7 @@ function renderCloudPlansList() {
       : `<span class="pcc-cost-badge free">🎁 โหลดฟรี</span>`;
 
     return `
-      <div class="plan-compact-card is-cloud-card" style="border-color: ${cp.isMine ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.18)'};">
+      <div class="plan-compact-card is-cloud-card" style="border-color: ${isPlanMine ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.18)'};">
         <div class="pcc-main" style="display: flex; flex-direction: column; gap: 5px;">
           <div class="pcc-head">
             <div class="pcc-title-wrap">
@@ -15689,8 +15771,8 @@ function renderCloudPlansList() {
             <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="downloadCloudPlan('${escapeHTML(cp.planId)}', true)" title="ดาวน์โหลดแผนนี้และเลือกจอใช้งานทันที">
               ⚡ โหลด &amp; ใช้
             </button>
-            ${cp.isMine ? `
-              <button type="button" class="btn btn-danger btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="deleteCloudPlan('${escapeHTML(cp.planId)}', '${escapeHTML(cp.name)}')" title="ลบแผนที่คุณแชร์ไว้ออกจาก Cloud">🗑️</button>
+            ${isPlanMine ? `
+              <button type="button" class="btn btn-danger btn-sm" style="padding: 3px 8px; font-size: 10.5px; font-weight: 700;" onclick="deleteCloudPlan('${escapeHTML(cp.planId)}', '${escapeHTML(cp.name)}')" title="ลบแผนที่คุณแชร์ไว้ออกจากคลัง Cloud">🗑️ ลบจาก Cloud</button>
             ` : ''}
           </div>
         </div>
@@ -15877,13 +15959,25 @@ function openUploadPlanToCloudDialog(planId) {
   const nameInp = document.getElementById("cloud-upload-plan-name");
   const descInp = document.getElementById("cloud-upload-plan-desc");
   const costInp = document.getElementById("cloud-upload-plan-cost");
+  const delCloudBtn = document.getElementById("btn-delete-cloud-upload-plan");
   if (!box || !idInp || !nameInp || !descInp) return;
 
   const cm = getPlanCloudMeta(plan);
   idInp.value = plan.id;
-  nameInp.value = plan.name || '';
+  nameInp.value = cm?.cloudName || plan.name || '';
   descInp.value = plan.description || '';
   if (costInp) costInp.value = Math.max(0, Number(cm?.downloadCostMerit ?? plan.downloadCostMerit ?? 0) || 0);
+  const myUserLow = String(getCurrentManagerUsername() || '').trim().toLowerCase();
+  const isMySharedPlan = Boolean(cm?.cloudPlanId && (cm?.cloudIsAuthor || (myUserLow && String(cm?.cloudUploader || '').trim().toLowerCase() === myUserLow)));
+  if (delCloudBtn) {
+    if (isMySharedPlan) {
+      delCloudBtn.style.display = 'inline-flex';
+      delCloudBtn.onclick = () => deleteCloudPlan(cm.cloudPlanId, cm.cloudName || plan.name, plan.id);
+    } else {
+      delCloudBtn.style.display = 'none';
+      delCloudBtn.onclick = null;
+    }
+  }
   box.style.display = 'block';
   setTimeout(() => { try { nameInp.focus(); nameInp.select(); } catch (_) {} }, 50);
 }
@@ -16089,22 +16183,46 @@ async function downloadCloudPlan(cloudPlanId, openAssignAfter = false) {
   }
 }
 
-async function deleteCloudPlan(cloudPlanId, planName) {
-  if (!confirm(`ต้องการลบแผน "${planName}" ออกจากคลังแผน Cloud ใช่หรือไม่?`)) return;
+async function deleteCloudPlan(cloudPlanId, planName, localPlanId = '') {
+  const pid = String(cloudPlanId || '').trim();
+  if (!pid) return;
+  if (!confirm(`ต้องการลบแผน "${planName}" ออกจากคลังแผน Cloud ใช่หรือไม่?\n(แผนในเครื่องของคุณจะยังอยู่ครบเหมือนเดิม แต่จะถูกนำออกจากคลัง Cloud สาธารณะ)`)) return;
   try {
     const res = await fetch(`${API_BASE}/api/cloud-plans/delete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ planId: cloudPlanId })
+      body: JSON.stringify({ planId: pid })
     });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && data?.code !== 'PLAN_NOT_FOUND') {
       throw new Error(data.error || data.message || 'ลบแผนจาก Cloud ไม่สำเร็จ');
     }
-    if (typeof showToast === 'function') {
-      showToast(`🗑️ ลบแผน "${planName}" ออกจาก Cloud แล้ว`, 'info');
+
+    // Remove from cached Cloud list
+    cachedCloudPlansList = cachedCloudPlansList.filter(c => c && c.planId !== pid);
+
+    // Clear cloud link on any matching local plan so its badge reverts from '☁️✓ แชร์แล้ว' back to normal
+    for (const lp of (currentPlanProfiles || [])) {
+      if (!lp || !lp.id) continue;
+      const cm = getPlanCloudMeta(lp);
+      if ((localPlanId && lp.id === localPlanId) || (cm && cm.cloudPlanId === pid)) {
+        applyPlanCloudMeta(lp, null);
+        await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(lp.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(lp)
+        }).catch(() => {});
+      }
     }
-    await fetchCloudPlansList(false);
+
+    closeUploadPlanToCloudDialog();
+    if (typeof showToast === 'function') {
+      showToast(`🗑️ ลบแผน "${planName}" ออกจากคลังแผน Cloud เรียบร้อยแล้ว`, 'info');
+    }
+    renderPlanProfilesList();
+    if (isCloudPlansPanelOpen) {
+      await fetchCloudPlansList(false);
+    }
   } catch (err) {
     alert(err.message || 'ลบแผนจาก Cloud ไม่สำเร็จ');
   }
@@ -24707,6 +24825,75 @@ function initEmailRegSettingsUi() {
     }
   }
 
+  let lastDisconnectToastAt = 0;
+
+  function updateDisconnectBanner(settings = {}, sessionAlert = null) {
+    const isSmailMode = settings && settings.mode === 'smailpro';
+    const isDisconnected = Boolean(
+      isSmailMode &&
+      settings.smailproAuthMode !== 'api_key' &&
+      !settings.smailproWebLoggedIn &&
+      !settings.smailproApiKey &&
+      (settings.enabled || (settings.smailproWebCookie && String(settings.smailproWebCookie).trim()))
+    );
+    let banner = document.getElementById('smailpro-disconnect-alert-banner');
+    if (!isDisconnected) {
+      if (banner) banner.style.display = 'none';
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'smailpro-disconnect-alert-banner';
+      banner.style.cssText = 'margin: 10px 0 12px 0; padding: 11px 16px; border-radius: 12px; background: linear-gradient(135deg, rgba(127, 29, 29, 0.92), rgba(69, 10, 10, 0.95)); border: 1.5px solid rgba(248, 113, 113, 0.85); box-shadow: 0 10px 28px rgba(220, 38, 38, 0.28); color: #fef2f2; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; z-index: 50;';
+      const anchor = openBtn.closest('.header-actions') || openBtn.parentElement;
+      if (anchor && anchor.parentElement) {
+        anchor.parentElement.insertBefore(banner, anchor.nextSibling);
+      } else {
+        document.body.prepend(banner);
+      }
+    }
+    banner.style.display = 'flex';
+    const msgText = (sessionAlert && sessionAlert.message)
+      ? sessionAlert.message
+      : '⚠️ บัญชี SmailPro หลุด / เซสชัน Cookie หมดอายุ! ระบบพักการสร้างเมลใหม่และการกดขอ OTP ชั่วคราว กรุณากด Login เว็บ SmailPro ใหม่';
+    banner.innerHTML = `
+      <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:260px;">
+        <span style="font-size:20px;">🚨</span>
+        <div>
+          <div style="font-size:13px; font-weight:800; color:#fecaca;">แจ้งเตือนด่วน: บัญชีเว็บ SmailPro หลุดออกจากระบบ (Session / Cookie หมดอายุ)</div>
+          <div style="font-size:11.5px; color:#fde68a; margin-top:2px;">${escapeHTML(msgText)}</div>
+        </div>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button type="button" id="btn-banner-smailpro-relogin" class="btn btn-primary btn-sm" style="padding:7px 14px; font-size:12px; font-weight:800; background:linear-gradient(135deg, #10b981, #0284c7); border:1px solid rgba(52,211,153,0.75); color:#fff; cursor:pointer; border-radius:8px;">
+          🌐 เปิดหน้าเว็บ SmailPro เพื่อ Login ใหม่ทันที
+        </button>
+        <button type="button" id="btn-banner-smailpro-settings" class="btn btn-ghost btn-sm" style="padding:7px 12px; font-size:11.5px; font-weight:700; border:1px solid rgba(252,165,165,0.5); color:#fecaca; cursor:pointer; border-radius:8px; background:rgba(15,23,42,0.5);">
+          ⚙️ ตั้งค่าสมัครเมล
+        </button>
+      </div>
+    `;
+    const reloginBtn = banner.querySelector('#btn-banner-smailpro-relogin');
+    if (reloginBtn) {
+      reloginBtn.onclick = () => {
+        if (typeof window.__openEmailRegSettingsModal === 'function') window.__openEmailRegSettingsModal();
+        if (openWebLoginBtn) openWebLoginBtn.click();
+      };
+    }
+    const settingsBtn = banner.querySelector('#btn-banner-smailpro-settings');
+    if (settingsBtn) {
+      settingsBtn.onclick = () => {
+        if (typeof window.__openEmailRegSettingsModal === 'function') window.__openEmailRegSettingsModal();
+      };
+    }
+    if (Date.now() - lastDisconnectToastAt > 120000) {
+      lastDisconnectToastAt = Date.now();
+      if (typeof showToast === 'function') {
+        showToast('🚨 บัญชี SmailPro หลุด / Cookie หมดอายุ! กรุณากดปุ่ม "เปิดหน้าเว็บ SmailPro เพื่อ Login ใหม่"', 'error');
+      }
+    }
+  }
+
   function updateWebSessionBadge(s = {}) {
     if (!webSessionBadge || !webSessionText) return;
     const isLogged = Boolean(s.smailproWebLoggedIn);
@@ -24719,10 +24906,10 @@ function initEmailRegSettingsUi() {
       webSessionText.style.color = '#6ee7b7';
       webSessionText.innerHTML = `✅ <b>ล็อกอิน SmailPro Web ${isPrem ? '👑 PREMIUM' : ''} สำเร็จแล้ว${escapeHTML(userTxt)}</b> — จำ Cookie เรียบร้อย พร้อมสร้างเมล &amp; รับ OTP อัตโนมัติโดยไม่เสีย API Credit!`;
     } else if (hasCookie) {
-      webSessionBadge.style.borderColor = 'rgba(56, 189, 248, 0.55)';
-      webSessionBadge.style.background = 'rgba(14, 165, 233, 0.18)';
-      webSessionText.style.color = '#bae6fd';
-      webSessionText.innerHTML = `🍪 <b>บันทึก Cookie เว็บ SmailPro ไว้แล้ว</b> — กดปุ่ม "🧪 ทดสอบดึงเมลจาก SmailPro Web Premium" เพื่อตรวจสอบความพร้อมได้เลย`;
+      webSessionBadge.style.borderColor = 'rgba(239, 68, 68, 0.75)';
+      webSessionBadge.style.background = 'rgba(127, 29, 29, 0.45)';
+      webSessionText.style.color = '#fecaca';
+      webSessionText.innerHTML = `🚨 <b>บัญชี SmailPro หลุด / เซสชัน Cookie หมดอายุแล้ว!</b> — กรุณากดปุ่ม <b>"🌐 เปิดหน้าเว็บ SmailPro เพื่อ Login &amp; จำ Cookie อัตโนมัติ"</b> ด้านล่างเพื่อเข้าสู่ระบบใหม่`;
     } else {
       webSessionBadge.style.borderColor = 'rgba(148, 163, 184, 0.3)';
       webSessionBadge.style.background = 'rgba(15, 23, 42, 0.9)';
@@ -24731,8 +24918,24 @@ function initEmailRegSettingsUi() {
     }
   }
 
-  function updateHeaderBadge(effectiveMode, settings) {
+  function updateHeaderBadge(effectiveMode, settings, sessionAlert = null) {
+    updateDisconnectBanner(settings, sessionAlert);
     if (!modeBadge) return;
+    const isSmail = effectiveMode === 'smailpro' || (settings && settings.mode === 'smailpro');
+    const isDisconnected = Boolean(
+      isSmail &&
+      settings &&
+      settings.smailproAuthMode !== 'api_key' &&
+      !settings.smailproWebLoggedIn &&
+      !settings.smailproApiKey
+    );
+    if (isDisconnected && (settings.enabled || settings.smailproWebCookie)) {
+      modeBadge.textContent = '⚠️ SmailPro หลุด! (กด Login)';
+      modeBadge.style.background = 'rgba(239, 68, 68, 0.35)';
+      modeBadge.style.color = '#fecaca';
+      modeBadge.style.borderColor = 'rgba(248, 113, 113, 0.8)';
+      return;
+    }
     if (!settings || !settings.enabled) {
       modeBadge.textContent = 'ปิดยืนยันเมล';
       modeBadge.style.background = 'rgba(148, 163, 184, 0.22)';
@@ -24740,7 +24943,7 @@ function initEmailRegSettingsUi() {
       modeBadge.style.borderColor = 'rgba(148, 163, 184, 0.4)';
       return;
     }
-    if (effectiveMode === 'smailpro' || (settings && settings.mode === 'smailpro')) {
+    if (isSmail) {
       modeBadge.textContent = settings?.smailproWebIsPremium ? 'SmailPro 👑' : 'SmailPro';
       modeBadge.style.background = 'rgba(16, 185, 129, 0.28)';
       modeBadge.style.color = '#a7f3d0';
@@ -24794,7 +24997,7 @@ function initEmailRegSettingsUi() {
       const data = await res.json();
       if (!data || !data.success) return;
       const s = data.settings || {};
-      updateHeaderBadge(data.effectiveMode, s);
+      updateHeaderBadge(data.effectiveMode, s, data.sessionAlert || null);
       updateWebSessionBadge(s);
       if (populateInputs) {
         if (chkMasterEnabled) chkMasterEnabled.checked = Boolean(s.enabled);
@@ -25165,6 +25368,7 @@ function initEmailRegSettingsUi() {
   }
 
   setTimeout(() => loadEmailRegStatus(false), 600);
+  setInterval(() => loadEmailRegStatus(false), 18000);
 }
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initEmailRegSettingsUi, { once: true });

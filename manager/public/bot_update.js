@@ -100,19 +100,26 @@
   function watchForNewBuild() {
     if (!firstSeen) { firstSeen = { webBuild: mgr.webBuild, serverStartedAt: mgr.serverStartedAt }; return; }
     if (mgr.webBuild === firstSeen.webBuild && mgr.serverStartedAt === firstSeen.serverStartedAt) return;
+    if (mgr.applying || mgr.note === 'กำลังรีสตาร์ท Manager server...') return;
     reloadPending = true;
     if (!reloadScheduled && !userBusy()) {
       reloadScheduled = true;
       document.body.insertAdjacentHTML('beforeend', '<div class="bu-reload-toast">♻️ Manager อัปเดตแล้ว — กำลังโหลดหน้าใหม่ (จอเกมไม่ปิด)...</div>');
       const tryReload = async (attempt = 0) => {
         try {
-          const r = await fetch('/api/access/status', { cache: 'no-store' });
-          if (r && r.ok) { location.reload(); return; }
+          const r = await fetch('/api/manager-update/status', { cache: 'no-store' });
+          if (r && r.ok) {
+            const st = await r.json().catch(() => null);
+            if (st && st.success && !st.applying && st.note !== 'กำลังรีสตาร์ท Manager server...') {
+              location.reload();
+              return;
+            }
+          }
         } catch (_) {}
-        if (attempt < 10) setTimeout(() => tryReload(attempt + 1), 600);
+        if (attempt < 20) setTimeout(() => tryReload(attempt + 1), 650);
         else location.reload();
       };
-      setTimeout(() => tryReload(0), 1200);
+      setTimeout(() => tryReload(0), 1800);
     }
   }
 

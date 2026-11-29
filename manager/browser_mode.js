@@ -2806,11 +2806,13 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     if (profileId && machineId) {
       saved[`pelican_${profileId}__aetheria_machine`] = machineId;
     }
+    let profileName = '';
     if (profileId && typeof loadProfiles === 'function') {
       try {
         const list = loadProfiles() || [];
         const self = list.find(p => p && p.id === profileId);
         if (self) {
+          profileName = String(self.name || '').trim();
           const authKey = `pelican_${profileId}__auth_cfg`;
           let parsedAuth = {};
           try { parsedAuth = JSON.parse(saved[authKey] || '{}') || {}; } catch (_) { parsedAuth = {}; }
@@ -3496,8 +3498,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       }
     } catch (_) {}`;
     const cacheFlag = Boolean(effectiveAssetCache && effectiveAssetCache.isEnabled());
+    const tabTitleSyncJs = `try { if (window.localStorage && window.localStorage.getItem('pelican_nc_flee_default_off_v2') !== 'true') { try { const __rawAuto = window.localStorage.getItem('nightcamp.auto.v1'); const __parsedAuto = __rawAuto ? JSON.parse(__rawAuto) : {}; if (__parsedAuto && typeof __parsedAuto === 'object') { __parsedAuto.flee = false; window.localStorage.setItem('nightcamp.auto.v1', JSON.stringify(__parsedAuto)); } } catch (_) {} } window.__pmProfileName = ${JSON.stringify(profileName)}; window.__pmSyncTabTitle = function(nextName) { try { if (typeof nextName === 'string' && nextName.trim()) window.__pmProfileName = nextName.trim(); const pName = String(window.__pmProfileName || '').trim(); if (!pName) return; const cName = String((window.NC && window.NC.game && window.NC.game.player && window.NC.game.player.name) || '').trim(); const want = (cName && cName.toLowerCase() !== pName.toLowerCase()) ? (pName + ' · ' + cName) : pName; if (typeof document !== 'undefined' && document.title !== want) document.title = want; } catch (_) {} }; window.__pmSyncTabTitle(); if (typeof document !== 'undefined') { document.addEventListener('DOMContentLoaded', function() { window.__pmSyncTabTitle && window.__pmSyncTabTitle(); }); } setInterval(function() { window.__pmSyncTabTitle && window.__pmSyncTabTitle(); }, 2500); } catch (_) {}`;
     const hidePmPropsJs = `try { const __pmKeys = Object.getOwnPropertyNames(window); for (let i = 0; i < __pmKeys.length; i++) { const k = __pmKeys[i]; if (k.indexOf('__pm') === 0) { const d = Object.getOwnPropertyDescriptor(window, k); if (d && d.configurable && d.enumerable) { Object.defineProperty(window, k, Object.assign({}, d, { enumerable: false })); } } } } catch (_) {}`;
-    return `window.__pmProfileId = ${JSON.stringify(profileId)}; window.__pmManagedDeviceGroup = true; window.__pmDeviceId = ${JSON.stringify(deviceId)}; window.__pmMachineId = ${JSON.stringify(machineId)}; window.__pmDeviceSpec = ${JSON.stringify(deviceSpec)}; window.__pmLocalAssetCacheEnabled = ${cacheFlag}; try { window.sessionStorage && window.sessionStorage.setItem('__pmProfileId', ${JSON.stringify(profileId)}); } catch (_) {} ${deviceHookJs} ${restoreJs} ${hidePmPropsJs}`;
+    return `window.__pmProfileId = ${JSON.stringify(profileId)}; window.__pmProfileName = ${JSON.stringify(profileName)}; window.__pmManagedDeviceGroup = true; window.__pmDeviceId = ${JSON.stringify(deviceId)}; window.__pmMachineId = ${JSON.stringify(machineId)}; window.__pmDeviceSpec = ${JSON.stringify(deviceSpec)}; window.__pmLocalAssetCacheEnabled = ${cacheFlag}; try { window.sessionStorage && window.sessionStorage.setItem('__pmProfileId', ${JSON.stringify(profileId)}); } catch (_) {} ${deviceHookJs} ${restoreJs} ${tabTitleSyncJs} ${hidePmPropsJs}`;
   };
 
   async function configureSessionAssetCache(sessionId, opts = {}) {
@@ -3522,7 +3525,24 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const prefix = `pelican_${c.profileId}__`;
       const harvestAll = !c.browserContextId && (Date.now() - lastSharedHarvestAt > 120000);
       if (harvestAll) lastSharedHarvestAt = Date.now();
+      let latestProfileName = '';
+      if (typeof loadProfiles === 'function') {
+        try {
+          const pList = loadProfiles() || [];
+          const foundP = pList.find(x => x && x.id === c.profileId);
+          if (foundP && foundP.name) latestProfileName = String(foundP.name).trim();
+        } catch (_) {}
+      }
       const res = await evaluate(c, `(() => {
+        try {
+          const __pName = ${JSON.stringify(latestProfileName)} || String(window.__pmProfileName || '').trim();
+          if (__pName) {
+            window.__pmProfileName = __pName;
+            const __cName = String((window.NC && window.NC.game && window.NC.game.player && window.NC.game.player.name) || '').trim();
+            const __wantTitle = (__cName && __cName.toLowerCase() !== __pName.toLowerCase()) ? (__pName + ' · ' + __cName) : __pName;
+            if (typeof document !== 'undefined' && document.title !== __wantTitle) document.title = __wantTitle;
+          }
+        } catch (_) {}
         if (!window.__pmStorageRestored) return { restored: false, out: {}, other: {} };
         if (window.__pmProfileId && window.__pmProfileId !== ${JSON.stringify(c.profileId)}) return { restored: false, out: {}, other: {} };
         const curDirty = window.__pmStorageDirtyAt || 1;

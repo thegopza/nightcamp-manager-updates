@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070c18"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="cardMkt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f293a"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="cardSell" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="goldBtn" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#eab308"/>
+    </linearGradient>
+  </defs>
+  <rect width="880" height="340" rx="14" fill="url(#bg)" stroke="#334155" stroke-width="2"/>
+
+  <!-- Top Main Tab Bar Preview -->
+  <rect x="18" y="14" width="844" height="42" rx="10" fill="#090d16" stroke="#1e293b" stroke-width="1.5"/>
+  <rect x="26" y="20" width="170" height="30" rx="7" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
+  <text x="111" y="39" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700" text-anchor="middle">🎮 รายชื่อจอเกมและบอท (40)</text>
+  <rect x="204" y="20" width="128" height="30" rx="7" fill="#172033" stroke="#f59e0b" stroke-width="1"/>
+  <text x="268" y="39" fill="#fde68a" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700" text-anchor="middle">💰 ระบบรวมเงิน</text>
+  <rect x="340" y="20" width="136" height="30" rx="7" fill="#0f293a" stroke="#2dd4bf" stroke-width="1.5"/>
+  <text x="408" y="39" fill="#5eead4" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800" text-anchor="middle">🏪 ตลาดกลาง (36)</text>
+  <rect x="484" y="20" width="138" height="30" rx="7" fill="#111827" stroke="#334155" stroke-width="1"/>
+  <text x="553" y="39" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11" font-weight="600" text-anchor="middle">📖 คัมภีร์ Wiki SS2</text>
+  <rect x="630" y="20" width="146" height="30" rx="7" fill="#111827" stroke="#334155" stroke-width="1"/>
+  <text x="703" y="39" fill="#d8b4fe" font-family="Prompt, sans-serif" font-size="11" font-weight="600" text-anchor="middle">🧪 Build Simulate</text>
+
+  <!-- Left Panel: Central Market Early Auto-Cancel & Relist on Camp Return -->
+  <rect x="18" y="68" width="428" height="256" rx="12" fill="url(#cardMkt)" stroke="#2dd4bf" stroke-width="1.5"/>
+  <text x="34" y="94" fill="#5eead4" font-family="Prompt, sans-serif" font-size="14" font-weight="800">🏪 ระบบตลาดกลางรวมทุกจอ &amp; ยกเลิกขายก่อนเวลา</text>
+  <text x="34" y="114" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="10.5">เช็คตลาดกลางทุกครั้งที่กลับบ้าน (เติมยา / น้ำหนักเกิน / ซ่อมของ) แล้วตั้งขายใหม่</text>
+
+  <rect x="32" y="126" width="400" height="58" rx="8" fill="#2a1219" stroke="#f87171" stroke-width="1.2"/>
+  <rect x="44" y="138" width="16" height="16" rx="4" fill="#ef4444"/>
+  <text x="52" y="150" fill="#ffffff" font-family="Prompt, sans-serif" font-size="11" font-weight="800" text-anchor="middle">✓</text>
+  <text x="68" y="150" fill="#fecaca" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">🚫 ยกเลิกก่อนเวลา (ตอนกลับบ้าน) เมื่อเหลือ &lt;</text>
+  <rect x="306" y="135" width="34" height="22" rx="4" fill="#090d16" stroke="#f87171"/>
+  <text x="323" y="150" fill="#fca5a5" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800" text-anchor="middle">0</text>
+  <text x="346" y="150" fill="#fecaca" font-family="Prompt, sans-serif" font-size="11">วัน</text>
+  <rect x="366" y="135" width="34" height="22" rx="4" fill="#090d16" stroke="#f87171"/>
+  <text x="383" y="150" fill="#fca5a5" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800" text-anchor="middle">6</text>
+  <text x="405" y="150" fill="#fecaca" font-family="Prompt, sans-serif" font-size="11">ชม.</text>
+  <text x="44" y="174" fill="#fde68a" font-family="Prompt, sans-serif" font-size="10">♻️ ดึงของที่ใกล้หมดเวลากลับเข้ากระเป๋า แล้วคำนวณราคาตลาดล่าสุดลงขายใหม่ทันที</text>
+
+  <rect x="32" y="194" width="194" height="34" rx="7" fill="#7f1d1d" stroke="#f87171"/>
+  <text x="129" y="215" fill="#fecaca" font-family="Prompt, sans-serif" font-size="11" font-weight="700" text-anchor="middle">🚫 ยกเลิกของ &lt; 6 ชม. ทุกจอ</text>
+  <rect x="238" y="194" width="194" height="34" rx="7" fill="#065f46" stroke="#34d399"/>
+  <text x="335" y="215" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="11" font-weight="700" text-anchor="middle">⚡ สั่งเช็ค Auto-Sell ทุกจอ</text>
+
+  <rect x="32" y="238" width="400" height="72" rx="8" fill="#090d16" stroke="#38bdf8" stroke-width="1"/>
+  <text x="46" y="260" fill="#fde047" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">💰 ระบบรวมเงินแบบทยอยวาร์ปทีละ 2 ตัว (รวมตัวรับเป็น 3 ตัว):</text>
+  <text x="46" y="280" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="11">• รอบที่ 1: เรียกผู้โอน 2 ตัววาร์ปมาค่าย ➔ เทรดเสร็จ ➔ วาร์ปกลับแมพฟาร์มทันที</text>
+  <text x="46" y="298" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="11">• รอบที่ 2: เมื่อคู่แรกกลับแมพฟาร์มแล้ว ค่อยเรียก 2 ตัวถัดไปมา (ไม่ออกันหน้าลุงโกโก้)</text>
+
+  <!-- Right Panel: Uncle Coco "ขายวัสดุทั้งหมด" Toggle (Default ON) & Cloud Plan Delete -->
+  <rect x="458" y="68" width="404" height="256" rx="12" fill="url(#cardSell)" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="474" y="94" fill="#fde047" font-family="Prompt, sans-serif" font-size="14" font-weight="800">☁️🗑️ ลบแผนของตัวเองจาก Cloud &amp; 🛒 ขายวัสดุทั้งหมด</text>
+  <text x="474" y="114" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="10.5">ผู้พัฒนาลบแผนของตัวเองออกจาก Cloud ได้ทุกจุด · สวิตช์ปุ่มขายวัสดุทั้งหมดลุงโกโก้</text>
+
+  <rect x="472" y="126" width="376" height="62" rx="8" fill="#292112" stroke="#eab308" stroke-width="1.4"/>
+  <rect x="484" y="139" width="16" height="16" rx="4" fill="#eab308"/>
+  <text x="492" y="151" fill="#090d16" font-family="Prompt, sans-serif" font-size="11" font-weight="900" text-anchor="middle">✓</text>
+  <text x="508" y="151" fill="#fde047" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800">🟡 กดปุ่ม "ขายวัสดุทั้งหมด" ของลุงโกโก้อัตโนมัติ (ค่าเริ่มต้น: เปิด)</text>
+  <text x="484" y="174" fill="#fef08a" font-family="Prompt, sans-serif" font-size="10">ไม่ขายของล็อก/เมล็ด/รูน/การ์ด/หินออฟ/หินขัด/ของเควส/ของใน Auto-Sell ตลาดกลาง</text>
+
+  <rect x="472" y="198" width="376" height="58" rx="8" fill="#2a1219" stroke="#f87171" stroke-width="1.2"/>
+  <text x="486" y="220" fill="#fecaca" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800">☁️🗑️ ปุ่ม "🗑️ ลบจาก Cloud" สำหรับผู้พัฒนาแผน (แผนในเครื่องยังอยู่ครบ)</text>
+  <text x="486" y="242" fill="#fca5a5" font-family="Prompt, sans-serif" font-size="10">กดลบได้จากหน้าคลังแผน Cloud · การ์ดแผนในเครื่องที่แชร์ไว้ · หน้าต่างอัปเดตแผน</text>
+
+  <rect x="472" y="266" width="376" height="44" rx="8" fill="url(#goldBtn)"/>
+  <text x="660" y="293" fill="#090d16" font-family="Prompt, sans-serif" font-size="13" font-weight="900" text-anchor="middle">🟡 ขายวัสดุทั้งหมด 🪙 4,612 (กดให้อัตโนมัติเมื่อแวะร้าน)</text>
+</svg>

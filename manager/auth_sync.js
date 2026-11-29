@@ -1789,8 +1789,16 @@ function createAuthSync({
             });
           }
         } catch (err) {
-          const errMsg = `⚠️ SmailPro: ${err.message}`;
+          const errMsg = String(err.message || '').startsWith('⚠️') ? String(err.message) : `⚠️ SmailPro: ${err.message}`;
+          if (profile.registerError !== errMsg) {
+            updateProfile(profile.id, { registerError: errMsg });
+            profile.registerError = errMsg;
+          }
           await evalProfilePort(profile.debugPort, pushJs({
+            enabled: true,
+            register: true,
+            registerDone: false,
+            outlookReady: false,
             outlookStatusMsg: errMsg
           }), 3500).catch(() => {});
           scheduleReadyWakeup(profile.id, nowFn() + 4500);
@@ -1904,13 +1912,31 @@ function createAuthSync({
       ? smailproService.loadSettings()
       : { enabled: false };
     const isEmailVerificationEnabled = Boolean(emailSettings && emailSettings.enabled);
+    const isSmailProVerifyMode = Boolean(smailproService && smailproService.getMode() === 'smailpro');
+    let smailproSessionLive = { ok: true, isLoggedIn: true, sessionExpired: false, error: '' };
+    if (isSmailProVerifyMode && (isEmailVerificationEnabled || profile.forceEmailChangeFromSmailPro || profile.pendingAccountSyncEmail) && typeof smailproService.verifySmailProWebSessionLive === 'function') {
+      smailproSessionLive = await smailproService.verifySmailProWebSessionLive({ force: false, allowTabRefresh: true }).catch(() => ({
+        ok: false,
+        isLoggedIn: false,
+        sessionExpired: true,
+        error: '⚠️ บัญชี SmailPro หลุด / เซสชันหมดอายุ! กรุณากดปุ่ม "⚙️ ตั้งค่าสมัครเมล" บน Manager เพื่อ Login SmailPro ใหม่'
+      }));
+    }
     const shouldRunVerifyAutomation = Boolean(
-      isEmailVerificationEnabled ||
-      profile.forceEmailChangeFromSmailPro ||
-      profile.pendingAccountSyncEmail
+      (isEmailVerificationEnabled || profile.forceEmailChangeFromSmailPro || profile.pendingAccountSyncEmail) &&
+      (!isSmailProVerifyMode || smailproSessionLive.ok)
     );
     if (cur.emailVerifySystemEnabled !== shouldRunVerifyAutomation) {
-      await evalProfilePort(profile.debugPort, pushJs({ emailVerifySystemEnabled: shouldRunVerifyAutomation }), 2000).catch(() => {});
+      await evalProfilePort(profile.debugPort, pushJs({
+        emailVerifySystemEnabled: shouldRunVerifyAutomation,
+        ...(!smailproSessionLive.ok && smailproSessionLive.error ? { outlookStatusMsg: smailproSessionLive.error, triggerEmailChangeNow: false } : {})
+      }), 2000).catch(() => {});
+    } else if (!smailproSessionLive.ok && smailproSessionLive.error && (isEmailVerificationEnabled || profile.forceEmailChangeFromSmailPro || cur.awaitingEmailOtp || cur.inWorldVerifyOpen || cur.lobbyVerifyModalOpen)) {
+      await evalProfilePort(profile.debugPort, pushJs({
+        emailVerifySystemEnabled: false,
+        triggerEmailChangeNow: false,
+        outlookStatusMsg: smailproSessionLive.error
+      }), 2000).catch(() => {});
     }
 
     const serverEmailNow = String(cur.serverAccountEmail || '').trim().toLowerCase();
@@ -2000,7 +2026,13 @@ function createAuthSync({
         (isEmailVerificationEnabled && !isProfileEmailManaged && !isServerEmailManaged && (cur.inWorldVerifyOpen || cur.lobbyVerifyModalOpen))
       );
       if (alreadyHasPendingReplacement) {
-        if (String(cur.email || '').trim().toLowerCase() !== profileEmailNow || cur.forceEmailChangePending) {
+        if (isSmailProVerifyMode && !smailproSessionLive.ok) {
+          await evalProfilePort(profile.debugPort, pushJs({
+            emailVerifySystemEnabled: false,
+            triggerEmailChangeNow: false,
+            outlookStatusMsg: smailproSessionLive.error
+          }), 2000).catch(() => {});
+        } else if (String(cur.email || '').trim().toLowerCase() !== profileEmailNow || cur.forceEmailChangePending) {
           await evalProfilePort(profile.debugPort, pushJs({
             email: profileEmailNow,
             emailVerifySystemEnabled: true,
@@ -2011,41 +2043,56 @@ function createAuthSync({
       } else if (needsNewSmailProAllocation && (Date.now() - (lastChangeEmailAllocAt.get(profile.id) || 0) > 7000)) {
         lastChangeEmailAllocAt.set(profile.id, Date.now());
         if (smailproService.getMode() === 'smailpro' || profile.forceEmailChangeFromSmailPro) {
-          try {
-            const alloc = await smailproService.allocateUniqueSmailProEmail({
-              profileId: profile.id,
-              profileName: profile.name || profile.id,
-              password: pw(profile) || cur.password || '',
-              charName: cur.charName || profile.charName || '',
-              serverName: cur.serverName || profile.serverName || '',
-              existingSet: existingAccounts()
-            });
-            if (alloc && alloc.email) {
-              updateProfile(profile.id, {
-                email: alloc.email,
-                forceEmailChangeFromSmailPro: false,
-                userOwnEmail: false,
-                userOtpRequired: false,
-                userOtpEmail: '',
-                pendingAccountSyncEmail: alloc.email
+          if (!smailproSessionLive.ok) {
+            await evalProfilePort(profile.debugPort, pushJs({
+              emailVerifySystemEnabled: false,
+              triggerEmailChangeNow: false,
+              outlookStatusMsg: smailproSessionLive.error || '⚠️ บัญชี SmailPro หลุด! กรุณากด Login SmailPro ใหม่บน Manager ก่อนเปลี่ยนอีเมล/ยืนยัน OTP'
+            }), 2500).catch(() => {});
+          } else {
+            try {
+              const alloc = await smailproService.allocateUniqueSmailProEmail({
+                profileId: profile.id,
+                profileName: profile.name || profile.id,
+                password: pw(profile) || cur.password || '',
+                charName: cur.charName || profile.charName || '',
+                serverName: cur.serverName || profile.serverName || '',
+                existingSet: existingAccounts()
               });
-              profile.email = alloc.email;
-              profile.forceEmailChangeFromSmailPro = false;
-              profile.userOwnEmail = false;
-              profile.userOtpRequired = false;
-              profile.userOtpEmail = '';
-              profile.pendingAccountSyncEmail = alloc.email;
+              if (alloc && alloc.email) {
+                updateProfile(profile.id, {
+                  email: alloc.email,
+                  forceEmailChangeFromSmailPro: false,
+                  userOwnEmail: false,
+                  userOtpRequired: false,
+                  userOtpEmail: '',
+                  pendingAccountSyncEmail: alloc.email
+                });
+                profile.email = alloc.email;
+                profile.forceEmailChangeFromSmailPro = false;
+                profile.userOwnEmail = false;
+                profile.userOtpRequired = false;
+                profile.userOtpEmail = '';
+                profile.pendingAccountSyncEmail = alloc.email;
+                await evalProfilePort(profile.debugPort, pushJs({
+                  email: alloc.email,
+                  emailVerifySystemEnabled: true,
+                  forceEmailChangeFromSmailPro: false,
+                  triggerEmailChangeNow: true,
+                  outlookStatusMsg: `🔄 ดึงเมลใหม่จาก SmailPro (${alloc.email}) -> กำลังเปลี่ยนอีเมล & รอรับ OTP 6 หลักเพื่อซิงก์ ID...`
+                }), 2500).catch(() => {});
+                console.log(`[AuthSync] 📧🔄 ${profile.name}: ดึงเมลใหม่จาก SmailPro "${alloc.email}" ไปกดเปลี่ยนอีเมล (ใช้สิทธิ์เปลี่ยนเมล 1 ครั้ง) & ยืนยัน OTP เพื่อซิงก์ ID อัตโนมัติ`);
+                scheduleReadyWakeup(profile.id, nowFn() + 2500);
+              }
+            } catch (allocErr) {
+              const errMsg = String(allocErr?.message || '').startsWith('⚠️') ? String(allocErr.message) : `⚠️ SmailPro: ${allocErr?.message || allocErr}`;
               await evalProfilePort(profile.debugPort, pushJs({
-                email: alloc.email,
-                emailVerifySystemEnabled: true,
-                forceEmailChangeFromSmailPro: false,
-                triggerEmailChangeNow: true,
-                outlookStatusMsg: `🔄 ดึงเมลใหม่จาก SmailPro (${alloc.email}) -> กำลังเปลี่ยนอีเมล & รอรับ OTP 6 หลักเพื่อซิงก์ ID...`
+                emailVerifySystemEnabled: false,
+                triggerEmailChangeNow: false,
+                outlookStatusMsg: errMsg
               }), 2500).catch(() => {});
-              console.log(`[AuthSync] 📧🔄 ${profile.name}: ดึงเมลใหม่จาก SmailPro "${alloc.email}" ไปกดเปลี่ยนอีเมล (ใช้สิทธิ์เปลี่ยนเมล 1 ครั้ง) & ยืนยัน OTP เพื่อซิงก์ ID อัตโนมัติ`);
-              scheduleReadyWakeup(profile.id, nowFn() + 2500);
             }
-          } catch (_) {}
+          }
         } else {
           // Mode 1: Built-in Outlook
           const cred = getCandidateCreds(profile);
@@ -2171,6 +2218,14 @@ function createAuthSync({
           }), 2000).catch(() => {});
           console.log(`[AuthSync] ☁️✅ ${profile.name}: พบอีเมล "${matchedSmailProMail}" ใน SmailPro Cloud History -> ซิงก์ข้อมูล ID & ดูแล OTP อัตโนมัติตามปกติ`);
         }
+      } else if (isSmailProVerifyMode && !smailproSessionLive.ok) {
+        // SmailPro Web Session is currently disconnected/logged out!
+        // NEVER mark the account as `userOwnEmail: true` just because `/app/history` couldn't be synced while logged out!
+        if (cur.awaitingEmailOtp) {
+          await evalProfilePort(profile.debugPort, pushJs({
+            outlookStatusMsg: smailproSessionLive.error || '⚠️ บัญชี SmailPro หลุด / เซสชันหมดอายุ — กรุณา Login SmailPro ใหม่บน Manager เพื่อรับรหัส OTP'
+          }), 2000).catch(() => {});
+        }
       } else {
         // NOT found in SmailPro Cloud History / Registry AND cannot change email (`verifyConfirmed` or `changeLeft <= 0`)
         // -> Mark as User's Own Personal Email (`userOwnEmail: true`) and alert user whenever stuck on OTP!
@@ -2234,13 +2289,10 @@ function createAuthSync({
         profile.email = matched;
       }
     }
-    if (shouldRunVerifyAutomation && !profile.userOwnEmail && cur.awaitingEmailOtp && activeEmailForOtp.includes('@')) {
-      const sSettings = smailproService && typeof smailproService.loadSettings === 'function' ? smailproService.loadSettings() : null;
+    if ((shouldRunVerifyAutomation || cur.awaitingEmailOtp) && !profile.userOwnEmail && cur.awaitingEmailOtp && activeEmailForOtp.includes('@')) {
       const useSmailProOtp = Boolean(
         smailproService &&
-        (smailproService.getMode() === 'smailpro' || profile.pendingAccountSyncEmail) &&
-        sSettings &&
-        (sSettings.smailproWebLoggedIn || sSettings.smailproApiKey)
+        (smailproService.getMode() === 'smailpro' || profile.pendingAccountSyncEmail)
       );
       if (useSmailProOtp) {
         const otpRes = await smailproService.pollOtp({
@@ -2255,6 +2307,10 @@ function createAuthSync({
               outlookStatusMsg: otpRes.message || `✅ พบรหัส OTP 6 หลัก (${otpRes.otpCode}) จาก SmailPro`
             }), 3000);
             console.log(`[AuthSync] 📨 ${profile.name}: ดึงรหัส OTP 6 หลัก (${otpRes.otpCode}) จาก SmailPro "${activeEmailForOtp}" -> ยืนยันอีเมลในเกมอัตโนมัติ`);
+          } else if (otpRes.message) {
+            await evalProfilePort(profile.debugPort, pushJs({
+              outlookStatusMsg: otpRes.message
+            }), 2500).catch(() => {});
           }
           scheduleReadyWakeup(profile.id, nowFn() + 2800);
         }

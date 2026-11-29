@@ -27,8 +27,17 @@
     if (!l || !l.expiresAt) return false;
     const exp = Number(l.expiresAt) || 0;
     if (exp <= 0) return false;
-    const underH = Math.max(1, Math.min(47, Number(state.globalSettings.cancelUnderHours) || 6));
-    return (exp - Date.now()) < underH * 3600000;
+    const underH = Math.max(1, Math.min(167, Number(state.globalSettings.cancelUnderHours) || 6));
+    return (exp - Date.now()) <= underH * 3600000;
+  }
+
+  function fmtUnderHoursTh(totalHours) {
+    const hTotal = Math.max(1, Math.min(167, Math.round(Number(totalHours) || 6)));
+    const d = Math.floor(hTotal / 24);
+    const h = hTotal % 24;
+    if (d > 0 && h > 0) return `${d} วัน ${h} ชม.`;
+    if (d > 0) return `${d} วัน (${hTotal} ชม.)`;
+    return `${h} ชม.`;
   }
 
   function esc(str) {
@@ -64,8 +73,11 @@
   function timeLeft(ts) {
     const ms = Number(ts) - Date.now();
     if (!(ms > 0)) return 'หมดเวลา';
-    const h = Math.floor(ms / 3600000);
-    return h >= 1 ? `${h} ชม.` : `${Math.max(1, Math.floor(ms / 60000))} นาที`;
+    const totalH = Math.floor(ms / 3600000);
+    const d = Math.floor(totalH / 24);
+    const h = totalH % 24;
+    if (d > 0) return `${d} วัน ${h} ชม.`;
+    return totalH >= 1 ? `${totalH} ชม.` : `${Math.max(1, Math.floor(ms / 60000))} นาที`;
   }
 
   function isDeliveryHeld(d) {
@@ -312,7 +324,7 @@
     const grid = document.getElementById('mko-summary-grid');
     if (!grid) return;
     const activeElId = document.activeElement && document.activeElement.id;
-    if (activeElId === 'mko-cancel-under-hours' || activeElId === 'mko-global-duration') {
+    if (activeElId === 'mko-cancel-under-days' || activeElId === 'mko-cancel-under-hours' || activeElId === 'mko-global-duration') {
       return;
     }
     if (!force && window.PmUiGuard && window.PmUiGuard.deferIfInteracting('mko-summary-grid', grid, () => renderHeaderOnly(false))) {
@@ -321,7 +333,10 @@
     const s = computeSummary();
     const gs = state.globalSettings || {};
     const durH = [12, 24, 48].includes(Number(gs.durationHours)) ? Number(gs.durationHours) : 24;
-    const underH = Math.max(1, Math.min(47, Number(gs.cancelUnderHours) || 6));
+    const underH = Math.max(1, Math.min(167, Math.round(Number(gs.cancelUnderHours) || 6)));
+    const underDaysPart = Math.floor(underH / 24);
+    const underHoursPart = underH % 24;
+    const underThLabel = fmtUnderHoursTh(underH);
     const autoCancelOn = Boolean(gs.autoCancelEnabled);
 
     const gridHtml = `
@@ -333,7 +348,7 @@
         <div class="mko-stat-main">${s.totalActiveListings} <small style="font-size:13px; color:#94a3b8; font-weight:600;">/ ${s.totalActiveSlots || '--'} ช่อง</small></div>
         <div class="mko-stat-sub">
           <span>มูลค่าตั้งขายรวม: <b style="color:#fde047;">${fmtZ(s.totalListedValueZeny)}</b></span>
-          ${s.underHoursCount > 0 ? `<span style="color:#fbbf24;">⚠️ เหลือ &lt; ${underH} ชม.: <b>${s.underHoursCount} ชิ้น</b></span>` : ''}
+          ${s.underHoursCount > 0 ? `<span style="color:#fbbf24;">⚠️ เหลือ &lt; ${underThLabel}: <b>${s.underHoursCount} ชิ้น</b></span>` : ''}
         </div>
       </div>
 
@@ -354,7 +369,7 @@
           <span>🤖 ระบบ Auto-Sell ตลาดกลาง</span>
           <span class="mko-stat-chip">ออนไลน์ ${s.onlineCount}/${s.totalChars} จอ</span>
         </div>
-        <div class="mko-stat-main emerald">${s.autoSellEnabledCount} <small style="font-size:13px; color:#94a3b8; font-weight:600;">/ ${s.totalChars} จอเปิดใช้ (ตั้ง ${durH} ชม.)</small></div>
+        <div class="mko-stat-main emerald">${s.autoSellEnabledCount} <small style="font-size:13px; color:#94a3b8; font-weight:600;">/ ${s.totalChars} จอเปิดใช้ (เช็คทุกครั้งที่กลับบ้าน)</small></div>
         <div class="mko-stat-sub">
           <span>พร้อมลงขายในกระเป๋าตอนนี้: <b style="color:#34d399;">${s.autoSellReadyChars} จอ (${s.totalReadyRules} รายการ)</b></span>
         </div>
@@ -366,16 +381,16 @@
           <span style="font-size:11px; color:#7dd3fc;">${state.loading ? '⏳ กำลังซิงค์...' : (state.lastUpdated ? 'ซิงค์ล่าสุดเมื่อสักครู่' : '')}</span>
         </div>
         <div class="mko-actions-btns">
-          <button type="button" class="mko-btn gold" data-mko-act="claim-all" ${s.onlineCount === 0 ? 'disabled' : ''} title="กดรับเงินจากการขายและไอเทมหมดเวลาของทุกจอที่ออนไลน์พร้อมกัน (รายการที่ติดเวลารอตรวจสอบจากเซิร์ฟเวอร์เกมจะรับได้เมื่อครบเวลา)">
+          <button type="button" class="mko-btn gold" data-mko-act="claim-all" ${s.onlineCount === 0 ? 'disabled' : ''} title="กดรับเงินจากการขายและไอเทมหมดเวลาของทุกจอที่ออนไลน์พร้อมกัน">
             📥 รับเงิน/ของคืนทุกจอ ${s.claimableDeliveries > 0 ? `(${s.claimableDeliveries})` : (s.heldDeliveries > 0 ? `(รอตรวจ ${s.heldDeliveries})` : '')}
           </button>
           <button type="button" class="mko-btn emerald" data-mko-act="autosell-all" ${s.onlineCount === 0 ? 'disabled' : ''} title="สั่งให้ทุกจอที่ออนไลน์ตรวจสอบกระเป๋าและนำไอเทมตามรายการ Auto-Sell ขึ้นวางขายทันที">
             ⚡ สั่งเช็ค Auto-Sell ทุกจอ
           </button>
-          <button type="button" class="mko-btn ${s.underHoursCount > 0 ? 'danger' : ''}" data-mko-act="cancel-under-hours" ${s.onlineCount === 0 ? 'disabled' : ''} title="ยกเลิกรายการขายทุกจอที่เหลือเวลาในตลาดต่ำกว่า ${underH} ชั่วโมง และรับของกลับเข้ากระเป๋าทันที">
-            🚫 ยกเลิกของ &lt; ${underH} ชม. ${s.underHoursCount > 0 ? `(${s.underHoursCount})` : '(0)'}
+          <button type="button" class="mko-btn ${s.underHoursCount > 0 ? 'danger' : ''}" data-mko-act="cancel-under-hours" ${s.onlineCount === 0 ? 'disabled' : ''} title="ยกเลิกรายการขายทุกจอที่เหลือเวลาในตลาดต่ำกว่า ${underThLabel} และนำมาลงขายใหม่ตามเงื่อนไข Auto-Sell">
+            🚫 ยกเลิกของ &lt; ${underThLabel} ${s.underHoursCount > 0 ? `(${s.underHoursCount})` : '(0)'}
           </button>
-          <button type="button" class="mko-btn danger" data-mko-act="cancel-unconfigured" ${s.onlineCount === 0 ? 'disabled' : ''} title="ยกเลิกรายการที่วางขายอยู่ทุกจอที่ไม่อยู่ในรายการ Auto-Sell และไม่ใช่ของ Sniper พร้อมรับของคืนเข้ากระเป๋าทันที">
+          <button type="button" class="mko-btn danger" data-mko-act="cancel-unconfigured" ${s.onlineCount === 0 ? 'disabled' : ''} title="ยกเลิกรายการที่วางขายอยู่ทุกจอที่ไม่อยู่ในรายการ Auto-Sell พร้อมรับของคืนเข้ากระเป๋าทันที">
             🧹 ยกเลิกของนอก Auto-Sell ทุกจอ
           </button>
           ${s.emptyAutoSellCharsCount > 0 ? `
@@ -388,23 +403,16 @@
           </button>
         </div>
         <div class="mko-global-settings-bar">
-          <div class="mko-global-setting-group" title="เลือกระยะเวลาตั้งลงขายในตลาดกลาง มีผลกับทุกจอทันทีเวลาบอทลงขาย Auto-Sell">
-            <span class="mko-gs-label">⏱️ ระยะเวลาตั้งขาย (ทุกจอ):</span>
-            <select id="mko-global-duration" class="mko-global-select" data-mko-global-duration>
-              <option value="12" ${durH === 12 ? 'selected' : ''}>12 ชั่วโมง</option>
-              <option value="24" ${durH === 24 ? 'selected' : ''}>24 ชั่วโมง</option>
-              <option value="48" ${durH === 48 ? 'selected' : ''}>48 ชั่วโมง</option>
-            </select>
-          </div>
-
-          <div class="mko-global-setting-group" title="ยกเลิกการขายทันทีเมื่อไอเทมในตลาดเหลือเวลาต่ำกว่าชั่วโมงที่กำหนด (พร้อมรับของคืนเข้ากระเป๋าอัตโนมัติ)">
+          <div class="mko-global-setting-group" title="ทุกครั้งที่ตัวละครกลับค่าย (ไปเติมยา / ขายของน้ำหนักเกิน / ซ่อมของ) ระบบจะเช็คตลาดกลางไปด้วย หากรายการไหนเหลือเวลาน้อยกว่าที่กำหนด จะยกเลิกของแล้วนำมาตั้งราคาลงขายใหม่ตามเงื่อนไข Auto-Sell อัตโนมัติ!">
             <label class="mko-autocancel-toggle ${autoCancelOn ? 'on' : ''}">
               <input type="checkbox" id="mko-autocancel-toggle" data-mko-autocancel-toggle ${autoCancelOn ? 'checked' : ''}>
-              <span>🚫 ยกเลิกอัตโนมัติเมื่อเหลือ &lt;</span>
+              <span>🚫 ยกเลิกก่อนเวลา (ตอนกลับบ้าน) เมื่อเหลือ &lt;</span>
             </label>
-            <div class="mko-hours-input-wrap">
-              <input type="number" id="mko-cancel-under-hours" class="mko-hours-input" data-mko-cancel-hours min="1" max="47" step="1" value="${underH}">
-              <span>ชม.</span>
+            <div class="mko-hours-input-wrap" style="display:flex; align-items:center; gap:4px;">
+              <input type="number" id="mko-cancel-under-days" class="mko-hours-input" data-mko-cancel-days min="0" max="6" step="1" value="${underDaysPart}" style="width:44px;" title="จำนวนวันที่เหลือ (0-6 วัน)">
+              <span>วัน</span>
+              <input type="number" id="mko-cancel-under-hours" class="mko-hours-input" data-mko-cancel-hours min="0" max="23" step="1" value="${underHoursPart}" style="width:48px;" title="จำนวนชั่วโมงที่เหลือ (0-23 ชม.)">
+              <span>ชม. (แล้วขายใหม่ตาม Auto-Sell)</span>
             </div>
           </div>
         </div>
@@ -428,7 +436,7 @@
         ['all', `ทั้งหมด (${counts.all})`],
         ['online', `🟢 ออนไลน์ (${counts.online})`],
         ['selling', `📦 กำลังขาย (${counts.selling})`],
-        ['under_hours', `⚠️ เหลือ < ${underH} ชม. (${counts.under_hours})`],
+        ['under_hours', `⚠️ เหลือ < ${underThLabel} (${counts.under_hours})`],
         ['deliveries', `📬 มีของ/เงินรอรับ (${counts.deliveries})`],
         ['autosell', `🤖 เปิด Auto-Sell (${counts.autosell})`],
         ['full', `🔴 ช่องขายเต็ม (${counts.full})`]
@@ -651,7 +659,8 @@
       }
 
       // Active listings
-      const underH = Math.max(1, Math.min(47, Number(state.globalSettings.cancelUnderHours) || 6));
+      const underH = Math.max(1, Math.min(167, Number(state.globalSettings.cancelUnderHours) || 6));
+      const underThLbl = fmtUnderHoursTh(underH);
       for (const l of visibleAct) {
         const it = l.item || {};
         const lid = l.listingId ?? l.id;
@@ -672,7 +681,7 @@
                 </div>
                 <div class="mko-item-sub">
                   ${isUnder
-                    ? `<span class="mko-time-warn" title="เวลาที่เหลือต่ำกว่า ${underH} ชม. ที่ตั้งไว้">⚠️ ⏳ ${timeLeft(l.expiresAt)} (&lt;${underH}ชม.)</span>`
+                    ? `<span class="mko-time-warn" title="เวลาที่เหลือต่ำกว่า ${underThLbl} ที่ตั้งไว้">⚠️ ⏳ ${timeLeft(l.expiresAt)} (&lt;${underThLbl})</span>`
                     : `<span>⏳ ${timeLeft(l.expiresAt)}</span>`}
                   ${affixCount > 0 ? `<span style="color:#a78bfa;">✨ ${affixCount} ออฟ</span>` : ''}
                 </div>
@@ -729,7 +738,7 @@
     }
 
     const charUnderCount = act.filter(isListingUnderHours).length;
-    const underHLabel = Math.max(1, Math.min(47, Number(state.globalSettings.cancelUnderHours) || 6));
+    const underHLabel = fmtUnderHoursTh(state.globalSettings.cancelUnderHours);
 
     return `
       <div class="mko-char-card ${deliv.length > 0 ? 'has-deliveries' : ''} ${c.online ? '' : 'offline'}" data-profile-id="${esc(c.id)}">
@@ -744,7 +753,7 @@
             <span class="mko-badge zeny">💰 ${fmtZ(c.zeny)}</span>
             <span class="mko-badge slots ${isFull ? 'full' : ''}">📦 วางขาย ${act.length}/${lim} ช่อง</span>
             ${state.searchQuery && matchedActOnChar.length > 0 ? `<span class="mko-badge slots full">🔍 ตรงที่ค้นหา ${matchedActOnChar.length} รายการ</span>` : ''}
-            ${charUnderCount > 0 ? `<span class="mko-badge slots full">⚠️ เหลือ &lt; ${underHLabel} ชม. (${charUnderCount})</span>` : ''}
+            ${charUnderCount > 0 ? `<span class="mko-badge slots full">⚠️ เหลือ &lt; ${underHLabel} (${charUnderCount})</span>` : ''}
             ${claimableDeliv.length > 0 ? `<span class="mko-badge deliv">📬 พร้อมรับ ${claimableDeliv.length} รายการ${claimableZeny > 0 ? ` (+${fmtZ(claimableZeny)})` : ''}</span>` : ''}
             ${heldDeliv.length > 0 ? `<span class="mko-badge" style="background:rgba(245,158,11,0.16); border-color:rgba(245,158,11,0.45); color:#fcd34d;" title="เซิร์ฟเวอร์เกมกักเงินชั่วคราวเนื่องจากราคาตลาดสูงกว่าราคากลาง NPC — จะรับได้เมื่อครบเวลาตรวจสอบ">⏳ รอเกมตรวจ ${heldDeliv.length} รายการ${heldZeny > 0 ? ` (+${fmtZ(heldZeny)})` : ''}</span>` : ''}
           </div>
@@ -776,8 +785,8 @@
             ` : ''}
 
             ${charUnderCount > 0 ? `
-              <button type="button" class="mko-btn danger sm" data-mko-cancel-under-profile="${esc(c.id)}" ${c.online ? '' : 'disabled'} title="ยกเลิกเฉพาะรายการของตัวละครนี้ที่เหลือเวลาต่ำกว่า ${underHLabel} ชั่วโมง และดึงกลับเข้ากระเป๋า">
-                🚫 ยกเลิก &lt; ${underHLabel} ชม. (${charUnderCount})
+              <button type="button" class="mko-btn danger sm" data-mko-cancel-under-profile="${esc(c.id)}" ${c.online ? '' : 'disabled'} title="ยกเลิกเฉพาะรายการของตัวละครนี้ที่เหลือเวลาต่ำกว่า ${underHLabel} และดึงกลับเข้ากระเป๋า">
+                🚫 ยกเลิก &lt; ${underHLabel} (${charUnderCount})
               </button>
             ` : ''}
 
@@ -847,7 +856,8 @@
               const lid = r.listing.listingId ?? r.listing.id;
               const charLabel = r.client.charName ? `${r.client.charName} (${r.client.name})` : r.client.name;
               const isUnder = isListingUnderHours(r.listing);
-              const underH = Math.max(1, Math.min(47, Number(state.globalSettings.cancelUnderHours) || 6));
+              const underH = Math.max(1, Math.min(167, Number(state.globalSettings.cancelUnderHours) || 6));
+              const underThLbl = fmtUnderHoursTh(underH);
               return `
                 <tr class="${isUnder ? 'mko-row-under-hours' : ''}">
                   <td>
@@ -867,7 +877,7 @@
                   <td><b>x${r.qty.toLocaleString()}</b></td>
                   <td style="font-family:'JetBrains Mono',monospace;">${fmtZ(r.unit)}</td>
                   <td style="font-family:'JetBrains Mono',monospace; color:#fde047; font-weight:700;">${fmtZ(r.total)}</td>
-                  <td>${isUnder ? `<span class="mko-time-warn">⚠️ ⏳ ${timeLeft(r.expiresAt)} (&lt;${underH}ชม.)</span>` : `⏳ ${timeLeft(r.expiresAt)}`}</td>
+                  <td>${isUnder ? `<span class="mko-time-warn">⚠️ ⏳ ${timeLeft(r.expiresAt)} (&lt;${underThLbl})</span>` : `⏳ ${timeLeft(r.expiresAt)}`}</td>
                   <td style="text-align:right;">
                     <div style="display:inline-flex; gap:6px;">
                       <button type="button" class="mko-btn sky sm" data-mko-open-bag-sell="${esc(r.client.id)}" ${r.client.online ? '' : 'disabled'}>🎒 กระเป๋า</button>
@@ -987,8 +997,12 @@
     const openBagBtn = e.target.closest('[data-mko-open-bag-sell]');
     if (openBagBtn) {
       const pid = openBagBtn.dataset.mkoOpenBagSell;
-      if (pid && typeof openCharacterModal === 'function') {
-        openCharacterModal(pid, 'market', 'sell');
+      if (pid) {
+        if (typeof window.openNightcampMarketModal === 'function') {
+          window.openNightcampMarketModal(pid);
+        } else if (typeof openCharacterModal === 'function') {
+          openCharacterModal(pid, 'market', 'sell');
+        }
       }
       return;
     }
@@ -997,8 +1011,12 @@
     const openAsBtn = e.target.closest('[data-mko-open-autosell]');
     if (openAsBtn) {
       const pid = openAsBtn.dataset.mkoOpenAutosell;
-      if (pid && typeof openCharacterModal === 'function') {
-        openCharacterModal(pid, 'market', 'autosell');
+      if (pid) {
+        if (typeof window.openNightcampMarketModal === 'function') {
+          window.openNightcampMarketModal(pid);
+        } else if (typeof openCharacterModal === 'function') {
+          openCharacterModal(pid, 'market', 'autosell');
+        }
       }
       return;
     }
@@ -1093,7 +1111,8 @@
     const cancelUnderProfBtn = e.target.closest('[data-mko-cancel-under-profile]');
     if (cancelUnderProfBtn) {
       const profileId = cancelUnderProfBtn.dataset.mkoCancelUnderProfile;
-      const underH = Math.max(1, Math.min(47, Number(state.globalSettings.cancelUnderHours) || 6));
+      const underH = Math.max(1, Math.min(167, Number(state.globalSettings.cancelUnderHours) || 6));
+      const underThLbl = fmtUnderHoursTh(underH);
       cancelUnderProfBtn.disabled = true;
       const orig = cancelUnderProfBtn.textContent;
       cancelUnderProfBtn.textContent = '⏳ กำลังยกเลิก...';
@@ -1107,7 +1126,7 @@
         if (data && data.success) {
           if (data.globalSettings) state.globalSettings = Object.assign({}, state.globalSettings, data.globalSettings);
           if (Array.isArray(data.clients)) state.clients = data.clients;
-          notify(`🚫 ยกเลิกของที่เหลือต่ำกว่า ${underH} ชม. สำเร็จ ${data.cancelledCount || 0} รายการ (รับกลับเข้ากระเป๋าแล้ว)!`, 'success');
+          notify(`🚫 ยกเลิกของที่เหลือต่ำกว่า ${underThLbl} สำเร็จ ${data.cancelledCount || 0} รายการ (รับกลับเข้ากระเป๋าแล้ว)!`, 'success');
           updateMainTabBadges();
           renderAll();
         } else {
@@ -1485,27 +1504,28 @@
     }
 
     const autoCancelChk = e.target.closest('[data-mko-autocancel-toggle]');
-    if (autoCancelChk) {
-      const autoCancelEnabled = Boolean(autoCancelChk.checked);
-      const hoursInp = document.getElementById('mko-cancel-under-hours');
-      const cancelUnderHours = Math.max(1, Math.min(47, Number(hoursInp ? hoursInp.value : state.globalSettings.cancelUnderHours) || 6));
+    const cancelDaysInp = e.target.closest('[data-mko-cancel-days]');
+    const cancelHoursInp = e.target.closest('[data-mko-cancel-hours]');
+    if (autoCancelChk || cancelDaysInp || cancelHoursInp) {
+      const chkEl = document.getElementById('mko-autocancel-toggle');
+      const dEl = document.getElementById('mko-cancel-under-days');
+      const hEl = document.getElementById('mko-cancel-under-hours');
+      const autoCancelEnabled = Boolean(chkEl ? chkEl.checked : state.globalSettings.autoCancelEnabled);
+      const d = Math.max(0, Math.min(6, Math.floor(Number(dEl ? dEl.value : Math.floor((state.globalSettings.cancelUnderHours || 6) / 24)) || 0)));
+      const h = Math.max(0, Math.min(23, Math.floor(Number(hEl ? hEl.value : ((state.globalSettings.cancelUnderHours || 6) % 24)) || 0)));
+      const cancelUnderHours = Math.max(1, Math.min(167, d * 24 + h));
+      if (dEl) dEl.value = String(Math.floor(cancelUnderHours / 24));
+      if (hEl) hEl.value = String(cancelUnderHours % 24);
+      if (cancelDaysInp) cancelDaysInp.blur();
+      if (cancelHoursInp) cancelHoursInp.blur();
+      const thLbl = fmtUnderHoursTh(cancelUnderHours);
       await saveGlobalMarketSettingsToServer(
         { autoCancelEnabled, cancelUnderHours },
-        autoCancelEnabled
-          ? `🚫 เปิดระบบยกเลิกการขายอัตโนมัติเมื่อไอเทมเหลือเวลาต่ำกว่า ${cancelUnderHours} ชั่วโมง แล้ว!`
-          : `⚪ ปิดระบบยกเลิกการขายอัตโนมัติแล้ว`
-      );
-      return;
-    }
-
-    const cancelHoursInp = e.target.closest('[data-mko-cancel-hours]');
-    if (cancelHoursInp) {
-      const cancelUnderHours = Math.max(1, Math.min(47, Math.round((Number(cancelHoursInp.value) || 6) * 10) / 10));
-      cancelHoursInp.value = String(cancelUnderHours);
-      cancelHoursInp.blur();
-      await saveGlobalMarketSettingsToServer(
-        { cancelUnderHours },
-        `⏳ ตั้งค่าเกณฑ์ยกเลิกการขายเมื่อเหลือเวลาต่ำกว่า ${cancelUnderHours} ชั่วโมง แล้ว!`
+        autoCancelChk
+          ? (autoCancelEnabled
+              ? `🚫 เปิดระบบยกเลิกก่อนเวลา (ตอนกลับบ้าน) เมื่อไอเทมเหลือเวลา < ${thLbl} แล้วขายใหม่ตามเงื่อนไข Auto-Sell เรียบร้อย!`
+              : `⚪ ปิดระบบยกเลิกการขายก่อนเวลาอัตโนมัติแล้ว`)
+          : `⏳ ตั้งค่าเกณฑ์ยกเลิกก่อนเวลาเมื่อเหลือ < ${thLbl} ให้ทุกจอเรียบร้อยแล้ว!`
       );
       return;
     }

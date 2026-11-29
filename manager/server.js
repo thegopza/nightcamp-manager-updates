@@ -10752,6 +10752,7 @@ const server = http.createServer(async (req, res) => {
 
       return {
         ...rawRow,
+        isMine,
         classTag: parsedTag.cleanClassTag,
         downloadCostMerit,
         isUnlocked,
@@ -10798,8 +10799,8 @@ const server = http.createServer(async (req, res) => {
           }
         }
 
-        // Pull up to 3 updated peer social sync packets inline (and any remaining in background)
-        for (const sr of syncRowsToPull.slice(0, 3)) {
+        // Pull up to 20 updated peer social sync packets in parallel so all users' likes/donations appear on first load
+        await Promise.all(syncRowsToPull.slice(0, 20).map(async (sr) => {
           try {
             const dl = await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans/download', { planId: sr.planId });
             const pkt = dl?.cloudPlan?.plan?._socialPacket;
@@ -10808,7 +10809,7 @@ const server = http.createServer(async (req, res) => {
             }
             st.remoteSyncVersionByPlanId[sr.planId] = Number(sr.updatedAt) || Date.now();
           } catch (_) {}
-        }
+        }));
         if (syncRowsToPull.length > 0) {
           saveCloudCommunityState(st);
         }
@@ -11213,7 +11214,15 @@ const server = http.createServer(async (req, res) => {
 
           // 3G. POST /api/cloud-plans/delete
           if (pathname === '/api/cloud-plans/delete') {
+            const delPlanId = String(data.planId || '').trim();
             const result = await humanCheckSolver.announcementRequest('/v1/aetheria/pmheenc/machine/cloud-plans/delete', data);
+            if (result?.success && delPlanId) {
+              if (st.planMeta && st.planMeta[delPlanId]) delete st.planMeta[delPlanId];
+              if (st.votes && st.votes[delPlanId]) delete st.votes[delPlanId];
+              if (st.unlocks && st.unlocks[delPlanId]) delete st.unlocks[delPlanId];
+              saveCloudCommunityState(st);
+              pushSocialSyncToCloudBackground(currentUsername, currentUsernameNorm);
+            }
             return sendJSON(result);
           }
 
