@@ -2108,6 +2108,8 @@ function createAuthSync({
           String(profile.email || '').trim().toLowerCase() !== matchedSmailProMail ||
           String(profile.account || '').trim().toLowerCase() !== String(nextAcc || '').trim().toLowerCase() ||
           Boolean(profile.userOwnEmail) !== false ||
+          Boolean(profile.emailVerified) !== Boolean(cur.verifyConfirmed) ||
+          profile.emailVerifySource !== 'smailpro' ||
           Boolean(profile.userOtpRequired) !== false ||
           Boolean(profile.forceEmailChangeFromSmailPro) !== false
         );
@@ -2115,6 +2117,8 @@ function createAuthSync({
           updateProfile(profile.id, {
             account: nextAcc,
             email: matchedSmailProMail,
+            emailVerified: Boolean(cur.verifyConfirmed),
+            emailVerifySource: 'smailpro',
             userOwnEmail: false,
             userOtpRequired: false,
             userOtpEmail: '',
@@ -2122,6 +2126,8 @@ function createAuthSync({
           });
           profile.account = nextAcc;
           profile.email = matchedSmailProMail;
+          profile.emailVerified = Boolean(cur.verifyConfirmed);
+          profile.emailVerifySource = 'smailpro';
           profile.userOwnEmail = false;
           profile.userOtpRequired = false;
           profile.userOtpEmail = '';
@@ -2141,6 +2147,8 @@ function createAuthSync({
         const stuckOnOtpNow = Boolean(cur.awaitingEmailOtp);
         const needsOwnMarkSave = (
           Boolean(profile.userOwnEmail) !== true ||
+          Boolean(profile.emailVerified) !== Boolean(cur.verifyConfirmed) ||
+          profile.emailVerifySource !== 'user_own' ||
           Boolean(profile.userOtpRequired) !== stuckOnOtpNow ||
           (ownFullEmail && String(profile.email || '').trim().toLowerCase() !== ownFullEmail) ||
           Boolean(profile.forceEmailChangeFromSmailPro) !== false
@@ -2149,6 +2157,8 @@ function createAuthSync({
           updateProfile(profile.id, {
             ...(ownFullEmail ? { email: ownFullEmail } : {}),
             ...(cur.verifyConfirmed && serverEmailNow ? { account: serverEmailNow } : {}),
+            emailVerified: Boolean(cur.verifyConfirmed),
+            emailVerifySource: 'user_own',
             userOwnEmail: true,
             userOtpRequired: stuckOnOtpNow,
             userOtpEmail: stuckOnOtpNow ? ownDisplayEmail : '',
@@ -2156,6 +2166,8 @@ function createAuthSync({
           });
           if (ownFullEmail) profile.email = ownFullEmail;
           if (cur.verifyConfirmed && serverEmailNow) profile.account = serverEmailNow;
+          profile.emailVerified = Boolean(cur.verifyConfirmed);
+          profile.emailVerifySource = 'user_own';
           profile.userOwnEmail = true;
           profile.userOtpRequired = stuckOnOtpNow;
           profile.userOtpEmail = stuckOnOtpNow ? ownDisplayEmail : '';

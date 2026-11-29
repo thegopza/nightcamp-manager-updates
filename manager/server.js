@@ -11731,8 +11731,30 @@ const server = http.createServer(async (req, res) => {
           }
         }
 
+        const effectiveMailCandidate = String(
+          (liveState && liveState.verifiedEmail) ||
+          p.email ||
+          (String(p.account || '').includes('@') ? p.account : '') ||
+          ''
+        ).trim().toLowerCase();
+        const isSmailProManaged = Boolean(
+          effectiveMailCandidate &&
+          smailproService &&
+          typeof smailproService.isKnownManagedEmail === 'function' &&
+          smailproService.isKnownManagedEmail(effectiveMailCandidate)
+        );
+        const effectiveEmailVerified = (liveState && liveState.emailVerifyReady)
+          ? Boolean(liveState.emailVerified)
+          : (typeof p.emailVerified === 'boolean' ? p.emailVerified : null);
+        const effectiveEmailVerifySource = isSmailProManaged
+          ? 'smailpro'
+          : (p.userOwnEmail || effectiveEmailVerified === true ? 'user_own' : (p.emailVerifySource || ''));
+
         return {
           ...p,
+          emailVerified: effectiveEmailVerified,
+          emailVerifySource: effectiveEmailVerifySource,
+          smailproManaged: isSmailProManaged,
           _adoptedAuthFromClient: adoptedAuthFromClient,
           deviceId: assignedDeviceId,
           machineId: assignedMachineId,

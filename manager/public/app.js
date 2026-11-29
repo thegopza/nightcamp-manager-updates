@@ -1752,10 +1752,162 @@ function resolveProfileServerInfo(p) {
   };
 }
 
+// Background SmailPro managed email set cache (distinguishes SmailPro-verified vs User's own self-verified email)
+const knownSmailProEmailSet = new Set();
+let smailProEmailSetLoaded = false;
+let lastSmailProEmailSetSyncAt = 0;
+let smailProEmailSetSyncInFlight = false;
+
+function refreshKnownSmailProEmailSet(force = false) {
+  const now = Date.now();
+  if (smailProEmailSetSyncInFlight) return;
+  if (!force && smailProEmailSetLoaded && (now - lastSmailProEmailSetSyncAt < 60000)) return;
+  smailProEmailSetSyncInFlight = true;
+  lastSmailProEmailSetSyncAt = now;
+  Promise.all([
+    fetch(`${API_BASE}/api/email-reg/status`).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch(`${API_BASE}/api/email-reg/export-txt`).then(r => r.ok ? r.text() : '').catch(() => '')
+  ]).then(([statusData, txtData]) => {
+    let added = 0;
+    if (statusData && Array.isArray(statusData.accounts)) {
+      for (const a of statusData.accounts) {
+        const em = String(a?.email || a?.username || '').trim().toLowerCase();
+        if (em && em.includes('@') && !knownSmailProEmailSet.has(em)) {
+          knownSmailProEmailSet.add(em);
+          added++;
+        }
+      }
+    }
+    if (txtData) {
+      const lines = String(txtData).split(/\r?\n/);
+      for (const ln of lines) {
+        if (!ln || ln.startsWith('#')) continue;
+        const parts = ln.split('|').map(x => x.trim());
+        for (const cand of [parts[0], parts[2]]) {
+          const em = String(cand || '').toLowerCase();
+          if (em && em.includes('@') && !knownSmailProEmailSet.has(em)) {
+            knownSmailProEmailSet.add(em);
+            added++;
+          }
+        }
+      }
+    }
+    const wasLoaded = smailProEmailSetLoaded;
+    smailProEmailSetLoaded = true;
+    if ((!wasLoaded || added > 0) && typeof renderProfiles === 'function') {
+      renderProfiles();
+    }
+  }).finally(() => {
+    smailProEmailSetSyncInFlight = false;
+  });
+}
+
+function resolveProfileEmailVerifyInfo(p, state) {
+  refreshKnownSmailProEmailSet(false);
+  const rawEmail = String(
+    state?.verifiedEmail ||
+    p?.email ||
+    (String(p?.account || '').includes('@') ? p.account : '') ||
+    ''
+  ).trim();
+  const emailLow = rawEmail.toLowerCase();
+  const maskedEmail = String(state?.verifiedEmailMasked || '').trim();
+  const displayEmail = rawEmail || maskedEmail || String(p?.account || '').trim();
+
+  if (p?.userOtpRequired) {
+    return {
+      tone: 'otp-alert',
+      label: '🔔 รอ OTP เมลส่วนตัว',
+      title: `อีเมลนี้เป็นเมลส่วนตัวของผู้ใช้ (${p.userOtpEmail || displayEmail}) ไม่พบในระบบ SmailPro — กรุณากรอกรหัส OTP 6 หลักจากอีเมลของคุณเอง (คลิกเพื่อดึงหน้าต่างเกมขึ้นบนสุด)`,
+      action: 'focus'
+    };
+  }
+  if (!p?.userOwnEmail && (p?.forceEmailChangeFromSmailPro || p?.pendingAccountSyncEmail)) {
+    return {
+      tone: 'syncing',
+      label: '🔄 ซิงก์ SmailPro',
+      title: 'กำลังดึงเมลใหม่จาก SmailPro ไปกดเปลี่ยนอีเมล (ใช้สิทธิ์ 1 ครั้ง) + ยืนยัน OTP และซิงก์เข้าไอดีเกม (ID)',
+      action: 'edit'
+    };
+  }
+
+  const isKnownSmail = Boolean(
+    !p?.userOwnEmail && (
+      p?.smailproManaged === true ||
+      p?.emailVerifySource === 'smailpro' ||
+      (emailLow && knownSmailProEmailSet.has(emailLow))
+    )
+  );
+  const isUserOwn = Boolean(
+    p?.userOwnEmail === true ||
+    p?.emailVerifySource === 'user_own' ||
+    (!isKnownSmail && smailProEmailSetLoaded && emailLow)
+  );
+
+  let isVerified = null;
+  if (state && state.emailVerifyReady) {
+    isVerified = Boolean(state.emailVerified);
+  } else if (typeof p?.emailVerified === 'boolean') {
+    isVerified = p.emailVerified;
+  } else if (p?.userOwnEmail === true) {
+    isVerified = true;
+  }
+
+  if (isVerified === false) {
+    const chgLeft = (state && typeof state.emailChangeLeft === 'number') ? state.emailChangeLeft : 1;
+    return {
+      tone: 'unverified',
+      label: isKnownSmail ? '⏳ รอยืนยัน (SmailPro)' : '⏳ ยังไม่ยืนยันเมล',
+      title: isKnownSmail
+        ? `อีเมลจากระบบ SmailPro (${displayEmail}) ยังรอการยืนยันรหัส OTP ในเกม`
+        : `บัญชียังไม่ได้ยืนยันอีเมล OTP (เหลือสิทธิ์เปลี่ยนเมล ${chgLeft} ครั้ง — คลิกเพื่อตั้งค่าหรือดึงเมลใหม่จาก SmailPro)`,
+      action: 'edit'
+    };
+  }
+
+  if (isVerified === true) {
+    if (isKnownSmail) {
+      return {
+        tone: 'smailpro',
+        label: '✓ SmailPro',
+        title: `ยืนยันอีเมลแล้วผ่านระบบ SmailPro (${displayEmail}) — ระบบรับรหัส OTP ให้อัตโนมัติ`,
+        action: 'edit'
+      };
+    }
+    return {
+      tone: 'user-own',
+      label: '👤 ยืนยันเอง',
+      title: `ยืนยันอีเมลแล้วด้วยเมลส่วนตัวที่ไม่มีในระบบ SmailPro (${displayEmail}) — เวลาติด OTP ระบบจะแจ้งเตือนให้ผู้ใช้ยืนยันเอง`,
+      action: 'edit'
+    };
+  }
+
+  if (emailLow) {
+    if (isKnownSmail) {
+      return {
+        tone: 'smailpro',
+        label: '📧 SmailPro',
+        title: `อีเมลในระบบ SmailPro (${displayEmail}) — เปิดจอเข้าเกมเพื่อตรวจสอบสถานะยืนยัน`,
+        action: 'edit'
+      };
+    }
+    if (isUserOwn) {
+      return {
+        tone: 'user-own',
+        label: '👤 เมลส่วนตัว',
+        title: `อีเมลส่วนตัวที่ไม่อยู่ในระบบ SmailPro (${displayEmail})`,
+        action: 'edit'
+      };
+    }
+  }
+  return null;
+}
+
 function buildProfileCard(p) {
   const serverInfo = resolveProfileServerInfo(p);
   const isOnline = p.isRunning;
   const state = isOnline ? p.liveState : null;
+  const emailVerifyInfo = resolveProfileEmailVerifyInfo(p, state);
   const isWindowHidden = Boolean(state && typeof state.zeroRender === 'boolean' ? state.zeroRender : p.windowState?.isHidden);
   const isBotRunning = Boolean(state && state.isBotRunning);
   const isMenuOpen = openCardMenuProfileId === p.id;
@@ -1905,131 +2057,133 @@ function buildProfileCard(p) {
         </div>
         <div class="card-identity">
           <div class="card-title-row">
-            <h3 class="profile-title" onclick="openNightcampCharacterModal('${p.id}')" style="cursor:pointer;" title="คลิกเพื่อดูข้อมูลตัวละคร / อุปกรณ์ / กระเป๋า">${escapeHTML(p.name)}</h3>
-            ${isBanned ? `<span class="jail-card-badge" title="${escapeHTML(banReason || 'บัญชีถูกระงับ')}">🚫 โดนแบน</span>` : ''}
-            ${isJailed ? `<span class="jail-card-badge" title="ตัวละครนี้อยู่ในแมพคุก">⛓️ ติดคุก</span>` : ''}
-            ${isPostSellOverweightStop ? `<span class="jail-card-badge" style="background:rgba(239,68,68,0.24);color:#fecaca;border-color:#ef4444;" title="${escapeHTML(postSellStopDetail)}">⚠️ ${escapeHTML(postSellStopReason)}</span>` : ''}
-            ${hasPremium ? `<span class="premium-card-badge" title="ตัวละครนี้มีสถานะ Premium (สามารถแลกเปลี่ยน/เทรดโอนเงินได้)">👑 PREMIUM</span>` : ''}
-            ${p.isMain ? `<span class="chip chip-main">★ MAIN</span>` : ''}
+            <div class="card-title-left">
+              <h3 class="profile-title" onclick="openNightcampCharacterModal('${p.id}')" style="cursor:pointer;" title="คลิกเพื่อดูข้อมูลตัวละคร / อุปกรณ์ / กระเป๋า">${escapeHTML(p.name)}</h3>
+              ${isBanned ? `<span class="jail-card-badge" title="${escapeHTML(banReason || 'บัญชีถูกระงับ')}">🚫 โดนแบน</span>` : ''}
+              ${isJailed ? `<span class="jail-card-badge" title="ตัวละครนี้อยู่ในแมพคุก">⛓️ ติดคุก</span>` : ''}
+              ${isPostSellOverweightStop ? `<span class="jail-card-badge" style="background:rgba(239,68,68,0.24);color:#fecaca;border-color:#ef4444;" title="${escapeHTML(postSellStopDetail)}">⚠️ ${escapeHTML(postSellStopReason)}</span>` : ''}
+              ${hasPremium ? `<span class="premium-card-badge" title="ตัวละครนี้มีสถานะ Premium">👑 PREMIUM</span>` : ''}
+              ${p.isMain ? `<span class="chip chip-main">★ MAIN</span>` : ''}
+            </div>
+            <div class="card-title-right">
+              ${isOnline ? `<span class="chip chip-render ${isWindowHidden ? 'chip-warn' : 'chip-ok'}" onclick="toggleClientWindow('${p.id}')" title="คลิกเพื่อเปิด/ปิดโหมดพักการ์ดจอ (Zero-Render — บอททำงานปกติ 100%)">${isWindowHidden ? '⚡ Zero-Render' : '🖥️ แสดงภาพ'}</span>` : ''}
+              <span class="chip chip-port" title="Debug Port">:${p.debugPort || 48876}</span>
+              <div class="card-top-menu ${isMenuOpen ? 'is-open' : ''}">
+                <button type="button" class="btn-card-menu ${isMenuOpen ? 'active' : ''}" onclick="toggleCardMenu('${p.id}', event)" title="เมนูจัดการโปรไฟล์และการตั้งค่า">
+                  <span class="card-menu-bars">☰</span>
+                </button>
+                <div class="card-menu-dropdown" onclick="event.stopPropagation()">
+                  <div class="card-menu-header">⚙️ จัดการจอ: ${escapeHTML(p.name)}</div>
+                  <div class="card-menu-bw-box">
+                    <div class="cm-bw-head">
+                      <span>🌐 Bandwidth วันนี้ (จอนี้)</span>
+                      <button type="button" class="cm-bw-reset-btn" onclick="resetProfileBandwidth('${p.id}', event)" title="รีเซ็ตสถิติการใช้เน็ตของจอนี้">🔄 รีเซ็ต</button>
+                    </div>
+                    <div class="cm-bw-grid">
+                      <div class="cm-bw-item">
+                        <span class="cm-bw-lbl">ใช้จริงวันนี้</span>
+                        <span class="cm-bw-val">${formatBytes(bw.todayBytes)}</span>
+                        <span class="cm-bw-sub">↓${formatBytesShort(bw.todayRxBytes)} · ↑${formatBytesShort(bw.todayTxBytes)}</span>
+                      </div>
+                      <div class="cm-bw-item">
+                        <span class="cm-bw-lbl">คาดการณ์ 24 ชม.</span>
+                        <span class="cm-bw-val est">${bw.estDayBytes > 0 ? `~${formatBytes(bw.estDayBytes)}` : '--'}</span>
+                        <span class="cm-bw-sub">${isOnline ? `${formatBytesShort(bw.bps)}/s` : 'ออฟไลน์'} · ~${formatBytesShort(bw.bytesPerHour)}/ชม.</span>
+                      </div>
+                    </div>
+                    <div class="cm-bw-total-row" title="ปริมาณการใช้เน็ตรวมทุกจอวันนี้และคาดการณ์ 24 ชม. สำหรับคำนวณแพ็กเกจ Proxy / VPN">
+                      <span>🌍 รวมทุกจอ: <b>${formatBytes(allBw.todayBytes)}</b></span>
+                      <span>(~<b>${formatBytes(allBw.totalEstDayBytes)}</b>/วัน)</span>
+                    </div>
+                  </div>
+                  ${isOnline ? `
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); focusClientWindow('${p.id}', this)">
+                    <span class="cm-icon">🔝</span>
+                    <span>ดึงจอขึ้นบนสุด (Popup)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); reloadClientPage('${p.id}', event, this)">
+                    <span class="cm-icon">🔄</span>
+                    <span>รีเฟรชหน้าเกม (Reload)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); toggleClientWindow('${p.id}')">
+                    <span class="cm-icon">⚡</span>
+                    <span>${isWindowHidden ? 'แสดงภาพกราฟิกปกติ' : 'พักการ์ดจอ (Zero-Render)'}</span>
+                  </button>
+                  <button type="button" class="card-menu-item cm-warn" onclick="closeCardMenu(); stopClient('${p.id}')">
+                    <span class="cm-icon">⏹️</span>
+                    <span>ปิดจอเกมนี้</span>
+                  </button>
+                  <div class="card-menu-divider"></div>` : ''}
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openNightcampCharacterModal('${p.id}')">
+                    <span class="cm-icon">🎒</span>
+                    <span>ข้อมูลตัวละคร / สวมใส่ / กระเป๋า</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openWebBotHUD('${p.id}')">
+                    <span class="cm-icon">🎮</span>
+                    <span>เปิดเมนูบอท Nightcamp</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openScriptPlanModal('${p.id}')">
+                    <span class="cm-icon">📜</span>
+                    <span>ตั้งค่า Plan Script & Auto-Quest</span>
+                  </button>
+                  ${isOnline ? `
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openConfigCopyDialog('${p.id}')">
+                    <span class="cm-icon">📋</span>
+                    <span>คัดลอกการตั้งค่าไปจออื่น</span>
+                  </button>` : ''}
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'whitelist')">
+                    <span class="cm-icon">🛡️</span>
+                    <span>จัดการ Whitelist (ห้ามขาย)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'forceSell')">
+                    <span class="cm-icon">💰</span>
+                    <span>จัดการรายการบังคับขาย NPC</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'cmarket')">
+                    <span class="cm-icon">🏪</span>
+                    <span>จัดการ List ตลาดกลาง (Auto-Sell)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openSaveClientPresetModal('${p.id}')">
+                    <span class="cm-icon">💾</span>
+                    <span>บันทึกเข้า Save List (Preset)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openEditModal('${p.id}')">
+                    <span class="cm-icon">⚙️</span>
+                    <span>แก้ไขการตั้งค่าโปรไฟล์</span>
+                  </button>
+                  <div class="card-menu-divider"></div>
+                  <button type="button" class="card-menu-item cm-danger" onclick="closeCardMenu(); deleteProfile('${p.id}')">
+                    <span class="cm-icon">🗑️</span>
+                    <span>ลบโปรไฟล์</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div class="card-subline">
-            ${charName ? `<span class="char-live-name" onclick="openNightcampCharacterModal('${p.id}')" style="cursor:pointer;" title="คลิกเพื่อดูข้อมูลตัวละคร / สเตตัส / อุปกรณ์ / กระเป๋า">👤 ${escapeHTML(charName)}</span>` : ''}
-            <span class="profile-acc">${escapeHTML(p.account || (p.autoRegister ? '⏳ รอสมัครไอดีอัตโนมัติ' : 'บัญชีเริ่มต้น'))}</span>
-            ${(p.autoRegister || state?.registerQueueWaiting || (state?.screenDetail && /รอคิวสมัคร/.test(state.screenDetail))) ? `<button type="button" class="btn-card-reload-inline" onclick="event.stopPropagation(); forceRegisterProfileNow('${p.id}', this)" style="background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:1px solid rgba(52,211,153,0.75);font-weight:800;padding:1px 8px;font-size:10.5px;box-shadow:0 2px 8px rgba(16,185,129,0.28);" title="สั่งบอทลัดคิวสมัครไอดีให้จอนี้ทันทีโดยไม่ต้องรอคิว">⚡ สมัครเลย</button>` : ''}
-            ${(p.email && String(p.email).trim().toLowerCase() !== String(p.account || '').trim().toLowerCase()) ? `<span class="profile-acc" style="color:#38bdf8; font-size:0.74rem; font-family:monospace;" title="อีเมลยืนยัน / SmailPro ที่ผูกกับ ID นี้">📧 ${escapeHTML(p.email)}</span>` : ''}
-            ${p.userOtpRequired ? `<span class="profile-acc" onclick="event.stopPropagation(); focusClientWindow('${p.id}')" style="cursor:pointer;background:rgba(245,158,11,0.24);color:#fde68a;border:1px solid rgba(251,191,36,0.85);padding:1px 8px;border-radius:999px;font-weight:800;font-size:0.73rem;box-shadow:0 0 10px rgba(245,158,11,0.38);" title="อีเมลนี้เป็นเมลส่วนตัวของผู้ใช้ (ไม่พบใน SmailPro Cloud History) — กรุณากรอกรหัส OTP 6 หลักจากอีเมลของคุณเอง (คลิกเพื่อดึงหน้าต่างเกมขึ้นบนสุด)">🔔 รอผู้ใช้ยืนยัน OTP เมลตัวเอง (${escapeHTML(p.userOtpEmail || p.email || p.account || '')})</span>` : (p.userOwnEmail ? `<span class="profile-acc" style="background:rgba(251,191,36,0.14);color:#fcd34d;border:1px solid rgba(251,191,36,0.42);padding:1px 7px;border-radius:999px;font-weight:700;font-size:0.71rem;" title="อีเมลนี้ยืนยันแล้วและไม่พบใน SmailPro Cloud History — ระบบมาร์คเป็นเมลส่วนตัวของผู้ใช้ (เวลาติด OTP ระบบจะแจ้งเตือนให้ผู้ใช้ยืนยันเมลตัวเอง)">👤 เมลผู้ใช้เอง</span>` : '')}
-            ${(!p.userOwnEmail && (p.forceEmailChangeFromSmailPro || p.pendingAccountSyncEmail)) ? `<span class="profile-acc" style="background:rgba(14,165,233,0.18);color:#7dd3fc;border:1px solid rgba(56,189,248,0.48);padding:1px 7px;border-radius:999px;font-weight:700;font-size:0.71rem;" title="กำลังดึงเมลใหม่จาก SmailPro ไปกดเปลี่ยนอีเมล (ใช้สิทธิ์ 1 ครั้ง) + ยืนยัน OTP และซิงก์เข้าไอดีเกม (ID)">🔄 กำลังซิงก์เมล SmailPro ใหม่...</span>` : ''}
-            ${p.registerError ? `<span class="profile-acc" style="color:#f59e0b; font-size:0.74rem;" title="${escapeHTML(p.registerError)}">⚠️ ${escapeHTML(p.registerError)}</span>` : ''}
+            <div class="card-subline-main">
+              ${charName ? `<span class="char-live-name" onclick="openNightcampCharacterModal('${p.id}')" style="cursor:pointer;" title="คลิกเพื่อดูข้อมูลตัวละคร / สเตตัส / อุปกรณ์ / กระเป๋า">👤 ${escapeHTML(charName)}</span>` : ''}
+              <span class="profile-acc" title="${escapeHTML(p.email || p.account || '')}">${escapeHTML(p.account || (p.autoRegister ? '⏳ รอสมัครไอดีอัตโนมัติ' : 'บัญชีเริ่มต้น'))}</span>
+            </div>
+            <div class="card-subline-badges">
+              ${emailVerifyInfo ? `<span class="email-verify-chip tone-${emailVerifyInfo.tone}" onclick="event.stopPropagation(); ${emailVerifyInfo.action === 'focus' ? `focusClientWindow('${p.id}')` : `openEditModal('${p.id}')`}" title="${escapeHTML(emailVerifyInfo.title)}">${escapeHTML(emailVerifyInfo.label)}</span>` : ''}
+              ${(p.autoRegister || state?.registerQueueWaiting || (state?.screenDetail && /รอคิวสมัคร/.test(state.screenDetail))) ? `<button type="button" class="btn-card-reload-inline" onclick="event.stopPropagation(); forceRegisterProfileNow('${p.id}', this)" style="background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:1px solid rgba(52,211,153,0.75);font-weight:800;padding:1px 7px;font-size:10px;box-shadow:0 2px 8px rgba(16,185,129,0.28);" title="สั่งบอทลัดคิวสมัครไอดีให้จอนี้ทันทีโดยไม่ต้องรอคิว">⚡ สมัครเลย</button>` : ''}
+              ${p.registerError ? `<span class="email-verify-chip tone-unverified" title="${escapeHTML(p.registerError)}">⚠️ ${escapeHTML(p.registerError)}</span>` : ''}
+            </div>
           </div>
+
           <div class="card-class-row">
             <span class="chip chip-class">${escapeHTML(curClass)}</span>
+            ${baseLv !== null ? `<span class="chip chip-lv">Lv.<b>${baseLv}</b>${jobLv !== null ? ` <small>· J.${jobLv}</small>` : ''}</span>` : ''}
             <span class="chip chip-server srv-${serverInfo.tone}" onclick="event.stopPropagation(); openEditModal('${p.id}')" title="${escapeHTML(serverInfo.tooltip)}">${serverInfo.icon} ${escapeHTML(serverInfo.shortLabel)}${serverInfo.mismatch && serverInfo.liveMeta ? ` <small class="srv-mismatch-tag">(${escapeHTML(serverInfo.liveMeta.code)})</small>` : ''}</span>
-            ${baseLv !== null ? `<span class="lv-text">Base <b>${baseLv}</b></span>` : ''}
-            ${jobLv !== null ? `<span class="lv-text">Job <b>${jobLv}</b></span>` : ''}
             ${buildPartyRoleChip(p.id)}
-            ${p.screenProxy && p.screenProxy.active && p.screenProxy.proxyHost ? `<span class="chip" style="background:rgba(168,85,247,0.18);color:#e9d5ff;border:1px solid rgba(168,85,247,0.45);font-size:0.68rem;cursor:pointer;" onclick="openScreenProxyModal()" title="จอนี้เชื่อมต่อผ่านคิวแยก IP: ${escapeHTML(p.screenProxy.proxyHost)}:${p.screenProxy.proxyPort || ''} (ช่อง ${p.screenProxy.slotIndex || 1}/${p.screenProxy.maxScreensPerIp || 6})">🛡️ IP: ${escapeHTML(p.screenProxy.proxyHost)} (${p.screenProxy.slotIndex || 1}/${p.screenProxy.maxScreensPerIp || 6})</span>` : ''}
+            ${p.screenProxy && p.screenProxy.active && p.screenProxy.proxyHost ? `<span class="chip chip-proxy-ip" onclick="openScreenProxyModal()" title="จอนี้เชื่อมต่อผ่านคิวแยก IP: ${escapeHTML(p.screenProxy.proxyHost)}:${p.screenProxy.proxyPort || ''} (ช่อง ${p.screenProxy.slotIndex || 1}/${p.screenProxy.maxScreensPerIp || 6})">🛡️ ${escapeHTML(p.screenProxy.proxyHost)} <small>(${p.screenProxy.slotIndex || 1}/${p.screenProxy.maxScreensPerIp || 6})</small></span>` : ''}
             ${p.ipIsolation && p.ipIsolation.isCustom ? (p.ipIsolation.useHomeIp || p.ipIsolation.ipMode === 'home'
               ? `<span class="chip" style="background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(52,211,153,0.45);font-size:0.68rem;cursor:pointer;" onclick="window.openDeviceDrawerTab && window.openDeviceDrawerTab('custom')" title="จอนี้แยก Device ใช้ IP บ้าน (เน็ตบ้านปกติ · ไม่ผ่าน Proxy · ไม่เก็บส่วนบุญเพิ่ม)">🏠 ${escapeHTML(p.ipIsolation.ipGroupName || 'IP บ้าน')}</span>`
               : `<span class="chip" style="background:rgba(245,158,11,0.18);color:#fde68a;border:1px solid rgba(251,191,36,0.48);font-size:0.68rem;cursor:pointer;" onclick="window.openDeviceDrawerTab && window.openDeviceDrawerTab('custom')" title="จอนี้ถูกจัดอยู่ในวงแยก IP / Device พิเศษ (${escapeHTML(p.ipIsolation.ipGroupName || 'Custom IP')} · ${escapeHTML(p.ipIsolation.deviceGroupName || 'Device')})">🎯 ${escapeHTML(p.ipIsolation.ipGroupName || 'แยกพิเศษ')}${Number(p.ipIsolation.surchargePct) > 0 ? ` (+${p.ipIsolation.surchargePct}%)` : ''}</span>`
             ) : ''}
           </div>
-        </div>
-        <div class="card-meta">
-          <div class="card-meta-top">
-            <span class="chip chip-port" title="Debug Port">:${p.debugPort || 48876}</span>
-            <div class="card-top-menu ${isMenuOpen ? 'is-open' : ''}">
-              <button type="button" class="btn-card-menu ${isMenuOpen ? 'active' : ''}" onclick="toggleCardMenu('${p.id}', event)" title="เมนูจัดการโปรไฟล์และการตั้งค่า">
-                <span class="card-menu-bars">☰</span>
-              </button>
-              <div class="card-menu-dropdown" onclick="event.stopPropagation()">
-                <div class="card-menu-header">⚙️ จัดการจอ: ${escapeHTML(p.name)}</div>
-                <div class="card-menu-bw-box">
-                  <div class="cm-bw-head">
-                    <span>🌐 Bandwidth วันนี้ (จอนี้)</span>
-                    <button type="button" class="cm-bw-reset-btn" onclick="resetProfileBandwidth('${p.id}', event)" title="รีเซ็ตสถิติการใช้เน็ตของจอนี้">🔄 รีเซ็ต</button>
-                  </div>
-                  <div class="cm-bw-grid">
-                    <div class="cm-bw-item">
-                      <span class="cm-bw-lbl">ใช้จริงวันนี้</span>
-                      <span class="cm-bw-val">${formatBytes(bw.todayBytes)}</span>
-                      <span class="cm-bw-sub">↓${formatBytesShort(bw.todayRxBytes)} · ↑${formatBytesShort(bw.todayTxBytes)}</span>
-                    </div>
-                    <div class="cm-bw-item">
-                      <span class="cm-bw-lbl">คาดการณ์ 24 ชม.</span>
-                      <span class="cm-bw-val est">${bw.estDayBytes > 0 ? `~${formatBytes(bw.estDayBytes)}` : '--'}</span>
-                      <span class="cm-bw-sub">${isOnline ? `${formatBytesShort(bw.bps)}/s` : 'ออฟไลน์'} · ~${formatBytesShort(bw.bytesPerHour)}/ชม.</span>
-                    </div>
-                  </div>
-                  <div class="cm-bw-total-row" title="ปริมาณการใช้เน็ตรวมทุกจอวันนี้และคาดการณ์ 24 ชม. สำหรับคำนวณแพ็กเกจ Proxy / VPN">
-                    <span>🌍 รวมทุกจอ: <b>${formatBytes(allBw.todayBytes)}</b></span>
-                    <span>(~<b>${formatBytes(allBw.totalEstDayBytes)}</b>/วัน)</span>
-                  </div>
-                </div>
-                ${isOnline ? `
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); focusClientWindow('${p.id}', this)">
-                  <span class="cm-icon">🔝</span>
-                  <span>ดึงจอขึ้นบนสุด (Popup)</span>
-                </button>
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); reloadClientPage('${p.id}', event, this)">
-                  <span class="cm-icon">🔄</span>
-                  <span>รีเฟรชหน้าเกม (Reload)</span>
-                </button>
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); toggleClientWindow('${p.id}')">
-                  <span class="cm-icon">⚡</span>
-                  <span>${isWindowHidden ? 'แสดงภาพกราฟิกปกติ' : 'พักการ์ดจอ (Zero-Render)'}</span>
-                </button>
-                <button type="button" class="card-menu-item cm-warn" onclick="closeCardMenu(); stopClient('${p.id}')">
-                  <span class="cm-icon">⏹️</span>
-                  <span>ปิดจอเกมนี้</span>
-                </button>
-                <div class="card-menu-divider"></div>` : ''}
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); openNightcampCharacterModal('${p.id}')">
-                  <span class="cm-icon">🎒</span>
-                  <span>ข้อมูลตัวละคร / สวมใส่ / กระเป๋า</span>
-                </button>
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); openWebBotHUD('${p.id}')">
-                  <span class="cm-icon">🎮</span>
-                  <span>เปิดเมนูบอท Nightcamp</span>
-                </button>
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); openScriptPlanModal('${p.id}')">
-                  <span class="cm-icon">📜</span>
-                  <span>ตั้งค่า Plan Script & Auto-Quest</span>
-                </button>
-                ${isOnline ? `
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); openConfigCopyDialog('${p.id}')">
-                  <span class="cm-icon">📋</span>
-                  <span>คัดลอกการตั้งค่าไปจออื่น</span>
-                </button>` : ''}
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'whitelist')">
-                  <span class="cm-icon">🛡️</span>
-                  <span>จัดการ Whitelist (ห้ามขาย)</span>
-                </button>
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'forceSell')">
-                  <span class="cm-icon">💰</span>
-                  <span>จัดการรายการบังคับขาย NPC</span>
-                </button>
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'cmarket')">
-                  <span class="cm-icon">🏪</span>
-                  <span>จัดการ List ตลาดกลาง (Auto-Sell)</span>
-                </button>
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); openSaveClientPresetModal('${p.id}')">
-                  <span class="cm-icon">💾</span>
-                  <span>บันทึกเข้า Save List (Preset)</span>
-                </button>
-                <button type="button" class="card-menu-item" onclick="closeCardMenu(); openEditModal('${p.id}')">
-                  <span class="cm-icon">⚙️</span>
-                  <span>แก้ไขการตั้งค่าโปรไฟล์</span>
-                </button>
-                <div class="card-menu-divider"></div>
-                <button type="button" class="card-menu-item cm-danger" onclick="closeCardMenu(); deleteProfile('${p.id}')">
-                  <span class="cm-icon">🗑️</span>
-                  <span>ลบโปรไฟล์</span>
-                </button>
-              </div>
-            </div>
-          </div>
-          ${isOnline ? `<span class="chip ${isWindowHidden ? 'chip-warn' : 'chip-ok'}" style="cursor:pointer;" onclick="toggleClientWindow('${p.id}')" title="คลิกเพื่อเปิด/ปิดโหมดพักการ์ดจอ (Zero-Render — บอททำงานปกติ 100%)">${isWindowHidden ? '⚡ Zero-Render' : '🖥️ แสดงภาพ'}</span>` : ''}
         </div>
       </div>
 
@@ -2100,42 +2254,40 @@ function buildProfileCard(p) {
         <div class="points-chips">
           ${(state?.registerQueueWaiting || (state?.screenDetail && /รอคิวสมัคร/.test(state.screenDetail))) ? `<button type="button" class="btn-card-reload-inline" onclick="event.stopPropagation(); forceRegisterProfileNow('${p.id}', this)" style="background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:1px solid rgba(52,211,153,0.75);font-weight:800;box-shadow:0 2px 8px rgba(16,185,129,0.28);" title="สั่งบอทลัดคิวสมัครไอดีให้จอนี้ทันทีโดยไม่ต้องรอคิว">⚡ สมัครเลย</button>` : ''}
           ${isPreGameScreen ? `<button type="button" class="btn-card-reload-inline ${isErrorScreen ? 'is-error' : ''}" onclick="reloadClientPage('${p.id}', event, this)" title="รีเฟรชหน้าเว็บเกมของจอนี้ทันที (Reload)">🔄 รีเฟรชจอ</button>` : ''}
-          ${state?.statPoints ? `<span class="chip chip-points" title="แต้มสถานะที่ยังไม่ได้อัป">STAT ${state.statPoints}</span>` : ''}
-          ${state?.skillPoints ? `<span class="chip chip-points" title="แต้มสกิลที่ยังไม่ได้อัป">SKILL ${state.skillPoints}</span>` : ''}
+          ${Number(state?.statPoints) > 0 ? `<span class="chip chip-points" title="แต้มสถานะที่ยังไม่ได้อัป">STAT +${Number(state.statPoints)}</span>` : ''}
+          ${Number(state?.skillPoints) > 0 ? `<span class="chip chip-points" title="แต้มสกิลที่ยังไม่ได้อัป">SKILL +${Number(state.skillPoints)}</span>` : ''}
         </div>
       </div>
 
       <div class="card-body">
-        <div class="stat-item stat-wide">
+        <div class="stat-item stat-wide stat-zone-bar">
           ${isPreGameScreen ? `
-          <span class="stat-lbl">🖥️ สถานะหน้าจอเกม${state?.autoRefreshInSec ? ` (รีเฟรชอัตโนมัติใน ${state.autoRefreshInSec} วิ)` : ''}</span>
+          <span class="stat-lbl">🖥️ หน้าจอเกม${state?.autoRefreshInSec ? ` (${state.autoRefreshInSec}s)` : ''}</span>
           <span class="stat-val stat-map ${isErrorScreen ? 'is-screen-error' : 'is-screen-wait'}" title="${escapeHTML(state?.screenDetail || activityText)}">${escapeHTML(state?.screenDetail || activityText)}</span>
           ` : `
-          <span class="stat-lbl" style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-            <span>🌙 สถานะ / โซน</span>
+          <span class="stat-lbl">🌙 โซน</span>
+          <div class="stat-zone-right">
+            <span class="stat-val stat-map" title="${escapeHTML(curMap)}">${escapeHTML(curMap || 'Nightcamp World')}</span>
             ${(isOnline && state?.pendingChannelSpread && Number(state?.channelCooldownLeftMs) > 5000) ? (() => {
               const sec = Math.ceil(Number(state.channelCooldownLeftMs) / 1000);
               const mm = Math.floor(sec / 60);
               const ss = String(sec % 60).padStart(2, '0');
-              return `<span style="font-size:9.5px; font-weight:700; color:#fde68a; background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.4); border-radius:4px; padding:0 5px; white-space:nowrap;" title="ติดดีเลย์ย้าย CH 5 นาทีหลังรวมเงิน — เมื่อครบเวลาบอทจะกระจายแยกแนลอัตโนมัติ">⏳ แยก CH ใน ${mm}:${ss}</span>`;
+              return `<span style="font-size:9.5px; font-weight:700; color:#fde68a; background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.4); border-radius:4px; padding:0 5px; white-space:nowrap;" title="ติดดีเลย์ย้าย CH 5 นาทีหลังรวมเงิน — เมื่อครบเวลาบอทจะกระจายแยกแนลอัตโนมัติ">⏳ ${mm}:${ss}</span>`;
             })() : ''}
-          </span>
-          <span class="stat-val stat-map" title="${escapeHTML(curMap)}">${escapeHTML(curMap || 'Nightcamp World')}</span>
+          </div>
           `}
         </div>
         ${isOnline ? `
-        <div class="stat-item">
-          <span class="stat-lbl">เลเวล</span>
-          <span class="stat-val mono text-cyan">${baseLv !== null ? `Lv ${baseLv}${jobLv !== null ? ` · J.${jobLv}` : ''}` : '--'}</span>
-        </div>
         <div class="stat-item">
           <span class="stat-lbl">${state?.durabilitySummary?.minPct != null ? 'ความทน' : 'HP'}</span>
           <span class="stat-val mono" style="${state?.durabilitySummary?.minPct != null && state.durabilitySummary.minPct <= 25 ? 'color:#fca5a5;' : ''}" title="${escapeHTML(state?.durabilitySummary?.summaryText || `HP ${hpStr}`)}">${state?.durabilitySummary?.minPct != null ? `${state.durabilitySummary.minPct}%` : escapeHTML(hpStr)}</span>
         </div>
         <div class="stat-item">
           <span class="stat-lbl">น้ำหนัก</span>
-          <span class="stat-val mono">${escapeHTML(state?.weight || '--')}</span>
-          ${!isNaN(weightPct) ? `<div class="mini-track"><div class="mini-fill ${weightTone}" style="width: ${Math.min(100, weightPct)}%;"></div></div>` : ''}
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="stat-val mono">${escapeHTML(state?.weight || '--')}</span>
+            ${!isNaN(weightPct) ? `<div class="mini-track" style="flex:1;margin-top:0;"><div class="mini-fill ${weightTone}" style="width: ${Math.min(100, weightPct)}%;"></div></div>` : ''}
+          </div>
         </div>
         <div class="stat-item">
           <span class="stat-lbl">💰 เงิน${curVault ? ` (คลัง ${curVault})` : ''}</span>
