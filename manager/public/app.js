@@ -1913,8 +1913,9 @@ function buildProfileCard(p) {
   const isMenuOpen = openCardMenuProfileId === p.id;
   const hasPremium = isProfilePremium(p);
   const isJailed = Boolean(p.isJailed || (state && typeof state.map === 'string' && /คุก|เรือนจำ|\bprison\b|\bjail\b/i.test(state.map)));
-  const isBanned = Boolean(p.isBanned || (state && (state.accountBanned || state.screenPhase === 'account_banned')));
+  const isBanned = Boolean(p.isBanned || (state && (state.accountBanned || state.isBanned || state.screenPhase === 'account_banned')));
   const banReason = p.banReason || state?.banReason || '';
+  const isIpDeviceBlocked = Boolean(!isBanned && p.isIpDeviceBlocked);
   const isPostSellOverweightStop = Boolean(state?.postSellOverweightStop || p.postSellOverweightStop);
   const postSellStopReason = state?.postSellStopReason || p.postSellStopReason || 'ขายแล้วยังน้ำหนักเกิน';
   const postSellStopDetail = state?.postSellStopDetail || p.postSellStopDetail || postSellStopReason;
@@ -1982,7 +1983,10 @@ function buildProfileCard(p) {
   let activityText = "ออฟไลน์";
   let activityTone = "offline";
   if (isBanned) {
-    activityText = "🚫 บัญชีถูกระงับ (บล็อค IP แล้ว)";
+    activityText = isOnline ? "🚫 โดนระงับ (เปิดจออยู่)" : "🚫 โดนระงับ (ออฟไลน์)";
+    activityTone = "danger";
+  } else if (isIpDeviceBlocked) {
+    activityText = isOnline ? "🚨 บล็อค IP/Device (เปิดจออยู่)" : "🚨 บล็อค IP/Device (ออฟไลน์)";
     activityTone = "danger";
   } else if (isJailed) {
     activityText = isOnline ? "🚨 ติดคุก (เปิดจออยู่)" : "🚨 ติดคุก (ออฟไลน์)";
@@ -2020,18 +2024,30 @@ function buildProfileCard(p) {
 
   const isHighlightTarget = (captchaHighlightUntilMap.get(String(p.id)) || 0) > Date.now();
   return `
-    <article class="profile-card ${isOnline ? 'is-online' : 'is-offline'} ${p.isMain ? 'is-main' : ''} ${hasPremium ? 'is-premium' : ''} ${isActivelyFarming ? 'is-farming' : ''} ${isErrorScreen ? 'is-screen-error' : ''} ${(isJailed || isBanned) ? 'is-jailed' : ''} ${isMenuOpen ? 'menu-open' : ''} ${isHighlightTarget ? 'is-captcha-target-highlight' : ''}" id="card-${p.id}" data-profile-id="${p.id}" style="--h: ${hue};">
+    <article class="profile-card ${isOnline ? 'is-online' : 'is-offline'} ${p.isMain ? 'is-main' : ''} ${hasPremium ? 'is-premium' : ''} ${isActivelyFarming ? 'is-farming' : ''} ${isErrorScreen ? 'is-screen-error' : ''} ${(isJailed || isBanned || isIpDeviceBlocked) ? 'is-jailed' : ''} ${isMenuOpen ? 'menu-open' : ''} ${isHighlightTarget ? 'is-captcha-target-highlight' : ''}" id="card-${p.id}" data-profile-id="${p.id}" style="--h: ${hue};">
       ${isBanned ? `
-      <div class="card-jail-cross-overlay" title="ตรวจพบบัญชีนี้ถูกระงับการใช้งาน ระบบได้หยุดบอทและบล็อค Proxy IP ของจอนี้เรียบร้อยแล้ว">
+      <div class="card-jail-cross-overlay" title="ตรวจพบบัญชีนี้ถูกระงับการใช้งาน ระบบได้บล็อค Proxy IP และสั่งปิดจอในวง Device/IP เดียวกันเรียบร้อยแล้ว">
         <svg class="jail-cross-svg" viewBox="0 0 200 200" preserveAspectRatio="none" aria-hidden="true">
           <line x1="12" y1="12" x2="188" y2="188" />
           <line x1="188" y1="12" x2="12" y2="188" />
         </svg>
         <div class="jail-cross-center-badge">
           <div class="jail-cross-icon">🚫</div>
-          <div class="jail-cross-title">บัญชีถูกระงับ · บล็อค IP แล้ว</div>
-          <div class="jail-cross-sub" style="max-width: 240px; white-space: normal; line-height: 1.35;">${escapeHTML(banReason || 'บัญชีถูกระงับการใช้งาน')}</div>
-          <button type="button" class="btn-clear-jail-badge" onclick="clearProfileBan('${p.id}', event)" title="ล้างสถานะแจ้งเตือนแบนของจอนี้">✓ ล้างสถานะแบน</button>
+          <div class="jail-cross-title">โดนระงับ · ${isOnline ? 'เปิดจออยู่' : 'จอปิดอยู่'}</div>
+          <div class="jail-cross-sub" style="max-width: 240px; white-space: normal; line-height: 1.35;">${escapeHTML(banReason || 'บัญชีนี้ถูกระงับถาวร')}${p.bannedAt ? ` · ${formatThaiTime(p.bannedAt)}` : ''}</div>
+          <button type="button" class="btn-clear-jail-badge" onclick="clearProfileBan('${p.id}', event)" title="ล้างสถานะโดนระงับของจอนี้">✓ ล้างสถานะระงับ</button>
+        </div>
+      </div>` : (isIpDeviceBlocked ? `
+      <div class="card-jail-cross-overlay" title="จอนี้ถูกสั่งปิดอัตโนมัติเนื่องจากอยู่ในวง Device หรือ IP เดียวกับจอที่โดนระงับ (${escapeHTML(p.ipDeviceBlockedByName || '')})">
+        <svg class="jail-cross-svg" viewBox="0 0 200 200" preserveAspectRatio="none" aria-hidden="true">
+          <line x1="12" y1="12" x2="188" y2="188" />
+          <line x1="188" y1="12" x2="12" y2="188" />
+        </svg>
+        <div class="jail-cross-center-badge">
+          <div class="jail-cross-icon">🚨</div>
+          <div class="jail-cross-title">บล็อค IP/Device · ${isOnline ? 'เปิดจออยู่' : 'จอปิดอยู่'}</div>
+          <div class="jail-cross-sub" style="max-width: 240px; white-space: normal; line-height: 1.35;">${escapeHTML(p.ipDeviceBlockedGroup || 'วง IP / Device เดียวกัน')} · ปิดตาม ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}${p.ipDeviceBlockedAt ? ` · ${formatThaiTime(p.ipDeviceBlockedAt)}` : ''}</div>
+          <button type="button" class="btn-clear-jail-badge" onclick="clearProfileBan('${p.id}', event)" title="ล้างสถานะบล็อค IP/Device ของจอนี้">✓ ล้างสถานะบล็อค</button>
         </div>
       </div>` : (isJailed ? `
       <div class="card-jail-cross-overlay" title="ตรวจพบตัวละครนี้อยู่ในแมพคุก (แสดงสถานะสีแดงแจ้งเตือนโดยไม่ปิดจออัตโนมัติ)">
@@ -2045,7 +2061,7 @@ function buildProfileCard(p) {
           <div class="jail-cross-sub">${escapeHTML(p.jailedMap || 'แมพคุก')}${p.jailedAt ? ` · ${formatThaiTime(p.jailedAt)}` : ''}</div>
           <button type="button" class="btn-clear-jail-badge" onclick="clearProfileJail('${p.id}', event)" title="ล้างสถานะแจ้งเตือนคุกของจอนี้">✓ ล้างสถานะคุก</button>
         </div>
-      </div>` : '')}
+      </div>` : ''))}
       <div class="card-hero">
         ${portraitSrc ? `<div class="card-hero-bg-wrap"><div class="card-hero-bg" style="background-image: url('${portraitSrc}');"></div></div>` : ''}
         <div class="avatar ${portraitSrc ? '' : 'no-img'}" onclick="openNightcampCharacterModal('${p.id}')" title="คลิกเพื่อดูข้อมูลตัวละคร / สเตตัส / อุปกรณ์สวมใส่ / กระเป๋าไอเทม">
@@ -2059,7 +2075,8 @@ function buildProfileCard(p) {
           <div class="card-title-row">
             <div class="card-title-left">
               <h3 class="profile-title" onclick="openNightcampCharacterModal('${p.id}')" style="cursor:pointer;" title="คลิกเพื่อดูข้อมูลตัวละคร / อุปกรณ์ / กระเป๋า">${escapeHTML(p.name)}</h3>
-              ${isBanned ? `<span class="jail-card-badge" title="${escapeHTML(banReason || 'บัญชีถูกระงับ')}">🚫 โดนแบน</span>` : ''}
+              ${isBanned ? `<span class="jail-card-badge" title="${escapeHTML(banReason || 'บัญชีถูกระงับ')}">🚫 โดนระงับ</span>` : ''}
+              ${isIpDeviceBlocked ? `<span class="jail-card-badge" title="ปิดจออัตโนมัติเพราะอยู่ในวง IP/Device เดียวกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}">🚨 บล็อค IP/Device</span>` : ''}
               ${isJailed ? `<span class="jail-card-badge" title="ตัวละครนี้อยู่ในแมพคุก">⛓️ ติดคุก</span>` : ''}
               ${isPostSellOverweightStop ? `<span class="jail-card-badge" style="background:rgba(239,68,68,0.24);color:#fecaca;border-color:#ef4444;" title="${escapeHTML(postSellStopDetail)}">⚠️ ${escapeHTML(postSellStopReason)}</span>` : ''}
               ${hasPremium ? `<span class="premium-card-badge" title="ตัวละครนี้มีสถานะ Premium">👑 PREMIUM</span>` : ''}

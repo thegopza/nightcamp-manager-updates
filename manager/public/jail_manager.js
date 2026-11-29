@@ -21,14 +21,18 @@
 
   function isProfileJailed(p) {
     if (!p) return false;
-    if (p.isJailed) return true;
+    if (p.isJailed || p.isBanned || p.isIpDeviceBlocked) return true;
     const liveMap = p.liveState && typeof p.liveState.map === 'string' ? p.liveState.map : '';
     return Boolean(liveMap && JAIL_MAP_RE.test(liveMap));
   }
 
   function getJailedProfiles(profiles) {
     const list = Array.isArray(profiles) ? profiles : (typeof currentProfiles !== 'undefined' ? currentProfiles : cachedProfiles);
-    return list.filter(isProfileJailed).sort((a, b) => (Number(b.jailedAt) || 0) - (Number(a.jailedAt) || 0));
+    return list.filter(isProfileJailed).sort((a, b) => {
+      const tsA = Number(a.bannedAt || a.ipDeviceBlockedAt || a.jailedAt) || 0;
+      const tsB = Number(b.bannedAt || b.ipDeviceBlockedAt || b.jailedAt) || 0;
+      return tsB - tsA;
+    });
   }
 
   function fmtTime(ts) {
@@ -155,6 +159,11 @@
         p.isJailed = false;
         p.jailedAt = null;
         p.jailedMap = null;
+        p.isBanned = false;
+        p.bannedAt = null;
+        p.banReason = null;
+        p.isIpDeviceBlocked = false;
+        p.ipDeviceBlockedAt = null;
       }
       await fetch(`/api/profiles/${encodeURIComponent(profileId)}/clear-jail`, { method: 'POST' });
       if (typeof renderProfiles === 'function') renderProfiles();
@@ -176,6 +185,11 @@
           p.isJailed = false;
           p.jailedAt = null;
           p.jailedMap = null;
+          p.isBanned = false;
+          p.bannedAt = null;
+          p.banReason = null;
+          p.isIpDeviceBlocked = false;
+          p.ipDeviceBlockedAt = null;
         }
       });
       await fetch('/api/jail/clear-all', { method: 'POST' });
@@ -238,10 +252,17 @@
     const listHtml = jailed.map(p => {
       const state = p.isRunning ? p.liveState : null;
       const charName = state?.charName || p.lastCharName || p.account || 'ไม่ทราบชื่อตัวละคร';
-      const curClass = state?.charClass || p.lastCharClass || p.charClass || 'Archer';
-      const jailMap = p.jailedMap || (state && state.map) || 'คุก (Prison)';
+      const curClass = state?.charClass || p.lastCharClass || p.charClass || 'Traveler';
+      const isBanCard = Boolean(p.isBanned);
+      const isIpDevCard = Boolean(!isBanCard && p.isIpDeviceBlocked);
+      const statusReason = isBanCard
+        ? (`🚫 โดนระงับ: ${p.banReason || 'บัญชีนี้ถูกระงับถาวร'}`)
+        : (isIpDevCard
+            ? (`🚨 บล็อค IP/Device (ปิดตาม ${p.ipDeviceBlockedByName || 'จอในวงเดียวกัน'})`)
+            : (`⛓️ ${p.jailedMap || (state && state.map) || 'คุก (Prison)'}`));
       const portrait = (typeof getPortraitSrc === 'function') ? getPortraitSrc(p, state) : '';
-      const timeStr = fmtTime(p.jailedAt);
+      const timeStr = fmtTime(p.bannedAt || p.ipDeviceBlockedAt || p.jailedAt);
+      const clearBtnText = isBanCard ? '✓ ล้างสถานะระงับ' : (isIpDevCard ? '✓ ล้างสถานะบล็อค' : '✓ ล้างสถานะคุก');
 
       return `
         <div class="jl-item-card" data-profile-id="${esc(p.id)}" title="คลิกเพื่อเลื่อนหน้าเว็บไปยังการ์ดของ ${esc(p.name)}">
@@ -257,7 +278,7 @@
               </div>
               <div class="jl-item-char">👤 ${esc(charName)} · <span style="color:#94a3b8;">${esc(curClass)}</span></div>
               <div class="jl-item-meta">
-                <span>⛓️ ${esc(jailMap)}</span>
+                <span>${esc(statusReason)}</span>
                 <span>•</span>
                 <span>🕒 ${esc(timeStr)}</span>
                 <span>•</span>
@@ -267,7 +288,7 @@
           </div>
           <div class="jl-item-actions">
             <span class="jl-jump-pill">📍 เลื่อนไปที่การ์ด</span>
-            <button type="button" class="jl-clear-one-btn" data-clear-id="${esc(p.id)}" title="ล้างสถานะแจ้งเตือนคุกของจอนี้">✓ ล้างสถานะคุก</button>
+            <button type="button" class="jl-clear-one-btn" data-clear-id="${esc(p.id)}" title="ล้างสถานะกากบาทแดงของจอนี้">${clearBtnText}</button>
           </div>
         </div>
       `;

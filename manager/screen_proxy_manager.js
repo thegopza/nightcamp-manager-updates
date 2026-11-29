@@ -1685,8 +1685,10 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       }).catch(() => {});
     }
 
-    // Re-allocate clean IPs for other profiles that were sharing this IP (excluding the banned profile itself if requested)
-    const profilesToReassign = evictedProfileIds.filter(id => id !== pid || !meta.stopBannedProfile);
+    // Re-allocate clean IPs for other profiles that were sharing this IP (excluding the banned profile itself or all affected profiles when closing the entire IP/Device group)
+    const profilesToReassign = meta.stopAllAffectedProfiles
+      ? []
+      : evictedProfileIds.filter(id => id !== pid || !meta.stopBannedProfile);
     if (settings.enabled && profilesToReassign.length > 0) {
       if (settings.mode === 'owner-queue' && typeof solver?.serviceRequest === 'function') {
         await acquireLeasesForProfiles(profilesToReassign);

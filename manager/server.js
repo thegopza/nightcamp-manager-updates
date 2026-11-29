@@ -2748,7 +2748,7 @@ const LIVE_STATE_EVAL = `(() => {
     const createForm = document.querySelector('form.char-create');
     const errEl = (charPanel && charPanel.querySelector('p.error, .error, [class*="error"]')) ||
                   (loginForm && loginForm.querySelector('p.error, .error, [class*="error"]')) ||
-                  document.querySelector('.panel p.error, .login-card p.error, p.error');
+                  document.querySelector('body > .cs-root .cs-msg, body > .cs-root .cs-err, #sq [data-p="door"] [data-f="err"], .panel p.error, .login-card p.error, p.error');
     const errText = errEl ? String(errEl.innerText || errEl.textContent || '').replace(/\\s+/g, ' ').trim() : '';
     const hasSessionToken = Boolean((() => { try { return sessionStorage.getItem('aetheria.session'); } catch (_) { return null; } })());
     const authCfg = window.__authConfig || (() => { try { return JSON.parse(localStorage.getItem('pelican_auth_cfg') || '{}'); } catch (_) { return {}; } })() || {};
@@ -2799,7 +2799,7 @@ const LIVE_STATE_EVAL = `(() => {
         }
       } catch (_) {}
       if (errText) {
-        if (/บัญชีถูกระงับ|ถูกระงับถึง|ระงับการใช้งาน|account\s*(?:is\s*)?(?:banned|suspended)/i.test(errText)) {
+        if (/บัญชี(?:นี้)?ถูกระงับ|ถูกระงับ(?:ถาวร|ชั่วคราว|ถึง|การใช้งาน)|ระงับการใช้งาน|ไอดี(?:นี้)?ถูก(?:ระงับ|แบน)|บัญชี(?:นี้)?ถูกแบน|account\s*(?:is\s*)?(?:banned|suspended)/i.test(errText)) {
           screenPhase = 'account_banned';
           s.accountBanned = true;
           s.banReason = errText;
@@ -2868,7 +2868,7 @@ const LIVE_STATE_EVAL = `(() => {
         detail = errText ? ('⚠️ หน้าสมัครสมาชิก: ' + errText) : '📝 หน้าสมัครสมาชิก: กำลังกรอกข้อมูลสมัครบัญชีใหม่';
         autoReloadAfterMs = 0;
       } else if (errText) {
-        if (/บัญชีถูกระงับ|ถูกระงับถึง|ระงับการใช้งาน|account\s*(?:is\s*)?(?:banned|suspended)/i.test(errText)) {
+        if (/บัญชี(?:นี้)?ถูกระงับ|ถูกระงับ(?:ถาวร|ชั่วคราว|ถึง|การใช้งาน)|ระงับการใช้งาน|ไอดี(?:นี้)?ถูก(?:ระงับ|แบน)|บัญชี(?:นี้)?ถูกแบน|account\s*(?:is\s*)?(?:banned|suspended)/i.test(errText)) {
           screenPhase = 'account_banned';
           s.accountBanned = true;
           s.banReason = errText;
@@ -8331,8 +8331,15 @@ function resolveSameIpGroupTargets(triggerPid, {
     };
   }
 
-  // Match Auto Device/IP Group snapshot if available
+  // Match Auto Device/IP Group snapshot if available (always include all members of the same Device Group as well as same IP Group)
   const safeDeviceGroups = Array.isArray(deviceGroups) ? deviceGroups : [];
+  for (const g of safeDeviceGroups) {
+    if (Array.isArray(g?.profileIds) && g.profileIds.map(String).includes(pid)) {
+      for (const dPid of g.profileIds) {
+        if (dPid) targetSet.add(String(dPid));
+      }
+    }
+  }
   const autoGrp = safeDeviceGroups.find(g => {
     const ipPids = Array.isArray(g?.ipProfileIds) && g.ipProfileIds.length > 0 ? g.ipProfileIds : g?.profileIds;
     return Array.isArray(ipPids) && ipPids.map(String).includes(pid);
@@ -8649,29 +8656,81 @@ function maybeAutoRotateDeviceLimitStuckProfile(profile, state) {
 
 function isAccountBannedState(state) {
   if (!state || typeof state !== 'object') return false;
-  if (state.accountBanned || state.screenPhase === 'account_banned') return true;
-  const errStr = String(state.banReason || state.screenError || state.screenDetail || '').trim();
-  return /บัญชีถูกระงับ|ถูกระงับถึง|ระงับการใช้งาน|account\s*(?:is\s*)?(?:banned|suspended)/i.test(errStr);
+  if (state.accountBanned || state.isBanned || state.screenPhase === 'account_banned') return true;
+  const errStr = [
+    state.banReason,
+    state.screenError,
+    state.screenDetail,
+    state.screenPhaseLabel,
+    state.botStatus
+  ].filter(Boolean).join(' ').trim();
+  return /บัญชี(?:นี้)?ถูกระงับ|ถูกระงับ(?:ถาวร|ชั่วคราว|ถึง|การใช้งาน)|ระงับการใช้งาน|ไอดี(?:นี้)?ถูก(?:ระงับ|แบน)|บัญชี(?:นี้)?ถูกแบน|account\s*(?:is\s*)?(?:banned|suspended)/i.test(errStr);
 }
 
 async function recordProfileBannedAndBlockIp(profile, state) {
   if (!profile || !profile.id || !isAccountBannedState(state)) return false;
   const pid = String(profile.id);
   const now = Date.now();
-  const rawReason = String(state.banReason || state.screenError || state.screenDetail || 'บัญชีถูกระงับการใช้งาน').replace(/^🚫\s*หน้าเลือกตัวละคร:\s*/i, '').trim();
-  const banReason = rawReason || 'บัญชีถูกระงับการใช้งาน';
+  const rawCandidate = [
+    state.banReason,
+    state.screenError,
+    state.screenDetail,
+    state.screenPhaseLabel,
+    state.botStatus
+  ].map(s => String(s || '').trim()).find(s => /บัญชี(?:นี้)?ถูกระงับ|ถูกระงับ(?:ถาวร|ชั่วคราว|ถึง|การใช้งาน)|ระงับการใช้งาน|ไอดี(?:นี้)?ถูก(?:ระงับ|แบน)|บัญชี(?:นี้)?ถูกแบน|account\s*(?:is\s*)?(?:banned|suspended)/i.test(s)) || 'บัญชีนี้ถูกระงับถาวร';
+  const rawReason = String(rawCandidate)
+    .replace(/^🚫\s*(?:หน้าเลือกตัวละคร|หน้า\s*Login):\s*/i, '')
+    .replace(/^[❌🚫⏳⚠️🔧🔄•]+\s*/, '')
+    .trim();
+  const banReason = rawReason || 'บัญชีนี้ถูกระงับถาวร';
   const alsoInJail = Boolean(state.charSelectInJail || isJailMapName(state.map));
+
+  const allProfilesSnap = loadProfiles() || [];
+  const customCfg = typeof browserMode !== 'undefined' && browserMode && typeof browserMode.getCustomIpDeviceConfig === 'function'
+    ? browserMode.getCustomIpDeviceConfig()
+    : { ipGroups: [] };
+  const deviceGroupsSnap = typeof browserMode !== 'undefined' && browserMode && typeof browserMode.getDeviceGroupsSnapshot === 'function'
+    ? browserMode.getDeviceGroupsSnapshot()
+    : [];
+  const sameIpTargets = resolveSameIpGroupTargets(pid, {
+    allProfiles: allProfilesSnap,
+    customCfg,
+    deviceGroups: deviceGroupsSnap,
+    getLeaseSnapshot: (id) => (typeof screenProxy !== 'undefined' && screenProxy && typeof screenProxy.getProfileLeaseSnapshot === 'function')
+      ? screenProxy.getProfileLeaseSnapshot(id)
+      : null,
+    maxScreensPerIp: (typeof screenProxy !== 'undefined' && screenProxy && typeof screenProxy.loadSettings === 'function')
+      ? (screenProxy.loadSettings().maxScreensPerIp || 6)
+      : 6
+  });
+  const affectedIdSet = new Set(Array.isArray(sameIpTargets?.profileIds) && sameIpTargets.profileIds.length > 0 ? sameIpTargets.profileIds.map(String) : [pid]);
+  affectedIdSet.add(pid);
+  const groupLabel = sameIpTargets?.groupLabel || 'วง IP / Device เดียวกัน';
+  const activeUnbanIds = getActiveUnbanProfileIds();
+
   let newlyBanned = false;
+  let shouldBlockAndClose = false;
   try {
     const fresh = loadProfiles();
     const target = fresh.find(f => String(f.id) === pid);
     if (target) {
       if (target.banDismissedAt) return false;
       newlyBanned = !target.isBanned;
-      let changed = !target.isBanned || target.banReason !== banReason || !target.bannedAt;
+      const anyAffectedOpen = fresh.some(f => f && affectedIdSet.has(String(f.id)) && !activeUnbanIds.has(String(f.id)) && isProfileOpenForAutoClose(f));
+      shouldBlockAndClose = Boolean(newlyBanned || !target.banIpBlocked || anyAffectedOpen);
+      let changed = !target.isBanned || target.banReason !== banReason || !target.bannedAt || !target.banIpBlocked;
       target.isBanned = true;
       target.bannedAt = target.bannedAt || now;
       target.banReason = banReason;
+      target.banIpBlocked = true;
+      target.bannedGroupLabel = groupLabel;
+      delete target.isIpDeviceBlocked;
+      delete target.ipDeviceBlockedAt;
+      delete target.ipDeviceBlockedByPid;
+      delete target.ipDeviceBlockedByName;
+      delete target.ipDeviceBlockedByChar;
+      delete target.ipDeviceBlockedGroup;
+      delete target.ipDeviceBlockedReason;
       if (alsoInJail && !target.jailDismissedAt) {
         if (!target.isJailed) changed = true;
         target.isJailed = true;
@@ -8686,19 +8745,52 @@ async function recordProfileBannedAndBlockIp(profile, state) {
         if (target.lastCharClass !== state.charClass) changed = true;
         target.lastCharClass = state.charClass;
       }
+
+      // Mark all other profiles inside the same Device and IP group with Red Cross (`isIpDeviceBlocked`) even if not banned themselves
+      const triggerName = target.name || profile.name || pid;
+      const triggerChar = (state && state.charName) || target.lastCharName || profile.lastCharName || '';
+      for (const sib of fresh) {
+        if (!sib || !sib.id) continue;
+        const sibId = String(sib.id);
+        if (sibId === pid || !affectedIdSet.has(sibId) || activeUnbanIds.has(sibId)) continue;
+        if (sib.isBanned) continue;
+        if (!sib.isIpDeviceBlocked || sib.ipDeviceBlockedByPid !== pid || sib.ipDeviceBlockedGroup !== groupLabel) {
+          sib.isIpDeviceBlocked = true;
+          sib.ipDeviceBlockedAt = sib.ipDeviceBlockedAt || now;
+          sib.ipDeviceBlockedByPid = pid;
+          sib.ipDeviceBlockedByName = triggerName;
+          sib.ipDeviceBlockedByChar = triggerChar;
+          sib.ipDeviceBlockedGroup = groupLabel;
+          sib.ipDeviceBlockedReason = banReason;
+          changed = true;
+        }
+      }
       if (changed) saveProfiles(fresh);
     }
   } catch (_) {}
 
-  if (newlyBanned && !banStoppingInFlight.has(pid)) {
+  if ((newlyBanned || shouldBlockAndClose) && !banStoppingInFlight.has(pid)) {
     banStoppingInFlight.add(pid);
     try {
-      console.warn(`[BAN ALERT] 🚫 ตรวจพบจอ "${profile.name || pid}" ถูกแบน (${banReason}) — บล็อค Proxy IP อัตโนมัติ, สุ่ม Device/Machine ID ใหม่ และหยุดบอททันที!`);
+      const allProfilesNow = loadProfiles() || [];
+      const targetsToClose = allProfilesNow.filter(p =>
+        p &&
+        affectedIdSet.has(String(p.id)) &&
+        !activeUnbanIds.has(String(p.id)) &&
+        (String(p.id) === pid || isProfileOpenForAutoClose(p))
+      );
+      const closedNames = targetsToClose.map(p => p.name || p.id);
+      console.warn(
+        `[BAN & IP/DEVICE BLOCK] 🚫 ตรวจพบจอ "${profile.name || pid}" โดนระงับ (${banReason}) — ` +
+        `บล็อค Proxy IP ถาวร, สุ่ม Device/Machine ID ใหม่ และสั่งปิดจอในวง ${groupLabel} ทั้งหมด ${targetsToClose.length} จอ (${closedNames.join(', ') || pid})!`
+      );
+
       if (typeof screenProxy !== 'undefined' && screenProxy && typeof screenProxy.blockProxyForProfile === 'function') {
-        screenProxy.blockProxyForProfile(pid, {
+        await screenProxy.blockProxyForProfile(pid, {
           reason: banReason,
           trigger: 'account_banned',
           stopBannedProfile: true,
+          stopAllAffectedProfiles: true,
           profileName: profile.name || pid,
           charName: (state && state.charName) || profile.lastCharName || '',
           account: profile.account || ''
@@ -8708,27 +8800,39 @@ async function recordProfileBannedAndBlockIp(profile, state) {
           }
         }).catch(() => {});
       }
-      if (typeof browserMode !== 'undefined' && browserMode && typeof browserMode.rotateSingleProfileDeviceId === 'function') {
-        browserMode.rotateSingleProfileDeviceId(pid).then(() => {
-          if (windowStates[pid]) {
-            delete windowStates[pid].syncedDeviceId;
-            delete windowStates[pid].syncedMachineId;
-          }
-        }).catch(() => {});
-      } else if (typeof browserMode !== 'undefined' && browserMode && typeof browserMode.rotateDeviceGroup === 'function') {
-        browserMode.rotateDeviceGroup(pid).then(grp => {
-          if (grp && Array.isArray(grp.profileIds)) {
-            for (const gpid of grp.profileIds) {
-              if (windowStates[gpid]) {
-                delete windowStates[gpid].syncedDeviceId;
-                delete windowStates[gpid].syncedMachineId;
-              }
+
+      // Rotate Device / Machine IDs for every profile in the affected Device & IP group
+      if (typeof browserMode !== 'undefined' && browserMode) {
+        if (typeof browserMode.rotateDeviceGroup === 'function') {
+          await browserMode.rotateDeviceGroup(pid).catch(() => {});
+        }
+        if (typeof browserMode.rotateSingleProfileDeviceId === 'function') {
+          for (const targetId of affectedIdSet) {
+            await browserMode.rotateSingleProfileDeviceId(targetId).catch(() => {});
+            if (windowStates[targetId]) {
+              delete windowStates[targetId].syncedDeviceId;
+              delete windowStates[targetId].syncedMachineId;
             }
           }
-        }).catch(() => {});
+        }
       }
-      if (profile.debugPort) {
-        evalProfilePort(profile.debugPort, 'window.__isBotRunning = false; window.__autoLoopEnabled = false; if (typeof window.stopMasterBot === "function") window.stopMasterBot();', 2500).catch(() => {});
+
+      // Stop bots inside all affected windows first, then close all windows in the same Device & IP group
+      await Promise.allSettled(targetsToClose.map(p => {
+        if (!p || !p.debugPort) return Promise.resolve();
+        return evalProfilePort(
+          p.debugPort,
+          'window.__isBotRunning = false; window.__autoLoopEnabled = false; if (typeof window.stopMasterBot === "function") window.stopMasterBot();',
+          1500
+        ).catch(() => {});
+      }));
+
+      await Promise.allSettled(targetsToClose.map(p => stopSingleProfile(p.id)));
+      for (const p of targetsToClose) {
+        if (p && p.debugPort) {
+          clientStateCacheByPort.delete(p.debugPort);
+          clientStateLastFailureByPort.delete(p.debugPort);
+        }
       }
     } catch (_) {} finally {
       setTimeout(() => banStoppingInFlight.delete(pid), 4000);
@@ -8743,10 +8847,23 @@ function clearProfileBanStatus(profileId, resetDismissed = false) {
   let changed = false;
   for (const p of fresh) {
     if (!profileId || String(p.id) === pid) {
-      if (p.isBanned || p.bannedAt || p.banReason || (resetDismissed && p.banDismissedAt) || (!resetDismissed && !p.banDismissedAt)) {
+      if (
+        p.isBanned || p.bannedAt || p.banReason || p.banIpBlocked || p.bannedGroupLabel ||
+        p.isIpDeviceBlocked || p.ipDeviceBlockedAt || p.ipDeviceBlockedByPid || p.ipDeviceBlockedByName || p.ipDeviceBlockedByChar || p.ipDeviceBlockedGroup || p.ipDeviceBlockedReason ||
+        (resetDismissed && p.banDismissedAt) || (!resetDismissed && !p.banDismissedAt)
+      ) {
         delete p.isBanned;
         delete p.bannedAt;
         delete p.banReason;
+        delete p.banIpBlocked;
+        delete p.bannedGroupLabel;
+        delete p.isIpDeviceBlocked;
+        delete p.ipDeviceBlockedAt;
+        delete p.ipDeviceBlockedByPid;
+        delete p.ipDeviceBlockedByName;
+        delete p.ipDeviceBlockedByChar;
+        delete p.ipDeviceBlockedGroup;
+        delete p.ipDeviceBlockedReason;
         if (resetDismissed) {
           delete p.banDismissedAt;
         } else {
@@ -8767,8 +8884,13 @@ function clearProfileJailStatus(profileId, resetDismissed = false) {
   const unjailedPids = [];
   for (const p of fresh) {
     if (!profileId || String(p.id) === pid) {
-      if (p.isJailed || p.jailedAt || p.jailedMap || p.jailAutoStopped || p.isBanned || p.bannedAt || p.banReason || (resetDismissed && p.jailDismissedAt) || (!resetDismissed && !p.jailDismissedAt)) {
-        if (p.isJailed || p.isBanned) unjailedPids.push(String(p.id));
+      if (
+        p.isJailed || p.jailedAt || p.jailedMap || p.jailAutoStopped ||
+        p.isBanned || p.bannedAt || p.banReason || p.banIpBlocked || p.bannedGroupLabel ||
+        p.isIpDeviceBlocked || p.ipDeviceBlockedAt || p.ipDeviceBlockedByPid || p.ipDeviceBlockedByName || p.ipDeviceBlockedByChar || p.ipDeviceBlockedGroup || p.ipDeviceBlockedReason ||
+        (resetDismissed && p.jailDismissedAt) || (!resetDismissed && !p.jailDismissedAt)
+      ) {
+        if (p.isJailed || p.isBanned || p.isIpDeviceBlocked) unjailedPids.push(String(p.id));
         delete p.isJailed;
         delete p.jailedAt;
         delete p.jailedMap;
@@ -8776,6 +8898,15 @@ function clearProfileJailStatus(profileId, resetDismissed = false) {
         delete p.isBanned;
         delete p.bannedAt;
         delete p.banReason;
+        delete p.banIpBlocked;
+        delete p.bannedGroupLabel;
+        delete p.isIpDeviceBlocked;
+        delete p.ipDeviceBlockedAt;
+        delete p.ipDeviceBlockedByPid;
+        delete p.ipDeviceBlockedByName;
+        delete p.ipDeviceBlockedByChar;
+        delete p.ipDeviceBlockedGroup;
+        delete p.ipDeviceBlockedReason;
         if (resetDismissed) {
           delete p.jailDismissedAt;
           delete p.banDismissedAt;
@@ -12315,16 +12446,17 @@ const server = http.createServer(async (req, res) => {
           noteProfileCharCreationActivity(p.id, liveState);
           if (isAccountBannedState(liveState)) {
             if (!p.banDismissedAt) {
-              if (!p.isBanned) {
+              if (!p.isBanned || !p.banIpBlocked || alive) {
                 recordProfileBannedAndBlockIp(p, liveState).catch(() => {});
               }
               p.isBanned = true;
               p.bannedAt = p.bannedAt || Date.now();
-              p.banReason = String(liveState.banReason || liveState.screenError || liveState.screenDetail || 'บัญชีถูกระงับการใช้งาน').replace(/^🚫\s*หน้าเลือกตัวละคร:\s*/i, '').trim();
+              p.banReason = String(liveState.banReason || liveState.screenError || liveState.screenDetail || 'บัญชีนี้ถูกระงับถาวร').replace(/^🚫\s*หน้าเลือกตัวละคร:\s*/i, '').trim();
             }
-          } else if (liveState.screenPhase === 'in_game' && !isJailMapName(liveState.map) && (p.isBanned || p.banDismissedAt)) {
+          } else if (liveState.screenPhase === 'in_game' && !isJailMapName(liveState.map) && (p.isBanned || p.isIpDeviceBlocked || p.banDismissedAt)) {
             clearProfileBanStatus(p.id, true);
             p.isBanned = false;
+            p.isIpDeviceBlocked = false;
             p.banDismissedAt = null;
             p.bannedAt = null;
             p.banReason = null;
@@ -12628,7 +12760,7 @@ const server = http.createServer(async (req, res) => {
     const fresh = loadProfiles();
     let clearedCount = 0;
     fresh.forEach(p => {
-      if (p.isJailed || p.isBanned) {
+      if (p.isJailed || p.isBanned || p.isIpDeviceBlocked) {
         delete p.isJailed;
         delete p.jailedAt;
         delete p.jailedMap;
@@ -12636,6 +12768,15 @@ const server = http.createServer(async (req, res) => {
         delete p.isBanned;
         delete p.bannedAt;
         delete p.banReason;
+        delete p.banIpBlocked;
+        delete p.bannedGroupLabel;
+        delete p.isIpDeviceBlocked;
+        delete p.ipDeviceBlockedAt;
+        delete p.ipDeviceBlockedByPid;
+        delete p.ipDeviceBlockedByName;
+        delete p.ipDeviceBlockedByChar;
+        delete p.ipDeviceBlockedGroup;
+        delete p.ipDeviceBlockedReason;
         p.jailDismissedAt = Date.now();
         p.banDismissedAt = Date.now();
         clearedCount++;
@@ -13507,6 +13648,15 @@ const server = http.createServer(async (req, res) => {
           delete profiles[idx].bannedAt;
           delete profiles[idx].banReason;
           delete profiles[idx].banDismissedAt;
+          delete profiles[idx].banIpBlocked;
+          delete profiles[idx].bannedGroupLabel;
+          delete profiles[idx].isIpDeviceBlocked;
+          delete profiles[idx].ipDeviceBlockedAt;
+          delete profiles[idx].ipDeviceBlockedByPid;
+          delete profiles[idx].ipDeviceBlockedByName;
+          delete profiles[idx].ipDeviceBlockedByChar;
+          delete profiles[idx].ipDeviceBlockedGroup;
+          delete profiles[idx].ipDeviceBlockedReason;
           delete profiles[idx].isJailed;
           delete profiles[idx].jailedAt;
           delete profiles[idx].jailedMap;
