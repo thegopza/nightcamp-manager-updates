@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "f0a3ff01166a94b4b340f30554649215d8c0da0d",
+  "sourceCommit": "1c130c12b407b3336a926de54fd9d3be311043ec",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -309,8 +309,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "9dbd1d6408284326e90929ba2be033430c6fe9b7",
-      "sha256": "692f3ea452f9962e3330db8b667a87f321fa40278465adeb0322299f75534a1a"
+      "sha": "bfbaf51cc392a3a0c2a09935c6f21834da01231b",
+      "sha256": "81f1a71e18e1b6553290c7645dbf8d816bcf9f51bd21d2da7f5f9529f92a8f4a"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -499,8 +499,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "cd0d443445b789c30589726d699d5b295774af49",
-      "sha256": "0e73e7d38748d368ddd56b7efb0fd601d2a94ddc13c609d0da01deadb7d17fd2"
+      "sha": "ae5052acd7022a0f5a8bda7c991c032e5a3f47f3",
+      "sha256": "44568a8486e00923e1dd1c15d3d564e6fe5eaaf750df28288b38dda201df6b0a"
     },
     {
       "path": "manager/sim_api.js",

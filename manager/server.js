@@ -80,6 +80,8 @@ if(TEST_INSTANCE&&(!Number.isInteger(testFixturePort)||testFixturePort<1024||tes
 const testIsolation=TEST_INSTANCE?require('./test_isolation').installTestIsolation({allowedPorts:[testPort,testCdpPort,testFixturePort]}):null;
 const PORT = TEST_INSTANCE ? testPort : (Number(process.env.NIGHTCAMP_PORT) || 3891);
 const BASE_DIR = path.resolve(__dirname, "..");
+const dataDir = path.join(__dirname, "data");
+const DATA_DIR = dataDir;
 const PROFILES_FILE = path.join(__dirname, "profiles.json");
 const PLANS_FILE = path.join(__dirname, "plans.json");
 const PRESETS_FILE = path.join(__dirname, "presets.json");
