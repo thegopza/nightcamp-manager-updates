@@ -5579,7 +5579,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       await evaluate(c, `typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(false) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(false))`, 4500, true).catch(() => {});
     } else if (action === 'set-bounds') {
       await set({ windowState: 'normal' });
-      await set({ left: Number(q.get('x')) || 0, top: Number(q.get('y')) || 0, width: Number(q.get('w')) || 640, height: Number(q.get('h')) || 520 });
+      const bw = Math.max(360, Number(q.get('w')) || 640);
+      const bh = Math.max(280, Number(q.get('h')) || 520);
+      await set({ left: Number(q.get('x')) || 0, top: Number(q.get('y')) || 0, width: bw, height: bh });
     }
   }
   function startProxy(c, port) {

@@ -115,6 +115,7 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
 
   let restartQueued = false;
   let restartReason = null;
+  let pendingMarkerPayload = null;
   function restartBlocked() {
     try {
       if (!isBusy()) return false;
@@ -136,13 +137,13 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
     }
     return false;
   }
-  function scheduleRestart(reason) {
+  function scheduleRestart(reason, forceImmediate = false) {
     if (!supervised) {
       status.note = 'ไฟล์ฝั่ง server อัปเดตแล้ว แต่ต้องปิด-เปิด PelicanManager.exe เองหนึ่งครั้ง (เวอร์ชันนี้ยังไม่มีตัว supervisor)';
       return false;
     }
     restartReason = reason;
-    if (restartBlocked()) return false;
+    if (!forceImmediate && restartBlocked()) return false;
     if (!restartSourcesReady()) return false;
     if (restartQueued) return true;
     restartQueued = true;
@@ -151,10 +152,13 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
     setTimeout(() => {
       restartQueued = false;
       // Game refresh can start after this timer was queued. Check again at the exit boundary.
-      if (restartBlocked()) return;
+      if (!forceImmediate && restartBlocked()) return;
       if (!restartSourcesReady()) return;
+      if (pendingMarkerPayload) {
+        try { fs.writeFileSync(pendingMarker, JSON.stringify(pendingMarkerPayload)); } catch (_) {}
+      }
       process.exit(RESTART_EXIT_CODE);
-    }, 1500);
+    }, 600);
     return true;
   }
 
@@ -334,10 +338,10 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
       status.pending = [];
       if (files.some(f => f.kind === 'server')) {
         // The supervisor restores these backups if the updated server fails to start.
-        // Do NOT mutate status.webBuild on the dying child before it exits, so the browser
-        // waits for the restarted child (new serverStartedAt + new webBuild) and reloads only ONCE!
-        fs.writeFileSync(pendingMarker, JSON.stringify({ backupDir, files: backedUp, sha: status.latest.treeSha || sha, at: Date.now() }));
-        scheduleRestart(`update ${sha.slice(0, 7)}`);
+        // Only write pendingMarker at the exact exit boundary inside scheduleRestart() so an older running child
+        // can never trigger a false rollback before the new child process is even spawned!
+        pendingMarkerPayload = { backupDir, files: backedUp, sha: status.latest.treeSha || sha, at: Date.now() };
+        scheduleRestart(`update ${sha.slice(0, 7)}`, true);
       }
       else {
         status.webBuild = webBuildOf(snapshot());
@@ -366,7 +370,7 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
 
   function start() {
     // Server came up fine after an update: drop the rollback marker once it has been stable for a bit
-    setTimeout(() => { try { fs.unlinkSync(pendingMarker); } catch (e) {} }, 12000);
+    setTimeout(() => { try { fs.unlinkSync(pendingMarker); } catch (e) {} }, 6000);
     if (gitMode) setInterval(scanLocal, LOCAL_SCAN_MS);
     else { setTimeout(tick, 2500); setInterval(tick, CHECK_MS); }
   }
@@ -399,9 +403,12 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
         const changed = status.pending.map(p => p.path);
         if (!changed.length) { sendJSON({ success: false, error: 'ไม่มีไฟล์ server ที่เปลี่ยน' }); return true; }
         if (!changed.every(syntaxOk)) { sendJSON({ success: false, error: 'มีไฟล์ syntax error — ยังรีสตาร์ทไม่ได้' }); return true; }
-        const ok = scheduleRestart('manual restart (git mode)');
+        const ok = scheduleRestart('manual restart (git mode)', true);
         sendJSON(ok ? { success: true, restarting: true } : { success: false, error: status.note });
         return true;
+      }
+      if (!status.latest || !status.pending.length) {
+        await checkRemote();
       }
       const r = await applyRemote();
       sendJSON(r);

@@ -15570,7 +15570,7 @@ async function pollCloudPlanAutoUpdates() {
 setTimeout(() => {
   pollCloudPlanAutoUpdates();
   setInterval(pollCloudPlanAutoUpdates, 45000);
-}, 4000);
+}, 15000);
 
 function renderCloudPlansList() {
   const listEl = document.getElementById("plan-cloud-list-container");
@@ -18097,7 +18097,7 @@ function setupPlanModalEventListeners() {
   if (btnListClose) btnListClose.onclick = closeScriptPlanModal;
 
   const btnEditorClose = document.getElementById("plan-editor-close-btn");
-  if (btnEditorClose) btnEditorClose.onclick = () => { if (confirmDiscardPlanChanges()) { markPlanDirty(false); closeScriptPlanModal(); } };
+  if (btnEditorClose) btnEditorClose.onclick = () => { if (confirmDiscardPlanChanges()) { markPlanDirty(false); switchPlanModalView('list'); } };
 
   const btnBack = document.getElementById("btn-back-to-plan-list");
   if (btnBack) btnBack.onclick = () => { if (confirmDiscardPlanChanges()) { markPlanDirty(false); switchPlanModalView('list'); } };
@@ -18332,6 +18332,12 @@ document.getElementById("btn-form-reset-autoreg")?.addEventListener("click", () 
 document.getElementById("modal-close-btn").onclick = () => {
   modalEl.classList.remove("active");
 };
+const modalCancelBtn = document.getElementById("modal-cancel-btn");
+if (modalCancelBtn) {
+  modalCancelBtn.onclick = () => {
+    modalEl.classList.remove("active");
+  };
+}
 
 profileForm.onsubmit = async (e) => {
   e.preventDefault();

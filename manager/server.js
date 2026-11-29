@@ -14377,12 +14377,26 @@ const server = http.createServer(async (req, res) => {
       const m = String((scr && (scr.stdout || scr.output)) || '').match(/(\d+)x(\d+)/);
       const sw = m ? Number(m[1]) : 1920, sh = m ? Number(m[2]) : 1040;
       const n = browserOpen.length;
-      const cols = layout === 'custom' ? gridCols : (layout === 'side' || n <= 2 ? n : (n <= 4 ? 2 : n <= 9 ? 3 : 4));
-      const rows = layout === 'custom' ? gridRows : Math.ceil(n / cols);
-      const w = Math.floor(sw / cols), h = Math.floor(sh / rows);
+      const MIN_WIN_W = 380, MIN_WIN_H = 300;
+      const maxAutoCols = Math.max(1, Math.min(4, Math.floor(sw / MIN_WIN_W)));
+      const maxAutoRows = Math.max(1, Math.min(3, Math.floor(sh / MIN_WIN_H)));
+      const cols = layout === 'custom'
+        ? Math.max(1, Math.min(gridCols, Math.floor(sw / 320) || 4))
+        : (layout === 'side' || n <= 2 ? Math.min(n, maxAutoCols) : (n <= 4 ? 2 : n <= 9 ? 3 : maxAutoCols));
+      const rawRows = layout === 'custom'
+        ? Math.max(1, Math.min(gridRows, Math.floor(sh / 260) || 3))
+        : Math.min(maxAutoRows, Math.ceil(n / cols));
+      const rows = Math.max(1, rawRows);
+      const w = Math.max(MIN_WIN_W, Math.floor(sw / cols));
+      const h = Math.max(MIN_WIN_H, Math.floor(sh / rows));
+      const totalCells = cols * rows;
       browserOpen.forEach((p, i) => {
-        const cell = i % (cols * rows);
-        const x = (cell % cols) * w, y = Math.floor(cell / cols) * h;
+        const cell = i % totalCells;
+        const layer = Math.floor(i / totalCells);
+        const offsetX = Math.min(36, layer * 10);
+        const offsetY = Math.min(36, layer * 10);
+        const x = Math.min(Math.max(0, sw - w), (cell % cols) * Math.floor(sw / cols) + offsetX);
+        const y = Math.min(Math.max(0, sh - h), Math.floor(cell / cols) * Math.floor(sh / rows) + offsetY);
         http.get(`http://127.0.0.1:${p.debugPort}/api/window?action=set-bounds&x=${x}&y=${y}&w=${w}&h=${h}`, () => {}).on('error', () => {});
       });
       return sendJSON({ success: true });
