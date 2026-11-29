@@ -1918,6 +1918,8 @@ function buildProfileCard(p) {
             <span class="profile-acc">${escapeHTML(p.account || (p.autoRegister ? '⏳ รอสมัครไอดีอัตโนมัติ' : 'บัญชีเริ่มต้น'))}</span>
             ${(p.autoRegister || state?.registerQueueWaiting || (state?.screenDetail && /รอคิวสมัคร/.test(state.screenDetail))) ? `<button type="button" class="btn-card-reload-inline" onclick="event.stopPropagation(); forceRegisterProfileNow('${p.id}', this)" style="background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:1px solid rgba(52,211,153,0.75);font-weight:800;padding:1px 8px;font-size:10.5px;box-shadow:0 2px 8px rgba(16,185,129,0.28);" title="สั่งบอทลัดคิวสมัครไอดีให้จอนี้ทันทีโดยไม่ต้องรอคิว">⚡ สมัครเลย</button>` : ''}
             ${(p.email && String(p.email).trim().toLowerCase() !== String(p.account || '').trim().toLowerCase()) ? `<span class="profile-acc" style="color:#38bdf8; font-size:0.74rem; font-family:monospace;" title="อีเมลยืนยัน / SmailPro ที่ผูกกับ ID นี้">📧 ${escapeHTML(p.email)}</span>` : ''}
+            ${p.userOtpRequired ? `<span class="profile-acc" onclick="event.stopPropagation(); focusClientWindow('${p.id}')" style="cursor:pointer;background:rgba(245,158,11,0.24);color:#fde68a;border:1px solid rgba(251,191,36,0.85);padding:1px 8px;border-radius:999px;font-weight:800;font-size:0.73rem;box-shadow:0 0 10px rgba(245,158,11,0.38);" title="อีเมลนี้เป็นเมลส่วนตัวของผู้ใช้ (ไม่พบใน SmailPro Cloud History) — กรุณากรอกรหัส OTP 6 หลักจากอีเมลของคุณเอง (คลิกเพื่อดึงหน้าต่างเกมขึ้นบนสุด)">🔔 รอผู้ใช้ยืนยัน OTP เมลตัวเอง (${escapeHTML(p.userOtpEmail || p.email || p.account || '')})</span>` : (p.userOwnEmail ? `<span class="profile-acc" style="background:rgba(251,191,36,0.14);color:#fcd34d;border:1px solid rgba(251,191,36,0.42);padding:1px 7px;border-radius:999px;font-weight:700;font-size:0.71rem;" title="อีเมลนี้ยืนยันแล้วและไม่พบใน SmailPro Cloud History — ระบบมาร์คเป็นเมลส่วนตัวของผู้ใช้ (เวลาติด OTP ระบบจะแจ้งเตือนให้ผู้ใช้ยืนยันเมลตัวเอง)">👤 เมลผู้ใช้เอง</span>` : '')}
+            ${(!p.userOwnEmail && (p.forceEmailChangeFromSmailPro || p.pendingAccountSyncEmail)) ? `<span class="profile-acc" style="background:rgba(14,165,233,0.18);color:#7dd3fc;border:1px solid rgba(56,189,248,0.48);padding:1px 7px;border-radius:999px;font-weight:700;font-size:0.71rem;" title="กำลังดึงเมลใหม่จาก SmailPro ไปกดเปลี่ยนอีเมล (ใช้สิทธิ์ 1 ครั้ง) + ยืนยัน OTP และซิงก์เข้าไอดีเกม (ID)">🔄 กำลังซิงก์เมล SmailPro ใหม่...</span>` : ''}
             ${p.registerError ? `<span class="profile-acc" style="color:#f59e0b; font-size:0.74rem;" title="${escapeHTML(p.registerError)}">⚠️ ${escapeHTML(p.registerError)}</span>` : ''}
           </div>
           <div class="card-class-row">
@@ -2967,6 +2969,20 @@ function buildServerGroupSection(serverMeta, serverProfiles) {
 
 function renderProfiles() {
   syncViewModeControls();
+  if (!window.__notifiedUserOwnOtpSet) window.__notifiedUserOwnOtpSet = new Set();
+  for (const p of currentProfiles) {
+    if (!p || !p.id) continue;
+    if (p.userOtpRequired) {
+      if (!window.__notifiedUserOwnOtpSet.has(p.id)) {
+        window.__notifiedUserOwnOtpSet.add(p.id);
+        if (typeof showToast === 'function') {
+          showToast(`🔔 [${p.name}] ติดยืนยัน OTP ในอีเมลส่วนตัวของผู้ใช้ (${p.userOtpEmail || p.email || p.account || 'ไม่พบใน SmailPro'}) — กรุณาเช็กอีเมลของคุณเพื่อกรอกรหัส 6 หลัก`, 'warning');
+        }
+      }
+    } else {
+      window.__notifiedUserOwnOtpSet.delete(p.id);
+    }
+  }
   if (currentProfiles.length === 0) {
     gridEl.classList.remove('grouped-mode');
     gridEl.innerHTML = `
@@ -16439,16 +16455,44 @@ if (formCount) ["input", "change"].forEach(ev => {
 });
 
 let formForceAutoRegister = false;
+let formForceSmailProEmailChange = false;
+
+function updateFormEmailOwnershipBadge(profile) {
+  const badgeEl = document.getElementById("form-email-ownership-badge");
+  const hintEl = document.getElementById("form-email-rebind-hint");
+  if (!badgeEl) return;
+  if (!profile) {
+    badgeEl.textContent = "ใช้รับรหัส OTP 6 หลัก ทั้งหน้าล็อกอินและในเกม";
+    badgeEl.style.color = "#38bdf8";
+    if (hintEl) hintEl.style.color = "#94a3b8";
+    return;
+  }
+  if (profile.userOtpRequired) {
+    badgeEl.textContent = `🔔 รอผู้ใช้กรอก OTP (เมลส่วนตัว: ${profile.userOtpEmail || profile.email || profile.account || "-"})`;
+    badgeEl.style.color = "#fbbf24";
+  } else if (profile.userOwnEmail) {
+    badgeEl.textContent = "👤 เมลส่วนตัวของผู้ใช้ (ยืนยันแล้ว / ไม่พบใน SmailPro Cloud History)";
+    badgeEl.style.color = "#fbbf24";
+  } else if (profile.forceEmailChangeFromSmailPro || profile.pendingAccountSyncEmail) {
+    badgeEl.textContent = "🔄 กำลังดึงเมลใหม่จาก SmailPro มาเปลี่ยนเมล & ซิงก์ ID...";
+    badgeEl.style.color = "#38bdf8";
+  } else {
+    badgeEl.textContent = "☁️ ซิงก์ SmailPro / ใช้รับรหัส OTP 6 หลักอัตโนมัติ";
+    badgeEl.style.color = "#34d399";
+  }
+}
 
 function openAddModal() {
   formId.value = "";
   formForceAutoRegister = false;
+  formForceSmailProEmailChange = false;
   const resetRow = document.getElementById("form-reset-autoreg-row");
   if (resetRow) resetRow.style.display = "none";
   if (formCount) formCount.value = 1;
   formName.value = `จอที่ ${currentProfiles.length + 1}`;
   formAccount.value = "";
   if (formEmail) formEmail.value = "";
+  updateFormEmailOwnershipBadge(null);
   formClass.value = "Traveler";
   formMap.value = "";
   const maxPort = Math.max(48875, ...currentProfiles.map(p => p.debugPort || 48876));
@@ -16471,14 +16515,18 @@ function openEditModal(id) {
   if (!profile) return;
   formId.value = profile.id;
   formForceAutoRegister = false;
+  formForceSmailProEmailChange = false;
   const resetRow = document.getElementById("form-reset-autoreg-row");
   if (resetRow) resetRow.style.display = "";
   formName.value = profile.name;
   formAccount.value = profile.account || "";
   if (formEmail) {
-    const inferredEmail = profile.email || ((profile.account && profile.account.includes("@") && !/@users\.nightcamp\.invalid$/i.test(profile.account)) ? profile.account : "");
+    const inferredEmail = profile.forceEmailChangeFromSmailPro
+      ? ""
+      : (profile.email || ((profile.account && profile.account.includes("@") && !/@users\.nightcamp\.invalid$/i.test(profile.account)) ? profile.account : ""));
     formEmail.value = inferredEmail;
   }
+  updateFormEmailOwnershipBadge(profile);
   formClass.value = (profile.charClass && profile.charClass !== "Hunter") ? profile.charClass : "Traveler";
   formMap.value = (profile.targetMap && profile.targetMap !== "ถนนต้นหลิว") ? profile.targetMap : "";
   formPort.value = profile.debugPort || 48876;
@@ -16495,8 +16543,25 @@ function openEditModal(id) {
   modalEl.classList.add("active");
 }
 
+document.getElementById("btn-form-clear-smailpro")?.addEventListener("click", () => {
+  formForceSmailProEmailChange = true;
+  if (formEmail) {
+    formEmail.value = "";
+    formEmail.focus();
+  }
+  const badgeEl = document.getElementById("form-email-ownership-badge");
+  if (badgeEl) {
+    badgeEl.textContent = "🔄 พร้อมดึงเมลใหม่จาก SmailPro มาเปลี่ยนเมล & ซิงก์ ID เมื่อกดบันทึก";
+    badgeEl.style.color = "#38bdf8";
+  }
+  if (typeof showToast === "function") {
+    showToast("🔄 ล้างเมลเดิมแล้ว — กด 'บันทึกโปรไฟล์' เพื่อให้ระบบดึงเมลใหม่จาก SmailPro มาเปลี่ยนและซิงก์ ID ทันที", "info");
+  }
+});
+
 document.getElementById("btn-form-reset-autoreg")?.addEventListener("click", () => {
   formForceAutoRegister = true;
+  formForceSmailProEmailChange = false;
   if (formAccount) formAccount.value = "";
   if (formEmail) formEmail.value = "";
   if (formPassword) {
@@ -16522,10 +16587,16 @@ profileForm.onsubmit = async (e) => {
   const serverVal = formServer ? String(formServer.value || "").trim() : "";
   const charVal = formChar ? String(formChar.value || "").trim() : "";
   const shouldAutoReg = Boolean(formForceAutoRegister || (!acctVal && !passVal));
+  const shouldForceSmailProChange = Boolean(
+    id &&
+    !shouldAutoReg &&
+    acctVal &&
+    (formForceSmailProEmailChange || emailVal === "")
+  );
   const payload = {
     name: formName.value,
     account: acctVal,
-    email: emailVal,
+    email: shouldForceSmailProChange ? "" : emailVal,
     charClass: formClass.value,
     targetMap: formMap.value,
     debugPort: parseInt(formPort.value),
@@ -16533,7 +16604,8 @@ profileForm.onsubmit = async (e) => {
     loginPassword: passVal,
     serverName: serverVal,
     charName: charVal,
-    ...(shouldAutoReg ? { autoRegister: true } : {})
+    ...(shouldAutoReg ? { autoRegister: true } : {}),
+    ...(shouldForceSmailProChange ? { forceEmailChangeFromSmailPro: true } : {})
   };
 
   try {
@@ -16543,6 +16615,9 @@ profileForm.onsubmit = async (e) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
+      if (shouldForceSmailProChange && typeof showToast === "function") {
+        showToast("🔄 สั่งดึงอีเมลใหม่จาก SmailPro มาเปลี่ยนเมลยืนยัน (1 ครั้ง) & ซิงก์ ID ใหม่ให้อัตโนมัติแล้ว", "success");
+      }
     } else {
       const count = formCount ? Math.max(1, Math.min(50, parseInt(formCount.value) || 1)) : 1;
       const plan = planNewProfiles(payload.name, count, payload.debugPort);

@@ -1574,11 +1574,19 @@
           </div>
         </div>
         <div class="form-group" style="margin-top: -2px;">
-          <label style="display: flex; justify-content: space-between; align-items: center;">
+          <label style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
             <span>📧 อีเมลยืนยัน / SmailPro Email (จำว่า ID นี้ใช้อีเมลไหน):</span>
-            <span style="font-size: 10.5px; color: #38bdf8; font-weight: 600;">ใช้รับรหัส OTP 6 หลัก ทั้งหน้าล็อกอินและในเกม</span>
+            <span id="form-email-ownership-badge" style="font-size: 10.5px; color: #38bdf8; font-weight: 600;">ใช้รับรหัส OTP 6 หลัก ทั้งหน้าล็อกอินและในเกม</span>
           </label>
-          <input type="text" id="form-email" placeholder="เว้นว่าง = ใช้เมลเดียวกับ ID หรือให้ระบบสุ่มเมล SmailPro ผูกและจำให้อัตโนมัติ" class="form-input" autocomplete="off" style="font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12.5px;">
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <input type="text" id="form-email" placeholder="ลบให้ว่างแล้วกดบันทึก = ดึงเมลใหม่จาก SmailPro มาเปลี่ยนเมล & ซิงก์ ID ให้อัตโนมัติ" class="form-input" autocomplete="off" style="flex: 1; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12.5px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-form-clear-smailpro" title="ลบเมลเดิมแล้วดึงเมลใหม่จาก SmailPro มาเปลี่ยนเมลยืนยัน (ใช้สิทธิ์เปลี่ยนเมล 1 ครั้ง) และซิงก์ ID ใหม่" style="white-space: nowrap; font-size: 11px; padding: 6px 9px; border-color: rgba(56,189,248,0.45); color: #7dd3fc; background: rgba(14,165,233,0.14); font-weight: 700;">
+              🔄 ดึงเมล SmailPro ใหม่
+            </button>
+          </div>
+          <div id="form-email-rebind-hint" style="font-size: 10.5px; color: #94a3b8; margin-top: 4px; line-height: 1.4;">
+            💡 หากไอดีสมัครด้วย Gmail เดิมแล้ว OTP ไม่เข้า: <b>ลบช่องอีเมลนี้ให้ว่าง</b> (หรือกดปุ่ม <b>🔄 ดึงเมล SmailPro ใหม่</b>) แล้วกด <b>💾 บันทึกโปรไฟล์</b> ระบบจะดึงเมลจาก SmailPro ไปกดเปลี่ยนอีเมล 1 ครั้ง + ยืนยัน OTP และซิงก์เข้าช่อง <b>ไอดีเกม (ID)</b> ให้ใหม่ทันที
+          </div>
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -2135,7 +2143,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.63"></script>
+  <script src="app.js?v=nc2.3.65"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2151,7 +2159,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.47"></script>
+  <script src="update_log.js?v=nc2.3.48"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 

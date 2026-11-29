@@ -12591,6 +12591,14 @@ const server = http.createServer(async (req, res) => {
         const passwordChanged = passwordProvided && nextPassword !== existingPassword;
         const accountChanged = data.account !== undefined && nextAccount !== (profiles[idx].account || "");
         const emailChanged = data.email !== undefined && nextEmail !== (profiles[idx].email || "");
+        const userClearedEmailForSmailProRebind = Boolean(
+          !data.autoRegister &&
+          nextAccount &&
+          (
+            data.forceEmailChangeFromSmailPro === true ||
+            (data.email !== undefined && nextEmail === "")
+          )
+        );
         const serverChanged = data.serverName !== undefined && String(data.serverName || "").trim() !== String(profiles[idx].serverName || "").trim();
         const charChanged = data.charName !== undefined && String(data.charName || "").trim() !== String(profiles[idx].charName || "").trim();
         const enabledChanged = data.autoLoginEnabled !== undefined && Boolean(data.autoLoginEnabled) !== (profiles[idx].autoLoginEnabled !== false);
@@ -12611,13 +12619,26 @@ const server = http.createServer(async (req, res) => {
           ? false
           : (wantsNewAutoRegister ? true : !!profiles[idx].autoRegister);
         const hasExplicitManualCreds = Boolean(!wantsNewAutoRegister && nextAccount && nextPassword);
-        const authFlagsChanged = Boolean(serverChanged || charChanged || enabledChanged || resumeChanged || emailChanged);
+        const authFlagsChanged = Boolean(serverChanged || charChanged || enabledChanged || resumeChanged || emailChanged || userClearedEmailForSmailProRebind);
 
         profiles[idx] = {
           ...profiles[idx],
           name: data.name !== undefined ? data.name.trim() : profiles[idx].name,
           account: wantsNewAutoRegister && data.autoRegister === true && !accountChanged ? "" : nextAccount,
-          email: wantsNewAutoRegister && data.autoRegister === true && !emailChanged ? "" : nextEmail,
+          email: (wantsNewAutoRegister && data.autoRegister === true && !emailChanged) || userClearedEmailForSmailProRebind ? "" : nextEmail,
+          ...(userClearedEmailForSmailProRebind
+            ? {
+                forceEmailChangeFromSmailPro: true,
+                userOwnEmail: false,
+                userOtpRequired: false,
+                userOtpEmail: ""
+              }
+            : (emailChanged && nextEmail
+                ? {
+                    forceEmailChangeFromSmailPro: false,
+                    userOtpRequired: false
+                  }
+                : {})),
           serverName: data.serverName !== undefined ? String(data.serverName || "").trim() : (profiles[idx].serverName || ""),
           charName: data.charName !== undefined ? String(data.charName || "").trim() : (profiles[idx].charName || ""),
           autoLoginEnabled: data.autoLoginEnabled !== undefined ? Boolean(data.autoLoginEnabled) : (profiles[idx].autoLoginEnabled !== false),
@@ -12625,7 +12646,7 @@ const server = http.createServer(async (req, res) => {
           autoRegister: nextAutoRegister,
           ...(wantsNewAutoRegister
             ? { generatedAccount: false, outlookCreated: false, registerError: "", loginSyncPending: false, proxyFallbackBrowser: undefined, proxyRegistrationState: undefined, ...(authFlagsChanged ? { lastAuthSyncPushAt: Date.now() } : {}) }
-            : (hasExplicitManualCreds || accountChanged || passwordChanged
+            : ((hasExplicitManualCreds && !userClearedEmailForSmailProRebind) || accountChanged || passwordChanged
                 ? { generatedAccount: false, outlookCreated: false, registerError: "", loginSyncPending: true, lastAuthSyncPushAt: Date.now() }
                 : (authFlagsChanged ? { lastAuthSyncPushAt: Date.now() } : {}))),
           charClass: data.charClass || profiles[idx].charClass,
@@ -12646,11 +12667,19 @@ const server = http.createServer(async (req, res) => {
         if (authFlagsChanged && profiles[idx].debugPort) {
           const nextSrvStr = String(profiles[idx].serverName || "").trim();
           const nextCharStr = String(profiles[idx].charName || "").trim();
+          const nextEmailStr = String(profiles[idx].email || "").trim();
           const nextEnVal = profiles[idx].autoLoginEnabled !== false;
           const nextResVal = Boolean(profiles[idx].autoResumeBot);
           evalProfilePort(profiles[idx].debugPort, `(() => {
             try {
               const cfg = window.__authConfig || JSON.parse(localStorage.getItem('pelican_auth_cfg') || '{}') || {};
+              if (${Boolean(emailChanged || userClearedEmailForSmailProRebind)}) {
+                cfg.email = ${JSON.stringify(nextEmailStr)};
+                window.__ncForceEmailChangeFromSmailPro = ${Boolean(userClearedEmailForSmailProRebind)};
+                window.__ncVerifyStatusFetched = false;
+                window.__ncAccountViewFetched = false;
+                window.__ncLastInWorldVerifySendAt = 0;
+              }
               if (${Boolean(serverChanged)}) {
                 cfg.serverName = ${JSON.stringify(nextSrvStr)};
                 cfg.serverEditedAt = 0;
@@ -12771,8 +12800,17 @@ const server = http.createServer(async (req, res) => {
         if (!wantsNewAutoRegister && passwordProvided) {
           credentials.setPassword(id, nextPassword);
         }
-        const effectiveSavedEmail = String(profiles[idx].email || (String(profiles[idx].account || "").includes("@") && !/@users\.nightcamp\.invalid$/i.test(profiles[idx].account) ? profiles[idx].account : "")).trim();
-        if (!wantsNewAutoRegister && effectiveSavedEmail && typeof smailproService?.recordRegisteredAccount === "function") {
+        const effectiveSavedEmail = userClearedEmailForSmailProRebind
+          ? ""
+          : String(profiles[idx].email || (String(profiles[idx].account || "").includes("@") && !/@users\.nightcamp\.invalid$/i.test(profiles[idx].account) ? profiles[idx].account : "")).trim();
+        if (
+          !wantsNewAutoRegister &&
+          !userClearedEmailForSmailProRebind &&
+          effectiveSavedEmail &&
+          typeof smailproService?.recordRegisteredAccount === "function" &&
+          typeof smailproService?.isKnownManagedEmail === "function" &&
+          smailproService.isKnownManagedEmail(effectiveSavedEmail)
+        ) {
           smailproService.recordRegisteredAccount({
             profileId: id,
             profileName: profiles[idx].name || id,

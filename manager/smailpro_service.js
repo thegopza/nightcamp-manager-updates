@@ -299,6 +299,15 @@ function createSmailProService({
     if (!clean || !clean.includes('@')) return false;
     const reg = loadRegistry();
     if (reg.inboxKeys && reg.inboxKeys[clean]) return true;
+    for (const ib of activeInboxes.values()) {
+      if (ib && String(ib.email || '').trim().toLowerCase() === clean) return true;
+    }
+    if (getMode() === 'smailpro') {
+      // In SmailPro mode, an email without an inboxKey/activeInbox (e.g. a legacy @gmail.com registered before SmailPro was enabled)
+      // cannot receive OTPs via SmailPro and must be replaced with a real SmailPro inbox!
+      return false;
+    }
+    if (!/@(outlook|hotmail|live)\.com$/i.test(clean)) return false;
     if (reg.usedEmails.some(e => String(e || '').trim().toLowerCase() === clean)) return true;
     if (reg.accounts.some(a => String(a?.email || a?.username || '').trim().toLowerCase() === clean)) return true;
     return false;
@@ -318,12 +327,13 @@ function createSmailProService({
         changed = true;
       }
       const key = String(item?.key || '').trim();
-      const ts = Number(item?.timestamp) || 0;
-      if (key || (ts && !reg.inboxKeys[addr])) {
-        const prev = reg.inboxKeys[addr] || {};
+      const ts = Number(item?.timestamp || item?.created_at) || 0;
+      const prev = reg.inboxKeys[addr];
+      if (!prev || (key && prev.key !== key) || (ts && !prev.timestamp)) {
         reg.inboxKeys[addr] = {
-          timestamp: ts || prev.timestamp || Math.floor(Date.now() / 1000),
-          key: key || prev.key || '',
+          timestamp: ts || (prev && prev.timestamp) || Math.floor(Date.now() / 1000),
+          key: key || (prev && prev.key) || '',
+          fromHistory: true,
           updatedAt: Date.now()
         };
         changed = true;
@@ -344,60 +354,93 @@ function createSmailProService({
   let lastCloudHistorySyncAt = 0;
   async function syncSmailProCloudHistory(force = false) {
     const s = loadSettings();
-    if (s.mode !== 'smailpro' || !s.smailproWebLoggedIn || !s.smailproWebCookie) return;
-    if (!force && Date.now() - lastCloudHistorySyncAt < 30000) return;
+    if (s.mode !== 'smailpro') return;
+    if (!force && Date.now() - lastCloudHistorySyncAt < 25000) return;
     lastCloudHistorySyncAt = Date.now();
-    try {
-      const res = await nodeSmailProWebRequest('/app/history', { method: 'GET' });
-      if (res && Array.isArray(res.items) && res.items.length > 0) {
-        mergeSmailProHistoryItems(res.items);
-        return;
-      }
-    } catch (_) {}
+    if (s.smailproWebLoggedIn && s.smailproWebCookie) {
+      try {
+        const res = await nodeSmailProWebRequest('/app/history', { method: 'GET' });
+        if (res && Array.isArray(res.items) && res.items.length > 0) {
+          mergeSmailProHistoryItems(res.items);
+        }
+      } catch (_) {}
+    }
+    if (force && browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
+      try {
+        const snap = await browserModeRef.smailproWebAction({ action: 'check-session', ensureTab: false });
+        if (snap && Array.isArray(snap.historyItems) && snap.historyItems.length > 0) {
+          mergeSmailProHistoryItems(snap.historyItems);
+        }
+      } catch (_) {}
+    }
   }
 
-  async function findEmailByMaskOrHistory(maskedEmail, profileId = '') {
+  async function findEmailByMaskOrHistory(maskedEmail, profileId = '', { forceSync = false, requireManaged = false } = {}) {
     const s = loadSettings();
-    const targetMask = String(maskedEmail || '').trim().toLowerCase();
-    if (!targetMask || !targetMask.includes('@')) return '';
-    if (!targetMask.includes('•') && !targetMask.includes('*')) {
-      return targetMask;
-    }
-    if (s.mode === 'smailpro' && s.smailproWebLoggedIn && s.smailproWebCookie) {
-      await syncSmailProCloudHistory(false).catch(() => {});
-    }
-    const reg = loadRegistry();
-    const candidates = [];
-    const seen = new Set();
-    const pushCand = (em) => {
-      const clean = String(em || '').trim().toLowerCase();
-      if (!clean || !clean.includes('@') || seen.has(clean)) return;
-      seen.add(clean);
-      candidates.push(clean);
-    };
-    if (profileId) {
-      for (const a of reg.accounts) {
-        if (a && a.profileId === profileId) pushCand(a.email || a.username);
-      }
-    }
-    for (const a of reg.accounts) {
-      pushCand(a?.email || a?.username);
-    }
-    const keyEntries = Object.entries(reg.inboxKeys || {}).sort((a, b) => (Number(b[1]?.updatedAt) || 0) - (Number(a[1]?.updatedAt) || 0));
-    for (const [em] of keyEntries) pushCand(em);
-    for (let i = reg.usedEmails.length - 1; i >= 0; i--) {
-      pushCand(reg.usedEmails[i]);
-    }
-    const { accounts: centralAccs } = readOwnerCentralDbAccounts();
-    for (const a of centralAccs) pushCand(a?.email || a?.username);
-    for (const em of centralRestoredEmailsCache) pushCand(em);
+    const target = String(maskedEmail || '').trim().toLowerCase().replace(/\*\*\*/g, '•••');
+    if (!target || !target.includes('@')) return '';
+    const isMasked = target.includes('•') || target.includes('*');
 
-    for (const cand of candidates) {
-      if (maskNightcampEmail(cand) === targetMask) {
-        return cand;
-      }
+    if (!isMasked && !requireManaged) {
+      return target;
     }
-    return '';
+
+    if (s.mode === 'smailpro') {
+      await syncSmailProCloudHistory(Boolean(forceSync)).catch(() => {});
+    }
+
+    const collectManagedCandidates = () => {
+      const reg = loadRegistry();
+      const candidates = [];
+      const seen = new Set();
+      const pushCand = (em) => {
+        const clean = String(em || '').trim().toLowerCase();
+        if (!clean || !clean.includes('@') || seen.has(clean)) return;
+        if (requireManaged && s.mode === 'smailpro' && !(reg.inboxKeys && reg.inboxKeys[clean])) return;
+        seen.add(clean);
+        candidates.push(clean);
+      };
+      const keyEntries = Object.entries(reg.inboxKeys || {}).sort((a, b) => (Number(b[1]?.updatedAt) || 0) - (Number(a[1]?.updatedAt) || 0));
+      for (const [em] of keyEntries) pushCand(em);
+      for (const ib of activeInboxes.values()) {
+        if (ib && ib.email) pushCand(ib.email);
+      }
+      if (!requireManaged || s.mode !== 'smailpro') {
+        if (profileId) {
+          for (const a of reg.accounts) {
+            if (a && a.profileId === profileId) pushCand(a.email || a.username);
+          }
+        }
+        for (const a of reg.accounts) {
+          pushCand(a?.email || a?.username);
+        }
+        for (let i = reg.usedEmails.length - 1; i >= 0; i--) {
+          pushCand(reg.usedEmails[i]);
+        }
+      }
+      const { accounts: centralAccs } = readOwnerCentralDbAccounts();
+      for (const a of centralAccs) pushCand(a?.email || a?.username);
+      for (const em of centralRestoredEmailsCache) pushCand(em);
+      return candidates;
+    };
+
+    const matchTarget = (list) => {
+      for (const cand of list) {
+        if (!isMasked) {
+          if (cand === target) return cand;
+        } else if (maskNightcampEmail(cand) === target) {
+          return cand;
+        }
+      }
+      return '';
+    };
+
+    let found = matchTarget(collectManagedCandidates());
+    if (!found && s.mode === 'smailpro' && !forceSync) {
+      await syncSmailProCloudHistory(true).catch(() => {});
+      found = matchTarget(collectManagedCandidates());
+    }
+    return found;
   }
 
   function writeTxtExport(accountsList) {
