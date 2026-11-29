@@ -92,12 +92,10 @@ async function runNightcampConsolidationWorkflow(ctx) {
     }
     receiverCharName = recPrep.name || receiverCharName;
     task.receiverName = receiverCharName;
-    if (!recPrep.hasPremium) {
-      throw new Error(`ตัวรับเงิน (${receiverCharName}) ไม่มีสถานะ 👑 Premium`);
-    }
-    const recReqLv = Number(recPrep.tradeLevel) || 45;
-    if ((recPrep.lv || 1) < recReqLv) {
-      throw new Error(`ตัวรับเงิน (${receiverCharName}) เลเวล ${recPrep.lv} ต่ำกว่าเกณฑ์เทรด Lv.${recReqLv}`);
+    const rawRecReqLv = Number(recPrep.tradeLevel) || 31;
+    const recReqLv = rawRecReqLv === 45 ? 31 : rawRecReqLv;
+    if (!recPrep.hasPremium && (recPrep.lv || 1) < recReqLv) {
+      throw new Error(`ตัวรับเงิน (${receiverCharName}) เลเวล ${recPrep.lv} ต่ำกว่าเกณฑ์เทรด Lv.${recReqLv} (ต้อง Lv.${recReqLv}+ หรือมี 👑 Premium)`);
     }
     if (recPrep.tradeLockMsg) {
       throw new Error(`ตัวรับเงิน (${receiverCharName}) ติดล็อกการเทรด: ${recPrep.tradeLockMsg}`);
@@ -122,14 +120,10 @@ async function runNightcampConsolidationWorkflow(ctx) {
         continue;
       }
       const sName = pr.name || sp.lastCharName || sp.name;
-      if (!pr.hasPremium) {
-        logTask(`🔒 ข้าม ${sName}: ไม่มีสถานะ 👑 Premium`, 'warning');
-        await safeFinishProfile(sp, { resumeBot: true });
-        continue;
-      }
-      const senderReqLv = Number(pr.tradeLevel) || 45;
-      if ((pr.lv || 1) < senderReqLv) {
-        logTask(`🔒 ข้าม ${sName}: เลเวล ${pr.lv} ต่ำกว่าเกณฑ์เทรด Lv.${senderReqLv}`, 'warning');
+      const rawSenderReqLv = Number(pr.tradeLevel) || 31;
+      const senderReqLv = rawSenderReqLv === 45 ? 31 : rawSenderReqLv;
+      if (!pr.hasPremium && (pr.lv || 1) < senderReqLv) {
+        logTask(`🔒 ข้าม ${sName}: เลเวล ${pr.lv} ต่ำกว่าเกณฑ์เทรด Lv.${senderReqLv} (ต้อง Lv.${senderReqLv}+ หรือมี 👑 Premium)`, 'warning');
         await safeFinishProfile(sp, { resumeBot: true });
         continue;
       }

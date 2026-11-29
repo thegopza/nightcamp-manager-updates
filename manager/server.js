@@ -3503,15 +3503,17 @@ const LIVE_STATE_EVAL = `(() => {
       if (window.NC && window.NC.FreeTrade) {
         const prem = Boolean(window.NC.FreeTrade.premium && window.NC.FreeTrade.premium());
         const premDays = Number(window.NC?.PremiumOnline?.days?.() || 0);
-        const tlv = Number(window.NC.FreeTrade.tradeLevel ? window.NC.FreeTrade.tradeLevel() : 45) || 45;
+        const rawTlv = Number(window.NC.FreeTrade.tradeLevel ? window.NC.FreeTrade.tradeLevel() : 31) || 31;
+        const tlv = rawTlv === 45 ? 31 : rawTlv;
         const tLock = typeof window.NC.FreeTrade.lock === 'function' ? String(window.NC.FreeTrade.lock() || '') : '';
+        const tBlocked = typeof window.NC.FreeTrade.blocked === 'function' ? Boolean(window.NC.FreeTrade.blocked('trade')) : false;
         s.hasPremium = prem;
         if (prem) {
           s.premiumUntil = Date.now() + Math.max(1, premDays || 1) * 86400000;
         }
         s.tradeLevel = tlv;
         s.tradeLockMsg = tLock;
-        s.canFreeTrade = Boolean(prem && !tLock && (Number(ncp?.lv || s.baseLv || 1) >= tlv));
+        s.canFreeTrade = Boolean(!tLock && !tBlocked && (prem || (Number(ncp?.lv || s.baseLv || 1) >= tlv)));
       }
       const ncCh = Number(window.NC?.OnlineChannels?.current?.() || window.NC?.Online?.snap?.channelId || 0);
       if (Number.isFinite(ncCh) && ncCh > 0) {
@@ -3583,13 +3585,15 @@ const NIGHTCAMP_LIVE_STATE_EVAL = `(() => {
     if (window.NC?.FreeTrade) {
       const prem = Boolean(window.NC.FreeTrade.premium && window.NC.FreeTrade.premium());
       const premDays = Number(window.NC?.PremiumOnline?.days?.() || 0);
-      const tlv = Number(window.NC.FreeTrade.tradeLevel ? window.NC.FreeTrade.tradeLevel() : 45) || 45;
+      const rawTlv = Number(window.NC.FreeTrade.tradeLevel ? window.NC.FreeTrade.tradeLevel() : 31) || 31;
+      const tlv = rawTlv === 45 ? 31 : rawTlv;
       const tLock = typeof window.NC.FreeTrade.lock === 'function' ? String(window.NC.FreeTrade.lock() || '') : '';
+      const tBlocked = typeof window.NC.FreeTrade.blocked === 'function' ? Boolean(window.NC.FreeTrade.blocked('trade')) : false;
       s.hasPremium = prem;
       if (prem) s.premiumUntil = Date.now() + Math.max(1, premDays || 1) * 86400000;
       s.tradeLevel = tlv;
       s.tradeLockMsg = tLock;
-      s.canFreeTrade = Boolean(prem && !tLock && (Number(ncp?.lv || s.baseLv || 1) >= tlv));
+      s.canFreeTrade = Boolean(!tLock && !tBlocked && (prem || (Number(ncp?.lv || s.baseLv || 1) >= tlv)));
     }
     const ncCh = Number(window.NC?.OnlineChannels?.current?.() || window.NC?.Online?.snap?.channelId || 0);
     if (Number.isFinite(ncCh) && ncCh > 0) { s.channel = ncCh; s.channelText = 'CH ' + ncCh; }
@@ -14416,7 +14420,7 @@ public class PmFocus {
         const profiles = loadProfiles();
         const checkProfileTradeEligible = async (pid) => {
           const p = profiles.find(x => x.id === pid);
-          if (!p) return { ok: false, isAutoFarmRunning: false, hasPremium: false, lvOk: false, baseLv: 0, tradeLevel: 45, tradeLockMsg: '', name: pid, ip: 'LOCAL' };
+          if (!p) return { ok: false, isAutoFarmRunning: false, hasPremium: false, lvOk: false, baseLv: 0, tradeLevel: 31, tradeLockMsg: '', name: pid, ip: 'LOCAL' };
           const ip = getProfileIpGroupKey(pid);
           let st = null;
           if (p.debugPort) {
@@ -14429,7 +14433,7 @@ public class PmFocus {
               hasPremium: false,
               lvOk: false,
               baseLv: 0,
-              tradeLevel: 45,
+              tradeLevel: 31,
               tradeLockMsg: 'กำลังรันระบบฟาร์มเพชร (ข้ามอัตโนมัติ)',
               name: (st && !st.error && st.charName) || p.lastCharName || p.name,
               ip
@@ -14437,12 +14441,13 @@ public class PmFocus {
           }
           if (st && !st.error) {
             const hasPremium = !!st.hasPremium;
-            const tradeLevel = Math.max(1, Number(st.tradeLevel) || 45);
+            const rawTradeLevel = Math.max(1, Number(st.tradeLevel) || 31);
+            const tradeLevel = rawTradeLevel === 45 ? 31 : rawTradeLevel;
             const baseLv = Math.max(0, Number(st.baseLv ?? p.lastBaseLv ?? 0) || 0);
             const tradeLockMsg = String(st.tradeLockMsg || '').trim();
             const lvOk = baseLv >= tradeLevel;
             return {
-              ok: Boolean(hasPremium && lvOk && !tradeLockMsg),
+              ok: Boolean((hasPremium || lvOk) && !tradeLockMsg),
               isAutoFarmRunning: false,
               hasPremium,
               lvOk,
@@ -14454,11 +14459,11 @@ public class PmFocus {
             };
           }
           const hasPremium = Number(p.lastPremiumUntil || 0) > Date.now();
-          const tradeLevel = 45;
+          const tradeLevel = 31;
           const baseLv = Math.max(0, Number(p.lastBaseLv || 0) || 0);
           const lvOk = baseLv >= tradeLevel;
           return {
-            ok: Boolean(hasPremium && lvOk),
+            ok: Boolean(hasPremium || lvOk),
             isAutoFarmRunning: false,
             hasPremium,
             lvOk,
@@ -14496,7 +14501,7 @@ public class PmFocus {
               success: false,
               error: activeConsolidationTasks.size > 0
                 ? "วง IP ที่เลือกกำลังดำเนินการรวมเงินอยู่แล้วในขณะนี้"
-                : "ไม่พบวง IP ที่มีทั้งตัวรับและผู้โอนสถานะ 👑 Premium และเลเวลถึงเกณฑ์เทรด (Lv.45+) พร้อมโอนในวงเดียวกัน"
+                : "ไม่พบวง IP ที่มีทั้งตัวรับและผู้โอนเลเวลถึงเกณฑ์เทรด (Lv.31+ หรือมี 👑 Premium) พร้อมโอนในวงเดียวกัน"
             }, activeConsolidationTasks.size > 0 ? 409 : 400);
           }
           runIpGroupsConsolidationWorkflow(validatedGroups, keepZeny, {
@@ -14533,11 +14538,9 @@ public class PmFocus {
         if (!recCheck.ok) {
           const recErr = recCheck.isAutoFarmRunning
             ? `ตัวรับเงิน (${recCheck.name}) กำลังรันระบบฟาร์มเพชรอยู่ — ระบบรวมเงินจะไม่กระทบจอที่กำลังฟาร์มเพชร (กดหยุดจอนั้นก่อนหากต้องการใช้รวมเงิน)`
-            : (!recCheck.hasPremium
-              ? `ตัวรับเงิน (${recCheck.name}) ไม่มีสถานะ 👑 Premium — ระบบเทรดรวมเงินเลือกได้เฉพาะตัวละครที่มี Premium เท่านั้น`
-              : (!recCheck.lvOk
-                ? `ตัวรับเงิน (${recCheck.name}) เลเวล ${recCheck.baseLv} ต่ำกว่าเกณฑ์เทรด Lv.${recCheck.tradeLevel} (ต้อง Lv.${recCheck.tradeLevel}+ จึงจะเทรดได้)`
-                : `ตัวรับเงิน (${recCheck.name}) ติดล็อกการเทรด: ${recCheck.tradeLockMsg}`));
+            : (!recCheck.lvOk && !recCheck.hasPremium
+              ? `ตัวรับเงิน (${recCheck.name}) เลเวล ${recCheck.baseLv} ต่ำกว่าเกณฑ์เทรด Lv.${recCheck.tradeLevel} (ต้อง Lv.${recCheck.tradeLevel}+ หรือมี 👑 Premium จึงจะเทรดได้)`
+              : `ตัวรับเงิน (${recCheck.name}) ติดล็อกการเทรด: ${recCheck.tradeLockMsg}`);
           return sendJSON({ success: false, error: recErr }, 400);
         }
 
@@ -14551,8 +14554,8 @@ public class PmFocus {
         if (validSenders.length === 0) {
           const anyBusy = senderChecks.some(sc => activeConsolidationProfiles.has(sc.sid));
           const anyAutoFarm = senderChecks.some(sc => sc.isAutoFarmRunning);
-          const anyUnderLv = senderChecks.some(sc => sc.hasPremium && !sc.lvOk);
-          const minReqLv = senderChecks.find(sc => sc.tradeLevel)?.tradeLevel || recCheck.tradeLevel || 45;
+          const anyUnderLv = senderChecks.some(sc => !sc.hasPremium && !sc.lvOk);
+          const minReqLv = senderChecks.find(sc => sc.tradeLevel)?.tradeLevel || recCheck.tradeLevel || 31;
           return sendJSON({
             success: false,
             error: anyBusy
@@ -14560,8 +14563,8 @@ public class PmFocus {
               : (anyAutoFarm
                 ? "จอผู้โอนที่เลือกกำลังรันระบบฟาร์มเพชรอยู่ — ระบบรวมเงินข้ามให้อัตโนมัติเพื่อไม่ให้กระทบ"
                 : (anyUnderLv
-                  ? `จอผู้โอนที่เลือกเลเวลต่ำกว่าเกณฑ์เทรด Lv.${minReqLv} (ต้อง 👑 Premium + Lv.${minReqLv}+ จึงจะเทรดโอนเงินได้)`
-                  : `จอผู้โอนที่เลือกไม่เข้าเกณฑ์เทรด (ต้องมีสถานะ 👑 Premium และเลเวล Lv.${minReqLv}+ เท่านั้น)`))
+                  ? `จอผู้โอนที่เลือกเลเวลต่ำกว่าเกณฑ์เทรด Lv.${minReqLv} (ต้อง Lv.${minReqLv}+ หรือมี 👑 Premium จึงจะเทรดโอนเงินได้)`
+                  : `จอผู้โอนที่เลือกไม่เข้าเกณฑ์เทรด (ต้องเลเวล Lv.${minReqLv}+ หรือมีสถานะ 👑 Premium เท่านั้น)`))
           }, anyBusy ? 409 : 400);
         }
 
@@ -14572,7 +14575,7 @@ public class PmFocus {
           if (validSenders.length === 0) {
             return sendJSON({
               success: false,
-              error: `ไม่มีจอผู้โอนที่ว่างอยู่ในวง IP เดียวกับตัวรับ (${recCheck.ip}) ที่มี 👑 Premium และเลเวล Lv.${recCheck.tradeLevel || 45}+`
+              error: `ไม่มีจอผู้โอนที่ว่างอยู่ในวง IP เดียวกับตัวรับ (${recCheck.ip}) ที่เลเวล Lv.${recCheck.tradeLevel || 31}+ (หรือมี 👑 Premium)`
             }, 400);
           }
         }

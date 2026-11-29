@@ -9,6 +9,49 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.44',
+      date: '2026-11-29 09:45',
+      type: 'major',
+      title: 'ปรับเงื่อนไขระบบรวมเงินอัตโนมัติ (Coin Consolidation) และระบบเทรดแลกเปลี่ยนตามกติกาเซิร์ฟเวอร์ล่าสุด: ปลดล็อกให้ตัวละครตั้งแต่ Lv.31 ขึ้นไป (หรือมี 👑 Premium) โอนและรับเงินได้ทันที',
+      badge: 'COIN CONSOLIDATION LV.31+ UNLOCK · FREE-TIER & PREMIUM TRADE · BOT v2.3.60',
+      uiPreviews: [
+        {
+          label: 'อัปเดต UI · ระบบรวมเงินอัตโนมัติ (ปลดล็อกเกณฑ์เทรดใหม่ Lv.31+)',
+          title: 'ตัวละครตั้งแต่ Lv.31 ขึ้นไป (ไม่จำเป็นต้องมี Premium หรือรอถึง Lv.45) สามารถเลือกเป็นทั้งตัวรับเงินและผู้โอนเงินได้ทันที',
+          desc: 'ปรับการแสดงผลสถานะในตารางรวมเงิน, ตัวเลือกตัวรับเงินประจำวง IP และระบบตรวจสอบสิทธิ์เทรดให้ตรงกับเงื่อนไขเซิร์ฟเวอร์ล่าสุด (Lv.31 ขึ้นไป หรือมี 👑 Premium) พร้อมข้ามขั้นตอนรอเปิดคลังร่วมสำหรับตัวละครที่ไม่มี Premium เพื่อให้รวมเงินได้รวดเร็วขึ้น',
+          img: 'assets/updates/ui_v2344_consolidate_lv31.svg',
+          mockupHtml: `
+            <div style="background:rgba(15,23,42,0.9);border:1px solid rgba(56,189,248,0.4);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:800;color:#f8fafc;">📋 รายชื่อจอเกมที่พร้อมรวมเงิน (เกณฑ์ใหม่ Lv.31+ หรือมี 👑 Premium)</span>
+                <span style="background:rgba(14,165,233,0.18);border:1px solid rgba(56,189,248,0.45);color:#7dd3fc;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:700;">10 จอ (9 จอ Lv.31+ / 👑 Premium ออนไลน์)</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:5px;font-size:11px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(2,6,23,0.65);border:1px solid rgba(52,211,153,0.35);border-radius:6px;padding:5px 9px;">
+                  <span style="color:#e2e8f0;font-weight:700;">☑️ จอที่ 4 · พระสายซัพ (Lv.37)</span>
+                  <span style="color:#facc15;font-weight:800;">1,420,500 g</span>
+                  <span style="background:rgba(6,95,70,0.7);border:1px solid #34d399;color:#a7f3d0;padding:1px 8px;border-radius:99px;font-size:10px;font-weight:700;">🟢 พร้อมโอนเงิน (Lv.37)</span>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(2,6,23,0.65);border:1px solid rgba(52,211,153,0.35);border-radius:6px;padding:5px 9px;">
+                  <span style="color:#e2e8f0;font-weight:700;">☑️ จอที่ 5 · นักธนูฟาร์ม (Lv.31)</span>
+                  <span style="color:#facc15;font-weight:800;">980,000 g</span>
+                  <span style="background:rgba(6,95,70,0.7);border:1px solid #34d399;color:#a7f3d0;padding:1px 8px;border-radius:99px;font-size:10px;font-weight:700;">🟢 พร้อมโอนเงิน (Lv.31)</span>
+                </div>
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        '💰 ปรับเงื่อนไข "ระบบรวมเงินอัตโนมัติ (Coin Consolidation)" ให้รองรับกติกาเซิร์ฟเวอร์ล่าสุด: ตัวละครที่มีเลเวลตั้งแต่ Lv.31 ขึ้นไป (หรือมีสถานะ 👑 Premium) สามารถเลือกเป็นทั้ง "ตัวรับเงินหลัก (Receiver)" และ "จอผู้โอนเงิน (Sender)" ได้ทั้งหมดโดยไม่ติดล็อก Lv.45 หรือบังคับ Premium อีกต่อไป',
+        '⚡ เพิ่มความเร็วในการเตรียมตัวรวมเงินสำหรับจอ Lv.31+ ที่ไม่มี Premium โดยระบบจะข้ามการรอเปิดคลังร่วมอัตโนมัติและนำยอดเงินไม่ผูกมัดในตัวมาคำนวณโอนให้ทันที ส่วนจอที่มี 👑 Premium ยังคงเบิกและฝากคลังร่วมให้อัตโนมัติครบถ้วนเหมือนเดิม'
+      ],
+      fixes: [
+        '🔧 แก้ไขปัญหาหน้าตารางรวมเงินและการ์ดวง IP แจ้งเตือนว่า "ไม่มี Premium" หรือ "ต้อง Lv.45+" บนจอที่ตัวละครเลเวล 31–44 ทำให้สามารถติ๊กเลือกโอนเงินและกดปุ่มรวมวง IP ได้ทันที',
+        '🤝 ปรับเกณฑ์เลเวลขั้นต่ำของระบบเทรดส่งอุปกรณ์ช่วยเพื่อนในปาร์ตี้และระบบตลาดกลางอัตโนมัติให้ใช้เกณฑ์ Lv.31+ (หรือมี 👑 Premium) ตรงกันทุกจุด'
+      ]
+    },
+    {
       version: 'v2.3.43',
       date: '2026-11-29 01:40',
       type: 'major',
