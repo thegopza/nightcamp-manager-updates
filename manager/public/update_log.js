@@ -9,6 +9,48 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.55',
+      date: '2026-11-30 21:46',
+      type: 'major',
+      title: 'เพิ่มเงื่อนไข "✨ ใช้ใบคูณอัตโนมัติ (X2 / Boost)" ใน Plan Script — ตั้งเปิดหรือปิดใบคูณ EXP, Job, Drop +25%, ไออุ่น (×2), และม้วนเก็บของป่าตามเลเวล (เช่น ถึง Lv.25 สั่งเปิด ON ให้จออัตโนมัติ)',
+      badge: 'PLAN AUTO-BOOST TRIGGER · EXP / JOB / DROP +25% / WARMTH X2 / GATHER SCROLL · BOT v2.3.94',
+      uiPreviews: [
+        {
+          label: 'ปุ่ม Action ใหม่ "✨ ใช้ใบคูณอัตโนมัติ (X2)" ในหน้าเพิ่มเงื่อนไข Plan เลือกเปิด/ปิดใบคูณทั้ง 5 ชนิดตาม Base Lv. / Job Lv. / เงิน',
+          title: 'ตั้งเปิด-ปิดใบคูณอัตโนมัติใน Plan Script ได้ครบทั้ง 5 ชนิด (EXP, Job, Drop +25%, ไออุ่น ×2, ม้วนเก็บของป่า)',
+          desc: 'ในหน้าเพิ่มเงื่อนไขของ Plan Script (Base Lv. / Job Lv. / เงิน) เพิ่มปุ่ม Action ใหม่ "✨ ใช้ใบคูณอัตโนมัติ (X2)" ให้เลือกติ๊กใบคูณได้ครบทั้ง 5 ชนิดคือ ⭐ EXP (Level), 📚 Job EXP, 🍀 Drop +25%, 🔥 ไออุ่น (×2) และ 🌿 ม้วนเก็บของป่า (+50% · 2 ชม.) พร้อมเลือกรูปแบบได้ 3 แบบคือ เปิดเฉพาะที่ติ๊ก (ON), ปิดเฉพาะที่ติ๊ก (OFF) หรือกำหนดเปิด/ปิดครบทุกช่องตามที่ติ๊ก เช่น ตั้งไว้ที่ Base Lv.25 ติ๊กเปิด ⭐ EXP + 🔥 ไออุ่น (×2) พอตัวละครเลเวลถึง 25 ระบบจะสั่งเปิดสวิตช์ใบคูณของจอนั้นให้ ON และเริ่มกดใช้ทีละใบเมื่อบัพหมดให้อัตโนมัติทันที',
+          img: 'assets/updates/ui_v2355_plan_boost_trigger.svg',
+          mockupHtml: `
+            <div style="display:grid;grid-template-columns:1fr 1.25fr;gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="background:rgba(15,23,42,0.94);border:1.5px solid rgba(250,204,21,0.55);border-radius:9px;padding:9px 11px;display:flex;flex-direction:column;gap:4px;">
+                <div style="font-size:11.5px;font-weight:900;color:#fef08a;">✨ Action ใหม่ใน Plan Script:</div>
+                <div style="font-size:10.5px;color:#fef9c3;">• เลือกเงื่อนไข <b>Base Lv. / Job Lv. / เงิน</b> (เช่น Base Lv.25)</div>
+                <div style="font-size:10.5px;color:#bae6fd;">• กดเพิ่ม <b>✨ ใช้ใบคูณอัตโนมัติ (X2)</b> แล้วติ๊กเปิดหรือปิดใบคูณที่ต้องการได้ทันที</div>
+              </div>
+              <div style="background:rgba(7,16,33,0.92);border:1.5px solid rgba(56,189,248,0.45);border-radius:9px;padding:9px 11px;display:flex;flex-direction:column;gap:4px;">
+                <div style="font-size:11.5px;font-weight:900;color:#7dd3fc;">🎯 ครบทั้ง 5 ใบคูณ (กดใช้ทีละใบเมื่อบัพหมด):</div>
+                <div style="display:flex;flex-wrap:wrap;gap:5px;font-size:10px;font-weight:700;">
+                  <span style="padding:2px 7px;border-radius:6px;background:rgba(234,179,8,0.18);color:#fde047;border:1px solid rgba(234,179,8,0.5);">⭐ EXP (Level)</span>
+                  <span style="padding:2px 7px;border-radius:6px;background:rgba(59,130,246,0.18);color:#93c5fd;border:1px solid rgba(59,130,246,0.45);">📚 Job EXP</span>
+                  <span style="padding:2px 7px;border-radius:6px;background:rgba(34,197,94,0.18);color:#86efac;border:1px solid rgba(34,197,94,0.45);">🍀 Drop +25%</span>
+                  <span style="padding:2px 7px;border-radius:6px;background:rgba(249,115,22,0.18);color:#fdba74;border:1px solid rgba(249,115,22,0.5);">🔥 ไออุ่น (×2)</span>
+                  <span style="padding:2px 7px;border-radius:6px;background:rgba(16,185,129,0.18);color:#6ee7b7;border:1px solid rgba(16,185,129,0.45);">🌿 ม้วนเก็บของป่า (+50%)</span>
+                </div>
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        '✨ เพิ่มปุ่ม Action ใหม่ "ใช้ใบคูณอัตโนมัติ (X2)" ในหน้าเพิ่มเงื่อนไข Plan Script: สามารถกำหนดให้เปิดหรือปิดใช้ใบคูณทั้ง 5 ชนิด (⭐ EXP, 📚 Job EXP, 🍀 Drop +25%, 🔥 ไออุ่น ×2, 🌿 ม้วนเก็บของป่า +50%) อัตโนมัติทันทีที่ตัวละครถึง Base Lv., Job Lv. หรือยอดเงินที่กำหนด (เช่น ตั้งเปิดตอน Lv.25 พอตัวถึง 25 จอจะสั่ง ON ให้เองทันที)',
+        '🎛️ รองรับโหมดการทำงาน 3 แบบใน Action เดียว: (1) 🟢 เปิดเฉพาะที่ติ๊ก (ON) โดยไม่กระทบช่องอื่น, (2) 🔴 ปิดเฉพาะที่ติ๊ก (OFF) เช่น ปิดใบคูณ EXP ตอนเลเวลสูงแล้ว, และ (3) ⚙️ ตั้งค่าเปิด/ปิดทุกช่องตามที่ติ๊ก พร้อมปุ่มลัด "✓ เลือกทั้งหมด" และ "✕ ล้าง"',
+        '🔄 ทำงานร่วมกับระบบ Renew ตัวละครใหม่อย่างลงตัว: หาก Plan มีเงื่อนไขเปิดใบคูณที่เลเวลสูงกว่า Lv.1 (เช่น Lv.25) เมื่อสร้างตัวละครใหม่ผ่าน Renew ระบบจะรีเซ็ตสวิตช์ใบคูณค้างจากตัวเก่าเป็นปิดให้ก่อน เพื่อไม่ให้เปลืองใบคูณตั้งแต่ Lv.1 แล้วค่อยสั่ง ON อัตโนมัติเมื่อถึงเลเวลที่ตั้งไว้'
+      ],
+      fixes: [
+        '🛡️ ป้องกัน Plan ไปตีกับผู้ใช้: แต่ละเงื่อนไขใบคูณจะสั่งเปิด/ปิดให้ครั้งเดียวเมื่อถึงเกณฑ์ (หากผู้ใช้มากดปรับเองในเมนูบอทภายหลัง ระบบจะไม่บังคับเด้งกลับ และหากแก้ไขเงื่อนไขใน Plan ใหม่ระบบจะอัปเดตให้ทันที)'
+      ]
+    },
+    {
       version: 'v2.3.54',
       date: '2026-11-30 21:05',
       type: 'major',

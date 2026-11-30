@@ -17442,6 +17442,22 @@ function planActionSummary(act) {
     const spLbl = act.spEnabled === false ? 'ปิด' : (act.spSize === 'blue_l' ? 'ขวดใหญ่' : act.spSize === 'blue_m' ? 'ขวดกลาง' : act.spSize === 'auto' ? 'ตามเลเวล' : 'ขวดเล็ก');
     return `🧪 ปรับขวดยา: แดง(${hpLbl}${act.hpEnabled === false ? '' : ' <' + (act.hpDrinkPct ?? 60) + '%'}) · ฟ้า(${spLbl}${act.spEnabled === false ? '' : ' <' + (act.spDrinkPct ?? 40) + '%'})`;
   }
+  if (act.type === 'boost_config') {
+    const mode = act.mode || 'enable';
+    const picked = [];
+    if (act.exp) picked.push('⭐EXP');
+    if (act.job) picked.push('📚Job');
+    if (act.drop) picked.push('🍀Drop');
+    if (act.warmth) picked.push('🔥ไออุ่น×2');
+    if (act.gather) picked.push('🌿ป่า+50%');
+    if (mode === 'disable') {
+      return `✨ ปิดใบคูณ: ${picked.length ? picked.join(' · ') : 'ยังไม่เลือก'}`;
+    }
+    if (mode === 'exact') {
+      return `✨ ตั้งค่าใบคูณ: ${picked.length ? picked.join(' · ') : 'ปิดทั้งหมด'}`;
+    }
+    return `✨ เปิดใบคูณ: ${picked.length ? picked.join(' · ') : 'ยังไม่เลือก'}`;
+  }
   return act.type;
 }
 
@@ -17578,7 +17594,8 @@ const PLAN_ACTION_TILES = [
   { type: 'life_gather', icon: '🪓', title: 'อาชีพเสริม (Life)', desc: 'ตัดไม้ / ขุดแร่ / ปลูกผักตามจำนวน' },
   { type: 'sell_trip', icon: '🛒', title: 'กลับค่ายขายของ/ซื้อยา', desc: 'ขายขยะ & ซื้อยาแดง/ยาฟ้าที่ลุงโกโก้' },
   { type: 'potion_config', icon: '🧪', title: 'ปรับระดับการใช้ขวดยา', desc: 'ตั้งขนาดขวดยาแดง/ยาฟ้า (เล็ก/กลาง/ใหญ่/ตามเลเวล), % การดื่ม และจำนวนซื้อ/ต้ม' },
-  { type: 'equip_best', icon: '🛡️', title: 'สวมใส่อุปกรณ์ที่ดีที่สุด', desc: 'เช็คกระเป๋า & ใส่อาวุธ/เกราะที่แรงสุด' }
+  { type: 'equip_best', icon: '🛡️', title: 'สวมใส่อุปกรณ์ที่ดีที่สุด', desc: 'เช็คกระเป๋า & ใส่อาวุธ/เกราะที่แรงสุด' },
+  { type: 'boost_config', icon: '✨', title: 'ใช้ใบคูณอัตโนมัติ (X2)', desc: 'เปิด/ปิดใช้ใบคูณ EXP, Job, Drop +25%, ไออุ่น (×2), ม้วนเก็บของป่า ตามเลเวลที่กำหนด' }
 ];
 
 function openTriggerDialog(trigIdx) {
@@ -18078,6 +18095,59 @@ function renderActionNodeHtml(trigIdx, actIdx, act) {
       </div>`;
   }
 
+  if (act.type === 'boost_config') {
+    const mode = act.mode || 'enable';
+    const bExp = Boolean(act.exp);
+    const bJob = Boolean(act.job);
+    const bDrop = Boolean(act.drop);
+    const bWarmth = Boolean(act.warmth);
+    const bGather = Boolean(act.gather);
+    return `
+      <div class="pe-action boost_config">
+        <div class="pe-act-icon">✨</div>
+        <div class="pe-act-main">
+          <div class="pe-act-title"><b>ใช้ใบคูณอัตโนมัติ (ทีละใบเมื่อบัพหมด · X2 / Boost)</b>${del}</div>
+          <div class="pe-inline" style="gap: 8px;">
+            <label style="display:flex;flex-direction:column;gap:3px;font-size:10.5px;font-weight:600;color:#94a3b8;flex:1;min-width:210px;margin:0;">
+              รูปแบบการทำงานเมื่อถึงเงื่อนไขนี้
+              <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'mode', this.value); planRerender(${trigIdx});">
+                <option value="enable" ${mode === 'enable' ? 'selected' : ''}>🟢 เปิดใช้ใบคูณที่ติ๊ก (ON) — ช่องอื่นคงเดิม</option>
+                <option value="disable" ${mode === 'disable' ? 'selected' : ''}>🔴 ปิดใช้ใบคูณที่ติ๊ก (OFF) — ช่องอื่นคงเดิม</option>
+                <option value="exact" ${mode === 'exact' ? 'selected' : ''}>⚙️ ตั้งค่าเปิด/ปิดครบทุกช่องตามที่ติ๊ก (ติ๊ก=ON / ไม่ติ๊ก=OFF)</option>
+              </select>
+            </label>
+            <div style="display:flex;gap:5px;align-self:flex-end;padding-bottom:2px;">
+              <button type="button" class="pe-boost-quick-btn" onclick="setPlanBoostActionAll(${trigIdx}, ${actIdx}, true)">✓ เลือกทั้งหมด</button>
+              <button type="button" class="pe-boost-quick-btn" onclick="setPlanBoostActionAll(${trigIdx}, ${actIdx}, false)">✕ ล้าง</button>
+            </div>
+          </div>
+          <div class="pe-boost-grid">
+            <label class="pe-boost-item ${bExp ? 'is-checked' : ''}" style="color:#fde047;">
+              <input type="checkbox" ${bExp ? 'checked' : ''} style="accent-color:#eab308;" onchange="updateActionField(${trigIdx}, ${actIdx}, 'exp', this.checked); planRerender(${trigIdx});">
+              <span>⭐ EXP (Level)</span>
+            </label>
+            <label class="pe-boost-item ${bJob ? 'is-checked' : ''}" style="color:#93c5fd;">
+              <input type="checkbox" ${bJob ? 'checked' : ''} style="accent-color:#3b82f6;" onchange="updateActionField(${trigIdx}, ${actIdx}, 'job', this.checked); planRerender(${trigIdx});">
+              <span>📚 Job EXP</span>
+            </label>
+            <label class="pe-boost-item ${bDrop ? 'is-checked' : ''}" style="color:#86efac;">
+              <input type="checkbox" ${bDrop ? 'checked' : ''} style="accent-color:#22c55e;" onchange="updateActionField(${trigIdx}, ${actIdx}, 'drop', this.checked); planRerender(${trigIdx});">
+              <span>🍀 Drop +25%</span>
+            </label>
+            <label class="pe-boost-item ${bWarmth ? 'is-checked' : ''}" style="color:#fdba74;">
+              <input type="checkbox" ${bWarmth ? 'checked' : ''} style="accent-color:#f97316;" onchange="updateActionField(${trigIdx}, ${actIdx}, 'warmth', this.checked); planRerender(${trigIdx});">
+              <span>🔥 ไออุ่น (×2)</span>
+            </label>
+            <label class="pe-boost-item is-wide ${bGather ? 'is-checked' : ''}" style="color:#6ee7b7;">
+              <input type="checkbox" ${bGather ? 'checked' : ''} style="accent-color:#10b981;" onchange="updateActionField(${trigIdx}, ${actIdx}, 'gather', this.checked); planRerender(${trigIdx});">
+              <span>🌿 ม้วนเก็บของป่า (+50% · 2 ชม.)</span>
+            </label>
+          </div>
+          <small class="pe-hint">💡 เช่น ตั้งที่ Base Lv.25 แล้วติ๊ก ⭐ EXP + 🔥 ไออุ่น (×2) — พอตัวละครถึง Lv.25 ระบบจะสั่ง ON ใบคูณให้จออัตโนมัติทันที (ใช้ทีละใบเมื่อบัพหมด ไม่ซ้อนทับให้เสียของ)</small>
+        </div>
+      </div>`;
+  }
+
   return '';
 }
 
@@ -18155,6 +18225,15 @@ function addActionToTrigger(trigIdx, actionType) {
     });
   } else if (actionType === 'equip_best') {
     Object.assign(newAction, { itemName: '' });
+  } else if (actionType === 'boost_config') {
+    Object.assign(newAction, {
+      mode: 'enable',
+      exp: true,
+      job: false,
+      drop: false,
+      warmth: true,
+      gather: false
+    });
   } else if (actionType === 'party_setup') {
     Object.assign(newAction, {
       role: (activeEditingPlan.class1Target === 'priest') ? 'support' : 'leader',
@@ -18179,6 +18258,21 @@ function addActionToTrigger(trigIdx, actionType) {
     }, 30);
   }
 }
+
+function setPlanBoostActionAll(trigIdx, actIdx, checkedVal) {
+  const trig = planTrigger(trigIdx);
+  if (!trig || !trig.actions || !trig.actions[actIdx]) return;
+  const act = trig.actions[actIdx];
+  const v = Boolean(checkedVal);
+  act.exp = v;
+  act.job = v;
+  act.drop = v;
+  act.warmth = v;
+  act.gather = v;
+  if (trigIdx !== -1) markPlanDirty();
+  planRerender(trigIdx);
+}
+window.setPlanBoostActionAll = setPlanBoostActionAll;
 
 function filterPlanActionMapSelect(inp) {
   if (!inp || !inp.parentElement) return;
