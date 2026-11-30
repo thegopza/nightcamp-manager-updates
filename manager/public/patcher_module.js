@@ -106,18 +106,10 @@
           }
         }
 
-        // Update header badge
-        if (badge) {
-          if (data.isInstalled && data.isUpToDate) {
-            badge.innerText = '✅ ติดตั้งแล้ว';
-            badge.style.background = '#10b981';
-          } else if (data.isInstalled && !data.isUpToDate) {
-            badge.innerText = '⚡ มีอัปเดต';
-            badge.style.background = '#f59e0b';
-          } else {
-            badge.innerText = '⚠️ ยังไม่ติดตั้ง';
-            badge.style.background = '#ef4444';
-          }
+        // Update header badge only if browser mode badge hasn't taken over
+        if (badge && !badge.dataset.browserBadge) {
+          badge.innerText = 'Chrome';
+          badge.style.background = '#10b981';
         }
 
       } catch (e) {
@@ -170,13 +162,26 @@
             }
           } catch (_) {}
         }
-        document.querySelectorAll('input[name="launch-mode"]').forEach(el => { el.checked = el.value === r.launchMode; });
+        document.querySelectorAll('input[name="launch-mode"]').forEach(el => { el.checked = el.value === 'browser'; });
         const kind = document.getElementById('lm-browser-kind');
-        if (kind) kind.value = r.browserKind;
+        const activeKind = r.browserKind === 'edge' ? 'edge' : 'chrome';
+        if (kind) kind.value = activeKind;
         const p = document.getElementById('lm-browser-path');
         if (p) p.textContent = r.browserPath ? '✅ ' + r.browserPath : '⚠️ ไม่พบเบราว์เซอร์ในเครื่อง';
         const row = document.getElementById('lm-browser-row');
-        if (row) row.style.display = r.launchMode === 'browser' ? '' : 'none';
+        if (row) row.style.display = '';
+        if (badge) {
+          badge.dataset.browserBadge = '1';
+          badge.innerText = activeKind === 'edge' ? 'Edge' : 'Chrome';
+          badge.style.background = r.browserPath ? '#10b981' : '#f59e0b';
+        }
+        if (r.launchMode !== 'browser') {
+          fetch('/api/launch-mode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ launchMode: 'browser', browserKind: activeKind })
+          }).catch(() => {});
+        }
       } catch (e) {}
     }
     async function saveLaunchMode(patch) {
@@ -201,10 +206,6 @@
     btnOpen.addEventListener('click', () => {
       modal.style.display = 'flex';
       loadLaunchMode();
-      fetchStatus(pathInput.value);
-      checkGitHub();
-      loadHumanCheckSettings();
-      loadDiscordTownSettings();
     });
 
     const closeModal = () => { modal.style.display = 'none'; };

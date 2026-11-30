@@ -2081,21 +2081,112 @@ function applyV2354ElementalComboPartyAndPuppetUpgrade(p) {
   return true;
 }
 
+const BUILTIN_PARTY5_GROUP_ID = "plan_nc_party5_group_elemental_combo";
+const BUILTIN_PARTY5_SLOT_IDS = [
+  "plan_nc_party5_slot1_tank_paladin",
+  "plan_nc_party5_slot2_support_bishop",
+  "plan_nc_party5_slot3_dps_puppeteer",
+  "plan_nc_party5_slot4_dps_archmage",
+  "plan_nc_party5_slot5_bard_maestro"
+];
+const BUILTIN_PARTY5_ALL_SUBPLAN_IDS = [
+  ...BUILTIN_PARTY5_SLOT_IDS,
+  "plan_nc_party5_slot5_aura_lightkeeper"
+];
+
+function buildDefaultNightcampParty5GroupPlan(availableSlotIds = BUILTIN_PARTY5_SLOT_IDS) {
+  return {
+    id: BUILTIN_PARTY5_GROUP_ID,
+    name: "👑 [กลุ่มปาร์ตี้ 5 คน · คอมโบธาตุ ไฟ-พิษ-สายฟ้า] พาราปาโล่ + พระบิชอป + หุ่นเชิด + อาร์คเมจ + นักกวี (Lv.1–99)",
+    description: "กลุ่มแผนปาร์ตี้ 5 ตำแหน่ง (ช่อง 1 หัวตี้พาราสายปาโล่ · ช่อง 2 พระบิชอปซัพ · ช่อง 3 หุ่นเชิดไฟ-พิษ · ช่อง 4 อาร์คเมจสายฟ้า-ไฟ · ช่อง 5 นักกวีบัฟเพลงครบ 5 สาย) — กดใช้งานเพื่อเลือก 5 จอ ยัดแผนแต่ละช่องและสร้างปาร์ตี้อัตโนมัติ",
+    planType: "party_group",
+    partySlots: availableSlotIds.slice(0, 5),
+    class1Target: "knight",
+    class2Target: "paladin",
+    class3Target: "dawnwarden",
+    autoQuestEnabled: true,
+    autoJobChange: true,
+    autoStatSkillEnabled: true,
+    partyConfig: {
+      enabled: true,
+      role: "leader",
+      partyTag: "TEAM1",
+      lootMode: "f",
+      groupMode: "g",
+      minLevel: 1,
+      syncChannelAndMap: true,
+      supFight: true,
+      supHealPct: 75
+    },
+    triggers: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  };
+}
+
+function ensureBuiltinPartyGroup5Bundled(profiles, deletedBuiltinIds = []) {
+  if (!Array.isArray(profiles)) return false;
+  let changed = false;
+  const presentSubIds = new Set();
+  let firstSlotIdx = -1;
+
+  profiles.forEach((p, idx) => {
+    if (!p || !p.id) return;
+    if (BUILTIN_PARTY5_ALL_SUBPLAN_IDS.includes(p.id)) {
+      presentSubIds.add(p.id);
+      if (firstSlotIdx === -1) firstSlotIdx = idx;
+      if (p.hiddenInMainList !== true || p.parentGroupId !== BUILTIN_PARTY5_GROUP_ID) {
+        p.hiddenInMainList = true;
+        p.parentGroupId = BUILTIN_PARTY5_GROUP_ID;
+        changed = true;
+      }
+    }
+  });
+
+  if (presentSubIds.size === 0) return changed;
+  const isDeleted = Array.isArray(deletedBuiltinIds) && deletedBuiltinIds.includes(BUILTIN_PARTY5_GROUP_ID);
+  let grp = profiles.find(p => p && p.id === BUILTIN_PARTY5_GROUP_ID);
+  if (!grp && !isDeleted) {
+    const slotIds = BUILTIN_PARTY5_SLOT_IDS.map(sid => presentSubIds.has(sid) ? sid : "");
+    grp = buildDefaultNightcampParty5GroupPlan(slotIds);
+    if (firstSlotIdx >= 0) {
+      profiles.splice(firstSlotIdx, 0, grp);
+    } else {
+      profiles.push(grp);
+    }
+    changed = true;
+  } else if (grp) {
+    if (grp.planType !== "party_group") {
+      grp.planType = "party_group";
+      changed = true;
+    }
+    if (!Array.isArray(grp.partySlots) || grp.partySlots.length === 0) {
+      grp.partySlots = BUILTIN_PARTY5_SLOT_IDS.slice(0, 5);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function normalizePlansData(raw) {
   if (raw && Array.isArray(raw.profiles)) {
     const profiles = raw.profiles.filter(p => p && typeof p === "object");
+    const deletedBuiltinIds = Array.isArray(raw.deletedBuiltinIds) ? raw.deletedBuiltinIds : [];
     let upgradedAny = false;
     for (const p of profiles) {
       if (applyV2354ElementalComboPartyAndPuppetUpgrade(p)) {
         upgradedAny = true;
       }
     }
+    if (ensureBuiltinPartyGroup5Bundled(profiles, deletedBuiltinIds)) {
+      upgradedAny = true;
+    }
     const result = {
       profiles,
       assignments: (raw.assignments && typeof raw.assignments === "object") ? raw.assignments : {},
       pendingEnable: (raw.pendingEnable && typeof raw.pendingEnable === "object") ? raw.pendingEnable : {},
       userDisabled: (raw.userDisabled && typeof raw.userDisabled === "object") ? raw.userDisabled : {},
-      deletedBuiltinIds: Array.isArray(raw.deletedBuiltinIds) ? raw.deletedBuiltinIds : [],
+      deletedBuiltinIds,
       builtinsSeeded: true
     };
     if (upgradedAny) {
@@ -2127,6 +2218,7 @@ function normalizePlansData(raw) {
     applyV218ArchmagePaladinSkillUpgrade(p);
     applyV2354ElementalComboPartyAndPuppetUpgrade(p);
   });
+  ensureBuiltinPartyGroup5Bundled(defaultProfiles, []);
   const seeded = {
     profiles: defaultProfiles,
     assignments: {},
@@ -17574,9 +17666,13 @@ public class PmFocus {
         const payload = JSON.parse(body);
         const plansData = loadPlans();
         const newPlan = {
-          id: "plan_" + Date.now(),
+          id: "plan_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
           name: (payload.name || "New Plan").trim(),
           description: payload.description || "",
+          planType: payload.planType === "party_group" ? "party_group" : "solo",
+          partySlots: Array.isArray(payload.partySlots) ? payload.partySlots.slice(0, 5).map(x => String(x || "").trim()) : undefined,
+          hiddenInMainList: Boolean(payload.hiddenInMainList),
+          parentGroupId: payload.parentGroupId ? String(payload.parentGroupId).trim() : undefined,
           class1Target: payload.class1Target || "priest",
           class2Target: payload.class2Target || "bishop",
           class3Target: payload.class3Target || "starsaint",
@@ -17627,6 +17723,10 @@ public class PmFocus {
           ...plansData.profiles[idx],
           name: payload.name !== undefined ? payload.name.trim() : plansData.profiles[idx].name,
           description: payload.description !== undefined ? payload.description : plansData.profiles[idx].description,
+          planType: payload.planType !== undefined ? (payload.planType === "party_group" ? "party_group" : "solo") : (plansData.profiles[idx].planType || "solo"),
+          partySlots: Array.isArray(payload.partySlots) ? payload.partySlots.slice(0, 5).map(x => String(x || "").trim()) : plansData.profiles[idx].partySlots,
+          hiddenInMainList: typeof payload.hiddenInMainList === "boolean" ? payload.hiddenInMainList : Boolean(plansData.profiles[idx].hiddenInMainList),
+          parentGroupId: payload.parentGroupId !== undefined ? (payload.parentGroupId ? String(payload.parentGroupId).trim() : undefined) : plansData.profiles[idx].parentGroupId,
           class1Target: payload.class1Target !== undefined ? payload.class1Target : (plansData.profiles[idx].class1Target || "priest"),
           class2Target: payload.class2Target !== undefined ? payload.class2Target : (plansData.profiles[idx].class2Target || "bishop"),
           class3Target: payload.class3Target !== undefined ? payload.class3Target : (plansData.profiles[idx].class3Target || "starsaint"),
@@ -17744,6 +17844,103 @@ public class PmFocus {
           clientProfileId: addIds[0],
           syncedLive: live.length > 0,
           message: `แผน "${plan.name}"\n` + lines.join('\n')
+        });
+      } catch (err) {
+        return sendJSON({ success: false, error: err.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // POST /api/plan-profiles/:id/assign-party-group (Assign a 5-slot Party Group Plan to 5 screens & create one-time initial auto-party)
+  if (req.method === "POST" && pathname.match(/^\/api\/plan-profiles\/[^/]+\/assign-party-group$/)) {
+    const id = pathname.split("/")[3];
+    let body = "";
+    req.on("data", chunk => body += chunk);
+    req.on("end", async () => {
+      try {
+        const payload = JSON.parse(body || "{}");
+        const slotAssignments = Array.isArray(payload.slotAssignments) ? payload.slotAssignments : [];
+        if (slotAssignments.length === 0) {
+          return sendJSON({ success: false, error: "ยังไม่ได้เลือกจอเกมสำหรับปาร์ตี้" }, 400);
+        }
+
+        const plansData = loadPlans();
+        const groupPlan = plansData.profiles.find(p => p.id === id);
+        if (!groupPlan) return sendJSON({ success: false, error: "ไม่พบกลุ่มแผนปาร์ตี้นี้" }, 404);
+        if (!plansData.assignments) plansData.assignments = {};
+        if (!plansData.pendingEnable) plansData.pendingEnable = {};
+        if (!plansData.userDisabled) plansData.userDisabled = {};
+
+        const profiles = loadProfiles();
+        const label = cid => { const p = profiles.find(x => x.id === cid); return p ? (p.name || cid) : cid; };
+        const live = [], later = [], slotSummaryLines = [];
+
+        const validSlots = slotAssignments
+          .filter(s => s && s.clientProfileId)
+          .slice(0, 5);
+        if (validSlots.length === 0) {
+          return sendJSON({ success: false, error: "ไม่พบโปรไฟล์จอเกมที่เลือก" }, 400);
+        }
+
+        const leaderSlot = validSlots.find(s => Number(s.slotIndex) === 0) || validSlots[0];
+        const leaderProfileId = String(leaderSlot.clientProfileId);
+        const memberProfileIds = validSlots
+          .map(s => String(s.clientProfileId))
+          .filter(cid => cid && cid !== leaderProfileId);
+
+        for (let i = 0; i < validSlots.length; i++) {
+          const item = validSlots[i];
+          const cid = String(item.clientProfileId);
+          const slotIdx = Number.isFinite(Number(item.slotIndex)) ? Number(item.slotIndex) : i;
+          const fallbackSubId = Array.isArray(groupPlan.partySlots) ? groupPlan.partySlots[slotIdx] : "";
+          const wantedSubId = String(item.subPlanId || fallbackSubId || "").trim();
+          const subPlan = (wantedSubId && plansData.profiles.find(p => p.id === wantedSubId)) || groupPlan;
+
+          plansData.assignments[cid] = subPlan.id;
+          delete plansData.userDisabled[cid];
+
+          const prof = profiles.find(p => p.id === cid);
+          const synced = await planSync.push(prof, subPlan, true);
+          if (synced) {
+            delete plansData.pendingEnable[cid];
+            live.push(label(cid));
+          } else {
+            plansData.pendingEnable[cid] = true;
+            later.push(label(cid));
+          }
+          slotSummaryLines.push(`• ช่องที่ ${slotIdx + 1} (${slotIdx === 0 ? '👑 หัวตี้' : '🤝 ลูกตี้'}): ${label(cid)} ➔ ${subPlan.name}`);
+        }
+
+        savePlans(plansData);
+
+        // One-time initial auto-party creation via partyService (never forces re-join if user later leaves or kicks a member!)
+        let createdPartyId = null;
+        if (payload.createAutoParty !== false && typeof partyService?.createOrReplacePlanGroupParty === "function") {
+          const partyObj = partyService.createOrReplacePlanGroupParty({
+            leaderId: leaderProfileId,
+            memberIds: memberProfileIds,
+            planGroupId: groupPlan.id
+          });
+          if (partyObj) createdPartyId = partyObj.id;
+        }
+
+        const lines = [
+          ...slotSummaryLines,
+          ""
+        ];
+        if (live.length) lines.push(`✅ ส่งแผนและเปิด Plan Script ทันทีแล้ว: ${live.join(", ")}`);
+        if (later.length) lines.push(`⏳ จะเปิด Plan Script อัตโนมัติเมื่อเปิดจอ: ${later.join(", ")}`);
+        if (createdPartyId) {
+          lines.push(`👑 สร้างปาร์ตี้อัตโนมัติแล้ว (หัวตี้: ${label(leaderProfileId)} · ชวนเข้าตี้เฉพาะครั้งแรก หากภายหลังกดแยกตี้หรือเตะออก ระบบจะไม่บังคับดึงกลับและฟาร์มตาม Plan ปกติ)`);
+        }
+
+        return sendJSON({
+          success: true,
+          planId: id,
+          partyId: createdPartyId,
+          syncedLive: live.length > 0,
+          message: `จัดกลุ่มแผนปาร์ตี้ "${groupPlan.name}" สำเร็จ!\n\n` + lines.join("\n")
         });
       } catch (err) {
         return sendJSON({ success: false, error: err.message }, 400);

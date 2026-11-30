@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "e2f2905cb0b409bcf104202fdee3b1a1496d2757",
+  "sourceCommit": "03210f4ccc25dee326cd99294ab8090798206f36",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -144,8 +144,8 @@
     },
     {
       "path": "manager/party_api.js",
-      "sha": "9b934881a0491535cdaf5ec6b39abd966ad6567c",
-      "sha256": "6c134d097e3c0229e40c9e9e951a8a030cb38e3192766591e4d254a6618b9a00"
+      "sha": "bdea58edad825dbe20d8c199fa3535e913690622",
+      "sha256": "a99092f3dbedbed067c57bdcfd90b97c965ee97487011dc7524f655b9af831a2"
     },
     {
       "path": "manager/plan_sync.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "6c61449d5157fda0a8de9b993c980aa141029d54",
-      "sha256": "92d5f4982899206d5944e74f0f68dad19ee58d12f32ce0a530a8893dadc13eda"
+      "sha": "edc5af1fb24f9ae8a009ef5c3cda995c953e0b6e",
+      "sha256": "156ff2275c5d1a018d0170c0aa6da04ee05bf59f71d55184acd7417b8c2e5a3b"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -314,8 +314,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "05948be59a1ac7e2aef26b8e38ccdef86a85af46",
-      "sha256": "f52cbef012a15dacf4fa4956bbcc37fef0d0cf159f4d667fa972c0b908e5e85a"
+      "sha": "ed61783c9ced934c46f80ee1dbf5b1fae4e126c5",
+      "sha256": "5edf812ecba5abdb7130ad681a84ada7de670f66db3286af627cc69ede2ed1a4"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -364,8 +364,8 @@
     },
     {
       "path": "manager/public/patcher_module.js",
-      "sha": "fd0501381700c5cba152632d81a864f1a80d7fea",
-      "sha256": "fefe4221456bdc50860a297ac293fe21d97ea1ebae0e98ab7ce4c58bd6b9c0b4"
+      "sha": "1320498d350ed0ef96af8ef37f7adec22c6a3697",
+      "sha256": "ed49a1dd329cf4f9a2b34443d8f3b8155df703b26626ad618419f4250821a376"
     },
     {
       "path": "manager/public/plan_editor.css",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "83a4792704d0a8dfa398692382e48b0f1b1428f2",
-      "sha256": "6b63f6d9133f35d1bfe2fc1a344047eb92b80b4d5415bb8dba5466528196afa3"
+      "sha": "2d73fcd9b20e1beab229c3196e2ee1917bff1b29",
+      "sha256": "c384cb26dd5f64a0a1ba69dcf6582a6b9f0e6ccf0cd9ec269dacb2328483cc2e"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -504,8 +504,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "294202f4bb1b0499f021ea88c9cb200bf11c6d8d",
-      "sha256": "73f6d6e714cc2d8211a775409d186efc6480ed70451100e3887432388de9b858"
+      "sha": "11ab23560a5bfa8eb4045ec6fc2399e08f84e188",
+      "sha256": "98756d653af4b6e72f1b80871eb6440ffd7e8e64fc8f8623d4d33970144cd9bb"
     },
     {
       "path": "manager/sim_api.js",

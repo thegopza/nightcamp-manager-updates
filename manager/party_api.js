@@ -551,6 +551,11 @@ function sanitizeParty(p) {
     autoFill: p.autoFill !== false,
     priestFlow: Boolean(p.priestFlow === true),
     shareGear: Boolean(p.shareGear === true),
+    oneTimeInviteOnly: Boolean(p.oneTimeInviteOnly === true),
+    joinedOnceIds: Array.isArray(p.joinedOnceIds) ? p.joinedOnceIds.map(String) : [],
+    leaderJoinedOnce: Boolean(p.leaderJoinedOnce === true),
+    planGroupId: p.planGroupId ? String(p.planGroupId) : null,
+    assignTs: Number(p.assignTs) || Number(p.createdAt) || Date.now(),
     followModes: {},
     autoModes: {},
     createdAt: Number(p.createdAt) || Date.now()
@@ -1299,6 +1304,74 @@ function createPartyService(opts) {
     const inGame = new Set(inGameMemberNames(L));
     const isLeader = !L.party || L.party.leader === L.name;
     const partyFull = L.party && L.party.members.length >= (L.party.maxMembers || MAX_MEMBERS);
+
+    // Track one-time initial party formation: once a member has joined in-game, never force-reinvite them if the user later leaves or kicks them!
+    if (!Array.isArray(party.joinedOnceIds)) party.joinedOnceIds = [];
+    let joinTrackChanged = false;
+    if (L.party && L.party.leader === L.name && Array.isArray(L.party.members) && L.party.members.length > 1) {
+      if (!party.leaderJoinedOnce) {
+        party.leaderJoinedOnce = true;
+        joinTrackChanged = true;
+      }
+    }
+    for (const id of party.memberIds.slice()) {
+      const S = states.get(id);
+      if (S && S.ok && S.name && inGame.has(S.name)) {
+        if (!party.joinedOnceIds.includes(String(id))) {
+          party.joinedOnceIds.push(String(id));
+          joinTrackChanged = true;
+        }
+      }
+    }
+    if (party.oneTimeInviteOnly) {
+      // If leader already formed the party once and then disbanded/left it in-game, release the party completely
+      if (party.leaderJoinedOnce && L.partyKnown && !L.isTraveling && (!L.party || !Array.isArray(L.party.members) || L.party.members.length <= 1)) {
+        const anyMemberConfirmedOut = party.joinedOnceIds.some(jid => {
+          const ms = states.get(jid);
+          return ms && ms.ok && ms.name && ms.partyKnown && !ms.isTraveling && (!ms.party || ms.party.leader !== L.name);
+        });
+        if (anyMemberConfirmedOut) {
+          for (const cid of [party.leaderId].concat(party.memberIds)) {
+            const cp = profiles.get(cid), cs = states.get(cid);
+            if (cp && cs && cs.ok && cs.helpers && cs.helpers.updatePartySyncState) {
+              await act(cp, ACTIONS.syncClientPartyState(null), 'clear-disbanded-plangrp-sync');
+            }
+          }
+          parties = parties.filter(x => x !== party);
+          runtime.delete(party.id);
+          save();
+          return;
+        }
+      }
+      // If any member already joined once and later left or was kicked in-game, remove them from party.memberIds so they are never forced back in!
+      for (const id of party.memberIds.slice()) {
+        if (!party.joinedOnceIds.includes(String(id))) continue;
+        const P = profiles.get(id), S = states.get(id);
+        if (!S || !S.ok || !S.name || !S.partyKnown || S.isTraveling || !L.partyKnown || L.isTraveling) continue;
+        if (!inGame.has(S.name) && (!S.party || S.party.leader !== L.name)) {
+          party.memberIds = party.memberIds.filter(x => x !== id);
+          if (!party.excludedIds.includes(String(id))) party.excludedIds.push(String(id));
+          party.followModes = sanitizeFollowModes(party);
+          party.autoModes = sanitizeAutoModes(party);
+          joinTrackChanged = true;
+          if (P && S.helpers && S.helpers.updatePartySyncState) {
+            await act(P, ACTIONS.syncClientPartyState(null), 'clear-left-member-sync');
+          }
+          notes.push(`สมาชิก ${S.name} แยกปาร์ตี้/ออกจากตี้แล้ว — ไม่บังคับดึงกลับเข้าตี้ (รันตาม Plan ปกติ)`);
+        }
+      }
+      if (party.memberIds.length === 0) {
+        if (leaderP && L && L.ok && L.helpers && L.helpers.updatePartySyncState) {
+          await act(leaderP, ACTIONS.syncClientPartyState(null), 'clear-empty-plangrp-leader-sync');
+        }
+        parties = parties.filter(x => x !== party);
+        runtime.delete(party.id);
+        save();
+        return;
+      }
+    }
+    if (joinTrackChanged) save();
+
     const missingAssignedNames = party.memberIds
       .map(id => states.get(id))
       .filter(S => S && S.ok && S.name && !inGame.has(S.name))
@@ -1327,6 +1400,19 @@ function createPartyService(opts) {
       if (!isLeader || partyFull) continue;
       if (now() - m.inviteAt < T.inviteCooldownMs) continue;
       if (m.inviteAttempts >= T.inviteMaxAttempts) {
+        if (party.oneTimeInviteOnly) {
+          if (!party.joinedOnceIds.includes(String(id))) party.joinedOnceIds.push(String(id));
+          party.memberIds = party.memberIds.filter(x => x !== id);
+          if (!party.excludedIds.includes(String(id))) party.excludedIds.push(String(id));
+          party.followModes = sanitizeFollowModes(party);
+          m.inviteAttempts = 0;
+          if (P && S.helpers && S.helpers.updatePartySyncState) {
+            await act(P, ACTIONS.syncClientPartyState(null), 'clear-failed-onetime-sync');
+          }
+          notes.push('ชวน ' + S.name + ' ครบจำนวนครั้งเริ่มต้นแล้ว — ปล่อยฟาร์มตาม Plan ปกติ');
+          save();
+          continue;
+        }
         if (party.autoFill) {
           tempExcluded.set(party.id + ':' + id, now() + T.excludeAfterFailMs);
           party.memberIds = party.memberIds.filter(x => x !== id);
@@ -1753,6 +1839,9 @@ function createPartyService(opts) {
         partyId: party.id,
         managed: true,
         leaderName: L.name,
+        oneTimeInviteOnly: Boolean(party.oneTimeInviteOnly),
+        joinedOnce: Boolean(Array.isArray(party.joinedOnceIds) && (id === party.leaderId ? party.leaderJoinedOnce : party.joinedOnceIds.includes(String(id)))),
+        assignTs: Number(party.assignTs || party.createdAt || 0),
         priestFlow: priestFlowEnabled,
         priestName: priest ? priest.name : null,
         isAnchorPriest: Boolean(priest && String(priest.id) === String(id)),
@@ -2780,6 +2869,55 @@ function createPartyService(opts) {
     return false;
   }
 
+  function createOrReplacePlanGroupParty({ leaderId, memberIds, planGroupId }) {
+    const lid = String(leaderId || '').trim();
+    const profiles = profileMap();
+    if (!lid || !profiles.has(lid)) return null;
+    const mids = (Array.isArray(memberIds) ? memberIds : [])
+      .map(x => String(x || '').trim())
+      .filter(id => id && id !== lid && profiles.has(id))
+      .slice(0, MAX_MEMBERS - 1);
+    const allTargetIds = new Set([lid, ...mids]);
+
+    // Remove target profiles from any existing Manager party so the new 5-screen party group replaces cleanly
+    for (const existing of parties.slice()) {
+      if (allTargetIds.has(String(existing.leaderId))) {
+        parties = parties.filter(p => p !== existing);
+        runtime.delete(existing.id);
+        continue;
+      }
+      const beforeLen = existing.memberIds.length;
+      existing.memberIds = existing.memberIds.filter(id => !allTargetIds.has(String(id)));
+      if (existing.memberIds.length !== beforeLen) {
+        existing.followModes = sanitizeFollowModes(existing);
+        existing.autoModes = sanitizeAutoModes(existing);
+      }
+    }
+
+    const nowTs = now();
+    const party = sanitizeParty({
+      id: 'party_plangrp_' + nowTs.toString(36) + Math.random().toString(36).slice(2, 6),
+      leaderId: lid,
+      memberIds: mids,
+      autoFill: false,
+      syncMap: true,
+      priestFlow: false,
+      oneTimeInviteOnly: true,
+      joinedOnceIds: [],
+      leaderJoinedOnce: false,
+      planGroupId: String(planGroupId || ''),
+      assignTs: nowTs,
+      expMode: 'even-share',
+      lootMode: 'personal',
+      groupMode: 'g',
+      createdAt: nowTs
+    });
+    parties.push(party);
+    save();
+    setTimeout(() => tick().catch(() => {}), 80);
+    return party;
+  }
+
   function start() {
     if (timer) return;
     timer = setInterval(() => tick().catch(e => log('tick failed', e.message)), T.tickMs);
@@ -2787,7 +2925,7 @@ function createPartyService(opts) {
   }
   function stop() { if (timer) clearInterval(timer); timer = null; }
 
-  return { handleRoute, tick, start, stop, view, _parties: () => parties, _states: () => states };
+  return { handleRoute, tick, start, stop, view, createOrReplacePlanGroupParty, _parties: () => parties, _states: () => states };
 }
 
 module.exports = { createPartyService, pickCandidates, channelTarget, assignedIds, sanitizeParty, normalizeFollowMode, sanitizeFollowModes, findPartyPriest, resolveFollowTarget, normalizeStates, READ_JS, ACTIONS, MAX_MEMBERS };

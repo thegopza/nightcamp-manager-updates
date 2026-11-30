@@ -14850,11 +14850,15 @@ async function openClientQuickPlanPicker(profileId) {
     const q = String(searchQuery || '').trim().toLowerCase();
     const list = currentPlanProfiles.filter(pl => {
       if (!pl) return false;
+      if (pl.hiddenInMainList === true) return false;
       if (!q) return true;
       const c1 = planClassLabel(pl.class1Target || 'archer');
       const c2 = planClassLabel(pl.class2Target || 'ranger');
       const cm = getPlanCloudMeta(pl);
-      const hay = [pl.name, pl.description, c1, c2, cm?.cloudUploader, pl.cloudUploader].map(x => String(x || '').toLowerCase()).join(' ');
+      const slotNames = (Array.isArray(pl.partySlots) ? pl.partySlots : [])
+        .map(sid => currentPlanProfiles.find(x => x && x.id === sid)?.name || '')
+        .join(' ');
+      const hay = [pl.name, pl.description, c1, c2, cm?.cloudUploader, pl.cloudUploader, slotNames].map(x => String(x || '').toLowerCase()).join(' ');
       return hay.includes(q);
     });
 
@@ -14873,7 +14877,10 @@ async function openClientQuickPlanPicker(profileId) {
     }
 
     listEl.innerHTML = list.map(pl => {
-      const isCurrent = pl.id === assignedPlanId;
+      const isPartyGrp = isPartyGroupPlan(pl);
+      const slotSubIds = isPartyGrp && Array.isArray(pl.partySlots) ? pl.partySlots : [];
+      const matchedSlotIdx = isPartyGrp ? slotSubIds.indexOf(assignedPlanId) : -1;
+      const isCurrent = (pl.id === assignedPlanId) || (matchedSlotIdx >= 0);
       const c1Label = planClassLabel(pl.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
       const c2Label = planClassLabel(pl.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
       const triggersCount = (pl.triggers || []).length;
@@ -14881,27 +14888,35 @@ async function openClientQuickPlanPicker(profileId) {
       (pl.triggers || []).forEach(t => actionsCount += (t.actions || []).length);
       const cm = getPlanCloudMeta(pl);
       const author = cm?.cloudUploader || pl.cloudUploader || '';
+      const slotBadgesHtml = isPartyGrp ? slotSubIds.slice(0, 5).map((sid, sIdx) => {
+        const sp = currentPlanProfiles.find(x => x && x.id === sid);
+        const sLbl = sp ? planClassLabel(sp.class2Target || sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : 'ว่าง';
+        return `<span style="padding: 1px 6px; border-radius: 5px; background: ${sIdx === 0 ? 'rgba(245, 158, 11, 0.2)' : 'rgba(20, 184, 166, 0.16)'}; color: ${sIdx === 0 ? '#fde68a' : '#5eead4'}; border: 1px solid ${sIdx === 0 ? 'rgba(251, 191, 36, 0.4)' : 'rgba(45, 212, 191, 0.32)'}; font-weight: 700;">#${sIdx + 1} ${escapeHTML(sLbl)}</span>`;
+      }).join('') : '';
 
       return `
-        <div class="cqpp-item ${isCurrent ? 'is-current' : ''}" data-plan-id="${escapeHTML(pl.id)}" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 9px; cursor: pointer; transition: all 0.14s ease; background: ${isCurrent ? 'rgba(16, 185, 129, 0.13)' : 'rgba(22, 31, 48, 0.9)'}; border: 1.5px solid ${isCurrent ? 'rgba(52, 211, 153, 0.6)' : 'rgba(148, 163, 184, 0.18)'};">
+        <div class="cqpp-item ${isCurrent ? 'is-current' : ''}" data-plan-id="${escapeHTML(pl.id)}" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 9px; cursor: pointer; transition: all 0.14s ease; background: ${isCurrent ? 'rgba(16, 185, 129, 0.13)' : (isPartyGrp ? 'linear-gradient(135deg, rgba(30, 27, 75, 0.85), rgba(15, 23, 42, 0.95))' : 'rgba(22, 31, 48, 0.9)')}; border: 1.5px solid ${isCurrent ? 'rgba(52, 211, 153, 0.6)' : (isPartyGrp ? 'rgba(251, 191, 36, 0.45)' : 'rgba(148, 163, 184, 0.18)')};">
           <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1;">
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              ${isPartyGrp ? `<span style="font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.5);">👑 ระบบตี้ 5 คน</span>` : `<span style="font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">👤 Solo</span>`}
               <span style="font-size: 13.5px; font-weight: 800; color: #f8fafc;">${escapeHTML(pl.name)}</span>
-              ${isCurrent ? `<span style="font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; background: rgba(34, 197, 94, 0.24); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.5);">✅ ใช้อยู่ตอนนี้</span>` : ''}
+              ${isCurrent ? `<span style="font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; background: rgba(34, 197, 94, 0.24); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.5);">✅ ใช้อยู่ตอนนี้${matchedSlotIdx >= 0 ? ` (ช่อง ${matchedSlotIdx + 1})` : ''}</span>` : ''}
               ${author ? `<span style="font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">☁️ โดย ${escapeHTML(author)}</span>` : ''}
             </div>
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 10.5px;">
-              <span style="padding: 1.5px 6px; border-radius: 5px; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.28); font-weight: 700;">
-                ${escapeHTML(c1Label)} ➔ ${escapeHTML(c2Label)}
-              </span>
-              <span style="color: #94a3b8;">🎯 ${triggersCount} เงื่อนไข · ⚡ ${actionsCount} คำสั่ง</span>
-              ${pl.partyConfig?.enabled ? `<span style="color: #5eead4; font-weight: 700;">· 🤝 ตี้ (${pl.partyConfig.role === 'support' ? 'พระซัพ' : pl.partyConfig.role === 'member' ? 'ลูกตี้' : 'หัวตี้'})</span>` : ''}
+              ${isPartyGrp ? slotBadgesHtml : `
+                <span style="padding: 1.5px 6px; border-radius: 5px; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.28); font-weight: 700;">
+                  ${escapeHTML(c1Label)} ➔ ${escapeHTML(c2Label)}
+                </span>
+                <span style="color: #94a3b8;">🎯 ${triggersCount} เงื่อนไข · ⚡ ${actionsCount} คำสั่ง</span>
+                ${pl.partyConfig?.enabled ? `<span style="color: #5eead4; font-weight: 700;">· 🤝 ตี้ (${pl.partyConfig.role === 'support' ? 'พระซัพ' : pl.partyConfig.role === 'member' ? 'ลูกตี้' : 'หัวตี้'})</span>` : ''}
+              `}
             </div>
             ${pl.description ? `<div style="font-size: 10.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHTML(pl.description)}</div>` : ''}
           </div>
           <div style="flex-shrink: 0; display: flex; align-items: center; gap: 6px;">
-            <span class="cqpp-pick-badge" style="padding: 6px 11px; border-radius: 7px; font-size: 11.5px; font-weight: 800; background: ${isCurrent ? 'rgba(16, 185, 129, 0.22)' : 'linear-gradient(135deg, #0284c7, #2563eb)'}; color: ${isCurrent ? '#6ee7b7' : '#fff'}; border: 1px solid ${isCurrent ? 'rgba(52, 211, 153, 0.5)' : 'rgba(56, 189, 248, 0.45)'}; white-space: nowrap;">
-              ${isCurrent ? '⚡ ซิงก์ใช้ซ้ำ' : '⚡ เลือกใช้แผนนี้'}
+            <span class="cqpp-pick-badge" style="padding: 6px 11px; border-radius: 7px; font-size: 11.5px; font-weight: 800; background: ${isPartyGrp ? 'linear-gradient(135deg, #d97706, #b45309)' : (isCurrent ? 'rgba(16, 185, 129, 0.22)' : 'linear-gradient(135deg, #0284c7, #2563eb)')}; color: ${isPartyGrp ? '#fef3c7' : (isCurrent ? '#6ee7b7' : '#fff')}; border: 1px solid ${isPartyGrp ? 'rgba(251, 191, 36, 0.6)' : (isCurrent ? 'rgba(52, 211, 153, 0.5)' : 'rgba(56, 189, 248, 0.45)')}; white-space: nowrap;">
+              ${isPartyGrp ? '👑 เลือกอีก 4 จอเข้าตี้' : (isCurrent ? '⚡ ซิงก์ใช้ซ้ำ' : '⚡ เลือกใช้แผนนี้')}
             </span>
           </div>
         </div>
@@ -14925,6 +14940,11 @@ async function openClientQuickPlanPicker(profileId) {
         const pickedPlanId = row.getAttribute('data-plan-id');
         const pickedPlan = currentPlanProfiles.find(x => x && x.id === pickedPlanId);
         if (!pickedPlan) return;
+        if (isPartyGroupPlan(pickedPlan)) {
+          modal.classList.remove('active');
+          openPartyGroupAssignModal(pickedPlan.id, { lockedFirstProfileId: profileId });
+          return;
+        }
         const badge = row.querySelector('.cqpp-pick-badge');
         if (badge) badge.textContent = '⏳ กำลังใส่แผน...';
         try {
@@ -15079,7 +15099,14 @@ window.toggleFabPlanScriptModal = toggleFabPlanScriptModal;
 
 // Open Plan Modal
 let planModalCloseTimer = null;
+let lastPlanModalOpenedFromFab = false;
+function isPartyGroupPlan(plan) {
+  return Boolean(plan && (plan.planType === 'party_group' || (Array.isArray(plan.partySlots) && plan.partySlots.length > 0)));
+}
+window.isPartyGroupPlan = isPartyGroupPlan;
+
 async function openScriptPlanModal(profileId, opts = {}) {
+  lastPlanModalOpenedFromFab = Boolean(opts?.fromFab);
   activePlanClientProfileId = profileId || (currentProfiles.find(p => p.isRunning) || currentProfiles[0])?.id || null;
   const clientProfile = currentProfiles.find(p => p.id === activePlanClientProfileId);
 
@@ -15383,22 +15410,44 @@ function renderPlanProfilesList() {
   }
 
   const q = String(document.getElementById("plan-local-search")?.value || '').trim().toLowerCase();
+  const showHiddenSubPlans = Boolean(window.__showHiddenPartySubPlans);
+  const hiddenSubPlansCount = currentPlanProfiles.filter(p => p && p.hiddenInMainList === true).length;
+  const visibleTotalCount = currentPlanProfiles.length - (showHiddenSubPlans ? 0 : hiddenSubPlansCount);
   const filtered = currentPlanProfiles.filter(plan => {
+    if (!plan) return false;
+    if (!showHiddenSubPlans && plan.hiddenInMainList === true) return false;
     const cm = getPlanCloudMeta(plan);
-    if (localPlanClassFilter === 'cloud') {
+    const isPartyGrp = isPartyGroupPlan(plan);
+    if (localPlanClassFilter === 'party_group') {
+      if (!isPartyGrp) return false;
+    } else if (localPlanClassFilter === 'cloud') {
       if (!cm?.cloudPlanId && !plan.cloudUploader) return false;
-    } else if (!matchPlanClassFilter(plan.class1Target, '', localPlanClassFilter)) {
-      return false;
+    } else if (localPlanClassFilter !== 'all') {
+      if (isPartyGrp) {
+        const slotMatches = (plan.partySlots || []).some(sid => {
+          const sp = currentPlanProfiles.find(x => x && x.id === sid);
+          return sp && matchPlanClassFilter(sp.class1Target, '', localPlanClassFilter);
+        });
+        if (!slotMatches && !matchPlanClassFilter(plan.class1Target, '', localPlanClassFilter)) return false;
+      } else if (!matchPlanClassFilter(plan.class1Target, '', localPlanClassFilter)) {
+        return false;
+      }
     }
     if (!q) return true;
     const c1Label = planClassLabel(plan.class1Target || 'archer');
     const c2Label = planClassLabel(plan.class2Target || 'ranger');
-    const hay = [plan.name, plan.description, c1Label, c2Label, cm?.cloudUploader, plan.cloudUploader].map(x => String(x || '').toLowerCase()).join(' ');
+    const slotNames = (Array.isArray(plan.partySlots) ? plan.partySlots : [])
+      .map(sid => currentPlanProfiles.find(x => x && x.id === sid)?.name || '')
+      .join(' ');
+    const hay = [plan.name, plan.description, c1Label, c2Label, cm?.cloudUploader, plan.cloudUploader, slotNames].map(x => String(x || '').toLowerCase()).join(' ');
     return hay.includes(q);
   });
 
   if (summaryEl) {
-    summaryEl.textContent = `แสดงแผนในเครื่อง ${filtered.length} / ${currentPlanProfiles.length} แผน · คลิก ❤️ ถูกใจ / 🙏 บริจาคบุญ / 💬 ทักแชทผู้พัฒนาได้จากในการ์ดแต่ละแผน`;
+    const toggleHiddenBtn = hiddenSubPlansCount > 0
+      ? ` · <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 7px;font-size:10.5px;color:#7dd3fc;border:1px solid rgba(56,189,248,0.3);border-radius:999px;" onclick="window.__showHiddenPartySubPlans=!window.__showHiddenPartySubPlans;renderPlanProfilesList();">${showHiddenSubPlans ? `🙈 ซ่อนแผนย่อยในกลุ่มตี้ (${hiddenSubPlansCount})` : `👁️ แสดงแผนย่อยในกลุ่มตี้ (${hiddenSubPlansCount})`}</button>`
+      : '';
+    summaryEl.innerHTML = `แสดงแผนในเครื่อง <b>${filtered.length} / ${visibleTotalCount}</b> แผน${toggleHiddenBtn}`;
   }
 
   if (filtered.length === 0) {
@@ -15411,10 +15460,24 @@ function renderPlanProfilesList() {
   }
 
   container.innerHTML = filtered.map(plan => {
-    const isAssigned = (plan.id === currentAssignedPlanId);
-    const triggersCount = (plan.triggers || []).length;
+    const isPartyGrp = isPartyGroupPlan(plan);
+    const slotSubIds = isPartyGrp && Array.isArray(plan.partySlots) ? plan.partySlots : [];
+    const matchedSlotIdx = isPartyGrp ? slotSubIds.indexOf(currentAssignedPlanId) : -1;
+    const isAssigned = (plan.id === currentAssignedPlanId) || (matchedSlotIdx >= 0);
+    let triggersCount = (plan.triggers || []).length;
     let actionsCount = 0;
-    (plan.triggers || []).forEach(t => actionsCount += (t.actions || []).length);
+    if (isPartyGrp) {
+      triggersCount = 0;
+      slotSubIds.forEach(sid => {
+        const sp = currentPlanProfiles.find(x => x && x.id === sid);
+        if (sp && Array.isArray(sp.triggers)) {
+          triggersCount += sp.triggers.length;
+          sp.triggers.forEach(t => actionsCount += (t.actions || []).length);
+        }
+      });
+    } else {
+      (plan.triggers || []).forEach(t => actionsCount += (t.actions || []).length);
+    }
     const c1Label = planClassLabel(plan.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
     const c2Label = planClassLabel(plan.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
     const cm = getPlanCloudMeta(plan);
@@ -15424,15 +15487,21 @@ function renderPlanProfilesList() {
     const socialPlanId = cm?.cloudPlanId || matchedCloud?.planId || plan.id;
     const authorName = String(cm?.cloudUploader || matchedCloud?.uploaderUsername || plan.cloudUploader || (cm?.cloudIsAuthor ? getCurrentManagerUsername() : '')).trim();
     const soc = getEnrichedPlanSocialStats(socialPlanId, matchedCloud);
-    const assignedScreensCount = Object.values(currentPlanAssignments || {}).filter(pid => pid === plan.id).length;
+    const assignedScreensCount = Object.values(currentPlanAssignments || {}).filter(pid => pid === plan.id || (isPartyGrp && slotSubIds.includes(pid))).length;
+    const slotTagsHtml = isPartyGrp ? slotSubIds.slice(0, 5).map((sid, idx) => {
+      const sp = currentPlanProfiles.find(x => x && x.id === sid);
+      const clsShort = sp ? planClassLabel(sp.class2Target || sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : 'ยังไม่เลือกแผน';
+      return `<span class="pcc-tag" style="background: ${idx === 0 ? 'rgba(245, 158, 11, 0.18)' : 'rgba(20, 184, 166, 0.14)'}; color: ${idx === 0 ? '#fde68a' : '#5eead4'}; border: 1px solid ${idx === 0 ? 'rgba(251, 191, 36, 0.42)' : 'rgba(45, 212, 191, 0.32)'};" title="${escapeHTML(sp ? sp.name : 'ว่าง')}">${idx === 0 ? '👑 ช่อง 1 (หัวตี้): ' : `🤝 ช่อง ${idx + 1}: `}${escapeHTML(clsShort)}</span>`;
+    }).join('') : '';
 
     return `
-      <div class="plan-compact-card ${isAssigned ? 'is-active' : ''}">
+      <div class="plan-compact-card ${isAssigned ? 'is-active' : ''}" style="${isPartyGrp ? 'border-color: rgba(251, 191, 36, 0.45); background: linear-gradient(135deg, rgba(30, 27, 75, 0.55), rgba(15, 23, 42, 0.92));' : ''}">
         <div class="pcc-main" style="display: flex; flex-direction: column; gap: 5px;">
           <div class="pcc-head">
             <div class="pcc-title-wrap">
+              ${isPartyGrp ? `<span class="pcc-tag" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(217, 119, 6, 0.22)); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.55); font-weight: 800;">👑 ระบบตี้ 5 ตำแหน่ง (Party Group)</span>` : `<span class="pcc-tag" style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">👤 ระบบ Solo</span>`}
               <span class="pcc-title" title="${escapeHTML(plan.name)}">${escapeHTML(plan.name)}</span>
-              ${isAssigned ? `<span class="pcc-tag" style="background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45);">⚡ ใช้งานจอนี้</span>` : ''}
+              ${isAssigned ? `<span class="pcc-tag" style="background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45);">⚡ ใช้งานจอนี้${matchedSlotIdx >= 0 ? ` (ช่อง ${matchedSlotIdx + 1})` : ''}</span>` : ''}
               ${assignedScreensCount > 0 ? `<span class="pcc-tag" style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">🖥️ ${assignedScreensCount} จอ</span>` : ''}
               ${authorName ? `<span class="pcc-author-badge" title="ผู้พัฒนา/เผยแพร่แผน">👤 ${escapeHTML(authorName)}</span>` : ''}
             </div>
@@ -15444,16 +15513,19 @@ function renderPlanProfilesList() {
           </div>
 
           <div class="pcc-tags-row">
-            <span class="pcc-tag" style="background: rgba(56, 189, 248, 0.13); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3);">
-              ${escapeHTML(c1Label)} (J.${plan.class1JobLevel || 10}) ➔ ${escapeHTML(c2Label)} (J.${plan.class2JobLevel || 50})
-            </span>
-            ${plan.autoQuestEnabled !== false ? `<span class="pcc-tag" style="background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.3);">🧭 Auto-Quest</span>` : ''}
-            ${(plan.skillBuild?.skillPointQueue?.length > 0) ? `<span class="pcc-tag" style="background: rgba(168, 85, 247, 0.14); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.3);">⚡ สกิล ${plan.skillBuild.skillPointQueue.length}</span>` : ''}
-            ${plan.statBuild ? `<span class="pcc-tag" style="background: rgba(34, 197, 94, 0.13); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.28);">📊 Stat</span>` : ''}
-            ${plan.partyConfig?.enabled ? `<span class="pcc-tag" style="background: rgba(20, 184, 166, 0.16); color: #5eead4; border: 1px solid rgba(45, 212, 191, 0.35);">🤝 ตี้ (${plan.partyConfig.role === 'support' ? 'พระซัพ' : plan.partyConfig.role === 'member' ? 'ลูกตี้' : 'หัวตี้'})</span>` : ''}
+            ${isPartyGrp ? slotTagsHtml : `
+              <span class="pcc-tag" style="background: rgba(56, 189, 248, 0.13); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3);">
+                ${escapeHTML(c1Label)} (J.${plan.class1JobLevel || 10}) ➔ ${escapeHTML(c2Label)} (J.${plan.class2JobLevel || 50})
+              </span>
+              ${plan.autoQuestEnabled !== false ? `<span class="pcc-tag" style="background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.3);">🧭 Auto-Quest</span>` : ''}
+              ${(plan.skillBuild?.skillPointQueue?.length > 0) ? `<span class="pcc-tag" style="background: rgba(168, 85, 247, 0.14); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.3);">⚡ สกิล ${plan.skillBuild.skillPointQueue.length}</span>` : ''}
+              ${plan.statBuild ? `<span class="pcc-tag" style="background: rgba(34, 197, 94, 0.13); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.28);">📊 Stat</span>` : ''}
+              ${plan.partyConfig?.enabled ? `<span class="pcc-tag" style="background: rgba(20, 184, 166, 0.16); color: #5eead4; border: 1px solid rgba(45, 212, 191, 0.35);">🤝 ตี้ (${plan.partyConfig.role === 'support' ? 'พระซัพ' : plan.partyConfig.role === 'member' ? 'ลูกตี้' : 'หัวตี้'})</span>` : ''}
+            `}
           </div>
 
           <div class="pcc-meta-line">
+            ${isPartyGrp ? `<span>👑 <b>${slotSubIds.filter(Boolean).length}/5</b> ตำแหน่งในตี้</span>` : ''}
             <span>🎯 <b>${triggersCount}</b> เงื่อนไข</span>
             <span>⚡ <b>${actionsCount}</b> คำสั่ง</span>
             ${soc.totalDonatedMerit > 0 ? `<span style="color: #fde68a; font-weight: 700;">🙏 ได้รับ ${soc.totalDonatedMerit.toLocaleString()} บุญ</span>` : ''}
@@ -15480,11 +15552,11 @@ function renderPlanProfilesList() {
 
           <!-- Plan Edit / Use / Share / Utility Actions -->
           <div class="pcc-actions">
-            <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="openPlanWorkflowEditor('${plan.id}')" title="แก้ไขแผนนี้">
-              ✏️ แก้ไข
+            <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="openPlanWorkflowEditor('${plan.id}')" title="${isPartyGrp ? 'จัดกลุ่ม Plan ทั้ง 5 ตำแหน่งในปาร์ตี้นี้' : 'แก้ไขแผนนี้'}">
+              ✏️ ${isPartyGrp ? 'จัดตี้ 5 ช่อง' : 'แก้ไข'}
             </button>
-            <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="openPlanAssignPicker('${plan.id}')" title="เลือกจอเกมที่จะใช้แผนนี้">
-              ⚡ ${isAssigned ? 'เลือกจอ' : 'ใช้งาน'}
+            <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px; ${isPartyGrp && !isAssigned ? 'background: linear-gradient(135deg, #d97706, #b45309); border-color: rgba(251, 191, 36, 0.55); color: #fef3c7;' : ''}" onclick="openPlanAssignPicker('${plan.id}')" title="${isPartyGrp ? 'เลือก 5 จอเพื่อยัดแผนปาร์ตี้ครบ 5 ตำแหน่งและสร้างตี้อัตโนมัติ' : 'เลือกจอเกมที่จะใช้แผนนี้'}">
+              ⚡ ${isPartyGrp ? 'ใช้งานตี้ (5 จอ)' : (isAssigned ? 'เลือกจอ' : 'ใช้งาน')}
             </button>
             <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.14); color: #7dd3fc;" onclick="openUploadPlanToCloudDialog('${plan.id}')" title="แชร์แผนนี้ขึ้นคลัง Cloud (ตั้งค่าส่วนบุญในการดาวน์โหลดได้)">
               ☁️ ${(cm?.cloudIsAuthor || (cm?.cloudPlanId && getCurrentManagerUsername() && String(cm?.cloudUploader || '').trim().toLowerCase() === getCurrentManagerUsername().toLowerCase())) ? 'อัปเดต' : 'แชร์'}
@@ -16784,58 +16856,188 @@ async function seedNightcampExamplePlan() {
   }
 }
 
-// Create new customizable Plan Profile
-async function createNewPlanProfile() {
-  const name = prompt("ตั้งชื่อ Plan Profile ใหม่:", "แผนปั้นตัว Nightcamp #" + (currentPlanProfiles.length + 1));
-  if (!name || !name.trim()) return;
-
-  try {
-    const now = Date.now();
-    const res = await fetch(`${API_BASE}/api/plan-profiles`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: name.trim(),
-        description: "สร้างเมื่อ " + new Date().toLocaleDateString('th-TH') + " (ปรับแต่งได้เอง)",
-        autoQuestEnabled: true,
-        autoJobChange: true,
-        autoStatSkillEnabled: true,
-        class1Target: "priest",
-        class1JobLevel: 10,
-        class2Target: "bishop",
-        class2JobLevel: 50,
-        class3Target: "starsaint",
-        triggers: [
-          {
-            id: "trig_" + now,
-            type: "base_level",
-            targetLevel: 1,
-            actions: [
-              {
-                id: "act_" + now,
-                type: "auto_quest",
-                questMode: "until_level",
-                untilLevel: 15,
-                untilQuest: "MQ15"
-              },
-              {
-                id: "act_eq_" + now,
-                type: "equip_best",
-                itemName: ""
-              }
-            ]
-          }
-        ]
-      })
+// Create new customizable Plan Profile (Solo vs Party Group 5-Slot Modal)
+function createNewPlanProfile() {
+  let modal = document.getElementById('plan-create-type-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'plan-create-type-modal';
+    modal.className = 'modal-overlay';
+    modal.style.zIndex = '10000035';
+    document.body.appendChild(modal);
+    modal.addEventListener('mousedown', e => {
+      if (e.target === modal) modal.classList.remove('active');
     });
-    const result = await res.json();
-    if (result.success && result.profile) {
-      await fetchAndRenderPlanProfiles();
-      openPlanWorkflowEditor(result.profile.id);
-    }
-  } catch(e) {
-    alert("เกิดข้อผิดพลาดในการสร้างแผนใหม่");
   }
+
+  const visibleCount = currentPlanProfiles.filter(p => p && !p.hiddenInMainList).length;
+  const defaultSoloName = `แผนปั้นเดี่ยว Nightcamp #${visibleCount + 1}`;
+  const defaultPartyName = `👑 [กลุ่มปาร์ตี้ 5 คน] เซ็ตตี้ฟาร์ม #${visibleCount + 1}`;
+
+  modal.innerHTML = `
+    <div class="modal-card" style="width: min(540px, 94vw); background: #0f172a; border: 1.5px solid rgba(56, 189, 248, 0.45); border-radius: 14px; padding: 18px 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.85); color: #f8fafc;">
+      <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 14px;">
+        <div>
+          <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #f8fafc;">➕ สร้าง Plan Profile ใหม่</h3>
+          <span style="font-size: 11.5px; color: #94a3b8;">เลือกรูปแบบแผนที่ต้องการสร้าง (ระบบ Solo เดี่ยว หรือ ระบบกลุ่มปาร์ตี้ 5 ตำแหน่ง)</span>
+        </div>
+        <button type="button" class="modal-close" id="pctm-close-x" style="font-size: 20px;">&times;</button>
+      </div>
+
+      <div style="margin-bottom: 14px;">
+        <label style="font-size: 12px; font-weight: 700; color: #cbd5e1; display: block; margin-bottom: 7px;">1. เลือกระบบของ Plan:</label>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <label id="pctm-card-solo" style="cursor: pointer; border-radius: 10px; padding: 12px; border: 2px solid #38bdf8; background: rgba(14, 165, 233, 0.14); display: flex; flex-direction: column; gap: 5px; transition: all 0.15s ease;">
+            <div style="display: flex; align-items: center; gap: 7px;">
+              <input type="radio" name="pctm-plan-type" value="solo" checked style="accent-color: #38bdf8;">
+              <b style="font-size: 13.5px; color: #38bdf8;">👤 ระบบ Solo (ลุยเดี่ยว)</b>
+            </div>
+            <span style="font-size: 11px; color: #cbd5e1; line-height: 1.4;">สร้างบิ้วแผนการเล่นสำหรับ 1 ตัวละคร (ตั้งค่าอาชีพ, สกิล, สเตตัส, ของสวมใส่ และแมพฟาร์ม)</span>
+          </label>
+
+          <label id="pctm-card-party" style="cursor: pointer; border-radius: 10px; padding: 12px; border: 2px solid rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.55); display: flex; flex-direction: column; gap: 5px; transition: all 0.15s ease;">
+            <div style="display: flex; align-items: center; gap: 7px;">
+              <input type="radio" name="pctm-plan-type" value="party_group" style="accent-color: #f59e0b;">
+              <b style="font-size: 13.5px; color: #fde68a;">👑 ระบบตี้ (กลุ่ม 5 ตำแหน่ง)</b>
+            </div>
+            <span style="font-size: 11px; color: #cbd5e1; line-height: 1.4;">รวม 5 Plan Profile ไว้ในการ์ดเดียวตามตำแหน่งปาร์ตี้ 1–5 กดใช้งานครั้งเดียวเลือก 5 จอยัดแผนและตั้งตี้ออโต้</span>
+          </label>
+        </div>
+      </div>
+
+      <div style="margin-bottom: 14px;">
+        <label style="font-size: 12px; font-weight: 700; color: #cbd5e1; display: block; margin-bottom: 5px;">2. ตั้งชื่อ Plan Profile:</label>
+        <input type="text" id="pctm-plan-name" class="form-input" value="${escapeHTML(defaultSoloName)}" placeholder="ใส่ชื่อแผน..." style="width: 100%; font-size: 13px; padding: 8px 11px; font-weight: 700;">
+      </div>
+
+      <div id="pctm-party-preset-box" style="display: none; margin-bottom: 14px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 9px; padding: 10px 12px;">
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: #fde68a; cursor: pointer;">
+          <input type="checkbox" id="pctm-prefill-5slots" checked style="accent-color: #f59e0b; width: 15px; height: 15px;">
+          <span>ดึงเซ็ต 5 อาชีพมาตรฐาน (พาราปาโล่ + พระบิชอป + หุ่นเชิด + อาร์คเมจ + นักกวี) ใส่เป็นค่าเริ่มต้นทั้ง 5 ช่อง (ปรับเปลี่ยนเองได้ในหน้าถัดไป)</span>
+        </label>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.16);">
+        <button type="button" class="btn btn-secondary" id="pctm-cancel">ยกเลิก</button>
+        <button type="button" class="btn btn-primary" id="pctm-submit" style="font-weight: 800; padding: 7px 16px;">➕ สร้างและเปิดหน้าตั้งค่า</button>
+      </div>
+    </div>
+  `;
+
+  const radios = Array.from(modal.querySelectorAll('input[name="pctm-plan-type"]'));
+  const cardSolo = modal.querySelector('#pctm-card-solo');
+  const cardParty = modal.querySelector('#pctm-card-party');
+  const nameInp = modal.querySelector('#pctm-plan-name');
+  const presetBox = modal.querySelector('#pctm-party-preset-box');
+
+  const syncTypeUi = () => {
+    const val = radios.find(r => r.checked)?.value || 'solo';
+    if (val === 'party_group') {
+      cardParty.style.borderColor = '#f59e0b';
+      cardParty.style.background = 'rgba(245, 158, 11, 0.16)';
+      cardSolo.style.borderColor = 'rgba(148, 163, 184, 0.25)';
+      cardSolo.style.background = 'rgba(30, 41, 59, 0.55)';
+      presetBox.style.display = 'block';
+      if (nameInp.value === defaultSoloName) nameInp.value = defaultPartyName;
+    } else {
+      cardSolo.style.borderColor = '#38bdf8';
+      cardSolo.style.background = 'rgba(14, 165, 233, 0.14)';
+      cardParty.style.borderColor = 'rgba(148, 163, 184, 0.25)';
+      cardParty.style.background = 'rgba(30, 41, 59, 0.55)';
+      presetBox.style.display = 'none';
+      if (nameInp.value === defaultPartyName) nameInp.value = defaultSoloName;
+    }
+  };
+  radios.forEach(r => r.addEventListener('change', syncTypeUi));
+
+  modal.querySelector('#pctm-close-x').onclick = () => modal.classList.remove('active');
+  modal.querySelector('#pctm-cancel').onclick = () => modal.classList.remove('active');
+  modal.querySelector('#pctm-submit').onclick = async () => {
+    const name = String(nameInp.value || '').trim();
+    if (!name) {
+      alert('กรุณาตั้งชื่อ Plan Profile');
+      return;
+    }
+    const planType = radios.find(r => r.checked)?.value || 'solo';
+    const prefill = Boolean(modal.querySelector('#pctm-prefill-5slots')?.checked);
+    const submitBtn = modal.querySelector('#pctm-submit');
+    submitBtn.disabled = true;
+    submitBtn.textContent = '⏳ กำลังสร้าง...';
+    try {
+      const now = Date.now();
+      let payload;
+      if (planType === 'party_group') {
+        const defaultSlots = [
+          'plan_nc_party5_slot1_tank_paladin',
+          'plan_nc_party5_slot2_support_bishop',
+          'plan_nc_party5_slot3_dps_puppeteer',
+          'plan_nc_party5_slot4_dps_archmage',
+          'plan_nc_party5_slot5_bard_maestro'
+        ].map(sid => currentPlanProfiles.some(p => p && p.id === sid) ? sid : '');
+        payload = {
+          name,
+          description: 'กลุ่มแผนปาร์ตี้ 5 ตำแหน่ง — สร้างเมื่อ ' + new Date().toLocaleDateString('th-TH'),
+          planType: 'party_group',
+          partySlots: prefill ? defaultSlots : ['', '', '', '', ''],
+          class1Target: 'knight',
+          class2Target: 'paladin',
+          class3Target: 'dawnwarden',
+          partyConfig: { enabled: true, role: 'leader', partyTag: 'TEAM1', lootMode: 'f', groupMode: 'g', syncChannelAndMap: true },
+          triggers: []
+        };
+      } else {
+        payload = {
+          name,
+          description: 'สร้างเมื่อ ' + new Date().toLocaleDateString('th-TH') + ' (ปรับแต่งได้เอง)',
+          planType: 'solo',
+          autoQuestEnabled: true,
+          autoJobChange: true,
+          autoStatSkillEnabled: true,
+          class1Target: 'priest',
+          class1JobLevel: 10,
+          class2Target: 'bishop',
+          class2JobLevel: 50,
+          class3Target: 'starsaint',
+          triggers: [
+            {
+              id: 'trig_' + now,
+              type: 'base_level',
+              targetLevel: 1,
+              actions: [
+                { id: 'act_' + now, type: 'auto_quest', questMode: 'until_level', untilLevel: 15, untilQuest: 'MQ15' },
+                { id: 'act_eq_' + now, type: 'equip_best', itemName: '' }
+              ]
+            }
+          ]
+        };
+      }
+      const res = await fetch(`${API_BASE}/api/plan-profiles`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const result = await res.json();
+      if (result.success && result.profile) {
+        modal.classList.remove('active');
+        await fetchAndRenderPlanProfiles();
+        if (planType === 'party_group') {
+          openPartyGroupPlanEditor(result.profile.id);
+        } else {
+          openPlanWorkflowEditor(result.profile.id);
+        }
+      } else {
+        alert('❌ ' + (result.error || 'ไม่สามารถสร้างแผนใหม่ได้'));
+      }
+    } catch (e) {
+      alert('เกิดข้อผิดพลาดในการสร้างแผนใหม่');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '➕ สร้างและเปิดหน้าตั้งค่า';
+    }
+  };
+
+  modal.classList.add('active');
+  setTimeout(() => { try { nameInp.focus(); nameInp.select(); } catch (_) {} }, 50);
 }
 
 // Delete Plan Profile
@@ -16887,9 +17089,15 @@ async function duplicatePlanProfile(planId) {
 }
 
 // ---------- "ใช้งาน": pick which game clients (sessions) use this plan ----------
-function openPlanAssignPicker(planId) {
+function openPlanAssignPicker(planId, opts = {}) {
   const plan = currentPlanProfiles.find(p => p.id === planId);
   if (!plan) return;
+  if (isPartyGroupPlan(plan)) {
+    const lockedFirst = opts.lockedFirstProfileId !== undefined
+      ? opts.lockedFirstProfileId
+      : ((!lastPlanModalOpenedFromFab && activePlanClientProfileId) ? activePlanClientProfileId : null);
+    return openPartyGroupAssignModal(planId, { lockedFirstProfileId: lockedFirst });
+  }
 
   let modal = document.getElementById('plan-assign-picker');
   if (!modal) {
@@ -16996,10 +17204,14 @@ async function assignPlanToActiveClient(planId) {
   }
 }
 
-// Open Visual Workflow Editor for a Plan
-function openPlanWorkflowEditor(planId) {
+// Open Visual Workflow Editor for a Plan (or 5-Slot Party Group Editor for party_group plans)
+function openPlanWorkflowEditor(planId, opts = {}) {
   const plan = currentPlanProfiles.find(p => p.id === planId);
   if (!plan) return;
+  if (isPartyGroupPlan(plan) && !opts.forceSingleBuildEditor) {
+    return openPartyGroupPlanEditor(planId);
+  }
+  window.__planEditorReturnToPartyGroupId = opts.returnToPartyGroupId || null;
 
   activeEditingPlan = JSON.parse(JSON.stringify(plan));
   if (!activeEditingPlan.class1Target) activeEditingPlan.class1Target = 'archer';
@@ -18285,6 +18497,11 @@ async function saveActivePlan(applyLive = false) {
       }
       await fetchAndRenderPlanProfiles();
       switchPlanModalView('list');
+      if (window.__planEditorReturnToPartyGroupId) {
+        const retGrpId = window.__planEditorReturnToPartyGroupId;
+        window.__planEditorReturnToPartyGroupId = null;
+        openPartyGroupPlanEditor(retGrpId);
+      }
     } else {
       alert("เกิดข้อผิดพลาด: " + (result.error || "ไม่สามารถบันทึกได้"));
     }
@@ -18385,11 +18602,682 @@ function setupPlanModalEventListeners() {
   const btnListClose = document.getElementById("plan-modal-list-close");
   if (btnListClose) btnListClose.onclick = closeScriptPlanModal;
 
+  const returnOrList = () => {
+    if (!confirmDiscardPlanChanges()) return;
+    markPlanDirty(false);
+    switchPlanModalView('list');
+    if (window.__planEditorReturnToPartyGroupId) {
+      const retGrpId = window.__planEditorReturnToPartyGroupId;
+      window.__planEditorReturnToPartyGroupId = null;
+      openPartyGroupPlanEditor(retGrpId);
+    }
+  };
   const btnEditorClose = document.getElementById("plan-editor-close-btn");
-  if (btnEditorClose) btnEditorClose.onclick = () => { if (confirmDiscardPlanChanges()) { markPlanDirty(false); switchPlanModalView('list'); } };
+  if (btnEditorClose) btnEditorClose.onclick = returnOrList;
 
   const btnBack = document.getElementById("btn-back-to-plan-list");
-  if (btnBack) btnBack.onclick = () => { if (confirmDiscardPlanChanges()) { markPlanDirty(false); switchPlanModalView('list'); } };
+  if (btnBack) btnBack.onclick = returnOrList;
+
+  // ============================================================================
+  // 👑 PARTY GROUP 5-SLOT EDITOR & 5-SCREEN / 4-MORE-SCREEN AUTO-PARTY ASSIGNER
+  // ============================================================================
+  const PARTY_SLOT_ROLE_META = [
+    { slot: 1, title: 'ช่องที่ 1 · 👑 หัวหน้าปาร์ตี้ (Leader / Tank)', badgeColor: '#fde68a', border: 'rgba(251, 191, 36, 0.5)', bg: 'rgba(245, 158, 11, 0.14)', defaultC1: 'knight', defaultC2: 'paladin', defaultC3: 'dawnwarden', role: 'leader' },
+    { slot: 2, title: 'ช่องที่ 2 · ✨ สมาชิกตี้ (พระซัพพอร์ต / ฮีล-ชุบ)', badgeColor: '#6ee7b7', border: 'rgba(52, 211, 153, 0.45)', bg: 'rgba(16, 185, 129, 0.12)', defaultC1: 'priest', defaultC2: 'bishop', defaultC3: 'starsaint', role: 'support' },
+    { slot: 3, title: 'ช่องที่ 3 · 🎎 สมาชิกตี้ (ดาเมจคอมโบ / หุ่นเชิด)', badgeColor: '#f9a8d4', border: 'rgba(244, 114, 182, 0.45)', bg: 'rgba(236, 72, 153, 0.12)', defaultC1: 'rogue', defaultC2: 'puppeteer', defaultC3: 'soulwright', role: 'member' },
+    { slot: 4, title: 'ช่องที่ 4 · 🔮 สมาชิกตี้ (เวทหมู่ล้างจอ / อาร์คเมจ)', badgeColor: '#c4b5fd', border: 'rgba(167, 139, 250, 0.45)', bg: 'rgba(139, 92, 246, 0.12)', defaultC1: 'mage', defaultC2: 'archmage', defaultC3: 'astral', role: 'member' },
+    { slot: 5, title: 'ช่องที่ 5 · 🎵 สมาชิกตี้ (บัฟเพลง / ดาเมจเสริม)', badgeColor: '#7dd3fc', border: 'rgba(56, 189, 248, 0.45)', bg: 'rgba(14, 165, 233, 0.12)', defaultC1: 'archer', defaultC2: 'bard', defaultC3: 'maestro', role: 'member' }
+  ];
+
+  function openPartyGroupPlanEditor(groupPlanId) {
+    const groupPlan = currentPlanProfiles.find(p => p && p.id === groupPlanId);
+    if (!groupPlan) return;
+
+    let modal = document.getElementById('party-group-editor-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'party-group-editor-modal';
+      modal.className = 'modal-overlay';
+      modal.style.zIndex = '10000038';
+      document.body.appendChild(modal);
+      modal.addEventListener('mousedown', e => {
+        if (e.target === modal) modal.classList.remove('active');
+      });
+    }
+
+    const draftSlots = Array.isArray(groupPlan.partySlots) ? groupPlan.partySlots.slice(0, 5) : [];
+    while (draftSlots.length < 5) draftSlots.push('');
+    let draftName = groupPlan.name || '';
+    let draftDesc = groupPlan.description || '';
+    let hideSubPlans = true;
+
+    const selectablePlans = () => currentPlanProfiles.filter(p => p && p.id !== groupPlanId && !isPartyGroupPlan(p));
+
+    const renderModal = () => {
+      const optionsList = selectablePlans();
+      const slotsHtml = PARTY_SLOT_ROLE_META.map((meta, idx) => {
+        const curSubId = draftSlots[idx] || '';
+        const curSub = currentPlanProfiles.find(p => p && p.id === curSubId) || null;
+        const c1Lbl = curSub ? planClassLabel(curSub.class1Target || '').replace(/^\[Class \d\]\s*/, '') : '-';
+        const c2Lbl = curSub ? planClassLabel(curSub.class2Target || '').replace(/^\[Class \d\]\s*/, '') : '-';
+        const trigCnt = curSub && Array.isArray(curSub.triggers) ? curSub.triggers.length : 0;
+        const skillCnt = curSub?.skillBuild?.skillPointQueue?.length || 0;
+
+        return `
+          <div style="background: ${meta.bg}; border: 1.5px solid ${meta.border}; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <div style="font-size: 12.5px; font-weight: 800; color: ${meta.badgeColor};">${meta.title}</div>
+              ${curSub ? `
+                <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10.5px;">
+                  <span style="padding: 1px 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.75); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-weight: 700;">${escapeHTML(c1Lbl)} ➔ ${escapeHTML(c2Lbl)}</span>
+                  <span style="color: #cbd5e1;">🎯 ${trigCnt} เงื่อนไข · ⚡ สกิล ${skillCnt}</span>
+                </div>
+              ` : `<span style="font-size: 10.5px; color: #fca5a5;">⚠️ ยังไม่ได้เลือก Plan ในช่องนี้</span>`}
+            </div>
+            <div style="display: flex; gap: 7px; align-items: center; flex-wrap: wrap;">
+              <select class="form-select pgem-slot-select" data-slot-idx="${idx}" style="flex: 1; min-width: 220px; font-size: 12px; padding: 6px 10px; font-weight: 700;">
+                <option value="">— เลือก Plan Profile สำหรับช่องที่ ${idx + 1} —</option>
+                ${optionsList.map(op => {
+                  const oc1 = planClassLabel(op.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0];
+                  const oc2 = planClassLabel(op.class2Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0];
+                  return `<option value="${escapeHTML(op.id)}" ${op.id === curSubId ? 'selected' : ''}>${escapeHTML(op.name)} [${escapeHTML(oc1)} ➔ ${escapeHTML(oc2)}]</option>`;
+                }).join('')}
+              </select>
+              <button type="button" class="btn btn-primary btn-sm pgem-edit-sub-btn" data-slot-idx="${idx}" ${!curSub ? 'disabled' : ''} style="padding: 6px 10px; font-size: 11px; font-weight: 700; white-space: nowrap;" title="เปิดหน้าแก้ไขบิ้ว (อาชีพ/สกิล/สเตตัส/ของ/เงื่อนไข) ของแผนในช่องนี้">
+                ✏️ แก้ไขบิ้วช่องนี้
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm pgem-new-sub-btn" data-slot-idx="${idx}" style="padding: 6px 10px; font-size: 11px; font-weight: 700; white-space: nowrap; border-color: rgba(52, 211, 153, 0.45); color: #6ee7b7;" title="สร้าง Plan Profile ใหม่ใส่ในช่องนี้ทันที">
+                ➕ สร้างบิ้วใหม่ใส่ช่องนี้
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      modal.innerHTML = `
+        <div class="modal-card" style="width: min(780px, 95vw); max-height: 90vh; display: flex; flex-direction: column; background: #0f172a; border: 1.5px solid rgba(251, 191, 36, 0.5); border-radius: 14px; padding: 16px 20px; box-shadow: 0 25px 65px rgba(0,0,0,0.85); color: #f8fafc;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 12px;">
+            <div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span style="font-size: 11px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.5);">👑 ระบบตี้ 5 ตำแหน่ง (Party Group)</span>
+                <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #f8fafc;">จัดการกลุ่มแผนปาร์ตี้ 5 ตัวละคร</h3>
+              </div>
+              <div style="font-size: 11.5px; color: #94a3b8; margin-top: 3px;">
+                กำหนด Plan Profile ให้ครบทั้ง 5 ตำแหน่งในปาร์ตี้ (สามารถกด <b>"✏️ แก้ไขบิ้วช่องนี้"</b> เพื่อเข้าไปตั้งค่าสกิล/สเตตัส/รูน/ของของแต่ละตำแหน่งได้ทันที)
+              </div>
+            </div>
+            <button type="button" class="modal-close" id="pgem-close-x" style="font-size: 22px;">&times;</button>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1.1fr 1.3fr; gap: 10px; margin-bottom: 12px;">
+            <div>
+              <label style="font-size: 11px; font-weight: 700; color: #cbd5e1; display: block; margin-bottom: 4px;">ชื่อกลุ่มแผนปาร์ตี้ (Party Group Name):</label>
+              <input type="text" id="pgem-group-name" class="form-input" value="${escapeHTML(draftName)}" style="width: 100%; font-size: 12.5px; padding: 6px 10px; font-weight: 800;">
+            </div>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; color: #cbd5e1; display: block; margin-bottom: 4px;">คำอธิบายกลุ่มปาร์ตี้:</label>
+              <input type="text" id="pgem-group-desc" class="form-input" value="${escapeHTML(draftDesc)}" style="width: 100%; font-size: 12px; padding: 6px 10px;">
+            </div>
+          </div>
+
+          <div style="flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; margin-bottom: 12px;">
+            ${slotsHtml}
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.16);">
+            <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; color: #cbd5e1; cursor: pointer;">
+              <input type="checkbox" id="pgem-hide-subplans" ${hideSubPlans ? 'checked' : ''} style="accent-color: #f59e0b; width: 15px; height: 15px;">
+              <span>ซ่อนแผนย่อยทั้ง 5 ช่องออกจากหน้ารวม Plan หลัก (แสดงเฉพาะการ์ดกลุ่มตี้นี้ ไม่ให้รกหน้าแรก)</span>
+            </label>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" class="btn btn-secondary" id="pgem-cancel">ปิด</button>
+              <button type="button" class="btn btn-warning" id="pgem-save-and-use" style="background: linear-gradient(135deg, #d97706, #b45309); border-color: rgba(251, 191, 36, 0.55); color: #fef3c7; font-weight: 800;">⚡ บันทึก &amp; เลือก 5 จอใช้งานตี้</button>
+              <button type="button" class="btn btn-success" id="pgem-save" style="font-weight: 800; padding: 6px 16px;">💾 บันทึกกลุ่มตี้</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      modal.querySelector('#pgem-close-x').onclick = () => modal.classList.remove('active');
+      modal.querySelector('#pgem-cancel').onclick = () => modal.classList.remove('active');
+      const nameEl = modal.querySelector('#pgem-group-name');
+      const descEl = modal.querySelector('#pgem-group-desc');
+      const hideEl = modal.querySelector('#pgem-hide-subplans');
+      if (nameEl) nameEl.oninput = () => { draftName = nameEl.value; };
+      if (descEl) descEl.oninput = () => { draftDesc = descEl.value; };
+      if (hideEl) hideEl.onchange = () => { hideSubPlans = Boolean(hideEl.checked); };
+
+      modal.querySelectorAll('.pgem-slot-select').forEach(sel => {
+        sel.onchange = () => {
+          const sIdx = Number(sel.getAttribute('data-slot-idx')) || 0;
+          draftSlots[sIdx] = sel.value;
+          renderModal();
+        };
+      });
+
+      const saveGroupNow = async (openAssignAfter = false) => {
+        const finalName = String(draftName || '').trim() || groupPlan.name;
+        const updatedGroup = Object.assign({}, groupPlan, {
+          name: finalName,
+          description: String(draftDesc || '').trim(),
+          planType: 'party_group',
+          partySlots: draftSlots.slice(0, 5)
+        });
+        const res = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(groupPlan.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatedGroup)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          alert('❌ ' + (data.error || 'บันทึกกลุ่มแผนปาร์ตี้ไม่สำเร็จ'));
+          return false;
+        }
+        // Update hiddenInMainList on assigned sub-plans
+        if (hideSubPlans) {
+          for (const sid of draftSlots) {
+            if (!sid) continue;
+            const sp = currentPlanProfiles.find(x => x && x.id === sid);
+            if (sp && (!sp.hiddenInMainList || sp.parentGroupId !== groupPlan.id)) {
+              sp.hiddenInMainList = true;
+              sp.parentGroupId = groupPlan.id;
+              await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(sp.id)}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(sp)
+              }).catch(() => {});
+            }
+          }
+        }
+        await fetchAndRenderPlanProfiles();
+        modal.classList.remove('active');
+        if (typeof showToast === 'function') {
+          showToast(`💾 บันทึกกลุ่มแผนปาร์ตี้ "${finalName}" เรียบร้อยแล้ว!`, 'success');
+        }
+        if (openAssignAfter) {
+          openPlanAssignPicker(groupPlan.id);
+        }
+        return true;
+      };
+
+      modal.querySelector('#pgem-save').onclick = () => saveGroupNow(false);
+      modal.querySelector('#pgem-save-and-use').onclick = () => saveGroupNow(true);
+
+      modal.querySelectorAll('.pgem-edit-sub-btn').forEach(btn => {
+        btn.onclick = async () => {
+          const sIdx = Number(btn.getAttribute('data-slot-idx')) || 0;
+          const sid = draftSlots[sIdx];
+          if (!sid) return;
+          // Save current slot selections quietly first so changes aren't lost when returning
+          groupPlan.name = String(draftName || '').trim() || groupPlan.name;
+          groupPlan.description = String(draftDesc || '').trim();
+          groupPlan.planType = 'party_group';
+          groupPlan.partySlots = draftSlots.slice(0, 5);
+          await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(groupPlan.id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(groupPlan)
+          }).catch(() => {});
+          modal.classList.remove('active');
+          openPlanWorkflowEditor(sid, { returnToPartyGroupId: groupPlan.id, forceSingleBuildEditor: true });
+        };
+      });
+
+      modal.querySelectorAll('.pgem-new-sub-btn').forEach(btn => {
+        btn.onclick = async () => {
+          const sIdx = Number(btn.getAttribute('data-slot-idx')) || 0;
+          const meta = PARTY_SLOT_ROLE_META[sIdx] || PARTY_SLOT_ROLE_META[0];
+          const defaultSubName = `[ตี้ · ช่อง ${sIdx + 1}] แผนตำแหน่งที่ ${sIdx + 1} (${planClassLabel(meta.defaultC2).replace(/^\[Class \d\]\s*/, '').split(' (')[0]})`;
+          const now = Date.now();
+          const newSubPayload = {
+            name: defaultSubName,
+            description: `แผนย่อยช่องที่ ${sIdx + 1} ของกลุ่ม "${draftName || groupPlan.name}"`,
+            planType: 'solo',
+            hiddenInMainList: true,
+            parentGroupId: groupPlan.id,
+            autoQuestEnabled: true,
+            autoJobChange: true,
+            autoStatSkillEnabled: true,
+            class1Target: meta.defaultC1,
+            class1JobLevel: 10,
+            class2Target: meta.defaultC2,
+            class2JobLevel: 50,
+            class3Target: meta.defaultC3,
+            partyConfig: {
+              enabled: true,
+              role: meta.role,
+              partyTag: 'TEAM1',
+              lootMode: 'f',
+              groupMode: 'g',
+              minLevel: 1,
+              syncChannelAndMap: true,
+              supFight: true,
+              supHealPct: 75
+            },
+            triggers: [
+              {
+                id: 'trig_' + now,
+                type: 'base_level',
+                targetLevel: 1,
+                actions: [
+                  { id: 'act_' + now, type: 'auto_quest', questMode: 'until_level', untilLevel: 15, untilQuest: 'MQ15' },
+                  { id: 'act_eq_' + now, type: 'equip_best', itemName: '' }
+                ]
+              }
+            ]
+          };
+          const cRes = await fetch(`${API_BASE}/api/plan-profiles`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(newSubPayload)
+          });
+          const cData = await cRes.json();
+          if (cRes.ok && cData.success && cData.profile) {
+            draftSlots[sIdx] = cData.profile.id;
+            groupPlan.partySlots = draftSlots.slice(0, 5);
+            await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(groupPlan.id)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(groupPlan)
+            }).catch(() => {});
+            await fetchAndRenderPlanProfiles();
+            modal.classList.remove('active');
+            openPlanWorkflowEditor(cData.profile.id, { returnToPartyGroupId: groupPlan.id, forceSingleBuildEditor: true });
+          } else {
+            alert('❌ ไม่สามารถสร้างบิ้วใหม่ในช่องนี้ได้');
+          }
+        };
+      });
+    };
+
+    renderModal();
+    modal.classList.add('active');
+  }
+  window.openPartyGroupPlanEditor = openPartyGroupPlanEditor;
+
+  // Match a client profile's current character class to the best party slot (0..4)
+  function scoreProfileForPartySlot(profile, subPlan) {
+    if (!profile || !subPlan) return 0;
+    const st = profile.liveState || {};
+    const rawCls = String(st.charClass || profile.lastCharClass || profile.charClass || '').trim().toLowerCase();
+    if (!rawCls || rawCls === 'novice' || rawCls === 'traveler' || rawCls.includes('นักเดินทาง')) return 1;
+    const c1 = String(subPlan.class1Target || '').toLowerCase();
+    const c2 = String(subPlan.class2Target || '').toLowerCase();
+    const c3 = String(subPlan.class3Target || '').toLowerCase();
+    if (rawCls === c3 || rawCls === c2) return 100;
+    if (c2 === 'paladin' && (rawCls.includes('พาลาดิน') || rawCls.includes('paladin') || rawCls.includes('ผู้พิทักษ์'))) return 100;
+    if (c2 === 'bishop' && (rawCls.includes('บิชอป') || rawCls.includes('bishop') || rawCls.includes('นักบุญ'))) return 100;
+    if (c2 === 'puppeteer' && (rawCls.includes('เชิดหุ่น') || rawCls.includes('puppet') || rawCls.includes('โรงหุ่น'))) return 100;
+    if (c2 === 'archmage' && (rawCls.includes('อาร์คเมจ') || rawCls.includes('archmage') || rawCls.includes('ดาราจักร'))) return 100;
+    if (c2 === 'bard' && (rawCls.includes('กวี') || rawCls.includes('bard') || rawCls.includes('วาทยกร'))) return 100;
+    if (c2 === 'lightkeeper' && (rawCls.includes('ตะเกียง') || rawCls.includes('ประภาคาร') || rawCls.includes('lightkeeper'))) return 100;
+    if (rawCls === c1) return 50;
+    if (c1 === 'knight' && (rawCls.includes('อัศวิน') || rawCls.includes('knight'))) return 50;
+    if (c1 === 'priest' && (rawCls.includes('พระ') || rawCls.includes('priest'))) return 50;
+    if (c1 === 'rogue' && (rawCls.includes('โจร') || rawCls.includes('rogue'))) return 50;
+    if (c1 === 'mage' && (rawCls.includes('จอมเวท') || rawCls.includes('mage'))) return 50;
+    if (c1 === 'archer' && (rawCls.includes('นักธนู') || rawCls.includes('archer'))) return 50;
+    return 0;
+  }
+
+  function autoAssignProfilesTo5Slots(pickedProfileIds, slotSubPlans) {
+    const remainingIds = pickedProfileIds.slice(0, 5);
+    const result = [null, null, null, null, null];
+    const usedIds = new Set();
+
+    // Pass 1: exact / high-confidence class match (score >= 50)
+    for (let sIdx = 0; sIdx < 5; sIdx++) {
+      const sp = slotSubPlans[sIdx];
+      if (!sp) continue;
+      let bestId = null;
+      let bestScore = 49;
+      for (const pid of remainingIds) {
+        if (usedIds.has(pid)) continue;
+        const prof = currentProfiles.find(p => p && p.id === pid);
+        const sc = scoreProfileForPartySlot(prof, sp);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestId = pid;
+        }
+      }
+      if (bestId) {
+        result[sIdx] = bestId;
+        usedIds.add(bestId);
+      }
+    }
+
+    // Pass 2: fill remaining slots in order 1..5
+    for (let sIdx = 0; sIdx < 5; sIdx++) {
+      if (result[sIdx]) continue;
+      const nextId = remainingIds.find(pid => !usedIds.has(pid)) || null;
+      if (nextId) {
+        result[sIdx] = nextId;
+        usedIds.add(nextId);
+      }
+    }
+    return result;
+  }
+
+  function openPartyGroupAssignModal(groupPlanId, opts = {}) {
+    const groupPlan = currentPlanProfiles.find(p => p && p.id === groupPlanId);
+    if (!groupPlan) return;
+
+    const lockedFirstId = opts.lockedFirstProfileId && currentProfiles.some(p => p && p.id === opts.lockedFirstProfileId)
+      ? String(opts.lockedFirstProfileId)
+      : null;
+    const lockedProfile = lockedFirstId ? currentProfiles.find(p => p && p.id === lockedFirstId) : null;
+
+    let modal = document.getElementById('party-group-assign-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'party-group-assign-modal';
+      modal.className = 'modal-overlay';
+      modal.style.zIndex = '10000040';
+      document.body.appendChild(modal);
+      modal.addEventListener('mousedown', e => {
+        if (e.target === modal) modal.classList.remove('active');
+      });
+    }
+
+    const slotSubIds = Array.isArray(groupPlan.partySlots) ? groupPlan.partySlots.slice(0, 5) : [];
+    while (slotSubIds.length < 5) slotSubIds.push('');
+    const slotSubPlans = slotSubIds.map(sid => currentPlanProfiles.find(p => p && p.id === sid) || groupPlan);
+
+    // Pre-populate selected profile IDs:
+    // - If lockedFirstId is set, start with [lockedFirstId] plus any profiles already assigned to this group's slots (up to 5)
+    // - Otherwise start with profiles currently assigned to this group's slots (up to 5)
+    let selectedIds = [];
+    if (lockedFirstId) selectedIds.push(lockedFirstId);
+    for (const sid of slotSubIds) {
+      if (!sid) continue;
+      for (const [cid, apid] of Object.entries(currentPlanAssignments || {})) {
+        if (apid === sid && !selectedIds.includes(cid) && currentProfiles.some(p => p && p.id === cid)) {
+          if (lockedFirstId) {
+            const pA = currentProfiles.find(p => p && p.id === lockedFirstId);
+            const pB = currentProfiles.find(p => p && p.id === cid);
+            const srvA = typeof getProfileEffectiveServerKey === 'function' ? getProfileEffectiveServerKey(pA) : '';
+            const srvB = typeof getProfileEffectiveServerKey === 'function' ? getProfileEffectiveServerKey(pB) : '';
+            if (srvA && srvB && srvA !== srvB) continue;
+          }
+          if (selectedIds.length < 5) selectedIds.push(cid);
+        }
+      }
+    }
+
+    let slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
+
+    const getProfileServerBadge = (p) => {
+      if (!p) return '';
+      const srvKey = typeof getProfileEffectiveServerKey === 'function' ? getProfileEffectiveServerKey(p) : '';
+      const srvMeta = (typeof NIGHTCAMP_SERVER_META !== 'undefined' && srvKey && NIGHTCAMP_SERVER_META[srvKey]) ? NIGHTCAMP_SERVER_META[srvKey] : null;
+      return srvMeta ? srvMeta.short : (p.liveState?.serverName || p.serverName || '');
+    };
+
+    const renderAssignModal = () => {
+      const needMore = Math.max(0, 5 - selectedIds.length);
+      const headerSubtitle = lockedProfile
+        ? `🎯 เริ่มจาก <b style="color:#38bdf8;">${escapeHTML(lockedProfile.name)}</b> (ล็อกเป็นจอที่ 1) — กรุณาติ๊กเลือกเพิ่มอีก <b style="color:#fde68a;">4 จอ</b> เพื่อให้ครบปาร์ตี้ 5 คน (เลือกแล้ว <b>${selectedIds.length}/5</b> จอ)`
+        : `กรุณาติ๊กเลือกจอเกม <b style="color:#fde68a;">5 จอ</b> สำหรับปาร์ตี้นี้ — ระบบจะจับคู่ยัด Plan ทั้ง 5 ตำแหน่งและสร้างปาร์ตี้ให้อัตโนมัติ (เลือกแล้ว <b>${selectedIds.length}/5</b> จอ)`;
+
+      const profileRowsHtml = currentProfiles.map(p => {
+        if (!p) return '';
+        const isLocked = p.id === lockedFirstId;
+        const isChecked = selectedIds.includes(p.id);
+        const disableCheck = !isChecked && selectedIds.length >= 5;
+        const st = p.liveState || {};
+        const charName = st.charName || p.lastCharName || 'ยังไม่สร้างตัว/ออฟไลน์';
+        const cls = st.charClass || p.lastCharClass || p.charClass || '';
+        const lv = st.level || p.lastLevel || '';
+        const srvLbl = getProfileServerBadge(p);
+        const slotIdx = slotAssignedProfileIds.indexOf(p.id);
+
+        return `
+          <label class="pp-row" style="display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; cursor: ${disableCheck ? 'not-allowed' : 'pointer'}; opacity: ${disableCheck ? '0.5' : '1'}; background: ${isChecked ? 'rgba(245, 158, 11, 0.14)' : 'rgba(15, 23, 42, 0.7)'}; border: 1px solid ${isChecked ? 'rgba(251, 191, 36, 0.5)' : 'rgba(148, 163, 184, 0.16)'};">
+            <input type="checkbox" class="pgam-prof-cb" value="${escapeHTML(p.id)}" ${isChecked ? 'checked' : ''} ${isLocked || disableCheck ? 'disabled' : ''} style="accent-color: #f59e0b; width: 15px; height: 15px;">
+            <span class="pp-dot ${p.isRunning ? 'on' : ''}" title="${p.isRunning ? 'ออนไลน์' : 'ออฟไลน์'}"></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
+              <span style="font-size: 12.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                ${escapeHTML(p.name || p.id)}
+                ${isLocked ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45);">📌 จอตั้งต้น</span>` : ''}
+                ${srvLbl ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.15); color: #cbd5e1;">🌐 ${escapeHTML(srvLbl)}</span>` : ''}
+              </span>
+              <small style="font-size: 11px; color: #94a3b8;">${escapeHTML(charName)}${cls ? ' · ' + escapeHTML(cls) : ''}${lv ? ' Lv.' + escapeHTML(String(lv)) : ''}</small>
+            </span>
+            ${slotIdx >= 0 ? `<span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${slotIdx === 0 ? 'rgba(245, 158, 11, 0.25)' : 'rgba(20, 184, 166, 0.2)'}; color: ${slotIdx === 0 ? '#fde68a' : '#5eead4'}; border: 1px solid ${slotIdx === 0 ? 'rgba(251, 191, 36, 0.5)' : 'rgba(45, 212, 191, 0.4)'};">${slotIdx === 0 ? '👑 ช่อง 1 (หัวตี้)' : `🤝 ช่องที่ ${slotIdx + 1}`}</span>` : ''}
+          </label>
+        `;
+      }).join('');
+
+      const slotMappingHtml = PARTY_SLOT_ROLE_META.map((meta, sIdx) => {
+        const sp = slotSubPlans[sIdx];
+        const assignedPid = slotAssignedProfileIds[sIdx] || '';
+        const c2Short = sp ? planClassLabel(sp.class2Target || sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : '-';
+        return `
+          <div style="display: grid; grid-template-columns: 155px 1fr 195px; gap: 8px; align-items: center; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 8px; padding: 6px 10px;">
+            <div style="font-size: 11.5px; font-weight: 800; color: ${meta.badgeColor}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              ${sIdx === 0 ? '👑 ช่อง 1 (หัวตี้)' : `🤝 ช่องที่ ${sIdx + 1} (ลูกตี้)`}
+            </div>
+            <div style="font-size: 11.5px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHTML(sp ? sp.name : '')}">
+              <b>[${escapeHTML(c2Short)}]</b> ${escapeHTML(sp ? sp.name : '-')}
+            </div>
+            <select class="form-select pgam-slot-prof-select" data-slot-idx="${sIdx}" style="font-size: 11.5px; padding: 4px 8px; font-weight: 700;">
+              <option value="">— ยังไม่ได้เลือกจอ —</option>
+              ${selectedIds.map(pid => {
+                const pr = currentProfiles.find(x => x && x.id === pid);
+                const cname = pr?.liveState?.charName || pr?.lastCharName || '';
+                return `<option value="${escapeHTML(pid)}" ${pid === assignedPid ? 'selected' : ''}>${escapeHTML(pr ? pr.name : pid)}${cname ? ` (${escapeHTML(cname)})` : ''}</option>`;
+              }).join('')}
+            </select>
+          </div>
+        `;
+      }).join('');
+
+      modal.innerHTML = `
+        <div class="modal-card" style="width: min(820px, 95vw); max-height: 90vh; display: flex; flex-direction: column; background: #0f172a; border: 1.5px solid rgba(251, 191, 36, 0.55); border-radius: 14px; padding: 16px 20px; box-shadow: 0 25px 65px rgba(0,0,0,0.85); color: #f8fafc;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 10px;">
+            <div>
+              <h3 style="margin: 0; font-size: 15.5px; font-weight: 800; color: #fde68a; display: flex; align-items: center; gap: 7px;">
+                <span>👑</span> ใช้งานกลุ่มแผนปาร์ตี้: <span style="color: #f8fafc;">${escapeHTML(groupPlan.name)}</span>
+              </h3>
+              <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 3px;">${headerSubtitle}</div>
+            </div>
+            <button type="button" class="modal-close" id="pgam-close-x" style="font-size: 22px;">&times;</button>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-primary btn-sm" id="pgam-autopick-5" style="font-size: 11.5px; padding: 5px 11px; font-weight: 800; background: linear-gradient(135deg, #0284c7, #2563eb);">
+                ⚡ เลือกให้ครบ 5 จออัตโนมัติ (เซิร์ฟเดียวกัน)
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="pgam-clear-picks" style="font-size: 11px; padding: 5px 10px;">
+                ล้างที่เลือก${lockedFirstId ? ' (ยกเว้นจอตั้งต้น)' : ''}
+              </button>
+            </div>
+            <span style="font-size: 11.5px; font-weight: 800; color: ${selectedIds.length === 5 ? '#4ade80' : '#fbbf24'};">
+              ${selectedIds.length === 5 ? '✅ เลือกครบ 5 จอแล้ว พร้อมยัดแผนและสร้างปาร์ตี้!' : `⏳ เลือกแล้ว ${selectedIds.length} / 5 จอ (ขาดอีก ${needMore} จอ)`}
+            </span>
+          </div>
+
+          <!-- 2-Column Layout: Left = Screen Checklist, Right = 5-Slot Auto Assignment -->
+          <div style="display: grid; grid-template-columns: 1fr 1.15fr; gap: 12px; flex: 1 1 auto; min-height: 0; overflow: hidden;">
+            <div style="display: flex; flex-direction: column; min-height: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 10px; padding: 8px;">
+              <div style="font-size: 11.5px; font-weight: 800; color: #38bdf8; margin-bottom: 6px;">
+                🖥️ 1. ติ๊กเลือกจอเกม (${lockedFirstId ? 'เลือกเพิ่มอีก 4 จอให้ครบ 5' : 'เลือก 5 จอ'})
+              </div>
+              <div style="flex: 1 1 auto; min-height: 0; max-height: 310px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 4px;">
+                ${profileRowsHtml}
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; min-height: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(251, 191, 36, 0.25); border-radius: 10px; padding: 8px 10px;">
+              <div style="font-size: 11.5px; font-weight: 800; color: #fde68a; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;">
+                <span>🎯 2. ตำแหน่ง Plan ปาร์ตี้ 1–5 (จัดให้อัตโนมัติ · สลับจอได้)</span>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px; overflow-y: auto;">
+                ${slotMappingHtml}
+              </div>
+              <div style="margin-top: 8px; padding: 7px 9px; border-radius: 7px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(52, 211, 153, 0.28); font-size: 10.5px; color: #A7F3D0; line-height: 1.45;">
+                💡 <b>ระบบสร้างปาร์ตี้อัตโนมัติ (เฉพาะครั้งแรกที่ใส่ Plan):</b> เมื่อกดยืนยัน ระบบจะยัด Plan ให้ทั้ง 5 จอและสร้างปาร์ตี้โดยให้ <b>ช่องที่ 1 เป็นหัวตี้</b> ทันที · หากภายหลังผู้ใช้งานกดแยกปาร์ตี้หรือเตะคนในตี้ออก ระบบจะไม่บังคับดึงกลับเข้าตี้ และตัวที่ออกตี้จะยังคงรันตาม Plan ปกติ
+              </div>
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.16);">
+            <button type="button" class="btn btn-secondary btn-sm" id="pgam-edit-group-btn" style="font-size: 11.5px;">
+              ✏️ แก้ไขการจัดวาง 5 แผนในกลุ่มนี้
+            </button>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" class="btn btn-secondary" id="pgam-cancel">ยกเลิก</button>
+              <button type="button" class="btn btn-success" id="pgam-confirm" ${selectedIds.length === 0 ? 'disabled' : ''} style="font-weight: 800; padding: 7px 16px; background: linear-gradient(135deg, #10b981, #059669);">
+                🚀 ยืนยันยัด Plan (${selectedIds.length}/5 จอ) &amp; สร้างปาร์ตี้อัตโนมัติ
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      modal.querySelector('#pgam-close-x').onclick = () => modal.classList.remove('active');
+      modal.querySelector('#pgam-cancel').onclick = () => modal.classList.remove('active');
+      modal.querySelector('#pgam-edit-group-btn').onclick = () => {
+        modal.classList.remove('active');
+        openPartyGroupPlanEditor(groupPlan.id);
+      };
+
+      modal.querySelectorAll('.pgam-prof-cb').forEach(cb => {
+        cb.onchange = () => {
+          const pid = cb.value;
+          if (cb.checked) {
+            if (!selectedIds.includes(pid) && selectedIds.length < 5) {
+              selectedIds.push(pid);
+            }
+          } else if (pid !== lockedFirstId) {
+            selectedIds = selectedIds.filter(x => x !== pid);
+          }
+          slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
+          renderAssignModal();
+        };
+      });
+
+      modal.querySelectorAll('.pgam-slot-prof-select').forEach(sel => {
+        sel.onchange = () => {
+          const sIdx = Number(sel.getAttribute('data-slot-idx')) || 0;
+          const newPid = sel.value || null;
+          const oldPid = slotAssignedProfileIds[sIdx];
+          if (newPid) {
+            const otherIdx = slotAssignedProfileIds.indexOf(newPid);
+            if (otherIdx >= 0 && otherIdx !== sIdx) {
+              slotAssignedProfileIds[otherIdx] = oldPid;
+            }
+          }
+          slotAssignedProfileIds[sIdx] = newPid;
+          renderAssignModal();
+        };
+      });
+
+      modal.querySelector('#pgam-clear-picks').onclick = () => {
+        selectedIds = lockedFirstId ? [lockedFirstId] : [];
+        slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
+        renderAssignModal();
+      };
+
+      modal.querySelector('#pgam-autopick-5').onclick = () => {
+        const anchorProf = (lockedFirstId && currentProfiles.find(p => p && p.id === lockedFirstId))
+          || (selectedIds[0] && currentProfiles.find(p => p && p.id === selectedIds[0]))
+          || currentProfiles.find(p => p && p.isRunning)
+          || currentProfiles[0];
+        const anchorSrv = (anchorProf && typeof getProfileEffectiveServerKey === 'function')
+          ? getProfileEffectiveServerKey(anchorProf)
+          : '';
+
+        // Sort candidates: online + same server first
+        const candidates = currentProfiles.slice().sort((a, b) => {
+          const aRun = a?.isRunning ? 1 : 0;
+          const bRun = b?.isRunning ? 1 : 0;
+          if (aRun !== bRun) return bRun - aRun;
+          if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
+            const aSame = getProfileEffectiveServerKey(a) === anchorSrv ? 1 : 0;
+            const bSame = getProfileEffectiveServerKey(b) === anchorSrv ? 1 : 0;
+            if (aSame !== bSame) return bSame - aSame;
+          }
+          return 0;
+        });
+
+        for (const c of candidates) {
+          if (selectedIds.length >= 5) break;
+          if (!c || selectedIds.includes(c.id)) continue;
+          if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
+            const cSrv = getProfileEffectiveServerKey(c);
+            if (cSrv && cSrv !== anchorSrv) continue;
+          }
+          selectedIds.push(c.id);
+        }
+        // Fallback if fewer than 5 had known same server
+        for (const c of candidates) {
+          if (selectedIds.length >= 5) break;
+          if (!c || selectedIds.includes(c.id)) continue;
+          selectedIds.push(c.id);
+        }
+        slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
+        renderAssignModal();
+      };
+
+      modal.querySelector('#pgam-confirm').onclick = async () => {
+        const activeMappings = [];
+        for (let sIdx = 0; sIdx < 5; sIdx++) {
+          const cid = slotAssignedProfileIds[sIdx];
+          if (!cid) continue;
+          activeMappings.push({
+            slotIndex: sIdx,
+            clientProfileId: cid,
+            subPlanId: slotSubPlans[sIdx]?.id || groupPlan.id
+          });
+        }
+        if (activeMappings.length === 0) {
+          alert('กรุณาเลือกจอเกมอย่างน้อย 1 จอ');
+          return;
+        }
+        if (activeMappings.length < 5 && !confirm(`คุณเลือกไว้ ${activeMappings.length} / 5 จอ — ต้องการยัด Plan และสร้างปาร์ตี้เฉพาะ ${activeMappings.length} จอนี้เลยหรือไม่?`)) {
+          return;
+        }
+
+        const btn = modal.querySelector('#pgam-confirm');
+        btn.disabled = true;
+        btn.textContent = '⏳ กำลังยัด Plan ทั้ง 5 จอ & สร้างปาร์ตี้...';
+        try {
+          const res = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(groupPlan.id)}/assign-party-group`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              slotAssignments: activeMappings,
+              createAutoParty: true
+            })
+          });
+          const result = await res.json();
+          if (res.ok && result.success) {
+            modal.classList.remove('active');
+            await fetchAndRenderPlanProfiles();
+            if (typeof refreshPlanLiveStatus === 'function') refreshPlanLiveStatus();
+            if (typeof renderProfiles === 'function') renderProfiles();
+            if (typeof showToast === 'function') {
+              showToast(`👑 ยัด Plan ปาร์ตี้ครบ ${activeMappings.length} จอ & สร้างปาร์ตี้อัตโนมัติเรียบร้อยแล้ว!`, 'success');
+            }
+            alert(`👑 ${result.message}`);
+          } else {
+            alert('❌ ' + (result.error || 'ไม่สามารถยัดแผนกลุ่มปาร์ตี้ได้'));
+          }
+        } catch (err) {
+          alert('❌ เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = `🚀 ยืนยันยัด Plan (${selectedIds.length}/5 จอ) & สร้างปาร์ตี้อัตโนมัติ`;
+        }
+      };
+    };
+
+    renderAssignModal();
+    modal.classList.add('active');
+  }
+  window.openPartyGroupAssignModal = openPartyGroupAssignModal;
   ['plan-editor-title', 'plan-editor-desc', 'plan-editor-class1', 'plan-editor-class2', 'plan-editor-class1-job', 'plan-editor-class2-job'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', () => markPlanDirty());
