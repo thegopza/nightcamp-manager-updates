@@ -1,0 +1,2047 @@
+// manager/public/stock_money.js — "💰 ฝากขายเอม" (Stock Money Consignment & Merchant Cross-Machine Trade UI)
+(function initStockMoneyUI() {
+  'use strict';
+
+  const STATE = {
+    open: false,
+    loggedIn: false,
+    isMerchant: false,
+    activeTab: 'my_listings', // my_listings | bank_qr | pull_history | market | settle | sales
+    me: null,
+    badge: {
+      unreadNotifyCount: 0,
+      unreadPullCount: 0,
+      unreadSettlementCount: 0,
+      unsettledCount: 0,
+      unsettledZeny: 0,
+      activeTradeCount: 0
+    },
+    lastBadgeCount: null,
+    marketServers: null,
+    selectedServerKey: '',
+    marketServerDetail: null,
+    marketSearch: '',
+    marketOnlyReady: false,
+    unsettledData: null,
+    settleDrafts: {}, // consignorUsernameNorm -> { slipDataUrl, paidThb, note, selectedIds: Set }
+    qrDraftDataUrl: '',
+    salesRange: '7d',
+    salesDay: '',
+    salesData: null,
+    activeTradeId: '',
+    activeTrade: null,
+    tradePollTimer: null,
+    badgePollTimer: null,
+    toastTimer: null,
+    listingSearch: '',
+    pasteTarget: null // { type: 'qr' } | { type: 'slip', consignorKey }
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtNum(n) {
+    return Math.floor(Number(n || 0)).toLocaleString('en-US');
+  }
+
+  function fmtShortZ(n) {
+    const v = Number(n || 0);
+    if (v >= 1e9) return (v / 1e9).toFixed(2).replace(/\.?0+$/, '') + 'B';
+    if (v >= 1e6) return (v / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M';
+    if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+    return String(Math.floor(v));
+  }
+
+  function fmtThb(n) {
+    const v = Number(n || 0);
+    return '฿' + v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  }
+
+  function fmtTime(ms) {
+    if (!ms) return '-';
+    try {
+      return new Date(Number(ms)).toLocaleString('th-TH', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch (_) {
+      return '-';
+    }
+  }
+
+  function fmtClock(ms) {
+    if (!ms) return '';
+    try {
+      return new Date(Number(ms)).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function apiFetch(url, opts = {}) {
+    const init = {
+      method: opts.method || (opts.body ? 'POST' : 'GET'),
+      headers: { Accept: 'application/json' }
+    };
+    if (opts.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(opts.body);
+    }
+    const resp = await fetch(url, init);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data.success === false) {
+      const err = new Error(data.error || `HTTP ${resp.status}`);
+      err.code = data.code || '';
+      err.status = resp.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function notifyToast(msg, clickToOpen = false) {
+    const el = document.getElementById('sm-dock-toast');
+    if (el && !STATE.open) {
+      el.textContent = msg;
+      el.classList.add('is-visible');
+      el.onclick = clickToOpen ? () => { hideToast(); openModal('pull_history'); } : () => hideToast();
+      clearTimeout(STATE.toastTimer);
+      STATE.toastTimer = setTimeout(hideToast, 6500);
+    }
+    if (typeof window.showToast === 'function' && STATE.open) {
+      try { window.showToast(msg); return; } catch (_) {}
+    }
+    if (STATE.open) {
+      let inline = document.getElementById('sm-inline-toast');
+      if (!inline) {
+        inline = document.createElement('div');
+        inline.id = 'sm-inline-toast';
+        inline.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:12120;background:rgba(15,23,42,0.97);border:1.5px solid rgba(251,191,36,0.7);color:#fef3c7;padding:10px 18px;border-radius:12px;font-size:13px;font-weight:800;box-shadow:0 12px 32px rgba(0,0,0,0.65);';
+        document.body.appendChild(inline);
+      }
+      inline.textContent = msg;
+      inline.style.display = 'block';
+      clearTimeout(STATE.toastTimer);
+      STATE.toastTimer = setTimeout(() => { inline.style.display = 'none'; }, 3800);
+    }
+  }
+
+  function hideToast() {
+    const el = document.getElementById('sm-dock-toast');
+    if (el) el.classList.remove('is-visible');
+  }
+
+  function compressImageFileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !String(file.type || '').startsWith('image/')) {
+        return reject(new Error('กรุณาเลือกไฟล์รูปภาพ (PNG / JPG / WEBP)'));
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('อ่านไฟล์รูปไม่สำเร็จ'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('ไฟล์รูปไม่ถูกต้อง'));
+        img.onload = () => {
+          try {
+            const maxDim = 920;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+              const ratio = Math.min(maxDim / w, maxDim / h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            let q = 0.85;
+            let out = canvas.toDataURL('image/jpeg', q);
+            while (out.length > 680000 && q > 0.42) {
+              q -= 0.1;
+              out = canvas.toDataURL('image/jpeg', q);
+            }
+            if (out.length > 760000) {
+              return reject(new Error('รูปภาพขนาดใหญ่เกินไป กรุณาลดความละเอียดแล้วลองใหม่'));
+            }
+            resolve(out);
+          } catch (e) {
+            reject(e);
+          }
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openLightbox(src, caption = '') {
+    const lb = document.getElementById('stock-money-lightbox');
+    if (!lb || !src) return;
+    lb.querySelector('img').src = src;
+    lb.querySelector('.sm-lb-caption').textContent = caption || '';
+    lb.classList.add('is-open');
+  }
+
+  function closeLightbox() {
+    const lb = document.getElementById('stock-money-lightbox');
+    if (lb) lb.classList.remove('is-open');
+  }
+
+  async function viewSettlementSlip(settlementId) {
+    if (!settlementId) return;
+    try {
+      const res = await apiFetch('/api/stock-money/settlement-slip?id=' + encodeURIComponent(settlementId));
+      const s = res.settlement;
+      if (!s || !s.slipImageDataUrl) {
+        notifyToast('ไม่พบรูปสลิปสำหรับรายการนี้');
+        return;
+      }
+      const cap = `🧾 สลิปโอนเงิน · พ่อค้า ${s.merchantUsername} ➔ ผู้ฝาก ${s.consignorUsername} · ${fmtNum(s.totalZeny)} Z (${fmtThb(s.paidThb)}) · ${fmtTime(s.createdAt)}${s.note ? ' · ' + s.note : ''}`;
+      openLightbox(s.slipImageDataUrl, cap);
+    } catch (e) {
+      notifyToast('⚠️ เปิดสลิปไม่สำเร็จ: ' + e.message);
+    }
+  }
+
+  // ==================== BADGE POLLER ====================
+  function updateDockUI() {
+    const root = document.getElementById('sm-dock-root');
+    const badgeEl = document.getElementById('stock-money-notify-badge');
+    const roleChip = document.getElementById('sm-dock-role-chip');
+    const liveDot = document.getElementById('sm-dock-live-dot');
+    if (!root) return;
+
+    root.hidden = !STATE.loggedIn;
+    if (roleChip) roleChip.hidden = !STATE.isMerchant;
+    if (liveDot) liveDot.hidden = !(Number(STATE.badge.activeTradeCount || 0) > 0);
+
+    const count = Number(STATE.badge.unreadNotifyCount || 0);
+    if (badgeEl) {
+      if (count > 0) {
+        badgeEl.textContent = count > 99 ? '99+' : String(count);
+        badgeEl.hidden = false;
+      } else {
+        badgeEl.hidden = true;
+      }
+    }
+  }
+
+  async function pollNotifyBadge() {
+    try {
+      const data = await apiFetch('/api/stock-money/notify-badge');
+      STATE.loggedIn = Boolean(data.loggedIn);
+      STATE.isMerchant = Boolean(data.isMerchant);
+      const prevCount = STATE.lastBadgeCount;
+      const nextCount = Number(data.unreadNotifyCount || 0);
+      STATE.badge = {
+        unreadNotifyCount: nextCount,
+        unreadPullCount: Number(data.unreadPullCount || 0),
+        unreadSettlementCount: Number(data.unreadSettlementCount || 0),
+        unsettledCount: Number(data.unsettledCount || 0),
+        unsettledZeny: Number(data.unsettledZeny || 0),
+        activeTradeCount: Number(data.activeTradeCount || 0)
+      };
+      updateDockUI();
+
+      if (prevCount !== null && nextCount > prevCount && !STATE.open) {
+        if (STATE.badge.unreadSettlementCount > 0 && STATE.badge.unreadPullCount === 0) {
+          notifyToast(`🧾 พ่อค้าอัปโหลดสลิปเคลียร์ยอดแล้ว (${nextCount} รายการใหม่) — กดเพื่อดูสลิป`, true);
+        } else {
+          notifyToast(`🔔 ตัวละครที่ฝากขายออกแล้ว! มีรายการแจ้งเตือนใหม่ ${nextCount} รายการ — กดเพื่อตรวจสอบ`, true);
+        }
+      }
+      STATE.lastBadgeCount = nextCount;
+    } catch (_) {
+      // keep silent on background poll
+    }
+  }
+
+  // ==================== MODAL OPEN / CLOSE & DATA LOAD ====================
+  async function openModal(preferredTab = '') {
+    hideToast();
+    const modal = document.getElementById('stock-money-modal');
+    if (!modal) return;
+    STATE.open = true;
+    document.body.classList.add('sm-modal-open');
+    modal.classList.add('is-open');
+
+    if (preferredTab) {
+      STATE.activeTab = preferredTab;
+    } else if (Number(STATE.badge.unreadNotifyCount || 0) > 0) {
+      STATE.activeTab = 'pull_history';
+    } else if (STATE.isMerchant && STATE.activeTab === 'my_listings' && !STATE.me) {
+      STATE.activeTab = 'market';
+    }
+
+    renderShellLoading();
+    await loadMeData();
+
+    if (!STATE.isMerchant && ['market', 'settle', 'sales'].includes(STATE.activeTab)) {
+      STATE.activeTab = 'my_listings';
+    }
+
+    await activateTab(STATE.activeTab);
+  }
+
+  function closeModal() {
+    STATE.open = false;
+    document.body.classList.remove('sm-modal-open');
+    const modal = document.getElementById('stock-money-modal');
+    if (modal) modal.classList.remove('is-open');
+    closeSubModal();
+    STATE.pasteTarget = null;
+  }
+
+  async function loadMeData() {
+    const data = await apiFetch('/api/stock-money/me');
+    STATE.me = data;
+    STATE.loggedIn = true;
+    STATE.isMerchant = Boolean(data.isMerchant);
+    STATE.badge.unreadNotifyCount = Number(data.stats?.unreadNotifyCount || 0);
+    STATE.badge.unreadPullCount = Number(data.stats?.unreadPullCount || 0);
+    STATE.badge.unreadSettlementCount = Number(data.stats?.unreadSettlementCount || 0);
+    STATE.badge.activeTradeCount = Array.isArray(data.activeTrades) ? data.activeTrades.filter(t => t.status === 'running').length : 0;
+    STATE.lastBadgeCount = STATE.badge.unreadNotifyCount;
+    if (!STATE.qrDraftDataUrl && data.bankQr?.qrImageDataUrl) {
+      STATE.qrDraftDataUrl = data.bankQr.qrImageDataUrl;
+    }
+    updateDockUI();
+    renderHeaderAndTabs();
+  }
+
+  async function activateTab(tabId) {
+    if (!STATE.isMerchant && ['market', 'settle', 'sales'].includes(tabId)) {
+      tabId = 'my_listings';
+    }
+    STATE.activeTab = tabId;
+    STATE.pasteTarget = tabId === 'bank_qr' ? { type: 'qr' } : null;
+    renderHeaderAndTabs();
+
+    const body = document.getElementById('sm-modal-body');
+    if (!body) return;
+    body.innerHTML = '<div class="sm-empty">⏳ กำลังโหลดข้อมูล...</div>';
+
+    try {
+      if (tabId === 'my_listings') {
+        await loadMeData();
+        renderMyListingsTab(body);
+      } else if (tabId === 'bank_qr') {
+        await loadMeData();
+        renderBankQrTab(body);
+      } else if (tabId === 'pull_history') {
+        await loadMeData();
+        renderPullHistoryTab(body);
+        if (Number(STATE.me?.stats?.unreadNotifyCount || 0) > 0) {
+          apiFetch('/api/stock-money/mark-seen', { method: 'POST', body: {} }).then(() => {
+            STATE.badge.unreadNotifyCount = 0;
+            STATE.badge.unreadPullCount = 0;
+            STATE.badge.unreadSettlementCount = 0;
+            STATE.lastBadgeCount = 0;
+            if (STATE.me && STATE.me.stats) {
+              STATE.me.stats.unreadNotifyCount = 0;
+              STATE.me.stats.unreadPullCount = 0;
+              STATE.me.stats.unreadSettlementCount = 0;
+            }
+            updateDockUI();
+            renderHeaderAndTabs();
+          }).catch(() => {});
+        }
+      } else if (tabId === 'market') {
+        if (STATE.selectedServerKey) {
+          await loadMarketServerDetail(STATE.selectedServerKey);
+          renderMarketServerDetailTab(body);
+        } else {
+          STATE.marketServers = await apiFetch('/api/stock-money/market/servers');
+          renderMarketServersTab(body);
+        }
+      } else if (tabId === 'settle') {
+        STATE.unsettledData = await apiFetch('/api/stock-money/merchant/unsettled');
+        renderSettleTab(body);
+      } else if (tabId === 'sales') {
+        await loadSalesSummary();
+        renderSalesTab(body);
+      }
+    } catch (e) {
+      body.innerHTML = `<div class="sm-empty" style="color:#fca5a5;">⚠️ โหลดข้อมูลไม่สำเร็จ: ${esc(e.message)}</div>`;
+    }
+  }
+
+  function renderShellLoading() {
+    const body = document.getElementById('sm-modal-body');
+    if (body) body.innerHTML = '<div class="sm-empty">⏳ กำลังเชื่อมต่อระบบฝากขายเอม...</div>';
+  }
+
+  function renderHeaderAndTabs() {
+    const userPill = document.getElementById('sm-header-user');
+    const rolePill = document.getElementById('sm-header-role');
+    const liveBtn = document.getElementById('sm-header-live-trade');
+    const tabsEl = document.getElementById('sm-tabs-bar');
+
+    if (userPill) {
+      userPill.textContent = STATE.me?.username ? `👤 ${STATE.me.username}` : '';
+    }
+    if (rolePill) {
+      rolePill.className = 'sm-role-badge ' + (STATE.isMerchant ? 'is-merchant' : 'is-user');
+      rolePill.textContent = STATE.isMerchant ? '🏪 พ่อค้าแม่ค้า (Merchant)' : '📦 ผู้ฝากขาย';
+    }
+    const runningTrade = (STATE.me?.activeTrades || []).find(t => t.status === 'running') || (STATE.activeTrade?.status === 'running' ? STATE.activeTrade : null);
+    if (liveBtn) {
+      if (runningTrade) {
+        liveBtn.hidden = false;
+        liveBtn.onclick = () => openLiveTradeTracker(runningTrade.tradeId);
+      } else {
+        liveBtn.hidden = true;
+      }
+    }
+
+    if (!tabsEl) return;
+    const unread = Number(STATE.badge.unreadNotifyCount || 0);
+    const mUnsettled = Number(STATE.me?.merchantSummary?.unsettledCount || 0);
+
+    let html = `
+      <button type="button" class="sm-tab-btn ${STATE.activeTab === 'my_listings' ? 'is-active' : ''}" data-sm-tab="my_listings">
+        📦 ฝากขายของฉัน
+      </button>
+      <button type="button" class="sm-tab-btn ${STATE.activeTab === 'bank_qr' ? 'is-active' : ''}" data-sm-tab="bank_qr">
+        🏦 QR รับเงิน ${STATE.me?.bankQr?.qrImageDataUrl ? '<span style="color:#6ee7b7;">✓</span>' : '<span style="color:#fde68a;">!</span>'}
+      </button>
+      <button type="button" class="sm-tab-btn ${STATE.activeTab === 'pull_history' ? 'is-active' : ''}" data-sm-tab="pull_history">
+        🧾 ประวัติโดนดึง &amp; สลิป
+        ${unread > 0 ? `<span class="sm-tab-pill-red">${unread > 99 ? '99+' : unread}</span>` : ''}
+      </button>
+    `;
+
+    if (STATE.isMerchant) {
+      html += `
+        <div class="sm-tab-divider"></div>
+        <button type="button" class="sm-tab-btn is-merchant-tab ${STATE.activeTab === 'market' ? 'is-active' : ''}" data-sm-tab="market">
+          🏪 ตลาดฝากขาย (แยกเซิร์ฟ)
+        </button>
+        <button type="button" class="sm-tab-btn is-merchant-tab ${STATE.activeTab === 'settle' ? 'is-active' : ''}" data-sm-tab="settle">
+          💳 เคลียร์ยอด &amp; สลิป
+          ${mUnsettled > 0 ? `<span class="sm-tab-pill-amber">${mUnsettled}</span>` : ''}
+        </button>
+        <button type="button" class="sm-tab-btn is-merchant-tab ${STATE.activeTab === 'sales' ? 'is-active' : ''}" data-sm-tab="sales">
+          📊 สรุปยอดขายพ่อค้า
+        </button>
+      `;
+    }
+    tabsEl.innerHTML = html;
+    tabsEl.querySelectorAll('[data-sm-tab]').forEach(btn => {
+      btn.onclick = () => {
+        const t = btn.getAttribute('data-sm-tab');
+        if (t === 'market' && STATE.activeTab === 'market') {
+          STATE.selectedServerKey = '';
+        }
+        activateTab(t);
+      };
+    });
+  }
+
+  // ==================== TAB 1: MY LISTINGS (CONSIGNOR) ====================
+  function renderMyListingsTab(container) {
+    const me = STATE.me || {};
+    const stats = me.stats || {};
+    const myListings = Array.isArray(me.myListings) ? me.myListings : [];
+    const localProfiles = Array.isArray(me.localProfiles) ? me.localProfiles : [];
+    const curMachineKey = String(me.currentMachineKey || '');
+
+    const listingByProfileId = new Map();
+    const otherMachineListings = [];
+    for (const l of myListings) {
+      if (l.status === 'active' && l.machineKey === curMachineKey) {
+        listingByProfileId.set(String(l.profileId), l);
+      } else if (l.status === 'active') {
+        otherMachineListings.push(l);
+      }
+    }
+
+    const q = STATE.listingSearch.trim().toLowerCase();
+    const sortedLocal = localProfiles
+      .filter(p => {
+        if (!q) return true;
+        return `${p.profileName} ${p.charName} ${p.serverName}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => {
+        const aListed = listingByProfileId.has(a.profileId) ? 1 : 0;
+        const bListed = listingByProfileId.has(b.profileId) ? 1 : 0;
+        if (bListed !== aListed) return bListed - aListed;
+        if (b.isOnline !== a.isOnline) return (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0);
+        return (b.totalCoins || 0) - (a.totalCoins || 0);
+      });
+
+    let html = `
+      <div class="sm-kpi-grid">
+        <div class="sm-kpi sky">
+          <div class="sm-kpi-label">ตัวละครที่ฝากขายอยู่</div>
+          <div class="sm-kpi-val">${fmtNum(stats.activeListingCount)} ตัว</div>
+          <div class="sm-kpi-sub">ซิงค์ยอดเงินและสถานะอัตโนมัติทุก 25 วิ</div>
+        </div>
+        <div class="sm-kpi gold">
+          <div class="sm-kpi-label">เอมรวมที่ฝากขายพร้อมดึง</div>
+          <div class="sm-kpi-val">${fmtNum(stats.activeListedZeny)} Z</div>
+          <div class="sm-kpi-sub">หักส่วนที่ตั้ง "เก็บติดตัว" แล้ว</div>
+        </div>
+        <div class="sm-kpi amber">
+          <div class="sm-kpi-label">ยอดโดนดึง (รอพ่อค้าเคลียร์)</div>
+          <div class="sm-kpi-val">${fmtNum(stats.unsettledZeny)} Z</div>
+          <div class="sm-kpi-sub">${fmtNum(stats.unsettledCount)} รายการที่ยังไม่เคลียร์</div>
+        </div>
+        <div class="sm-kpi green">
+          <div class="sm-kpi-label">เคลียร์ยอดรับเงินแล้ว</div>
+          <div class="sm-kpi-val">${fmtThb(stats.totalPaidThb)}</div>
+          <div class="sm-kpi-sub">ยอดเอมที่เคลียร์แล้ว ${fmtNum(stats.settledZeny)} Z</div>
+        </div>
+      </div>
+    `;
+
+    if (!me.bankQr || !me.bankQr.qrImageDataUrl) {
+      html += `
+        <div class="sm-banner warn">
+          <span>⚠️ คุณยังไม่ได้อัปโหลด <b>QR Code รับเงินธนาคาร</b> — แนะนำให้อัปโหลดไว้ เพื่อให้พ่อค้าสแกนโอนเงินและส่งสลิปเคลียร์ยอดได้ทันที</span>
+          <button type="button" class="sm-btn gold sm" id="sm-go-qr-btn">🏦 ไปอัปโหลด QR รับเงิน</button>
+        </div>
+      `;
+    }
+
+    if (otherMachineListings.length > 0) {
+      html += `
+        <div class="sm-card">
+          <div class="sm-card-header">
+            <div class="sm-card-title">🖥️ ตัวละครที่ฝากขายจากเครื่องอื่นของคุณ (${otherMachineListings.length} ตัว)</div>
+          </div>
+          <div class="sm-table-wrap">
+            <table class="sm-table">
+              <thead><tr><th>เครื่อง</th><th>เซิร์ฟเวอร์</th><th>ตัวละคร</th><th>ยอดพร้อมดึง</th><th>สถานะ</th><th></th></tr></thead>
+              <tbody>
+                ${otherMachineListings.map(l => `
+                  <tr>
+                    <td><span class="sm-pill sky">${esc(l.machineName || l.machineKey)}</span></td>
+                    <td>${esc(l.serverName)}</td>
+                    <td><b>${esc(l.charName || l.profileName)}</b> <span class="sm-muted">Lv.${l.baseLv}</span></td>
+                    <td class="sm-zeny">${fmtNum(l.availableZeny)} Z</td>
+                    <td>${l.isOnline ? '<span class="sm-pill online">🟢 ออนไลน์</span>' : '<span class="sm-pill offline">⚫ ออฟไลน์</span>'}</td>
+                    <td style="text-align:right;"><button type="button" class="sm-btn danger sm" data-sm-remove-listing="${esc(l.listingId)}">🛑 ถอนออก</button></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    html += `
+      <div class="sm-card">
+        <div class="sm-card-header">
+          <div>
+            <div class="sm-card-title">📦 เลือกตัวละครบนเครื่องนี้วางฝากขาย (${localProfiles.length} โปรไฟล์)</div>
+            <div class="sm-muted">เมื่อวางฝากขายแล้ว พ่อค้าแม่ค้าจะเห็นตัวละครของคุณจัดกลุ่มตามเซิร์ฟเวอร์ และสามารถสั่งดึงเอมข้ามเครื่องได้เมื่อจอออนไลน์อยู่</div>
+          </div>
+          <input type="text" class="sm-input" id="sm-listing-search" placeholder="🔍 ค้นหาชื่อตัวละคร / เซิร์ฟ..." value="${esc(STATE.listingSearch)}" style="width:230px;">
+        </div>
+        ${sortedLocal.length === 0 ? '<div class="sm-empty">ไม่พบโปรไฟล์ที่ตรงเงื่อนไข</div>' : `
+          <div class="sm-table-wrap">
+            <table class="sm-table">
+              <thead>
+                <tr>
+                  <th>สถานะ</th>
+                  <th>ตัวละคร / โปรไฟล์</th>
+                  <th>เซิร์ฟเวอร์</th>
+                  <th>ยอดเอม (ตัว+คลัง)</th>
+                  <th>เก็บติดตัว (Keep)</th>
+                  <th>หมายเหตุ</th>
+                  <th style="text-align:right;">การจัดการ</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${sortedLocal.map(p => {
+                  const listed = listingByProfileId.get(p.profileId);
+                  const keepVal = listed ? Number(listed.keepZeny || 0) : 0;
+                  const noteVal = listed ? String(listed.note || '') : '';
+                  const avail = Math.max(0, Number(p.totalCoins || 0) - keepVal);
+                  return `
+                    <tr style="${listed ? 'background:rgba(16,185,129,0.07);' : ''}">
+                      <td>
+                        ${listed ? '<span class="sm-pill online" style="margin-bottom:4px;">📌 กำลังฝากขาย</span><br>' : ''}
+                        ${p.isOnline ? '<span class="sm-pill online">🟢 ออนไลน์</span>' : (p.isRunning ? '<span class="sm-pill warn">🟡 หน้าล็อบบี้</span>' : '<span class="sm-pill offline">⚫ ออฟไลน์</span>')}
+                        ${!p.canTrade ? `<div style="font-size:10.5px;color:#fca5a5;margin-top:3px;">🔒 ${esc(p.tradeLockMsg || 'ยังไม่ปลดล็อกเทรด')}</div>` : ''}
+                      </td>
+                      <td>
+                        <div style="font-weight:800;color:#f8fafc;">${esc(p.charName || p.profileName)}</div>
+                        <div class="sm-muted">${esc(p.profileName)} · Lv.${p.baseLv} ${p.charClass ? '· ' + esc(p.charClass) : ''} ${p.channel ? '· CH ' + p.channel : ''}</div>
+                      </td>
+                      <td><span class="sm-pill sky">${esc(p.serverName)}</span></td>
+                      <td>
+                        <div class="sm-zeny">${fmtNum(p.totalCoins)} Z</div>
+                        <div class="sm-muted" style="font-size:11px;">ตัว ${fmtShortZ(p.freeGold)} · คลัง ${fmtShortZ(p.vaultCoins)} ${listed ? `· ขายได้ <b style="color:#6ee7b7;">${fmtShortZ(avail)}</b>` : ''}</div>
+                      </td>
+                      <td>
+                        <input type="number" class="sm-input" min="0" step="10000" value="${keepVal}" data-sm-keep-for="${esc(p.profileId)}" style="width:110px;padding:5px 8px;font-size:12px;">
+                      </td>
+                      <td>
+                        <input type="text" class="sm-input" maxlength="80" placeholder="หมายเหตุ (ไม่บังคับ)" value="${esc(noteVal)}" data-sm-note-for="${esc(p.profileId)}" style="width:140px;padding:5px 8px;font-size:12px;">
+                      </td>
+                      <td style="text-align:right;white-space:nowrap;">
+                        ${listed ? `
+                          <button type="button" class="sm-btn sky sm" data-sm-upsert-profile="${esc(p.profileId)}">💾 อัปเดต</button>
+                          <button type="button" class="sm-btn danger sm" data-sm-remove-listing="${esc(listed.listingId)}">🛑 ถอน</button>
+                        ` : `
+                          <button type="button" class="sm-btn green sm" data-sm-upsert-profile="${esc(p.profileId)}">💰 วางฝากขาย</button>
+                        `}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
+
+    container.innerHTML = html;
+
+    const goQr = container.querySelector('#sm-go-qr-btn');
+    if (goQr) goQr.onclick = () => activateTab('bank_qr');
+
+    const searchInput = container.querySelector('#sm-listing-search');
+    if (searchInput) {
+      searchInput.oninput = () => {
+        STATE.listingSearch = searchInput.value;
+        renderMyListingsTab(container);
+        const refocus = container.querySelector('#sm-listing-search');
+        if (refocus) {
+          refocus.focus();
+          refocus.setSelectionRange(refocus.value.length, refocus.value.length);
+        }
+      };
+    }
+
+    container.querySelectorAll('[data-sm-upsert-profile]').forEach(btn => {
+      btn.onclick = async () => {
+        const pid = btn.getAttribute('data-sm-upsert-profile');
+        const keepEl = container.querySelector(`[data-sm-keep-for="${CSS.escape(pid)}"]`);
+        const noteEl = container.querySelector(`[data-sm-note-for="${CSS.escape(pid)}"]`);
+        const keepZeny = Math.max(0, Math.floor(Number(keepEl?.value || 0) || 0));
+        const note = String(noteEl?.value || '').trim();
+        btn.disabled = true;
+        try {
+          await apiFetch('/api/stock-money/listing/upsert', {
+            method: 'POST',
+            body: { profileId: pid, keepZeny, note }
+          });
+          notifyToast('✅ บันทึกตัวละครเข้าสู่ระบบฝากขายเอมเรียบร้อย!');
+          await loadMeData();
+          renderMyListingsTab(container);
+        } catch (e) {
+          notifyToast('⚠️ ไม่สำเร็จ: ' + e.message);
+          btn.disabled = false;
+        }
+      };
+    });
+
+    container.querySelectorAll('[data-sm-remove-listing]').forEach(btn => {
+      btn.onclick = async () => {
+        const lid = btn.getAttribute('data-sm-remove-listing');
+        btn.disabled = true;
+        try {
+          await apiFetch('/api/stock-money/listing/remove', {
+            method: 'POST',
+            body: { listingId: lid }
+          });
+          notifyToast('🛑 ถอนตัวละครออกจากการฝากขายแล้ว');
+          await loadMeData();
+          renderMyListingsTab(container);
+        } catch (e) {
+          notifyToast('⚠️ ถอนออกไม่สำเร็จ: ' + e.message);
+          btn.disabled = false;
+        }
+      };
+    });
+  }
+
+  // ==================== TAB 2: BANK QR CODE (CONSIGNOR) ====================
+  function renderBankQrTab(container) {
+    const qr = STATE.me?.bankQr || {};
+    const previewUrl = STATE.qrDraftDataUrl || qr.qrImageDataUrl || '';
+
+    container.innerHTML = `
+      <div class="sm-card">
+        <div class="sm-card-header">
+          <div>
+            <div class="sm-card-title">🏦 ตั้งค่าบัญชีธนาคาร &amp; อัปโหลด QR Code รับเงิน</div>
+            <div class="sm-muted">เมื่อพ่อค้าดึงเอมจากตัวละครของคุณ พ่อค้าจะเห็น QR Code นี้เพื่อสแกนโอนเงินและอัปโหลดสลิปกลับมาให้คุณตรวจสอบ</div>
+          </div>
+        </div>
+
+        <div class="sm-qr-grid">
+          <div style="display:flex;flex-direction:column;gap:11px;">
+            <div>
+              <label class="sm-muted" style="display:block;margin-bottom:4px;">ธนาคาร / พร้อมเพย์</label>
+              <input type="text" class="sm-input" id="sm-qr-bank" list="sm-thai-banks" placeholder="เช่น กสิกรไทย (KBank), พร้อมเพย์" value="${esc(qr.bankName || '')}" style="width:100%;">
+              <datalist id="sm-thai-banks">
+                <option value="กสิกรไทย (KBank)">
+                <option value="ไทยพาณิชย์ (SCB)">
+                <option value="กรุงไทย (KTB)">
+                <option value="กรุงเทพ (BBL)">
+                <option value="กรุงศรีอยุธยา (BAY)">
+                <option value="ทหารไทยธนชาต (ttb)">
+                <option value="ออมสิน (GSB)">
+                <option value="พร้อมเพย์ (PromptPay)">
+                <option value="TrueMoney Wallet">
+              </datalist>
+            </div>
+            <div>
+              <label class="sm-muted" style="display:block;margin-bottom:4px;">ชื่อบัญชีผู้รับเงิน</label>
+              <input type="text" class="sm-input" id="sm-qr-acc-name" placeholder="ชื่อ-นามสกุล เจ้าของบัญชี" value="${esc(qr.accountName || '')}" style="width:100%;">
+            </div>
+            <div>
+              <label class="sm-muted" style="display:block;margin-bottom:4px;">เลขที่บัญชี / เบอร์พร้อมเพย์</label>
+              <input type="text" class="sm-input" id="sm-qr-acc-no" placeholder="xxx-x-xxxxx-x" value="${esc(qr.accountNo || '')}" style="width:100%;">
+            </div>
+            <div>
+              <label class="sm-muted" style="display:block;margin-bottom:4px;">หมายเหตุเพิ่มเติม (เช่น ช่องทางติดต่อ / เวลาสะดวก)</label>
+              <input type="text" class="sm-input" id="sm-qr-note" placeholder="ระบุเพิ่มเติม (ไม่บังคับ)" value="${esc(qr.note || '')}" style="width:100%;">
+            </div>
+
+            <div class="sm-dropzone" id="sm-qr-dropzone">
+              <div style="font-size:24px;margin-bottom:4px;">📷</div>
+              <div style="font-weight:800;color:#fef3c7;">คลิกเลือกรูป QR Code · ลากไฟล์มาวาง · หรือกด <code>Ctrl+V</code> วางรูปได้เลย</div>
+              <div class="sm-muted" style="margin-top:4px;">รองรับ PNG / JPG / WEBP (ระบบบีบอัดรูปให้อัตโนมัติ)</div>
+              <input type="file" id="sm-qr-file-input" accept="image/*" style="display:none;">
+            </div>
+
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              <button type="button" class="sm-btn gold" id="sm-qr-save-btn">💾 บันทึกข้อมูล &amp; QR รับเงิน</button>
+            </div>
+          </div>
+
+          <div class="sm-qr-box" style="justify-content:center;min-height:300px;">
+            <div style="font-weight:800;color:#fde68a;font-size:13.5px;">ตัวอย่างที่พ่อค้าจะเห็นเวลาโอนเงิน</div>
+            ${previewUrl ? `
+              <img src="${previewUrl}" class="sm-qr-preview-img" id="sm-qr-preview-el" alt="Bank QR">
+              <div class="sm-muted">คลิกที่รูปเพื่อขยายเต็มจอ</div>
+            ` : `
+              <div style="padding:40px 14px;color:#64748b;font-size:13px;">ยังไม่มีรูป QR Code<br>กรุณาอัปโหลดหรือกด Ctrl+V วางรูป</div>
+            `}
+            <div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;">
+              <div><b>${esc(qr.bankName || '-')}</b></div>
+              <div>${esc(qr.accountName || '')} ${qr.accountNo ? '· ' + esc(qr.accountNo) : ''}</div>
+              ${qr.updatedAt ? `<div class="sm-muted" style="font-size:11px;margin-top:3px;">อัปเดตล่าสุด: ${fmtTime(qr.updatedAt)}</div>` : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const dz = container.querySelector('#sm-qr-dropzone');
+    const fileInput = container.querySelector('#sm-qr-file-input');
+    const prevImg = container.querySelector('#sm-qr-preview-el');
+    if (prevImg) prevImg.onclick = () => openLightbox(previewUrl, '🏦 QR Code รับเงินของคุณ');
+
+    const handleFile = async (file) => {
+      try {
+        const dataUrl = await compressImageFileToDataUrl(file);
+        STATE.qrDraftDataUrl = dataUrl;
+        // Preserve typed fields before re-render
+        const snap = {
+          bankName: container.querySelector('#sm-qr-bank')?.value || '',
+          accountName: container.querySelector('#sm-qr-acc-name')?.value || '',
+          accountNo: container.querySelector('#sm-qr-acc-no')?.value || '',
+          note: container.querySelector('#sm-qr-note')?.value || ''
+        };
+        if (STATE.me) STATE.me.bankQr = { ...(STATE.me.bankQr || {}), ...snap };
+        renderBankQrTab(container);
+        notifyToast('📷 โหลดรูป QR แล้ว — กดปุ่ม "💾 บันทึกข้อมูล & QR รับเงิน" เพื่อยืนยัน');
+      } catch (e) {
+        notifyToast('⚠️ ' + e.message);
+      }
+    };
+
+    dz.onclick = () => fileInput.click();
+    dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('is-drag'); };
+    dz.ondragleave = () => dz.classList.remove('is-drag');
+    dz.ondrop = (e) => {
+      e.preventDefault();
+      dz.classList.remove('is-drag');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) handleFile(f);
+    };
+    fileInput.onchange = () => {
+      const f = fileInput.files?.[0];
+      if (f) handleFile(f);
+    };
+
+    const saveBtn = container.querySelector('#sm-qr-save-btn');
+    saveBtn.onclick = async () => {
+      const bankName = container.querySelector('#sm-qr-bank')?.value?.trim() || '';
+      const accountName = container.querySelector('#sm-qr-acc-name')?.value?.trim() || '';
+      const accountNo = container.querySelector('#sm-qr-acc-no')?.value?.trim() || '';
+      const note = container.querySelector('#sm-qr-note')?.value?.trim() || '';
+      const qrImageDataUrl = STATE.qrDraftDataUrl || STATE.me?.bankQr?.qrImageDataUrl || '';
+      if (!qrImageDataUrl && !accountNo) {
+        notifyToast('⚠️ กรุณาอัปโหลดรูป QR Code หรือกรอกเลขบัญชีก่อนบันทึก');
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        await apiFetch('/api/stock-money/bank-qr', {
+          method: 'POST',
+          body: { bankName, accountName, accountNo, note, qrImageDataUrl }
+        });
+        notifyToast('✅ บันทึก QR Code รับเงินเรียบร้อยแล้ว!');
+        await loadMeData();
+        renderBankQrTab(container);
+      } catch (e) {
+        notifyToast('⚠️ บันทึกไม่สำเร็จ: ' + e.message);
+        saveBtn.disabled = false;
+      }
+    };
+  }
+
+  // ==================== TAB 3: PULL HISTORY & SLIPS (CONSIGNOR) ====================
+  function renderPullHistoryTab(container) {
+    const me = STATE.me || {};
+    const stats = me.stats || {};
+    const pulls = Array.isArray(me.myPulls) ? me.myPulls : [];
+    const settlements = Array.isArray(me.mySettlements) ? me.mySettlements : [];
+
+    let html = `
+      <div class="sm-kpi-grid">
+        <div class="sm-kpi amber">
+          <div class="sm-kpi-label">ยอดโดนดึง (รอพ่อค้าเคลียร์)</div>
+          <div class="sm-kpi-val">${fmtNum(stats.unsettledZeny)} Z</div>
+          <div class="sm-kpi-sub">${fmtNum(stats.unsettledCount)} รายการ</div>
+        </div>
+        <div class="sm-kpi green">
+          <div class="sm-kpi-label">ยอดเอมที่เคลียร์แล้วทั้งหมด</div>
+          <div class="sm-kpi-val">${fmtNum(stats.settledZeny)} Z</div>
+          <div class="sm-kpi-sub">รับโอนแล้วรวม ${fmtThb(stats.totalPaidThb)}</div>
+        </div>
+        <div class="sm-kpi sky">
+          <div class="sm-kpi-label">จำนวนครั้งที่โดนดึงทั้งหมด</div>
+          <div class="sm-kpi-val">${fmtNum(pulls.length)} ครั้ง</div>
+          <div class="sm-kpi-sub">ตรวจสอบชื่อพ่อค้าและสลิปโอนเงินได้ทุกครั้ง</div>
+        </div>
+      </div>
+
+      <div class="sm-card">
+        <div class="sm-card-header">
+          <div class="sm-card-title">🧾 รายการตัวละครที่โดนดึงเอมออกไป</div>
+        </div>
+        ${pulls.length === 0 ? '<div class="sm-empty">ยังไม่มีรายการโดนดึงเอมจากตัวละครที่คุณฝากขาย</div>' : `
+          <div class="sm-table-wrap">
+            <table class="sm-table">
+              <thead>
+                <tr>
+                  <th>เวลา</th>
+                  <th>เซิร์ฟเวอร์</th>
+                  <th>ตัวละครของเรา</th>
+                  <th>พ่อค้าที่ดึงไป</th>
+                  <th>จำนวนเอมที่ดึงจริง</th>
+                  <th>สถานะเคลียร์ยอด</th>
+                  <th style="text-align:right;">หลักฐานสลิป</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${pulls.map(p => `
+                  <tr style="${(p.isNewPull || p.isNewSettlement) ? 'background:rgba(239,68,68,0.09);' : ''}">
+                    <td style="white-space:nowrap;">
+                      ${(p.isNewPull || p.isNewSettlement) ? '<span class="sm-pill new" style="margin-right:5px;">ใหม่</span>' : ''}
+                      ${fmtTime(p.createdAt)}
+                    </td>
+                    <td><span class="sm-pill sky">${esc(p.serverName)}</span></td>
+                    <td><b>${esc(p.consignorCharName)}</b></td>
+                    <td>
+                      <b style="color:#fde68a;">🏪 ${esc(p.merchantUsername)}</b>
+                      <div class="sm-muted" style="font-size:11px;">ตัวรับ: ${esc(p.merchantCharName || '-')}</div>
+                    </td>
+                    <td class="sm-zeny">${fmtNum(p.actualZeny)} Z</td>
+                    <td>
+                      ${p.status === 'settled'
+                        ? `<span class="sm-pill online">✅ เคลียร์ยอดแล้ว</span><div style="font-size:11px;color:#86efac;margin-top:2px;">${p.settlementPaidThb ? fmtThb(p.settlementPaidThb) + ' · ' : ''}${fmtTime(p.settledAt)}</div>`
+                        : '<span class="sm-pill warn">⏳ รอพ่อค้าโอน / เคลียร์</span>'}
+                    </td>
+                    <td style="text-align:right;">
+                      ${p.hasSlip && p.settlementId
+                        ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(p.settlementId)}">🧾 ดูสลิปโอนเงิน</button>`
+                        : '<span class="sm-muted">-</span>'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
+
+    if (settlements.length > 0) {
+      html += `
+        <div class="sm-card">
+          <div class="sm-card-header">
+            <div class="sm-card-title">💸 ประวัติใบเสร็จ / รอบการโอนเงินจากพ่อค้า (${settlements.length} รอบ)</div>
+          </div>
+          <div class="sm-table-wrap">
+            <table class="sm-table">
+              <thead><tr><th>วันที่/เวลา</th><th>พ่อค้า</th><th>จำนวนรายการ</th><th>ยอดเอมรวม</th><th>ยอดโอน (฿)</th><th>หมายเหตุ</th><th></th></tr></thead>
+              <tbody>
+                ${settlements.map(s => `
+                  <tr>
+                    <td>${fmtTime(s.createdAt)}</td>
+                    <td style="color:#fde68a;font-weight:700;">🏪 ${esc(s.merchantUsername)}</td>
+                    <td>${s.pullCount} รายการ</td>
+                    <td class="sm-zeny">${fmtNum(s.totalZeny)} Z</td>
+                    <td style="color:#6ee7b7;font-weight:800;">${fmtThb(s.paidThb)}</td>
+                    <td class="sm-muted">${esc(s.note || '-')}</td>
+                    <td style="text-align:right;">
+                      ${s.hasSlip ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(s.settlementId)}">🧾 ดูสลิป</button>` : '-'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = html;
+    container.querySelectorAll('[data-sm-view-slip]').forEach(btn => {
+      btn.onclick = () => viewSettlementSlip(btn.getAttribute('data-sm-view-slip'));
+    });
+  }
+
+  // ==================== TAB 4: MERCHANT MARKET (SERVER LIST -> USER DRILLDOWN) ====================
+  function renderMarketServersTab(container) {
+    const data = STATE.marketServers || {};
+    const servers = Array.isArray(data.servers) ? data.servers : [];
+
+    let html = `
+      <div class="sm-kpi-grid">
+        <div class="sm-kpi gold">
+          <div class="sm-kpi-label">ยอดฝากขายรวมทุกเซิร์ฟเวอร์</div>
+          <div class="sm-kpi-val">${fmtNum(data.grandTotalZeny)} Z</div>
+          <div class="sm-kpi-sub">คลิกที่เซิร์ฟเวอร์ด้านล่างเพื่อดูรายชื่อผู้ฝากขาย</div>
+        </div>
+        <div class="sm-kpi green">
+          <div class="sm-kpi-label">พร้อมดึงข้ามเครื่องตอนนี้ (ออนไลน์)</div>
+          <div class="sm-kpi-val">${fmtNum(data.grandOnlineZeny)} Z</div>
+          <div class="sm-kpi-sub">เฉพาะตัวละครที่เปิดจอและปลดล็อกเทรดแล้ว</div>
+        </div>
+        <div class="sm-kpi sky">
+          <div class="sm-kpi-label">เซิร์ฟเวอร์ที่มีสต็อกฝากขาย</div>
+          <div class="sm-kpi-val">${servers.length} เซิร์ฟ</div>
+          <div class="sm-kpi-sub">อัปเดตสดจากเครื่องของผู้ฝากขายทุกคน</div>
+        </div>
+      </div>
+
+      <div class="sm-card">
+        <div class="sm-card-header">
+          <div>
+            <div class="sm-card-title">🌐 รายการเซิร์ฟเวอร์ฝากขายเอม (เลือกเซิร์ฟเพื่อเข้าไปดูผู้ฝากขาย)</div>
+            <div class="sm-muted">แสดงยอดเงินฝากขายทั้งหมดของแต่ละเซิร์ฟเวอร์อยู่ด้านหลัง</div>
+          </div>
+          <button type="button" class="sm-btn ghost sm" id="sm-refresh-servers-btn">🔄 รีเฟรชตลาด</button>
+        </div>
+        ${servers.length === 0 ? '<div class="sm-empty">ยังไม่มีผู้ฝากขายวางตัวละครในระบบขณะนี้</div>' : `
+          <div class="sm-server-list">
+            ${servers.map(s => `
+              <div class="sm-server-row" data-sm-open-server="${esc(s.serverKey)}">
+                <div>
+                  <div class="sm-server-name">🌐 ${esc(s.serverName)}</div>
+                  <div class="sm-server-meta">
+                    <span class="sm-pill sky">👤 ผู้ฝากขาย ${fmtNum(s.consignorCount)} คน</span>
+                    <span class="sm-pill offline">🎮 ทั้งหมด ${fmtNum(s.listingCount)} ตัว</span>
+                    <span class="sm-pill online">🟢 ออนไลน์พร้อมดึง ${fmtNum(s.onlineCount)} ตัว</span>
+                  </div>
+                </div>
+                <div class="sm-server-total-box">
+                  <div style="font-size:11px;color:#94a3b8;font-weight:700;">ยอดฝากขายรวม</div>
+                  <div class="sm-server-total-val">${fmtNum(s.totalZeny)} Z</div>
+                  <div class="sm-server-total-sub">🟢 พร้อมดึง ${fmtNum(s.onlineZeny)} Z · กดเข้าไปดู ➔</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+
+    container.innerHTML = html;
+    const refBtn = container.querySelector('#sm-refresh-servers-btn');
+    if (refBtn) refBtn.onclick = () => activateTab('market');
+    container.querySelectorAll('[data-sm-open-server]').forEach(row => {
+      row.onclick = async () => {
+        STATE.selectedServerKey = row.getAttribute('data-sm-open-server') || '';
+        await activateTab('market');
+      };
+    });
+  }
+
+  async function loadMarketServerDetail(serverKey) {
+    STATE.marketServerDetail = await apiFetch('/api/stock-money/market/server?server=' + encodeURIComponent(serverKey));
+  }
+
+  function renderMarketServerDetailTab(container) {
+    const d = STATE.marketServerDetail || {};
+    const users = Array.isArray(d.users) ? d.users : [];
+    const q = STATE.marketSearch.trim().toLowerCase();
+
+    const filteredUsers = users.map(u => {
+      const filteredListings = (u.listings || []).filter(l => {
+        if (STATE.marketOnlyReady && !l.canPullNow) return false;
+        if (q && !`${u.username} ${l.charName} ${l.profileName} ${l.machineName}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      return { ...u, listings: filteredListings };
+    }).filter(u => u.listings.length > 0);
+
+    let html = `
+      <div class="sm-card" style="padding:12px 16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="sm-btn ghost sm" id="sm-back-servers-btn">⬅️ กลับหน้ารวมเซิร์ฟ</button>
+            <div style="font-size:17px;font-weight:900;color:#fef3c7;">🌐 ${esc(d.serverName || STATE.selectedServerKey)}</div>
+            <span class="sm-pill warn">💰 รวม ${fmtNum(d.serverTotalZeny)} Z</span>
+            <span class="sm-pill online">🟢 พร้อมดึง ${fmtNum(d.serverOnlineZeny)} Z</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="text" class="sm-input" id="sm-market-search" placeholder="🔍 ค้นหา User / ตัวละคร..." value="${esc(STATE.marketSearch)}" style="width:190px;padding:6px 10px;">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;color:#cbd5e1;">
+              <input type="checkbox" id="sm-market-only-ready" ${STATE.marketOnlyReady ? 'checked' : ''}> เฉพาะพร้อมดึง
+            </label>
+            <button type="button" class="sm-btn sky sm" id="sm-refresh-server-detail-btn">🔄 รีเฟรช</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (filteredUsers.length === 0) {
+      html += '<div class="sm-empty">ไม่พบผู้ฝากขายหรือตัวละครที่ตรงเงื่อนไขในเซิร์ฟเวอร์นี้</div>';
+    } else {
+      html += filteredUsers.map(u => `
+        <div class="sm-consignor-card">
+          <div class="sm-consignor-head">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span style="font-size:15px;font-weight:900;color:#f8fafc;">👤 ${esc(u.username)}</span>
+              ${u.hasBankQr
+                ? `<span class="sm-pill online">🏦 มี QR พร้อมโอน ${u.bankName ? '(' + esc(u.bankName) + ')' : ''}</span>`
+                : '<span class="sm-pill offline">⚠️ ยังไม่อัปโหลด QR</span>'}
+              ${u.unsettledZeny > 0
+                ? `<button type="button" class="sm-btn sm" style="background:rgba(245,158,11,0.18);border-color:rgba(251,191,36,0.5);color:#fde68a;" data-sm-goto-settle="1">⏳ ค้างเคลียร์ ${fmtNum(u.unsettledZeny)} Z (${u.unsettledCount})</button>`
+                : ''}
+            </div>
+            <div style="text-align:right;">
+              <span class="sm-zeny" style="font-size:15px;">${fmtNum(u.totalZeny)} Z</span>
+              <span class="sm-muted" style="margin-left:8px;">(🟢 พร้อมดึง ${fmtNum(u.onlineZeny)} Z · ${u.onlineCharCount}/${u.listings.length} ตัว)</span>
+            </div>
+          </div>
+          <div class="sm-table-wrap">
+            <table class="sm-table">
+              <thead>
+                <tr>
+                  <th>สถานะ</th>
+                  <th>ตัวละคร</th>
+                  <th>เครื่อง / CH</th>
+                  <th>เอมพร้อมดึง</th>
+                  <th>รายละเอียด</th>
+                  <th style="text-align:right;">ดึงเงินข้ามเครื่อง</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${u.listings.map(l => `
+                  <tr>
+                    <td>
+                      ${l.inTrade ? '<span class="sm-pill warn">🔄 กำลังเทรด</span>'
+                        : (l.canPullNow ? '<span class="sm-pill online">🟢 พร้อมดึง</span>'
+                        : (!l.machineOnline ? '<span class="sm-pill offline">⚫ เครื่องออฟไลน์</span>'
+                        : (!l.isOnline ? '<span class="sm-pill offline">⚫ จอปิด/ล็อบบี้</span>'
+                        : (!l.canTrade ? `<span class="sm-pill danger">🔒 ${esc(l.tradeLockMsg || 'ติดเงื่อนไขเทรด')}</span>`
+                        : '<span class="sm-pill offline">ยอดไม่พอ</span>'))))}
+                    </td>
+                    <td>
+                      <b>${esc(l.charName)}</b> <span class="sm-muted">Lv.${l.baseLv}</span>
+                      ${l.charClass ? `<div class="sm-muted" style="font-size:11px;">${esc(l.charClass)}</div>` : ''}
+                    </td>
+                    <td>
+                      <div style="font-size:12px;">🖥️ ${esc(l.machineName)}</div>
+                      <div class="sm-muted" style="font-size:11px;">${l.channel ? 'CH ' + l.channel : '-'} ${l.mapName ? '· ' + esc(l.mapName) : ''}</div>
+                    </td>
+                    <td>
+                      <div class="sm-zeny">${fmtNum(l.availableZeny)} Z</div>
+                      <div class="sm-muted" style="font-size:11px;">ตัว ${fmtShortZ(l.freeGold)} · คลัง ${fmtShortZ(l.vaultCoins)}${l.keepZeny > 0 ? ' · เก็บ ' + fmtShortZ(l.keepZeny) : ''}</div>
+                    </td>
+                    <td class="sm-muted" style="max-width:180px;">${esc(l.note || '-')}</td>
+                    <td style="text-align:right;">
+                      <button type="button" class="sm-btn gold sm" data-sm-open-pull="${esc(l.listingId)}" ${l.canPullNow ? '' : 'disabled'}>
+                        🤝 ดึงเงินข้ามเครื่อง
+                      </button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    container.innerHTML = html;
+
+    container.querySelector('#sm-back-servers-btn').onclick = () => {
+      STATE.selectedServerKey = '';
+      activateTab('market');
+    };
+    container.querySelector('#sm-refresh-server-detail-btn').onclick = () => activateTab('market');
+    container.querySelector('#sm-market-only-ready').onchange = (e) => {
+      STATE.marketOnlyReady = Boolean(e.target.checked);
+      renderMarketServerDetailTab(container);
+    };
+    const searchEl = container.querySelector('#sm-market-search');
+    searchEl.oninput = () => {
+      STATE.marketSearch = searchEl.value;
+      renderMarketServerDetailTab(container);
+      const re = container.querySelector('#sm-market-search');
+      if (re) { re.focus(); re.setSelectionRange(re.value.length, re.value.length); }
+    };
+    container.querySelectorAll('[data-sm-goto-settle]').forEach(btn => {
+      btn.onclick = () => activateTab('settle');
+    });
+    container.querySelectorAll('[data-sm-open-pull]').forEach(btn => {
+      btn.onclick = () => {
+        const lid = btn.getAttribute('data-sm-open-pull');
+        let foundListing = null;
+        let foundUser = null;
+        for (const u of users) {
+          const hit = (u.listings || []).find(x => x.listingId === lid);
+          if (hit) { foundListing = hit; foundUser = u; break; }
+        }
+        if (foundListing) openPullConfirmModal(foundUser, foundListing, d.localProfiles || []);
+      };
+    });
+  }
+
+  // ==================== CROSS-MACHINE PULL SUB-MODAL & LIVE TRACKER ====================
+  function openSubModal(innerHtml) {
+    const sub = document.getElementById('sm-submodal');
+    if (!sub) return;
+    sub.querySelector('.sm-subdialog').innerHTML = innerHtml;
+    sub.classList.add('is-open');
+  }
+
+  function closeSubModal() {
+    const sub = document.getElementById('sm-submodal');
+    if (sub) sub.classList.remove('is-open');
+    if (STATE.tradePollTimer) {
+      clearInterval(STATE.tradePollTimer);
+      STATE.tradePollTimer = null;
+    }
+  }
+
+  function openPullConfirmModal(consignorUser, listing, localProfiles) {
+    const serverNorm = String(listing.serverName || '').toLowerCase();
+    const candidates = (localProfiles || [])
+      .filter(p => p && p.profileId)
+      .sort((a, b) => {
+        const aSame = String(a.serverName || '').toLowerCase() === serverNorm ? 1 : 0;
+        const bSame = String(b.serverName || '').toLowerCase() === serverNorm ? 1 : 0;
+        if (bSame !== aSame) return bSame - aSame;
+        if (b.isOnline !== a.isOnline) return (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0);
+        return (b.baseLv || 0) - (a.baseLv || 0);
+      });
+
+    openSubModal(`
+      <div class="sm-header" style="padding:13px 16px;">
+        <div class="sm-title" style="font-size:15.5px;">🤝 ดึงเอมข้ามเครื่องอัตโนมัติ</div>
+        <button type="button" class="sm-btn ghost sm" id="sm-sub-close">✕</button>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div class="sm-banner info" style="display:block;">
+          <div><b>ผู้ฝากขาย:</b> 👤 ${esc(consignorUser.username)} · ตัวละคร <b>${esc(listing.charName)}</b> (Lv.${listing.baseLv})</div>
+          <div style="margin-top:4px;"><b>เซิร์ฟเวอร์:</b> ${esc(listing.serverName)} · <b>เอมพร้อมดึง:</b> <span style="color:#fde68a;font-weight:900;">${fmtNum(listing.availableZeny)} Z</span> ${listing.channel ? '· CH ' + listing.channel : ''}</div>
+        </div>
+
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">เลือกตัวละครรับเงินบนเครื่องพ่อค้า (ต้องอยู่เซิร์ฟ ${esc(listing.serverName)} และเปิดจอออนไลน์)</label>
+          <select class="sm-select" id="sm-pull-receiver" style="width:100%;">
+            ${candidates.length === 0
+              ? '<option value="">-- ไม่พบโปรไฟล์บนเครื่องนี้ --</option>'
+              : candidates.map(p => {
+                  const sameSrv = String(p.serverName || '').toLowerCase() === serverNorm;
+                  const tag = `${p.isOnline ? '🟢' : '⚫'} ${p.charName || p.profileName} [${p.serverName}] Lv.${p.baseLv}${p.channel ? ' CH' + p.channel : ''} · ${fmtShortZ(p.totalCoins)} Z${!sameSrv ? ' (คนละเซิร์ฟ!)' : ''}`;
+                  return `<option value="${esc(p.profileId)}" data-char="${esc(p.charName || p.profileName)}">${esc(tag)}</option>`;
+                }).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">จำนวนเอมที่ต้องการดึง (ใส่ 0 หรือกด Max เพื่อดึงทั้งหมดที่มี)</label>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <input type="number" class="sm-input" id="sm-pull-amount" min="0" max="${listing.availableZeny}" value="${listing.availableZeny}" style="flex:1;min-width:150px;font-weight:800;color:#fde68a;">
+            <button type="button" class="sm-btn ghost sm" data-sm-amt="${listing.availableZeny}">Max (${fmtShortZ(listing.availableZeny)})</button>
+            <button type="button" class="sm-btn ghost sm" data-sm-amt="1000000">1M</button>
+            <button type="button" class="sm-btn ghost sm" data-sm-amt="5000000">5M</button>
+            <button type="button" class="sm-btn ghost sm" data-sm-amt="10000000">10M</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div>
+            <label class="sm-muted" style="display:block;margin-bottom:4px;">🏷️ ชื่อลูกค้าที่ซื้อ (สำหรับสรุปกราฟยอดขาย)</label>
+            <input type="text" class="sm-input" id="sm-pull-buyer" placeholder="เช่น คุณต้น / ลูกค้าประจำ A" style="width:100%;">
+          </div>
+          <div>
+            <label class="sm-muted" style="display:block;margin-bottom:4px;">💵 ราคาขายลูกค้า (บาท · แก้ทีหลังได้)</label>
+            <input type="number" class="sm-input" id="sm-pull-sale-thb" min="0" step="1" placeholder="0" style="width:100%;">
+          </div>
+        </div>
+
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">หมายเหตุ</label>
+          <input type="text" class="sm-input" id="sm-pull-note" placeholder="บันทึกช่วยจำ (ไม่บังคับ)" style="width:100%;">
+        </div>
+
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#cbd5e1;cursor:pointer;">
+          <input type="checkbox" id="sm-pull-vault" checked>
+          🏦 ฝากเอมที่รับได้เข้าคลัง (Vault) ของตัวรับอัตโนมัติหลังเทรดเสร็จ
+        </label>
+
+        <div style="font-size:11.5px;color:#94a3b8;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.16);border-radius:10px;padding:9px 11px;line-height:1.5;">
+          🛡️ <b>ระบบเทรดอัตโนมัติโดยเซิร์ฟเวอร์กลาง:</b> จัดการ CH และคูลดาวน์ย้าย CH ให้อัตโนมัติ, ยืนยันยอดจากส่วนต่างเงินจริงทั้ง 2 ฝั่ง (ป้องกันยอดเบิ้ล/จอแลค), และบันทึกบัญชีค้างเคลียร์ให้ผู้ฝากขายทราบทันที
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+          <button type="button" class="sm-btn ghost" id="sm-pull-cancel">ยกเลิก</button>
+          <button type="button" class="sm-btn gold" id="sm-pull-start">🚀 เริ่มดึงเงินข้ามเครื่อง</button>
+        </div>
+      </div>
+    `);
+
+    const sub = document.getElementById('sm-submodal');
+    sub.querySelector('#sm-sub-close').onclick = closeSubModal;
+    sub.querySelector('#sm-pull-cancel').onclick = closeSubModal;
+    sub.querySelectorAll('[data-sm-amt]').forEach(b => {
+      b.onclick = () => {
+        const v = Math.min(Number(listing.availableZeny || 0), Number(b.getAttribute('data-sm-amt') || 0));
+        sub.querySelector('#sm-pull-amount').value = String(v);
+      };
+    });
+
+    const startBtn = sub.querySelector('#sm-pull-start');
+    startBtn.onclick = async () => {
+      const sel = sub.querySelector('#sm-pull-receiver');
+      const receiverProfileId = sel?.value || '';
+      const receiverCharName = sel?.selectedOptions?.[0]?.getAttribute('data-char') || receiverProfileId;
+      const requestedZeny = Math.max(0, Math.floor(Number(sub.querySelector('#sm-pull-amount')?.value || 0) || 0));
+      const buyerName = String(sub.querySelector('#sm-pull-buyer')?.value || '').trim();
+      const saleThb = Math.max(0, Number(sub.querySelector('#sm-pull-sale-thb')?.value || 0) || 0);
+      const note = String(sub.querySelector('#sm-pull-note')?.value || '').trim();
+      const depositReceiverVault = Boolean(sub.querySelector('#sm-pull-vault')?.checked);
+
+      if (!receiverProfileId) {
+        notifyToast('⚠️ กรุณาเลือกตัวละครรับเงินบนเครื่องพ่อค้า');
+        return;
+      }
+      startBtn.disabled = true;
+      startBtn.textContent = '⏳ กำลังเริ่มเซสชันเทรดข้ามเครื่อง...';
+      try {
+        const res = await apiFetch('/api/stock-money/trade/start', {
+          method: 'POST',
+          body: {
+            listingId: listing.listingId,
+            receiverProfileId,
+            receiverCharName,
+            requestedZeny,
+            buyerName,
+            saleThb,
+            note,
+            depositReceiverVault
+          }
+        });
+        STATE.activeTradeId = res.tradeId;
+        STATE.activeTrade = res.trade;
+        openLiveTradeTracker(res.tradeId);
+      } catch (e) {
+        notifyToast('⚠️ เริ่มเทรดไม่สำเร็จ: ' + e.message);
+        startBtn.disabled = false;
+        startBtn.textContent = '🚀 เริ่มดึงเงินข้ามเครื่อง';
+      }
+    };
+  }
+
+  function renderLiveTradeContent(trade) {
+    const stepLabels = ['1. ตรวจ 2 เครื่อง', '2. เตรียมพ่อค้า', '3. เตรียมผู้ฝาก', '4. เทรด P2P', '5. บันทึก & คืนบอท'];
+    const curStep = Number(trade?.stepIndex || 1);
+    const isDone = trade?.status === 'completed';
+    const isFail = trade?.status === 'failed' || trade?.status === 'cancelled';
+
+    const stepperHtml = stepLabels.map((lbl, idx) => {
+      const n = idx + 1;
+      let cls = 'sm-step';
+      if (isDone || n < curStep) cls += ' is-done';
+      else if (n === curStep) cls += isFail ? ' is-fail' : ' is-active';
+      return `<div class="${cls}">${lbl}</div>`;
+    }).join('');
+
+    const logsHtml = (trade?.logs || []).map(l =>
+      `<div class="sm-log-line ${esc(l.level || 'info')}">[${fmtClock(l.time)}] ${esc(l.text)}</div>`
+    ).join('') || '<div class="sm-muted">กำลังรอข้อความสถานะจากเซิร์ฟเวอร์กลาง...</div>';
+
+    return `
+      <div class="sm-header" style="padding:13px 16px;">
+        <div class="sm-title" style="font-size:15.5px;">
+          ${isDone ? '✅ เทรดข้ามเครื่องสำเร็จ!' : (isFail ? '❌ การเทรดสิ้นสุดลง' : '🔄 กำลังเทรดข้ามเครื่องอัตโนมัติ...')}
+        </div>
+        <button type="button" class="sm-btn ghost sm" id="sm-trade-close-btn">✕ ปิดหน้าต่าง</button>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:rgba(15,23,42,0.82);border:1px solid rgba(148,163,184,0.18);border-radius:11px;padding:10px 12px;font-size:12.5px;">
+          <div>
+            <div><b>ผู้ส่ง (ฝากขาย):</b> 👤 ${esc(trade?.consignorUsername || '-')} · <b>${esc(trade?.consignorCharName || '-')}</b></div>
+            <div style="margin-top:3px;"><b>ผู้รับ (พ่อค้า):</b> 🏪 ${esc(trade?.merchantUsername || '-')} · <b>${esc(trade?.merchantCharName || '-')}</b></div>
+          </div>
+          <div style="text-align:right;">
+            <div><span class="sm-pill sky">${esc(trade?.serverName || '-')}</span> ${trade?.targetChannel ? `<span class="sm-pill warn">CH ${trade.targetChannel}</span>` : ''}</div>
+            <div class="sm-zeny" style="margin-top:4px;font-size:15px;">
+              ${isDone ? `รับจริง ${fmtNum(trade.verifiedZeny)} Z` : `เป้าหมาย ${fmtNum(trade?.plannedZeny || trade?.requestedZeny || 0)} Z`}
+            </div>
+          </div>
+        </div>
+
+        <div class="sm-stepper">${stepperHtml}</div>
+
+        <div style="font-size:13px;font-weight:800;color:${isDone ? '#6ee7b7' : (isFail ? '#fca5a5' : '#fde68a')};">
+          ${esc(trade?.stepText || '')}
+        </div>
+        ${trade?.error ? `<div class="sm-banner warn" style="border-color:rgba(239,68,68,0.5);background:rgba(239,68,68,0.12);color:#fecaca;">⚠️ ${esc(trade.error)}</div>` : ''}
+
+        <div class="sm-log-box" id="sm-trade-log-box">${logsHtml}</div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <span class="sm-muted">Trade ID: <code>${esc(trade?.tradeId || '')}</code></span>
+          <div style="display:flex;gap:8px;">
+            ${(!isDone && !isFail) ? '<button type="button" class="sm-btn danger sm" id="sm-trade-abort-btn">🛑 ยกเลิกเทรด</button>' : ''}
+            ${isDone ? '<button type="button" class="sm-btn gold sm" id="sm-trade-goto-settle-btn">💳 ไปหน้าเคลียร์ยอด &amp; สลิป</button>' : ''}
+            <button type="button" class="sm-btn ghost sm" id="sm-trade-done-btn">${isDone || isFail ? 'ปิด' : 'ซ่อนไว้เบื้องหลัง'}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openLiveTradeTracker(tradeId) {
+    STATE.activeTradeId = tradeId;
+    const renderNow = (trade) => {
+      openSubModal(renderLiveTradeContent(trade));
+      const sub = document.getElementById('sm-submodal');
+      const logBox = sub.querySelector('#sm-trade-log-box');
+      if (logBox) logBox.scrollTop = logBox.scrollHeight;
+      sub.querySelector('#sm-trade-close-btn').onclick = closeSubModal;
+      sub.querySelector('#sm-trade-done-btn').onclick = closeSubModal;
+      const abortBtn = sub.querySelector('#sm-trade-abort-btn');
+      if (abortBtn) {
+        abortBtn.onclick = async () => {
+          abortBtn.disabled = true;
+          try {
+            await apiFetch('/api/stock-money/trade/cancel', { method: 'POST', body: { tradeId } });
+            notifyToast('🛑 ส่งคำสั่งยกเลิกเทรดแล้ว กำลังคืนสถานะทั้ง 2 ฝั่ง...');
+          } catch (e) {
+            notifyToast('⚠️ ยกเลิกไม่สำเร็จ: ' + e.message);
+            abortBtn.disabled = false;
+          }
+        };
+      }
+      const goSettle = sub.querySelector('#sm-trade-goto-settle-btn');
+      if (goSettle) {
+        goSettle.onclick = () => {
+          closeSubModal();
+          activateTab('settle');
+        };
+      }
+    };
+
+    if (STATE.activeTrade && STATE.activeTrade.tradeId === tradeId) {
+      renderNow(STATE.activeTrade);
+    } else {
+      openSubModal('<div class="sm-empty">⏳ กำลังโหลดสถานะการเทรด...</div>');
+    }
+
+    if (STATE.tradePollTimer) clearInterval(STATE.tradePollTimer);
+    const tick = async () => {
+      try {
+        const res = await apiFetch('/api/stock-money/trade/status?tradeId=' + encodeURIComponent(tradeId));
+        if (res.trade) {
+          STATE.activeTrade = res.trade;
+          renderNow(res.trade);
+          if (res.trade.status !== 'running') {
+            clearInterval(STATE.tradePollTimer);
+            STATE.tradePollTimer = null;
+            loadMeData().catch(() => {});
+            if (STATE.activeTab === 'market' && STATE.selectedServerKey) {
+              loadMarketServerDetail(STATE.selectedServerKey).then(() => {
+                const body = document.getElementById('sm-modal-body');
+                if (body && STATE.activeTab === 'market') renderMarketServerDetailTab(body);
+              }).catch(() => {});
+            }
+          }
+        }
+      } catch (_) {}
+    };
+    tick();
+    STATE.tradePollTimer = setInterval(tick, 1250);
+  }
+
+  // ==================== TAB 5: MERCHANT SETTLEMENT & SLIP CLEARANCE ====================
+  function renderSettleTab(container) {
+    const data = STATE.unsettledData || {};
+    const consignors = Array.isArray(data.consignors) ? data.consignors : [];
+    const settledHistory = Array.isArray(data.settledHistory) ? data.settledHistory : [];
+
+    let html = `
+      <div class="sm-kpi-grid">
+        <div class="sm-kpi amber">
+          <div class="sm-kpi-label">ยอดเอมค้างเคลียร์ทั้งหมด</div>
+          <div class="sm-kpi-val">${fmtNum(data.totalUnsettledZeny)} Z</div>
+          <div class="sm-kpi-sub">${fmtNum(data.totalUnsettledCount)} รายการ จากผู้ฝาก ${consignors.length} คน</div>
+        </div>
+        <div class="sm-kpi green">
+          <div class="sm-kpi-label">ประวัติการโอนเคลียร์ยอดแล้ว</div>
+          <div class="sm-kpi-val">${fmtNum(settledHistory.length)} รอบ</div>
+          <div class="sm-kpi-sub">สแกน QR โอนเงิน ➔ อัปโหลดสลิป ➔ กดเคลียร์ยอด</div>
+        </div>
+      </div>
+    `;
+
+    if (consignors.length === 0) {
+      html += '<div class="sm-card"><div class="sm-empty">🎉 ยอดเยี่ยม! ไม่มีรายการค้างเคลียร์เงินให้ผู้ฝากขายในขณะนี้</div></div>';
+    } else {
+      for (const c of consignors) {
+        const key = c.consignorUsernameNorm;
+        if (!STATE.settleDrafts[key]) {
+          STATE.settleDrafts[key] = {
+            slipDataUrl: '',
+            paidThb: '',
+            note: '',
+            selectedIds: new Set(c.pulls.map(p => p.pullId))
+          };
+        }
+        const draft = STATE.settleDrafts[key];
+        const selectedPulls = c.pulls.filter(p => draft.selectedIds.has(p.pullId));
+        const selectedZeny = selectedPulls.reduce((s, x) => s + Number(x.actualZeny || 0), 0);
+        const qr = c.bankQr || {};
+
+        html += `
+          <div class="sm-card" data-sm-settle-card="${esc(key)}">
+            <div class="sm-card-header">
+              <div class="sm-card-title">👤 ผู้ฝากขาย: ${esc(c.consignorUsername)} <span class="sm-pill warn">ค้างเคลียร์ ${fmtNum(c.totalZeny)} Z (${c.pullCount} รายการ)</span></div>
+            </div>
+            <div class="sm-settle-grid">
+              <div class="sm-qr-box">
+                <div style="font-size:12.5px;font-weight:800;color:#fde68a;">🏦 QR รับเงินของผู้ฝากขาย</div>
+                ${qr.qrImageDataUrl ? `
+                  <img src="${qr.qrImageDataUrl}" class="sm-qr-preview-img" style="max-width:210px;max-height:230px;" data-sm-zoom-qr="${esc(key)}" alt="Consignor QR">
+                  <div class="sm-muted" style="font-size:11px;">คลิกที่รูป QR เพื่อขยายสแกน</div>
+                ` : '<div style="padding:26px 8px;color:#fca5a5;font-size:12px;">⚠️ ผู้ฝากขายนี้ยังไม่ได้อัปโหลดรูป QR Code</div>'}
+                <div style="font-size:12px;color:#e2e8f0;line-height:1.45;">
+                  <div><b>${esc(qr.bankName || 'ยังไม่ระบุธนาคาร')}</b></div>
+                  <div>${esc(qr.accountName || '')}</div>
+                  ${qr.accountNo ? `<div style="margin-top:3px;"><code style="color:#7dd3fc;">${esc(qr.accountNo)}</code> <button type="button" class="sm-btn ghost sm" style="padding:2px 7px;font-size:10.5px;" data-sm-copy="${esc(qr.accountNo)}">📋 คัดลอก</button></div>` : ''}
+                  ${qr.note ? `<div class="sm-muted" style="font-size:11px;margin-top:3px;">${esc(qr.note)}</div>` : ''}
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                <div class="sm-table-wrap" style="max-height:220px;overflow-y:auto;">
+                  <table class="sm-table">
+                    <thead>
+                      <tr>
+                        <th style="width:28px;">✓</th>
+                        <th>เวลา</th>
+                        <th>เซิร์ฟ / ตัวละคร</th>
+                        <th>ยอดเอมจริง</th>
+                        <th>ลูกค้า</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${c.pulls.map(p => `
+                        <tr>
+                          <td><input type="checkbox" data-sm-settle-chk="${esc(key)}" value="${esc(p.pullId)}" ${draft.selectedIds.has(p.pullId) ? 'checked' : ''}></td>
+                          <td style="white-space:nowrap;">${fmtTime(p.createdAt)}</td>
+                          <td><b>${esc(p.consignorCharName)}</b> <span class="sm-muted">(${esc(p.serverName)})</span></td>
+                          <td class="sm-zeny">${fmtNum(p.actualZeny)} Z</td>
+                          <td class="sm-muted">${esc(p.buyerName || '-')}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 1.2fr;gap:10px;">
+                  <div>
+                    <label class="sm-muted" style="display:block;margin-bottom:4px;">ยอดเงินที่โอนให้ผู้ฝาก (บาท)</label>
+                    <input type="number" class="sm-input" min="0" step="0.01" placeholder="เช่น 500" value="${esc(draft.paidThb)}" data-sm-settle-thb="${esc(key)}" style="width:100%;">
+                  </div>
+                  <div>
+                    <label class="sm-muted" style="display:block;margin-bottom:4px;">หมายเหตุการโอน</label>
+                    <input type="text" class="sm-input" placeholder="เช่น โอนครบตามยอด" value="${esc(draft.note)}" data-sm-settle-note="${esc(key)}" style="width:100%;">
+                  </div>
+                </div>
+
+                <div class="sm-dropzone" data-sm-slip-dz="${esc(key)}" style="padding:12px;">
+                  ${draft.slipDataUrl ? `
+                    <div style="display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;">
+                      <img src="${draft.slipDataUrl}" style="max-height:96px;border-radius:8px;border:1px solid #fbbf24;" alt="Slip">
+                      <div style="text-align:left;">
+                        <div style="color:#6ee7b7;font-weight:800;font-size:12.5px;">✅ แนบสลิปเรียบร้อยแล้ว</div>
+                        <div class="sm-muted">คลิกเพื่อเปลี่ยนรูป หรือกด Ctrl+V วางใหม่</div>
+                      </div>
+                    </div>
+                  ` : `
+                    <div style="font-weight:800;color:#fef3c7;font-size:12.5px;">🧾 คลิกอัปโหลดสลิปโอนเงิน · ลากวาง · หรือคลิกช่องนี้แล้วกด Ctrl+V</div>
+                  `}
+                  <input type="file" accept="image/*" style="display:none;" data-sm-slip-file="${esc(key)}">
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                  <div style="font-size:12.5px;">เลือกเคลียร์ <b style="color:#fde68a;">${selectedPulls.length} รายการ · ${fmtNum(selectedZeny)} Z</b></div>
+                  <button type="button" class="sm-btn green" data-sm-do-settle="${esc(key)}" ${selectedPulls.length === 0 ? 'disabled' : ''}>
+                    ✅ อัปโหลดสลิป &amp; กดเคลียร์ยอด
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    if (settledHistory.length > 0) {
+      html += `
+        <div class="sm-card">
+          <div class="sm-card-header">
+            <div class="sm-card-title">📜 ประวัติการเคลียร์ยอดที่ผ่านมา (${settledHistory.length} รายการล่าสุด)</div>
+          </div>
+          <div class="sm-table-wrap">
+            <table class="sm-table">
+              <thead><tr><th>เวลา</th><th>ผู้ฝากขาย</th><th>รายการ</th><th>ยอดเอม</th><th>ยอดโอน (฿)</th><th>หมายเหตุ</th><th></th></tr></thead>
+              <tbody>
+                ${settledHistory.map(s => `
+                  <tr>
+                    <td>${fmtTime(s.createdAt)}</td>
+                    <td><b>${esc(s.consignorUsername)}</b></td>
+                    <td>${s.pullCount} รายการ</td>
+                    <td class="sm-zeny">${fmtNum(s.totalZeny)} Z</td>
+                    <td style="color:#6ee7b7;font-weight:800;">${fmtThb(s.paidThb)}</td>
+                    <td class="sm-muted">${esc(s.note || '-')}</td>
+                    <td style="text-align:right;">
+                      ${s.hasSlip ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(s.settlementId)}">🧾 ดูสลิป</button>` : '-'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = html;
+
+    // Bindings
+    container.querySelectorAll('[data-sm-zoom-qr]').forEach(img => {
+      img.onclick = () => {
+        const key = img.getAttribute('data-sm-zoom-qr');
+        const c = consignors.find(x => x.consignorUsernameNorm === key);
+        if (c?.bankQr?.qrImageDataUrl) {
+          openLightbox(c.bankQr.qrImageDataUrl, `🏦 QR รับเงินของ ${c.consignorUsername} · ${c.bankQr.bankName} ${c.bankQr.accountName} ${c.bankQr.accountNo}`);
+        }
+      };
+    });
+    container.querySelectorAll('[data-sm-copy]').forEach(btn => {
+      btn.onclick = () => {
+        const txt = btn.getAttribute('data-sm-copy');
+        navigator.clipboard?.writeText(txt).then(() => notifyToast('📋 คัดลอกเลขบัญชีแล้ว: ' + txt)).catch(() => {});
+      };
+    });
+    container.querySelectorAll('[data-sm-settle-chk]').forEach(chk => {
+      chk.onchange = () => {
+        const key = chk.getAttribute('data-sm-settle-chk');
+        const draft = STATE.settleDrafts[key];
+        if (!draft) return;
+        if (chk.checked) draft.selectedIds.add(chk.value);
+        else draft.selectedIds.delete(chk.value);
+        renderSettleTab(container);
+      };
+    });
+    container.querySelectorAll('[data-sm-settle-thb]').forEach(inp => {
+      inp.oninput = () => {
+        const key = inp.getAttribute('data-sm-settle-thb');
+        if (STATE.settleDrafts[key]) STATE.settleDrafts[key].paidThb = inp.value;
+      };
+    });
+    container.querySelectorAll('[data-sm-settle-note]').forEach(inp => {
+      inp.oninput = () => {
+        const key = inp.getAttribute('data-sm-settle-note');
+        if (STATE.settleDrafts[key]) STATE.settleDrafts[key].note = inp.value;
+      };
+    });
+    container.querySelectorAll('[data-sm-slip-dz]').forEach(dz => {
+      const key = dz.getAttribute('data-sm-slip-dz');
+      const fileInp = container.querySelector(`[data-sm-slip-file="${CSS.escape(key)}"]`);
+      const loadSlip = async (file) => {
+        try {
+          const url = await compressImageFileToDataUrl(file);
+          if (STATE.settleDrafts[key]) STATE.settleDrafts[key].slipDataUrl = url;
+          renderSettleTab(container);
+        } catch (e) {
+          notifyToast('⚠️ ' + e.message);
+        }
+      };
+      dz.onclick = () => {
+        STATE.pasteTarget = { type: 'slip', consignorKey: key };
+        fileInp.click();
+      };
+      dz.onmouseenter = () => { STATE.pasteTarget = { type: 'slip', consignorKey: key }; };
+      dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('is-drag'); };
+      dz.ondragleave = () => dz.classList.remove('is-drag');
+      dz.ondrop = (e) => {
+        e.preventDefault();
+        dz.classList.remove('is-drag');
+        const f = e.dataTransfer?.files?.[0];
+        if (f) loadSlip(f);
+      };
+      fileInp.onchange = () => {
+        const f = fileInp.files?.[0];
+        if (f) loadSlip(f);
+      };
+    });
+
+    container.querySelectorAll('[data-sm-do-settle]').forEach(btn => {
+      btn.onclick = async () => {
+        const key = btn.getAttribute('data-sm-do-settle');
+        const draft = STATE.settleDrafts[key];
+        if (!draft || !draft.slipDataUrl) {
+          notifyToast('⚠️ กรุณาอัปโหลดรูปสลิปการโอนเงินก่อนกดเคลียร์ยอด');
+          return;
+        }
+        const pullIds = Array.from(draft.selectedIds);
+        if (!pullIds.length) {
+          notifyToast('⚠️ กรุณาเลือกรายการที่ต้องการเคลียร์อย่างน้อย 1 รายการ');
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = '⏳ กำลังบันทึกสลิป & เคลียร์ยอด...';
+        try {
+          await apiFetch('/api/stock-money/merchant/settle', {
+            method: 'POST',
+            body: {
+              consignorUsernameNorm: key,
+              pullIds,
+              paidThb: Math.max(0, Number(draft.paidThb || 0) || 0),
+              note: String(draft.note || '').trim(),
+              slipImageDataUrl: draft.slipDataUrl
+            }
+          });
+          delete STATE.settleDrafts[key];
+          notifyToast('✅ เคลียร์ยอดและส่งหลักฐานสลิปให้ผู้ฝากขายเรียบร้อยแล้ว!');
+          await loadMeData();
+          await activateTab('settle');
+        } catch (e) {
+          notifyToast('⚠️ เคลียร์ยอดไม่สำเร็จ: ' + e.message);
+          btn.disabled = false;
+          btn.textContent = '✅ อัปโหลดสลิป & กดเคลียร์ยอด';
+        }
+      };
+    });
+
+    container.querySelectorAll('[data-sm-view-slip]').forEach(btn => {
+      btn.onclick = () => viewSettlementSlip(btn.getAttribute('data-sm-view-slip'));
+    });
+  }
+
+  // ==================== TAB 6: MERCHANT SALES SUMMARY & CHARTS ====================
+  async function loadSalesSummary() {
+    const qs = `?range=${encodeURIComponent(STATE.salesRange)}${STATE.salesRange === 'day' && STATE.salesDay ? '&day=' + encodeURIComponent(STATE.salesDay) : ''}`;
+    STATE.salesData = await apiFetch('/api/stock-money/merchant/sales-summary' + qs);
+    if (!STATE.salesDay && STATE.salesData?.today) {
+      STATE.salesDay = STATE.salesData.today;
+    }
+  }
+
+  function buildDailySvgChart(series) {
+    if (!series || series.length === 0) {
+      return '<div class="sm-empty" style="padding:24px;">ยังไม่มีข้อมูลยอดขายในช่วงเวลานี้</div>';
+    }
+    const maxZ = Math.max(1, ...series.map(d => Number(d.zeny || 0)));
+    const barW = Math.max(26, Math.min(54, Math.floor(560 / Math.max(1, series.length)) - 10));
+    const gap = 12;
+    const padL = 16;
+    const padR = 16;
+    const padT = 26;
+    const padB = 34;
+    const chartH = 148;
+    const totalW = Math.max(360, padL + padR + series.length * (barW + gap));
+    const svgH = padT + chartH + padB;
+
+    const bars = series.map((d, idx) => {
+      const x = padL + idx * (barW + gap);
+      const h = Math.max(4, Math.round((Number(d.zeny || 0) / maxZ) * chartH));
+      const y = padT + (chartH - h);
+      const shortDay = String(d.day || '').slice(5); // MM-DD
+      return `
+        <g>
+          <title>${esc(d.day)} · ดึงขาย ${fmtNum(d.zeny)} Z (${d.count} รอบ) · ยอดขาย ${fmtThb(d.saleThb)}</title>
+          <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="6" fill="url(#smGoldBarGrad)" />
+          <text x="${x + barW / 2}" y="${y - 6}" text-anchor="middle" fill="#fde68a" font-size="10.5" font-weight="800">${esc(fmtShortZ(d.zeny))}</text>
+          <text x="${x + barW / 2}" y="${padT + chartH + 16}" text-anchor="middle" fill="#94a3b8" font-size="10.5" font-weight="700">${esc(shortDay)}</text>
+          ${d.saleThb > 0 ? `<text x="${x + barW / 2}" y="${padT + chartH + 29}" text-anchor="middle" fill="#6ee7b7" font-size="9.5" font-weight="700">${esc(fmtThb(d.saleThb))}</text>` : ''}
+        </g>
+      `;
+    }).join('');
+
+    return `
+      <div style="overflow-x:auto;">
+        <svg viewBox="0 0 ${totalW} ${svgH}" style="width:100%;min-width:${Math.min(totalW, 420)}px;height:${svgH}px;display:block;">
+          <defs>
+            <linearGradient id="smGoldBarGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fde047"/>
+              <stop offset="100%" stop-color="#d97706"/>
+            </linearGradient>
+          </defs>
+          <line x1="${padL}" y1="${padT + chartH}" x2="${totalW - padR}" y2="${padT + chartH}" stroke="rgba(148,163,184,0.28)" stroke-width="1"/>
+          ${bars}
+        </svg>
+      </div>
+    `;
+  }
+
+  function renderSalesTab(container) {
+    const d = STATE.salesData || {};
+    const k = d.kpis || {};
+    const byBuyer = Array.isArray(d.byBuyer) ? d.byBuyer : [];
+    const byConsignor = Array.isArray(d.byConsignor) ? d.byConsignor : [];
+    const pulls = Array.isArray(d.pulls) ? d.pulls : [];
+    const maxBuyerZ = Math.max(1, ...byBuyer.map(x => Number(x.zeny || 0)));
+    const maxConsignorZ = Math.max(1, ...byConsignor.map(x => Number(x.totalZeny || 0)));
+    const medals = ['🥇', '🥈', '🥉'];
+
+    const rangeBtn = (id, label) =>
+      `<button type="button" class="sm-btn sm ${STATE.salesRange === id ? 'gold' : 'ghost'}" data-sm-sales-range="${id}">${label}</button>`;
+
+    let html = `
+      <div class="sm-card" style="padding:12px 16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span style="font-weight:800;color:#fef3c7;margin-right:4px;">📅 ช่วงเวลาสรุปยอด:</span>
+            ${rangeBtn('today', 'วันนี้')}
+            ${rangeBtn('7d', '7 วันล่าสุด')}
+            ${rangeBtn('30d', '30 วันล่าสุด')}
+            ${rangeBtn('all', 'ทั้งหมด')}
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="sm-muted">เลือกวันเจาะจง:</span>
+            <input type="date" class="sm-input" id="sm-sales-date" value="${esc(STATE.salesDay || d.today || '')}" style="padding:5px 9px;">
+          </div>
+        </div>
+      </div>
+
+      <div class="sm-kpi-grid">
+        <div class="sm-kpi gold">
+          <div class="sm-kpi-label">ยอดเอมที่ดึงขายรวม</div>
+          <div class="sm-kpi-val">${fmtNum(k.totalZeny)} Z</div>
+          <div class="sm-kpi-sub">${fmtNum(k.tradeCount)} รายการ · เคลียร์แล้ว ${fmtShortZ(k.settledZeny)} / ค้าง ${fmtShortZ(k.unsettledZeny)}</div>
+        </div>
+        <div class="sm-kpi green">
+          <div class="sm-kpi-label">ยอดขายลูกค้า (฿)</div>
+          <div class="sm-kpi-val">${fmtThb(k.totalSaleThb)}</div>
+          <div class="sm-kpi-sub">กรอก/แก้ราคาขายได้ในตารางด้านล่าง</div>
+        </div>
+        <div class="sm-kpi amber">
+          <div class="sm-kpi-label">ต้นทุนโอนเคลียร์ผู้ฝาก (฿)</div>
+          <div class="sm-kpi-val">${fmtThb(k.totalCostThb)}</div>
+          <div class="sm-kpi-sub">คำนวณอัตโนมัติจากยอดที่กดเคลียร์สลิป</div>
+        </div>
+        <div class="sm-kpi sky">
+          <div class="sm-kpi-label">กำไรสุทธิโดยประมาณ (฿)</div>
+          <div class="sm-kpi-val" style="color:${Number(k.netProfitThb || 0) >= 0 ? '#6ee7b7' : '#fca5a5'};">${fmtThb(k.netProfitThb)}</div>
+          <div class="sm-kpi-sub">ยอดขายลูกค้า − ต้นทุนเคลียร์ผู้ฝาก</div>
+        </div>
+      </div>
+
+      <div class="sm-card">
+        <div class="sm-card-header">
+          <div class="sm-card-title">📈 กราฟยอดขายเอมรายวัน</div>
+          <span class="sm-muted">ชี้ที่แท่งกราฟเพื่อดูรายละเอียดแต่ละวัน</span>
+        </div>
+        ${buildDailySvgChart(d.dailySeries)}
+      </div>
+
+      <div class="sm-chart-grid">
+        <div class="sm-card">
+          <div class="sm-card-header">
+            <div class="sm-card-title">🏆 กราฟขายให้ใครเยอะสุด (Top Buyers)</div>
+            <span class="sm-muted">${byBuyer.length} ลูกค้า</span>
+          </div>
+          ${byBuyer.length === 0 ? '<div class="sm-empty" style="padding:20px;">ยังไม่มีข้อมูลลูกค้าในช่วงเวลานี้</div>' : `
+            <div class="sm-bar-list">
+              ${byBuyer.slice(0, 10).map((b, idx) => {
+                const pct = Math.max(3, Math.round((Number(b.zeny || 0) / maxBuyerZ) * 100));
+                return `
+                  <div>
+                    <div class="sm-bar-item-top">
+                      <span><b>${medals[idx] || '#' + (idx + 1)} ${esc(b.buyerName)}</b> <span class="sm-muted">(${b.count} รอบ · ${b.sharePct}%)</span></span>
+                      <span class="sm-zeny">${fmtNum(b.zeny)} Z ${b.saleThb > 0 ? `<span style="color:#6ee7b7;font-size:11.5px;">(${fmtThb(b.saleThb)})</span>` : ''}</span>
+                    </div>
+                    <div class="sm-bar-track"><div class="sm-bar-fill-gold" style="width:${pct}%;"></div></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="sm-card">
+          <div class="sm-card-header">
+            <div class="sm-card-title">📦 เอามาจาก User ไหนเท่าไหร่บ้าง (Top Consignors)</div>
+            <span class="sm-muted">🟢 เคลียร์แล้ว · 🟠 รอเคลียร์</span>
+          </div>
+          ${byConsignor.length === 0 ? '<div class="sm-empty" style="padding:20px;">ยังไม่มีรายการดึงจากผู้ฝากขาย</div>' : `
+            <div class="sm-bar-list">
+              ${byConsignor.slice(0, 10).map((c, idx) => {
+                const totalW = Math.max(3, Math.round((Number(c.totalZeny || 0) / maxConsignorZ) * 100));
+                const settledRatio = c.totalZeny > 0 ? (Number(c.settledZeny || 0) / Number(c.totalZeny)) : 0;
+                const greenW = Math.round(totalW * settledRatio);
+                const amberW = Math.max(0, totalW - greenW);
+                return `
+                  <div>
+                    <div class="sm-bar-item-top">
+                      <span><b>#${idx + 1} 👤 ${esc(c.consignorUsername)}</b> <span class="sm-muted">(${c.count} รอบ · ${c.sharePct}%)</span></span>
+                      <span class="sm-zeny">${fmtNum(c.totalZeny)} Z ${c.unsettledZeny > 0 ? `<span style="color:#fdba74;font-size:11px;">(ค้าง ${fmtShortZ(c.unsettledZeny)})</span>` : '<span style="color:#6ee7b7;font-size:11px;">(ครบ)</span>'}</span>
+                    </div>
+                    <div class="sm-bar-track">
+                      <div class="sm-bar-fill-green" style="width:${greenW}%;"></div>
+                      <div class="sm-bar-fill-amber" style="width:${amberW}%;"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+
+      <div class="sm-card">
+        <div class="sm-card-header">
+          <div class="sm-card-title">📋 รายการดึงขายทั้งหมดในช่วงเวลา (${pulls.length} รายการ)</div>
+          <span class="sm-muted">กดปุ่ม ✏️ เพื่อระบุ/แก้ไขชื่อลูกค้าและราคาขายได้ตลอดเวลา</span>
+        </div>
+        ${pulls.length === 0 ? '<div class="sm-empty">ยังไม่มีรายการในช่วงเวลานี้</div>' : `
+          <div class="sm-table-wrap">
+            <table class="sm-table">
+              <thead>
+                <tr>
+                  <th>เวลา</th>
+                  <th>เซิร์ฟ</th>
+                  <th>ดึงจาก User / ตัวละคร</th>
+                  <th>ยอดเอม</th>
+                  <th>ลูกค้า (Buyer)</th>
+                  <th>ราคาขาย</th>
+                  <th>สถานะเคลียร์</th>
+                  <th style="text-align:right;">แก้ไข</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${pulls.map(p => `
+                  <tr>
+                    <td style="white-space:nowrap;">${fmtTime(p.createdAt)}</td>
+                    <td><span class="sm-pill sky">${esc(p.serverName)}</span></td>
+                    <td><b>${esc(p.consignorUsername)}</b> <span class="sm-muted">(${esc(p.consignorCharName)})</span></td>
+                    <td class="sm-zeny">${fmtNum(p.actualZeny)} Z</td>
+                    <td>${p.buyerName ? `<b style="color:#fef3c7;">${esc(p.buyerName)}</b>` : '<span class="sm-muted">(ยังไม่ระบุ)</span>'}</td>
+                    <td style="color:#6ee7b7;font-weight:700;">${p.saleThb > 0 ? fmtThb(p.saleThb) : '-'}</td>
+                    <td>${p.status === 'settled' ? '<span class="sm-pill online">✅ เคลียร์แล้ว</span>' : '<span class="sm-pill warn">⏳ รอเคลียร์</span>'}</td>
+                    <td style="text-align:right;">
+                      <button type="button" class="sm-btn ghost sm" data-sm-edit-pull="${esc(p.pullId)}">✏️ ลูกค้า/ราคา</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
+
+    container.innerHTML = html;
+
+    container.querySelectorAll('[data-sm-sales-range]').forEach(btn => {
+      btn.onclick = () => {
+        STATE.salesRange = btn.getAttribute('data-sm-sales-range');
+        activateTab('sales');
+      };
+    });
+    const dateInp = container.querySelector('#sm-sales-date');
+    if (dateInp) {
+      dateInp.onchange = () => {
+        if (dateInp.value) {
+          STATE.salesDay = dateInp.value;
+          STATE.salesRange = 'day';
+          activateTab('sales');
+        }
+      };
+    }
+    container.querySelectorAll('[data-sm-edit-pull]').forEach(btn => {
+      btn.onclick = () => {
+        const pid = btn.getAttribute('data-sm-edit-pull');
+        const row = pulls.find(x => x.pullId === pid);
+        if (row) openEditPullMetaModal(row);
+      };
+    });
+  }
+
+  function openEditPullMetaModal(pull) {
+    openSubModal(`
+      <div class="sm-header" style="padding:13px 16px;">
+        <div class="sm-title" style="font-size:15px;">✏️ แก้ไขข้อมูลลูกค้า / ราคาขาย</div>
+        <button type="button" class="sm-btn ghost sm" id="sm-edit-close">✕</button>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:11px;">
+        <div class="sm-muted">รายการดึงจาก <b>${esc(pull.consignorUsername)}</b> (${esc(pull.consignorCharName)}) · <b style="color:#fde68a;">${fmtNum(pull.actualZeny)} Z</b></div>
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">ชื่อลูกค้าที่ซื้อ</label>
+          <input type="text" class="sm-input" id="sm-ep-buyer" value="${esc(pull.buyerName || '')}" placeholder="ระบุชื่อลูกค้า" style="width:100%;">
+        </div>
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">ราคาขาย (บาท)</label>
+          <input type="number" class="sm-input" id="sm-ep-thb" min="0" step="0.01" value="${esc(pull.saleThb || 0)}" style="width:100%;">
+        </div>
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">หมายเหตุ</label>
+          <input type="text" class="sm-input" id="sm-ep-note" value="${esc(pull.note || '')}" style="width:100%;">
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+          <button type="button" class="sm-btn ghost" id="sm-edit-cancel">ยกเลิก</button>
+          <button type="button" class="sm-btn gold" id="sm-edit-save">💾 บันทึก</button>
+        </div>
+      </div>
+    `);
+    const sub = document.getElementById('sm-submodal');
+    sub.querySelector('#sm-edit-close').onclick = closeSubModal;
+    sub.querySelector('#sm-edit-cancel').onclick = closeSubModal;
+    const saveBtn = sub.querySelector('#sm-edit-save');
+    saveBtn.onclick = async () => {
+      saveBtn.disabled = true;
+      try {
+        await apiFetch('/api/stock-money/merchant/pull/update', {
+          method: 'POST',
+          body: {
+            pullId: pull.pullId,
+            buyerName: sub.querySelector('#sm-ep-buyer')?.value?.trim() || '',
+            saleThb: Math.max(0, Number(sub.querySelector('#sm-ep-thb')?.value || 0) || 0),
+            note: sub.querySelector('#sm-ep-note')?.value?.trim() || ''
+          }
+        });
+        closeSubModal();
+        notifyToast('✅ อัปเดตข้อมูลการขายเรียบร้อยแล้ว');
+        await activateTab('sales');
+      } catch (e) {
+        notifyToast('⚠️ อัปเดตไม่สำเร็จ: ' + e.message);
+        saveBtn.disabled = false;
+      }
+    };
+  }
+
+  // ==================== GLOBAL PASTE HANDLER (Ctrl+V FOR QR / SLIPS) ====================
+  document.addEventListener('paste', async (e) => {
+    if (!STATE.open || !STATE.pasteTarget) return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.kind === 'file' && String(item.type || '').startsWith('image/')) {
+        const file = item.getAsFile();
+        if (!file) continue;
+        e.preventDefault();
+        try {
+          const dataUrl = await compressImageFileToDataUrl(file);
+          const body = document.getElementById('sm-modal-body');
+          if (STATE.pasteTarget.type === 'qr' && STATE.activeTab === 'bank_qr') {
+            STATE.qrDraftDataUrl = dataUrl;
+            if (body) renderBankQrTab(body);
+            notifyToast('📋 วางรูป QR จากคลิปบอร์ดแล้ว — กดปุ่มบันทึกเพื่อยืนยัน');
+          } else if (STATE.pasteTarget.type === 'slip' && STATE.activeTab === 'settle') {
+            const key = STATE.pasteTarget.consignorKey;
+            if (STATE.settleDrafts[key]) {
+              STATE.settleDrafts[key].slipDataUrl = dataUrl;
+              if (body) renderSettleTab(body);
+              notifyToast('📋 วางรูปสลิปจากคลิปบอร์ดเรียบร้อยแล้ว');
+            }
+          }
+        } catch (err) {
+          notifyToast('⚠️ ' + err.message);
+        }
+        break;
+      }
+    }
+  });
+
+  // ==================== BOOTSTRAP DOM ====================
+  function mount() {
+    const dockBtn = document.getElementById('stock-money-dock-btn');
+    const modal = document.getElementById('stock-money-modal');
+    const closeBtn = document.getElementById('sm-modal-close-btn');
+    const refreshBtn = document.getElementById('sm-modal-refresh-btn');
+    const lightbox = document.getElementById('stock-money-lightbox');
+    const submodal = document.getElementById('sm-submodal');
+
+    if (dockBtn) dockBtn.onclick = () => openModal();
+    if (closeBtn) closeBtn.onclick = closeModal;
+    if (refreshBtn) refreshBtn.onclick = () => activateTab(STATE.activeTab);
+    if (modal) {
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal();
+      });
+    }
+    if (lightbox) {
+      lightbox.addEventListener('click', (e) => {
+        if (e.target === lightbox || e.target.id === 'sm-lb-close') closeLightbox();
+      });
+    }
+    if (submodal) {
+      submodal.addEventListener('click', (e) => {
+        if (e.target === submodal && !(STATE.activeTrade && STATE.activeTrade.status === 'running')) {
+          closeSubModal();
+        }
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (lightbox && lightbox.classList.contains('is-open')) return closeLightbox();
+        if (submodal && submodal.classList.contains('is-open')) return closeSubModal();
+        if (STATE.open) closeModal();
+      }
+    });
+
+    pollNotifyBadge();
+    STATE.badgePollTimer = setInterval(pollNotifyBadge, 15000);
+    window.openStockMoneyModal = openModal;
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mount);
+  } else {
+    mount();
+  }
+})();

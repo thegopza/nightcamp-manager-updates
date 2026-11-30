@@ -550,6 +550,24 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
     if (result && typeof result === 'object') applyAccessMeta(result);
     return result;
   }
+  async function stockMoneyRequest(route, payload = null, opts = {}) {
+    if (!/^\/v1\/aetheria\/(?:pmheenc\/)?machine\/stock-money\/[a-z0-9/_-]+(?:\?.*)?$/i.test(route)) {
+      throw new Error('Unsupported stock-money route');
+    }
+    if (loggedOutExplicitly || !account?.token || !isUserAccount || !username) {
+      const err = new Error('กรุณาเข้าสู่ระบบด้วยบัญชีผู้ใช้งานก่อนใช้งานระบบฝากขายเอม');
+      err.status = 401;
+      err.code = 'USER_ACCOUNT_REQUIRED';
+      throw err;
+    }
+    const result = await requestJSON(route, payload, account.token, {
+      machineHwid,
+      timeoutMs: Math.max(5000, Math.min(45000, Number(opts && opts.timeoutMs) || 22000)),
+      responseLimit: Math.max(262144, Math.min(12 * 1024 * 1024, Number(opts && opts.responseLimit) || 8 * 1024 * 1024))
+    });
+    if (result && typeof result === 'object') applyAccessMeta(result);
+    return result;
+  }
   async function supportRequest(route, payload = null, opts = {}) {
     if (!/^\/v1\/aetheria\/(?:pmheenc\/)?machine\/support\/(?:poll|send|read)(?:\?.*)?$/.test(route)) {
       throw new Error('Unsupported support route');
@@ -665,6 +683,7 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
     loginUserAccount,
     logoutUserAccount,
     fleetRequest,
+    stockMoneyRequest,
     supportRequest,
     announcementRequest,
     serviceRequest: (route, payload) => {

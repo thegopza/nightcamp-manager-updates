@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="device_manager.css?v=nc2.3.83">
   <link rel="stylesheet" href="fleet_dashboard.css?v=nc1.1.1">
   <link rel="stylesheet" href="support_chat.css?v=nc1.1.1">
+  <link rel="stylesheet" href="stock_money.css?v=nc2.3.60">
   <style id="nc-cleanup-overrides">
     #hw-tab, #hw-scrim, #hw-drawer,
     #pm-tab, #pm-scrim, #pm-drawer,
@@ -2772,7 +2773,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.83"></script>
+  <script src="update_log.js?v=nc2.3.84"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -4333,6 +4334,52 @@
       applyTheme(saved);
     })();
   </script>
+
+  <!-- BOTTOM-CENTER FLOATING DOCK: "💰 ฝากขายเอม" (Stock Money Consignment & Merchant System) -->
+  <div id="sm-dock-root" hidden>
+    <div id="sm-dock-toast" role="status" aria-live="polite"></div>
+    <button type="button" id="stock-money-dock-btn" title="เปิดระบบฝากขายเอม / ตลาดพ่อค้าแม่ค้า">
+      <span class="sm-dock-icon">💰</span>
+      <span>ฝากขายเอม</span>
+      <span id="sm-dock-role-chip" class="sm-dock-role-chip" hidden>🏪 พ่อค้า</span>
+      <span id="sm-dock-live-dot" class="sm-dock-live-dot" title="กำลังมีการเทรดข้ามเครื่องทำงานอยู่" hidden></span>
+      <span id="stock-money-notify-badge" hidden>0</span>
+    </button>
+  </div>
+
+  <!-- STOCK MONEY MAIN MODAL -->
+  <div id="stock-money-modal" role="dialog" aria-modal="true" aria-labelledby="sm-modal-title">
+    <div class="sm-dialog">
+      <div class="sm-header">
+        <div class="sm-header-left">
+          <div class="sm-title" id="sm-modal-title">💰 ระบบฝากขายเอม</div>
+          <span id="sm-header-user" class="sm-pill sky"></span>
+          <span id="sm-header-role" class="sm-role-badge is-user">📦 ผู้ฝากขาย</span>
+          <button type="button" id="sm-header-live-trade" class="sm-btn green sm" hidden>🔄 กำลังเทรดข้ามเครื่อง — กดดูสด</button>
+        </div>
+        <div class="sm-header-actions">
+          <button type="button" id="sm-modal-refresh-btn" class="sm-btn ghost sm">🔄 รีเฟรช</button>
+          <button type="button" id="sm-modal-close-btn" class="sm-btn ghost sm">✕ ปิด</button>
+        </div>
+      </div>
+      <div id="sm-tabs-bar" class="sm-tabs"></div>
+      <div id="sm-modal-body" class="sm-body"></div>
+    </div>
+  </div>
+
+  <!-- STOCK MONEY SUB-MODAL (CROSS-MACHINE PULL / LIVE TRACKER / EDIT METADATA) -->
+  <div id="sm-submodal" role="dialog" aria-modal="true">
+    <div class="sm-subdialog"></div>
+  </div>
+
+  <!-- STOCK MONEY FULL-SCREEN LIGHTBOX (BANK QR / TRANSFER SLIP) -->
+  <div id="stock-money-lightbox" role="dialog" aria-modal="true">
+    <img src="" alt="Preview">
+    <div class="sm-lb-caption" style="color:#fef3c7;font-size:13px;font-weight:700;text-align:center;max-width:720px;"></div>
+    <button type="button" id="sm-lb-close" class="sm-btn gold sm">✕ ปิดภาพขยาย</button>
+  </div>
+
+  <script src="stock_money.js?v=nc2.3.60"></script>
 
 </body>
 </html>
