@@ -6152,6 +6152,7 @@ async function runConsolidationWorkflow(receiverProfileId, senderProfileIds, kee
   const premiumGoal = (tradeItemsOpts && tradeItemsOpts.premiumGoal) ? tradeItemsOpts.premiumGoal : null;
   const sameIpOnly = Boolean((tradeItemsOpts && tradeItemsOpts.sameIpOnly) || (batchCtx && batchCtx.sameIpOnly));
   const roundHundredK = Boolean(tradeItemsOpts && tradeItemsOpts.roundHundredK);
+  const lobbyWaitAfterTrade = tradeItemsOpts ? (tradeItemsOpts.lobbyWaitAfterTrade !== false) : true;
   const calcSenderTransferZeny = (z) => {
     const cur = Math.max(0, Number(z) || 0);
     const keep = Math.max(0, Number(keepZeny) || 0);
@@ -6315,6 +6316,25 @@ async function runConsolidationWorkflow(receiverProfileId, senderProfileIds, kee
   syncConsolidationGlobalState();
 
   try {
+    const getOccupiedChannelsForServer = (recProf, excludePid) => {
+      const chs = [];
+      try {
+        const recSrv = String(recProf?.serverName || recProf?.lastServerName || '').trim().toLowerCase();
+        const allProfs = loadProfiles() || [];
+        for (const op of allProfs) {
+          if (!op || !op.debugPort || String(op.id) === String(excludePid)) continue;
+          const cached = clientStateCacheByPort.get(op.debugPort);
+          const st = cached && cached.state;
+          if (!st || st.error) continue;
+          const opSrv = String(st.serverName || op.serverName || op.lastServerName || '').trim().toLowerCase();
+          if (recSrv && opSrv && recSrv !== opSrv) continue;
+          const ch = Number(st.channel || st.postTradeLobbyHold?.targetChannel || 0);
+          if (Number.isInteger(ch) && ch > 0) chs.push(ch);
+        }
+      } catch (_) {}
+      return chs;
+    };
+
     // Native Nightcamp Coin & Item Consolidation Engine (Vault + Mail + Camp + CH + xtrade)
     const ncResult = await runNightcampConsolidationWorkflow({
       taskId,
@@ -6324,6 +6344,8 @@ async function runConsolidationWorkflow(receiverProfileId, senderProfileIds, kee
       receiverIpKey,
       keepZeny,
       roundHundredK,
+      lobbyWaitAfterTrade,
+      getOccupiedChannelsForServer,
       tradeItemsEnabled,
       tradeItemsList,
       calcSenderTransferZeny,
@@ -7420,6 +7442,7 @@ async function runIpGroupsConsolidationWorkflow(groups, keepZeny = 0, tradeItems
       items: tradeItemsList,
       sameIpOnly: true,
       roundHundredK: Boolean(tradeItemsOpts && tradeItemsOpts.roundHundredK),
+      lobbyWaitAfterTrade: tradeItemsOpts ? (tradeItemsOpts.lobbyWaitAfterTrade !== false) : true,
       batchContext: {
         isSubBatch: true,
         sameIpOnly: true,
@@ -9954,8 +9977,8 @@ function evaluateMassDisconnectAndTriggerDelayLaunch(enrichedProfiles) {
     const wasRecentlyInGame = trk.lastInGameAt > 0 && (now - trk.lastInGameAt < 90000);
     if (!wasRecentlyInGame) continue;
 
-    // Ignore intentional Humanize AFK idle breaks
-    if (s && s.isHumanizeIdleDisconnect) {
+    // Ignore intentional Humanize AFK idle breaks & Post-Trade 5-min Lobby Hold
+    if (s && (s.isHumanizeIdleDisconnect || s.isPostTradeLobbyHold || s.screenPhase === 'post_trade_lobby_hold')) {
       trk.disconnectedAt = 0;
       continue;
     }
@@ -14813,6 +14836,19 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(result);
   }
 
+  // POST /api/profiles/:id/cancel-post-trade-hold
+  if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/cancel-post-trade-hold$/)) {
+    const id = pathname.split("/")[3];
+    const prof = (loadProfiles() || []).find(p => p && String(p.id) === String(id));
+    if (!prof || !prof.debugPort) return sendJSON({ success: false, error: "ไม่พบจอเกม" }, 404);
+    await evalProfilePort(
+      prof.debugPort,
+      `(() => { try { if (typeof window.__cancelPostTradeLobbyHold === 'function') return window.__cancelPostTradeLobbyHold(); localStorage.removeItem('pelican_post_trade_lobby_hold_v1'); if (typeof window.executeAutoLogin === 'function') window.executeAutoLogin(true).catch(()=>{}); } catch (_) {} return { success: true }; })()`,
+      4000
+    ).catch(() => {});
+    return sendJSON({ success: true });
+  }
+
   // GET /api/delay-launch/status
   if (req.method === "GET" && pathname === "/api/delay-launch/status") {
     return sendJSON({
@@ -17544,6 +17580,7 @@ public class PmFocus {
         const keepZeny = parseInt(payload.keepZeny) || 0;
         const sameIpOnly = Boolean(payload.sameIpOnly);
         const roundHundredK = Boolean(payload.roundHundredK);
+        const lobbyWaitAfterTrade = payload.lobbyWaitAfterTrade !== false;
         const ipGroupsInput = Array.isArray(payload.ipGroups) ? payload.ipGroups : null;
 
         const zenyOnly = Boolean(payload.zenyOnly);
@@ -17673,7 +17710,8 @@ public class PmFocus {
           runIpGroupsConsolidationWorkflow(validatedGroups, keepZeny, {
             enabled: zenyOnly ? false : Boolean(itemCfg.tradeOnConsolidate),
             items: zenyOnly ? [] : itemCfg.items,
-            roundHundredK
+            roundHundredK,
+            lobbyWaitAfterTrade
           });
           return sendJSON({
             success: true,
@@ -17754,7 +17792,8 @@ public class PmFocus {
           enabled: Boolean(itemCfg.tradeOnConsolidate),
           items: itemCfg.items,
           sameIpOnly,
-          roundHundredK
+          roundHundredK,
+          lobbyWaitAfterTrade
         });
         return sendJSON({
           success: true,

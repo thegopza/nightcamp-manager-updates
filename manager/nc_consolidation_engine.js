@@ -28,6 +28,8 @@ async function runNightcampConsolidationWorkflow(ctx) {
     receiverIpKey,
     keepZeny,
     roundHundredK,
+    lobbyWaitAfterTrade = true,
+    getOccupiedChannelsForServer,
     tradeItemsEnabled,
     tradeItemsList,
     calcSenderTransferZeny,
@@ -54,7 +56,48 @@ async function runNightcampConsolidationWorkflow(ctx) {
     try {
       await evalProfilePort(
         prof.debugPort,
-        `window.__ncConsolidationFinish ? window.__ncConsolidationFinish(${JSON.stringify(opts)}) : (() => { window.__isConsolidating = false; window.__consolidationReceiverMode = false; if (${opts.resumeBot ? 'true' : 'false'} && !window.__isBotRunning && typeof window.startMasterBot === 'function') window.startMasterBot(); return { ok: true }; })()`,
+        `(() => {
+          const opts = ${JSON.stringify(opts)};
+          if (window.__ncConsolidationFinish && (!opts.lobbyWaitAfterTrade || window.__ncPostTradeHoldSupported)) {
+            return window.__ncConsolidationFinish(opts);
+          }
+          window.__isConsolidating = false;
+          window.__consolidationPending = false;
+          window.__consolidationReceiverMode = false;
+          if (opts.lobbyWaitAfterTrade) {
+            try {
+              const cdLeft = (typeof window.getChannelSwitchCooldownLeftMs === 'function') ? Math.max(0, Number(window.getChannelSwitchCooldownLeftMs() || 0)) : 0;
+              const waitMs = Math.max(cdLeft + 6000, Number(opts.lobbyWaitMs) || 306000) + 2000 + Math.floor(Math.random() * 8000);
+              const hold = {
+                active: true,
+                startedAt: Date.now(),
+                untilAt: Date.now() + waitMs,
+                avoidChannel: Number(opts.consolidatedOnChannel) || 0,
+                preferredChannel: Number(opts.movedFromChannel) || 0,
+                avoidChannels: Array.isArray(opts.avoidChannels) ? opts.avoidChannels : [],
+                chosenChannel: 0,
+                resumeBot: opts.resumeBot !== false,
+                reason: 'post_trade_cooldown',
+                updatedAt: Date.now()
+              };
+              window.__isBotRunning = false;
+              localStorage.setItem('pelican_bot_running', opts.resumeBot !== false ? 'true' : 'false');
+              localStorage.setItem('pelican_post_trade_lobby_hold_v1', JSON.stringify(hold));
+              try { if (window.NC?.QuestAuto?.on) window.NC.QuestAuto.stop?.('Post-Trade Lobby Hold'); } catch (_) {}
+              try { if (window.NC?.Auto?.on) { if (typeof window.NC.Auto.stop === 'function') window.NC.Auto.stop(window.NC.game); else window.NC.Auto.toggle?.(window.NC.game); } } catch (_) {}
+              try { if (window.NC?.Travel?.on) window.NC.Travel.stop?.(''); } catch (_) {}
+              setTimeout(async () => {
+                try { if (window.NC?.Online?.socket?.open && window.NC?.Online?.matchId) await window.NC.Online.socket.leaveMatch(window.NC.Online.matchId); } catch (_) {}
+                try { window.NC?.Online?.forgetMachine?.(); } catch (_) {}
+                try { window.NC?.Online?.stop?.(); } catch (_) {}
+                try { const U = window.NC?.OnlineUpdate; if (U && typeof U.leave === 'function') U.leave(); else window.location.reload(); } catch (_) { window.location.reload(); }
+              }, 260);
+              return { ok: true, enteredLobbyHold: true, untilAt: hold.untilAt };
+            } catch (_) {}
+          }
+          if (opts.resumeBot && !window.__isBotRunning && typeof window.startMasterBot === 'function') window.startMasterBot();
+          return { ok: true };
+        })()`,
         evalTimeoutMs
       );
     } catch (_) {}
@@ -334,23 +377,60 @@ async function runNightcampConsolidationWorkflow(ctx) {
         await sleep(300);
       }
 
-      // 3E. ส่งผู้โอนทั้ง 2 ตัวในชุดนี้วาร์ปกลับแมพฟาร์มให้เรียบร้อยก่อนเรียกชุดถัดไป!
+      // 3E. ส่งผู้โอนทั้ง 2 ตัวในชุดนี้ออกไปรอหน้าเลือกตัวละคร 5 นาที (หากมีการย้าย CH เพื่อเทรด) หรือวาร์ปกลับแมพฟาร์มทันที!
       if (batchChReadySenders.length > 0) {
-        const returningNames = batchChReadySenders.map(s => s.charName).join(', ');
-        setTaskStep(5, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}[${batchLabel}] ส่ง ${returningNames} วาร์ปกลับแมพฟาร์มก่อนเรียกชุดถัดไป...`);
-        await Promise.all(batchChReadySenders.map(s =>
-          safeFinishProfile(s.profile, {
-            resumeBot: true,
-            waitReturnToFarm: true,
-            returnTimeoutMs: 14000,
-            movedFromChannel: s.movedForConsolidation ? s.originChannel : null,
-            consolidatedOnChannel: s.movedForConsolidation ? targetCh : null
-          })
-        ));
-        logTask(
-          `🏞️ [${batchLabel}] ส่ง ${returningNames} วาร์ปกลับแมพฟาร์มเรียบร้อยแล้ว${batchIdx + 1 < totalBatches ? ' — กำลังเรียกผู้โอน 2 ตัวถัดไป...' : ''}`,
-          'info'
-        );
+        const lobbyHoldSenders = [];
+        const directFarmSenders = [];
+        for (const s of batchChReadySenders) {
+          if (lobbyWaitAfterTrade !== false && s.movedForConsolidation) {
+            lobbyHoldSenders.push(s);
+          } else {
+            directFarmSenders.push(s);
+          }
+        }
+
+        if (lobbyHoldSenders.length > 0) {
+          const holdNames = lobbyHoldSenders.map(s => s.charName).join(', ');
+          setTaskStep(5, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}[${batchLabel}] ${holdNames} เทรดเสร็จ ➔ ออกรอหน้าเลือกตัวละคร 5 นาทีเพื่อแยก CH อัตโนมัติ...`);
+          await Promise.all(lobbyHoldSenders.map(s => {
+            const occupiedChs = (typeof getOccupiedChannelsForServer === 'function')
+              ? getOccupiedChannelsForServer(receiverProfile, s.profile.id)
+              : [];
+            const avoidChs = Array.from(new Set([targetCh, ...(occupiedChs || [])].map(Number).filter(n => Number.isInteger(n) && n > 0)));
+            return safeFinishProfile(s.profile, {
+              resumeBot: true,
+              lobbyWaitAfterTrade: true,
+              lobbyWaitMs: 306000,
+              movedFromChannel: s.originChannel,
+              consolidatedOnChannel: targetCh,
+              avoidChannels: avoidChs
+            });
+          }));
+          // Brief pause so the 2 senders cleanly disconnect out of Camp before summoning the next batch of 2!
+          await sleep(1200);
+          logTask(
+            `🚪 [${batchLabel}] ${holdNames} เทรดเสร็จแล้ว ➔ ออกไปรอหน้าเลือกตัวละคร 5 นาที (ครบแล้วเลือก CH แยกเข้าเกมและฟาร์มต่ออัตโนมัติ)${batchIdx + 1 < totalBatches ? ' — กำลังเรียกผู้โอน 2 ตัวถัดไปทันที...' : ''}`,
+            'info'
+          );
+        }
+
+        if (directFarmSenders.length > 0) {
+          const returningNames = directFarmSenders.map(s => s.charName).join(', ');
+          setTaskStep(5, `${ipGroupBadgeText ? ipGroupBadgeText + ' · ' : ''}[${batchLabel}] ส่ง ${returningNames} วาร์ปกลับแมพฟาร์มก่อนเรียกชุดถัดไป...`);
+          await Promise.all(directFarmSenders.map(s =>
+            safeFinishProfile(s.profile, {
+              resumeBot: true,
+              waitReturnToFarm: true,
+              returnTimeoutMs: 14000,
+              movedFromChannel: s.movedForConsolidation ? s.originChannel : null,
+              consolidatedOnChannel: s.movedForConsolidation ? targetCh : null
+            })
+          ));
+          logTask(
+            `🏞️ [${batchLabel}] ส่ง ${returningNames} วาร์ปกลับแมพฟาร์มเรียบร้อยแล้ว${batchIdx + 1 < totalBatches ? ' — กำลังเรียกผู้โอน 2 ตัวถัดไป...' : ''}`,
+            'info'
+          );
+        }
       }
     }
 
@@ -384,6 +464,7 @@ async function runNightcampConsolidationWorkflow(ctx) {
       await safeFinishProfile(p, {
         depositToVault: false,
         resumeBot: true,
+        lobbyWaitAfterTrade: Boolean(lobbyWaitAfterTrade !== false && p.id !== receiverProfile.id && mvInfo.consolidatedOnChannel),
         movedFromChannel: mvInfo.movedFromChannel || null,
         consolidatedOnChannel: mvInfo.consolidatedOnChannel || null
       });

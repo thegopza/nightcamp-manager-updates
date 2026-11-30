@@ -2388,6 +2388,7 @@ function buildProfileCard(p) {
         <span class="activity-pill tone-${activityTone}" title="${escapeHTML(state?.screenDetail || activityText)}"><i></i>${escapeHTML(activityText)}</span>
         <div class="points-chips">
           ${(state?.registerQueueWaiting || (state?.screenDetail && /รอคิวสมัคร/.test(state.screenDetail))) ? `<button type="button" class="btn-card-reload-inline" onclick="event.stopPropagation(); forceRegisterProfileNow('${p.id}', this)" style="background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:1px solid rgba(52,211,153,0.75);font-weight:800;box-shadow:0 2px 8px rgba(16,185,129,0.28);" title="สั่งบอทลัดคิวสมัครไอดีให้จอนี้ทันทีโดยไม่ต้องรอคิว">⚡ สมัครเลย</button>` : ''}
+          ${(state?.screenPhase === 'post_trade_lobby_hold' || state?.isPostTradeLobbyHold) ? `<button type="button" class="btn-card-reload-inline" onclick="cancelPostTradeLobbyHold('${p.id}', event, this)" style="background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;border:1px solid rgba(56,189,248,0.75);font-weight:800;box-shadow:0 2px 8px rgba(14,165,233,0.28);" title="ข้ามการรอคูลดาวน์ 5 นาทีและสั่งกลับเข้าเกมทันที">⚡ เข้าเกมเลย</button>` : ''}
           ${isPreGameScreen ? `<button type="button" class="btn-card-reload-inline ${isErrorScreen ? 'is-error' : ''}" onclick="reloadClientPage('${p.id}', event, this)" title="รีเฟรชหน้าเว็บเกมของจอนี้ทันที (Reload)">🔄 รีเฟรชจอ</button>` : ''}
           ${Number(state?.statPoints) > 0 ? `<span class="chip chip-points" title="แต้มสถานะที่ยังไม่ได้อัป">STAT +${Number(state.statPoints)}</span>` : ''}
           ${Number(state?.skillPoints) > 0 ? `<span class="chip chip-points" title="แต้มสกิลที่ยังไม่ได้อัป">SKILL +${Number(state.skillPoints)}</span>` : ''}
@@ -7736,6 +7737,43 @@ function setConsolidateRound100k(val) {
   } catch (e) {}
 }
 
+function isConsolidateLobbyWaitAfterTrade() {
+  const cb = document.getElementById("cb-consolidate-lobby-wait");
+  if (cb) return Boolean(cb.checked);
+  try {
+    return localStorage.getItem("pm_consolidate_lobby_wait_after_trade") !== "false";
+  } catch (e) {
+    return true;
+  }
+}
+
+function setConsolidateLobbyWaitAfterTrade(val) {
+  const b = Boolean(val);
+  const cb = document.getElementById("cb-consolidate-lobby-wait");
+  if (cb) cb.checked = b;
+  try {
+    localStorage.setItem("pm_consolidate_lobby_wait_after_trade", b ? "true" : "false");
+  } catch (e) {}
+}
+
+async function cancelPostTradeLobbyHold(profileId, ev, btn) {
+  if (ev) ev.stopPropagation();
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังเข้า...'; }
+  try {
+    const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(profileId)}/cancel-post-trade-hold`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    const data = await res.json();
+    if (data && data.success) {
+      if (typeof showToast === 'function') showToast('⚡ ยกเลิกเวลารอหน้าเลือกตัวละคร — กำลังกลับเข้าเกมทันที', 'info');
+      fetchProfiles();
+    }
+  } catch (_) {}
+}
+window.cancelPostTradeLobbyHold = cancelPostTradeLobbyHold;
+
 function computeSenderTransferZeny(zeny, keepZeny = getConsolidationKeepZeny(), round100k = isConsolidateRound100k()) {
   const z = Math.max(0, Number(zeny) || 0);
   const keep = Math.max(0, Number(keepZeny) || 0);
@@ -9283,6 +9321,26 @@ function initZenyConsolidationEvents() {
     };
   }
 
+  const lobbyWaitCb = document.getElementById("cb-consolidate-lobby-wait");
+  if (lobbyWaitCb) {
+    try {
+      const savedLobbyWait = localStorage.getItem("pm_consolidate_lobby_wait_after_trade");
+      lobbyWaitCb.checked = savedLobbyWait !== "false";
+    } catch (e) {
+      lobbyWaitCb.checked = true;
+    }
+    lobbyWaitCb.onchange = (e) => {
+      const enabled = Boolean(e.target.checked);
+      setConsolidateLobbyWaitAfterTrade(enabled);
+      showToast(
+        enabled
+          ? "🚪 เปิดโหมดเทรดเสร็จออกรอหน้าเลือกตัวละคร 5 นาที แล้วเลือก CH แยกเข้าเกมอัตโนมัติแล้ว"
+          : "🏞️ ปิดโหมดออกรอหน้าเลือกตัวละคร (กลับแมพฟาร์มทันทีแล้วรอครบ 5 นาทีค่อยย้าย CH)",
+        "info"
+      );
+    };
+  }
+
   const minSelectInput = document.getElementById("zeny-min-select-input");
   const btnSelectMin = document.getElementById("btn-zeny-select-min");
   if (minSelectInput) {
@@ -9552,7 +9610,11 @@ function initZenyConsolidationEvents() {
       const res = await fetch(`${API_BASE}/api/consolidation/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, roundHundredK: isConsolidateRound100k() })
+        body: JSON.stringify({
+          ...payload,
+          roundHundredK: isConsolidateRound100k(),
+          lobbyWaitAfterTrade: isConsolidateLobbyWaitAfterTrade()
+        })
       });
       const text = await res.text();
       let data;
