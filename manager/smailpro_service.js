@@ -65,12 +65,83 @@ function createSmailProService({
   let sessionDisconnectAlert = '';
   let smailproRateLimitUntil = 0;
   let lastSmailProCreateAt = 0;
-  let allocateQueueChain = Promise.resolve();
+  let lastSmailProOpAt = 0;
+  let smailproOpRunning = false;
+  const smailproOtpQueue = [];
+  const smailproCreateQueue = [];
+  const otpPollInFlight = new Map(); // profileId -> Promise
   let apiKeyExhausted = false;
   const createCallTimestamps = [];
   const MIN_CREATE_SPACING_MS = 4500;
+  const MIN_SMAILPRO_OP_SPACING_MS = 500;
   const MAX_CREATES_PER_WINDOW = 11;
   const CREATE_WINDOW_MS = 62000;
+
+  function drainSmailProQueue() {
+    if (smailproOpRunning) return;
+    // Priority: OTP reads ALWAYS execute before creating brand-new emails so waiting screens verify first!
+    const nextItem = smailproOtpQueue.length > 0
+      ? smailproOtpQueue.shift()
+      : (smailproCreateQueue.length > 0 ? smailproCreateQueue.shift() : null);
+    if (!nextItem) return;
+    smailproOpRunning = true;
+    (async () => {
+      try {
+        const sinceLast = Date.now() - lastSmailProOpAt;
+        if (sinceLast < MIN_SMAILPRO_OP_SPACING_MS) {
+          await new Promise(r => setTimeout(r, MIN_SMAILPRO_OP_SPACING_MS - sinceLast));
+        }
+        lastSmailProOpAt = Date.now();
+        const res = await nextItem.fn();
+        nextItem.resolve(res);
+      } catch (err) {
+        nextItem.reject(err);
+      } finally {
+        lastSmailProOpAt = Date.now();
+        smailproOpRunning = false;
+        setImmediate(drainSmailProQueue);
+      }
+    })();
+  }
+
+  function enqueueSmailProTask(priority, fn) {
+    return new Promise((resolve, reject) => {
+      const targetQ = priority === 'otp' ? smailproOtpQueue : smailproCreateQueue;
+      targetQ.push({ fn, resolve, reject });
+      drainSmailProQueue();
+    });
+  }
+
+  function getProtectedActiveEmails() {
+    const out = new Set();
+    for (const ib of activeInboxes.values()) {
+      const em = String(ib?.email || '').trim().toLowerCase();
+      if (em && em.includes('@')) out.add(em);
+    }
+    try {
+      const profs = typeof loadProfiles === 'function' ? (loadProfiles() || []) : [];
+      for (const p of profs) {
+        if (!p || p.emailVerified === true) continue;
+        for (const cand of [p.email, p.pendingAccountSyncEmail, p.account]) {
+          const em = String(cand || '').trim().toLowerCase();
+          if (em && em.includes('@')) out.add(em);
+        }
+      }
+    } catch (_) {}
+    return Array.from(out);
+  }
+
+  function markProfileEmailVerified(profileId, email = '') {
+    if (profileId) activeInboxes.delete(profileId);
+    const clean = String(email || '').trim().toLowerCase();
+    if (clean) {
+      for (const [pid, ib] of activeInboxes.entries()) {
+        if (ib && String(ib.email || '').trim().toLowerCase() === clean) {
+          activeInboxes.delete(pid);
+        }
+      }
+    }
+  }
 
   function pruneCreateTimestamps(now = Date.now()) {
     while (createCallTimestamps.length > 0 && now - createCallTimestamps[0] >= CREATE_WINDOW_MS) {
@@ -1360,6 +1431,7 @@ function createSmailProService({
         action: 'web-create',
         query,
         excludeEmails: Array.from(excludeSet).slice(-400),
+        protectedEmails: getProtectedActiveEmails(),
         cookieHeader: s.smailproWebCookie || ''
       });
       if (res && res.success && res.address) {
@@ -1391,7 +1463,8 @@ function createSmailProService({
       if (via === 'web_headless' && browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
         browserModeRef.smailproWebAction({
           action: 'sync-ui-email',
-          emailObj: { address: email, timestamp, key, messages: [] }
+          emailObj: { address: email, timestamp, key, messages: [] },
+          protectedEmails: getProtectedActiveEmails()
         }).catch(() => {});
       }
       return {
@@ -1443,10 +1516,7 @@ function createSmailProService({
   }
 
   async function allocateUniqueSmailProEmail(opts) {
-    const runTask = () => allocateUniqueSmailProEmailInner(opts);
-    const queued = allocateQueueChain.then(runTask, runTask);
-    allocateQueueChain = queued.catch(() => {});
-    return queued;
+    return enqueueSmailProTask('create', () => allocateUniqueSmailProEmailInner(opts));
   }
 
   async function allocateUniqueSmailProEmailInner({
@@ -1589,12 +1659,11 @@ function createSmailProService({
         if (!email || !email.includes('@')) continue;
 
         // 1. Check against pre-existing used emails & existing registered accounts
+        // CRITICAL FIX: NEVER call `web-delete-email` on a collided email! Another screen on this PC may currently
+        // be using `email` and waiting for its 6-digit OTP inside SmailPro!
         if (preExistingUsedSet.has(email) || Boolean(findKnownPasswordForEmail(email))) {
           preExistingUsedSet.add(email);
-          if (browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
-            browserModeRef.smailproWebAction({ action: 'web-delete-email', address: email }).catch(() => {});
-          }
-          console.log(`[SmailPro] ♻️ ข้ามอีเมลซ้ำในเครื่อง "${email}" (รอบ ${i + 1}/${sequence.length}) -> ขออีเมลใหม่...`);
+          console.log(`[SmailPro] ♻️ ข้ามอีเมลซ้ำในเครื่อง "${email}" (รอบ ${i + 1}/${sequence.length}) -> ขออีเมลใหม่โดยไม่ลบเมลเดิม...`);
           continue;
         }
 
@@ -1610,15 +1679,12 @@ function createSmailProService({
           status: 'claimed'
         });
         if (centralClaim && centralClaim.duplicate) {
-          // Record locally as used so we never try it again
+          // Record locally as used so we never try it again — NEVER delete from SmailPro in case it's actively verifying!
           preExistingUsedSet.add(email);
           const reg = loadRegistry();
           if (!reg.usedEmails.includes(email)) {
             reg.usedEmails.push(email);
             saveRegistry(reg);
-          }
-          if (browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
-            browserModeRef.smailproWebAction({ action: 'web-delete-email', address: email }).catch(() => {});
           }
           console.log(`[SmailPro] 🛡️ ข้ามอีเมล "${email}" ที่เคยถูกใช้ในระบบเซิร์ฟเวอร์กลางแล้ว (${centralClaim.reason}) -> ขออีเมลใหม่...`);
           continue;
@@ -1738,12 +1804,6 @@ function createSmailProService({
             : (fam === 'outlook' ? '/v1/temp_outlook/inbox' : '/v1/temp_email/inbox');
           const inboxData = await nodeSmailProWebRequest(`https://api.sonjj.com${apiPath}?payload=${encodeURIComponent(first.payload)}`, { method: 'GET' });
           const messages = Array.isArray(inboxData?.messages) ? inboxData.messages : [];
-          if (browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
-            browserModeRef.smailproWebAction({
-              action: 'sync-ui-email',
-              emailObj: { address: email, timestamp: curTs, key: curKey, messages }
-            }).catch(() => {});
-          }
           return {
             messages,
             key: curKey,
@@ -1758,12 +1818,14 @@ function createSmailProService({
     }
 
     // 2. Fallback to single SmailPro browser session (auto-restores from History & refreshes cookies)
+    // Pass raw `curTs` (browser_mode applies the single 2-hour lookback window itself — avoid double subtraction!)
     if (browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
       const res = await browserModeRef.smailproWebAction({
         action: 'web-inbox',
         address: email,
-        timestamp: getQueryTs(curTs),
+        timestamp: curTs,
         key: curKey,
+        protectedEmails: getProtectedActiveEmails(),
         cookieHeader: s.smailproWebCookie || ''
       });
       if (res && res.success) {
@@ -1837,6 +1899,8 @@ function createSmailProService({
         createdAtSec: Number(diskKeyInfo?.timestamp) || (Math.floor(Date.now() / 1000) - 300),
         key: String(diskKeyInfo?.key || ''),
         lastPollAt: 0,
+        lastDeliveredOtp: '',
+        lastDeliveredAt: 0,
         readMids: new Map(),
         usedOtps: new Set()
       };
@@ -1846,11 +1910,39 @@ function createSmailProService({
       if (diskKeyInfo.timestamp) state.createdAtSec = Number(diskKeyInfo.timestamp);
     }
     if (rejectedCode) {
-      state.usedOtps.add(String(rejectedCode).trim());
+      const rej = String(rejectedCode).trim();
+      state.usedOtps.add(rej);
+      if (state.lastDeliveredOtp === rej) {
+        state.lastDeliveredOtp = '';
+        state.lastDeliveredAt = 0;
+      }
     }
 
-    // Throttle SmailPro /inbox polling to once every 4.5s (IMAP syncs every 5-10s)
+    // If an OTP poll for this exact profile is already queued/in-flight, return cleanly instead of double-queuing
+    if (otpPollInFlight.has(profileId)) {
+      return {
+        success: true,
+        status: 'polling_otp',
+        email: cleanEmail,
+        message: `📨 กำลังเช็กกล่องจดหมาย SmailPro (${cleanEmail})...`
+      };
+    }
+
+    // If we ALREADY extracted a valid non-rejected 6-digit OTP recently and the game is still asking for it
+    // (e.g., previous push timed out or modal was still busy), immediately re-deliver it without burning an extra poll!
     const now = Date.now();
+    if (state.lastDeliveredOtp && !state.usedOtps.has(state.lastDeliveredOtp) && (now - state.lastDeliveredAt >= 5500) && (now - state.lastDeliveredAt < 180000)) {
+      state.lastDeliveredAt = now;
+      return {
+        success: true,
+        status: 'otp_found',
+        otpCode: state.lastDeliveredOtp,
+        email: cleanEmail,
+        message: `✅ ส่งรหัส OTP 6 หลัก (${state.lastDeliveredOtp}) จาก SmailPro เข้าเกมซ้ำให้อัตโนมัติ!`
+      };
+    }
+
+    // Throttle SmailPro /inbox polling to once every 4.5s per profile
     if (now - state.lastPollAt < 4500) {
       return {
         success: true,
@@ -1863,172 +1955,193 @@ function createSmailProService({
 
     const useWebFirst = settings.smailproAuthMode !== 'api_key' || Boolean(state.key) || !settings.smailproApiKey;
 
-    try {
-      const fam = state.providerFamily;
-      let messages = [];
-      let usedWebForInbox = false;
+    const taskPromise = enqueueSmailProTask('otp', async () => {
+      try {
+        const fam = state.providerFamily;
+        let messages = [];
+        let usedWebForInbox = false;
 
-      const canUseApiKeyForOtp = Boolean(settings.smailproApiKey && !apiKeyExhausted && settings.smailproAuthMode !== 'web');
-      if (useWebFirst) {
-        try {
-          const webInbox = await webFetchInboxMessages({
-            email: cleanEmail,
-            timestamp: state.createdAtSec,
-            key: state.key
-          });
-          if (webInbox.key) state.key = webInbox.key;
-          if (webInbox.timestamp) state.createdAtSec = webInbox.timestamp;
-          messages = webInbox.messages;
-          usedWebForInbox = true;
-        } catch (webErr) {
-          if (!canUseApiKeyForOtp) throw webErr;
-        }
-      }
-
-      if (!usedWebForInbox) {
-        let inboxRes = null;
-        try {
-          if (fam === 'gmail') {
-            inboxRes = await smailProGet('/v1/temp_gmail/inbox', {
+        const canUseApiKeyForOtp = Boolean(settings.smailproApiKey && !apiKeyExhausted && settings.smailproAuthMode !== 'web');
+        if (useWebFirst) {
+          try {
+            const webInbox = await webFetchInboxMessages({
               email: cleanEmail,
-              timestamp: state.createdAtSec
+              timestamp: state.createdAtSec,
+              key: state.key
             });
-          } else if (fam === 'outlook') {
-            inboxRes = await smailProGet('/v1/temp_outlook/inbox', {
-              email: cleanEmail,
-              timestamp: state.createdAtSec
-            });
-          } else {
-            inboxRes = await smailProGet('/v1/temp_email/inbox', {
-              email: cleanEmail
-            });
+            if (webInbox.key) state.key = webInbox.key;
+            if (webInbox.timestamp) state.createdAtSec = webInbox.timestamp;
+            messages = webInbox.messages;
+            usedWebForInbox = true;
+          } catch (webErr) {
+            if (!canUseApiKeyForOtp) throw webErr;
           }
-          messages = Array.isArray(inboxRes?.messages) ? inboxRes.messages : [];
-        } catch (apiErr) {
-          if (/402|Insufficient credit/i.test(String(apiErr.message || ''))) {
-            apiKeyExhausted = true;
-            if (!useWebFirst) {
-              const webInbox = await webFetchInboxMessages({
+        }
+
+        if (!usedWebForInbox) {
+          let inboxRes = null;
+          try {
+            if (fam === 'gmail') {
+              inboxRes = await smailProGet('/v1/temp_gmail/inbox', {
                 email: cleanEmail,
-                timestamp: state.createdAtSec,
-                key: state.key
+                timestamp: state.createdAtSec
               });
-              if (webInbox.key) state.key = webInbox.key;
-              if (webInbox.timestamp) state.createdAtSec = webInbox.timestamp;
-              messages = webInbox.messages;
-              usedWebForInbox = true;
+            } else if (fam === 'outlook') {
+              inboxRes = await smailProGet('/v1/temp_outlook/inbox', {
+                email: cleanEmail,
+                timestamp: state.createdAtSec
+              });
+            } else {
+              inboxRes = await smailProGet('/v1/temp_email/inbox', {
+                email: cleanEmail
+              });
+            }
+            messages = Array.isArray(inboxRes?.messages) ? inboxRes.messages : [];
+          } catch (apiErr) {
+            if (/402|Insufficient credit/i.test(String(apiErr.message || ''))) {
+              apiKeyExhausted = true;
+              if (!useWebFirst) {
+                const webInbox = await webFetchInboxMessages({
+                  email: cleanEmail,
+                  timestamp: state.createdAtSec,
+                  key: state.key
+                });
+                if (webInbox.key) state.key = webInbox.key;
+                if (webInbox.timestamp) state.createdAtSec = webInbox.timestamp;
+                messages = webInbox.messages;
+                usedWebForInbox = true;
+              } else {
+                throw apiErr;
+              }
             } else {
               throw apiErr;
             }
-          } else {
-            throw apiErr;
           }
         }
-      }
 
-      const isVerifyEmailMeta = (m) => /night\s*camp|nightcamp|aetheria|verify|verification|ยืนยัน|รหัส|e-mail code|otp|code/i.test(
-        String(m?.textSubject || '') + ' ' + String(m?.textFrom || '')
-      );
-      const sortedMessages = [...messages].sort((a, b) => {
-        const aMatch = isVerifyEmailMeta(a) ? 1 : 0;
-        const bMatch = isVerifyEmailMeta(b) ? 1 : 0;
-        if (aMatch !== bMatch) return bMatch - aMatch;
-        const aTime = Date.parse(String(a?.textDate || '')) || 0;
-        const bTime = Date.parse(String(b?.textDate || '')) || 0;
-        return bTime - aTime;
-      });
+        const isVerifyEmailMeta = (m) => /night\s*camp|nightcamp|aetheria|verify|verification|ยืนยัน|รหัส|e-mail code|otp|code/i.test(
+          String(m?.textSubject || '') + ' ' + String(m?.textFrom || '')
+        );
+        const sortedMessages = [...messages].sort((a, b) => {
+          const aMatch = isVerifyEmailMeta(a) ? 1 : 0;
+          const bMatch = isVerifyEmailMeta(b) ? 1 : 0;
+          if (aMatch !== bMatch) return bMatch - aMatch;
+          const aTime = Date.parse(String(a?.textDate || '')) || Number(a?.timestamp || 0) || 0;
+          const bTime = Date.parse(String(b?.textDate || '')) || Number(b?.timestamp || 0) || 0;
+          return bTime - aTime;
+        });
 
-      for (const msg of sortedMessages) {
-        const mid = String(msg?.mid || '').trim();
-        const subj = String(msg?.textSubject || '');
-        const from = String(msg?.textFrom || '');
-        const matchesHeader = isVerifyEmailMeta(msg);
+        for (const msg of sortedMessages) {
+          const mid = String(msg?.mid || '').trim();
+          const subj = String(msg?.textSubject || '');
+          const from = String(msg?.textFrom || '');
+          const inlineBody = String(msg?.textBody || msg?.body || msg?.html || '');
+          const matchesHeader = isVerifyEmailMeta(msg);
 
-        // Skip obvious promotional/old unrelated messages in recycled pool inboxes before making any /app/message request
-        if (!matchesHeader && sortedMessages.length > 1) {
-          continue;
-        }
+          // Skip obvious promotional/old unrelated messages in recycled pool inboxes before making any /app/message request
+          if (!matchesHeader && sortedMessages.length > 1) {
+            continue;
+          }
 
-        // 1. Check if the 6-digit OTP is already in the subject line (saves message-read credits!)
-        if (matchesHeader) {
-          const subjCode = extractSixDigitOtpFromText(subj, state.usedOtps);
-          if (subjCode) {
-            state.usedOtps.add(subjCode);
+          // 1. Check if the 6-digit OTP is already in the subject line or inline body preview
+          if (matchesHeader) {
+            const quickText = inlineBody ? `${subj} ${stripHtmlToText(inlineBody)}` : subj;
+            const subjCode = extractSixDigitOtpFromText(quickText, state.usedOtps);
+            if (subjCode) {
+              // CRITICAL FIX: Do NOT add `subjCode` to `state.usedOtps` here!
+              // Only blacklist a code when Nightcamp explicitly rejects it (`rejectedCode`),
+              // so if a push times out or modal is busy, we can reliably re-deliver the valid OTP!
+              state.lastDeliveredOtp = subjCode;
+              state.lastDeliveredAt = Date.now();
+              return {
+                success: true,
+                status: 'otp_found',
+                otpCode: subjCode,
+                email: cleanEmail,
+                message: `✅ ดึงรหัส OTP 6 หลัก (${subjCode}) จาก SmailPro สำเร็จ!`
+              };
+            }
+          }
+
+          if (!mid) continue;
+
+          // 2. Fetch full message body (only cache non-empty bodies so transient errors never poison `readMids`!)
+          let bodyHtml = state.readMids.get(mid);
+          if (!bodyHtml) {
+            if (usedWebForInbox) {
+              bodyHtml = await webFetchMessageBody({ email: cleanEmail, mid, key: state.key });
+            } else {
+              let msgRes = null;
+              if (fam === 'gmail') {
+                msgRes = await smailProGet('/v1/temp_gmail/message', { email: cleanEmail, mid });
+              } else if (fam === 'outlook') {
+                msgRes = await smailProGet('/v1/temp_outlook/message', { email: cleanEmail, mid });
+              } else {
+                msgRes = await smailProGet('/v1/temp_email/message', { email: cleanEmail, mid });
+              }
+              bodyHtml = String(msgRes?.body || '');
+            }
+            if (bodyHtml && String(bodyHtml).trim().length > 0) {
+              state.readMids.set(mid, bodyHtml);
+            }
+          }
+
+          const plain = stripHtmlToText(bodyHtml);
+          const combined = `${from} ${subj} ${plain}`;
+          if (!/night\s*camp|nightcamp|aetheria|verify|verification|ยืนยัน|รหัส|otp|code/i.test(combined) && sortedMessages.length > 1) {
+            continue;
+          }
+          const otpCode = extractSixDigitOtpFromText(`${subj} ${plain}`, state.usedOtps);
+          if (otpCode) {
+            // CRITICAL FIX: Do NOT blacklist `otpCode` into `state.usedOtps` until Nightcamp rejects it!
+            state.lastDeliveredOtp = otpCode;
+            state.lastDeliveredAt = Date.now();
             return {
               success: true,
               status: 'otp_found',
-              otpCode: subjCode,
+              otpCode,
               email: cleanEmail,
-              message: `✅ ดึงรหัส OTP 6 หลัก (${subjCode}) จาก SmailPro สำเร็จ!`
+              message: `✅ ดึงรหัส OTP 6 หลัก (${otpCode}) จาก SmailPro สำเร็จ!`
             };
           }
         }
 
-        if (!mid) continue;
-
-        // 2. Fetch full message body (cached by mid so each message is fetched at most ONCE)
-        let bodyHtml = state.readMids.get(mid);
-        if (bodyHtml === undefined) {
-          if (usedWebForInbox) {
-            bodyHtml = await webFetchMessageBody({ email: cleanEmail, mid, key: state.key });
-          } else {
-            let msgRes = null;
-            if (fam === 'gmail') {
-              msgRes = await smailProGet('/v1/temp_gmail/message', { email: cleanEmail, mid });
-            } else if (fam === 'outlook') {
-              msgRes = await smailProGet('/v1/temp_outlook/message', { email: cleanEmail, mid });
-            } else {
-              msgRes = await smailProGet('/v1/temp_email/message', { email: cleanEmail, mid });
-            }
-            bodyHtml = String(msgRes?.body || '');
-          }
-          state.readMids.set(mid, bodyHtml);
-        }
-
-        const plain = stripHtmlToText(bodyHtml);
-        const combined = `${from} ${subj} ${plain}`;
-        if (!/night\s*camp|nightcamp|aetheria|verify|verification|ยืนยัน|รหัส|otp|code/i.test(combined) && sortedMessages.length > 1) {
-          continue;
-        }
-        const otpCode = extractSixDigitOtpFromText(`${subj} ${plain}`, state.usedOtps);
-        if (otpCode) {
-          state.usedOtps.add(otpCode);
-          return {
-            success: true,
-            status: 'otp_found',
-            otpCode,
-            email: cleanEmail,
-            message: `✅ ดึงรหัส OTP 6 หลัก (${otpCode}) จาก SmailPro สำเร็จ!`
-          };
-        }
-      }
-
-      return {
-        success: true,
-        status: 'polling_otp',
-        email: cleanEmail,
-        message: `📨 กำลังเช็กกล่องจดหมาย SmailPro (${cleanEmail}) · พบ ${messages.length} ข้อความ...`
-      };
-    } catch (err) {
-      const rlErr = err?.rateLimited ? err : recordSmailProRateLimit(err);
-      if (rlErr) {
-        state.lastPollAt = Date.now() + Math.max(0, rlErr.retryAfterMs - 4500);
         return {
           success: true,
           status: 'polling_otp',
           email: cleanEmail,
-          message: `⏳ SmailPro ติดคูลดาวน์ชั่วคราว — รออัตโนมัติอีก ${rlErr.retryAfterSec} วินาที แล้วระบบจะเช็กรหัส OTP ต่อให้เอง...`
+          message: `📨 กำลังเช็กกล่องจดหมาย SmailPro (${cleanEmail}) · พบ ${messages.length} ข้อความ...`
+        };
+      } catch (err) {
+        const rlErr = err?.rateLimited ? err : recordSmailProRateLimit(err);
+        if (rlErr) {
+          state.lastPollAt = Date.now() + Math.max(0, rlErr.retryAfterMs - 4500);
+          return {
+            success: true,
+            status: 'polling_otp',
+            email: cleanEmail,
+            message: `⏳ SmailPro ติดคูลดาวน์ชั่วคราว — รออัตโนมัติอีก ${rlErr.retryAfterSec} วินาที แล้วระบบจะเช็กรหัส OTP ต่อให้เอง...`
+          };
+        }
+        return {
+          success: false,
+          status: err.sessionExpired ? 'session_expired' : 'polling_otp',
+          sessionExpired: Boolean(err.sessionExpired),
+          email: cleanEmail,
+          message: err.sessionExpired
+            ? String(err.message)
+            : `⚠️ SmailPro OTP: ${err.message}`
         };
       }
-      return {
-        success: false,
-        status: err.sessionExpired ? 'session_expired' : 'polling_otp',
-        sessionExpired: Boolean(err.sessionExpired),
-        email: cleanEmail,
-        message: err.sessionExpired
-          ? String(err.message)
-          : `⚠️ SmailPro OTP: ${err.message}`
-      };
+    });
+
+    otpPollInFlight.set(profileId, taskPromise);
+    try {
+      return await taskPromise;
+    } finally {
+      if (otpPollInFlight.get(profileId) === taskPromise) {
+        otpPollInFlight.delete(profileId);
+      }
     }
   }
 
@@ -2241,7 +2354,9 @@ function createSmailProService({
     syncSmailProCloudHistory,
     findEmailByMaskOrHistory,
     maskNightcampEmail,
-    isKnownManagedEmail
+    isKnownManagedEmail,
+    markProfileEmailVerified,
+    getProtectedActiveEmails
   };
 }
 

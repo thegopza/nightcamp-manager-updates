@@ -500,7 +500,23 @@ const READ_JS = `(() => {
   );
   const liveOnlineAccount = String(serverAccountEmail || window.NC?.Online?.account?.name || window.NC?.Online?.account?.email || '').trim();
   const vfStateNow = window.NC?.OnlineVerify?.state?.()?.st || null;
+  let verifyDomSentEmail = '';
+  try {
+    const vfTextSrc = String(
+      (document.querySelector('#sq [data-sq="verify"]')?.textContent || '') + ' ' +
+      (document.querySelector('.cs-modal.cs-verify:not([hidden])')?.textContent || '')
+    );
+    const mDom = vfTextSrc.match(/(?:ส่งรหัส\s*6\s*หลักไปที่|sent\s*(?:a\s*)?6-digit\s*code\s*to)\s*([^\s<>]+@[^\s<>]+)/i);
+    if (mDom && mDom[1]) verifyDomSentEmail = String(mDom[1]).trim().replace(/[.,;!?)]+$/, '');
+  } catch (_) {}
+  const verifySentEmail = String(
+    (vfStateNow && vfStateNow.mode === 'change' && vfStateNow.email && !String(vfStateNow.email).includes('*') && !String(vfStateNow.email).includes('•'))
+      ? vfStateNow.email
+      : ((verifyDomSentEmail && !verifyDomSentEmail.includes('*') && !verifyDomSentEmail.includes('•')) ? verifyDomSentEmail : '')
+  ).trim().toLowerCase();
   const verifyMaskedEmail = String(
+    verifySentEmail ||
+    verifyDomSentEmail ||
     (vfStateNow && (vfStateNow.email || vfStateNow.masked)) ||
     window.__ncVerifyStatusCache?.email?.masked ||
     ''
@@ -527,6 +543,7 @@ const READ_JS = `(() => {
     username: String(c.username || liveOnlineAccount || '').trim(),
     liveAccountEmail: liveOnlineAccount,
     serverAccountEmail,
+    verifySentEmail,
     verifyMaskedEmail,
     verifyConfirmed,
     verifyStatusReady,
@@ -624,12 +641,17 @@ const QUEUE_OVERLAY_HELPER_JS = `
           forceBtn.onclick = () => {
             window.__pmForceRegisterNow = true;
             window.__pmRegisterQueueDismissedUntil = 0;
+            window.__ncLastFailedAuthKey = '';
             window.__setPmRegisterQueueOverlay(null);
             const pid = window.__pmProfileId || (window.sessionStorage && window.sessionStorage.getItem('__pmProfileId')) || '';
             if (pid) {
-              try {
-                fetch('http://127.0.0.1:3891/api/profiles/' + encodeURIComponent(pid) + '/register-now', { method: 'POST', mode: 'no-cors' }).catch(() => {});
-              } catch (_) {}
+              const fireReq = () => {
+                try {
+                  fetch('http://127.0.0.1:3891/api/profiles/' + encodeURIComponent(pid) + '/register-now', { method: 'POST', mode: 'no-cors' }).catch(() => {});
+                } catch (_) {}
+              };
+              fireReq();
+              setTimeout(fireReq, 1500);
             }
           };
         }
@@ -877,14 +899,20 @@ const pushJs = cfg => `(() => {
         window.__ncAccountViewFetched = false;
         window.__ncVerifyStatusFetched = false;
       };
+      const canSubmitOtpNow = (
+        otpToSubmit !== window.__ncLastRejectedOtpCode &&
+        (otpToSubmit !== window.__lastSubmittedNightcampOtpCode || (Date.now() - (window.__lastSubmittedNightcampOtpAt || 0) > 7500))
+      );
       // Path 1: In-Game World Email Verification Window (#sq [data-sq="verify"] / window.NC.OnlineVerify)
       try {
         const sqVerifyEl = document.querySelector('#sq [data-sq="verify"]');
         const vfCodeInp = sqVerifyEl?.querySelector('input.vf-in[data-f="code"]');
         const vf = window.NC?.OnlineVerify?.state?.();
-        if ((vfCodeInp || (vf && vf.st && vf.st.sent && !vf.st.done)) && otpToSubmit !== window.__lastSubmittedNightcampOtpCode) {
+        const vfBusy = Boolean(vf && vf.st && vf.st.busy);
+        if (!vfBusy && (vfCodeInp || (vf && vf.st && vf.st.sent && !vf.st.done)) && canSubmitOtpNow) {
           if (vfCodeInp) setNativeInputVal(vfCodeInp, otpToSubmit);
           window.__lastSubmittedNightcampOtpCode = otpToSubmit;
+          window.__lastSubmittedNightcampOtpAt = Date.now();
           if (vf && typeof vf.check === 'function') {
             Promise.resolve(vf.check(otpToSubmit)).then(() => {
               setTimeout(() => {
@@ -908,8 +936,9 @@ const pushJs = cfg => `(() => {
         const csVerifyModal = document.querySelector('.cs-modal.cs-verify:not([hidden])');
         const csVerifyCodeInp = csVerifyModal?.querySelector('.cs-v-code:not([hidden])');
         const csVerifyOkBtn = csVerifyModal?.querySelector('.cs-v-ok');
-        if (window.__ncLobbyChangeEmailSent && window.__ncLobbyChangeEmailTarget && window.NC?.Online?.rpc && otpToSubmit !== window.__lastSubmittedNightcampOtpCode) {
+        if (window.__ncLobbyChangeEmailSent && window.__ncLobbyChangeEmailTarget && window.NC?.Online?.rpc && canSubmitOtpNow) {
           window.__lastSubmittedNightcampOtpCode = otpToSubmit;
+          window.__lastSubmittedNightcampOtpAt = Date.now();
           if (csVerifyCodeInp) setNativeInputVal(csVerifyCodeInp, otpToSubmit);
           const targetMail = window.__ncLobbyChangeEmailTarget;
           window.NC.Online.rpc('nc_verify', { action: 'change_check', email: targetMail, code: otpToSubmit }).then(out => {
@@ -923,9 +952,10 @@ const pushJs = cfg => `(() => {
               }
             }
           }).catch(() => {});
-        } else if (csVerifyCodeInp && otpToSubmit !== window.__lastSubmittedNightcampOtpCode) {
+        } else if (csVerifyCodeInp && canSubmitOtpNow) {
           setNativeInputVal(csVerifyCodeInp, otpToSubmit);
           window.__lastSubmittedNightcampOtpCode = otpToSubmit;
+          window.__lastSubmittedNightcampOtpAt = Date.now();
           if (csVerifyOkBtn && !csVerifyOkBtn.disabled) csVerifyOkBtn.click();
         }
       } catch (_) {}
@@ -1132,8 +1162,8 @@ function createAuthSync({
       }
     }
 
-    // 3. Start a new wave if cooldown has elapsed and previous wave slots are no longer blocking
-    const anyBlocking = Array.from(waveState.admitted.values()).some(s => isSlotStillBlocking(s, now));
+    // 3. Start a new wave if cooldown has elapsed and previous non-forced wave slots are no longer blocking
+    const anyBlocking = Array.from(waveState.admitted.values()).some(s => !s.forced && isSlotStillBlocking(s, now));
     if (!anyBlocking && now >= waveState.nextWaveAt) {
       if (!waveState.queueOrder.includes(pid)) {
         waveState.queueOrder.push(pid);
@@ -1460,15 +1490,27 @@ function createAuthSync({
   }
 
   const syncInFlight = new Set();
+  const pendingImmediateResync = new Set();
 
   async function syncOne(profile) {
     if (!profile || !profile.id) return;
-    if (syncInFlight.has(profile.id)) return;
+    if (syncInFlight.has(profile.id)) {
+      return;
+    }
     syncInFlight.add(profile.id);
     try {
       await syncOneInner(profile);
     } finally {
       syncInFlight.delete(profile.id);
+      if (pendingImmediateResync.has(profile.id)) {
+        pendingImmediateResync.delete(profile.id);
+        setImmediate(() => {
+          try {
+            const fresh = (typeof loadProfiles === 'function' ? loadProfiles() : []).find(x => x && x.id === profile.id);
+            if (fresh) syncOne(fresh).catch(() => {});
+          } catch (_) {}
+        });
+      }
     }
   }
 
@@ -1759,17 +1801,19 @@ function createAuthSync({
           }
         }
       }
-      if (!isEmailTakenOnServer && !proxyAvailable && cur.register && (cur.outlookReady || !/@outlook\.com$/i.test(cur.username || ''))) {
-        if (cur.username) {
-          const cred = getCandidateCreds(profile);
-          if (cur.username !== cred.username) cred.username = cur.username;
-        }
+      // CRITICAL FIX: Only early-return as "already submitting signup" if client ACTUALLY has both username & password!
+      // Previously, when `cur.register === true` and `cur.username === ''`, `!/@outlook\.com$/i.test('')` was TRUE,
+      // permanently deadlocking the screen on an empty Register modal!
+      if (!isEmailTakenOnServer && !proxyAvailable && cur.register && cur.username && cur.password && (cur.outlookReady || !/@outlook\.com$/i.test(cur.username || ''))) {
+        const cred = getCandidateCreds(profile);
+        if (cur.username !== cred.username) cred.username = cur.username;
         if (cur.awaitingEmailOtp) {
           scheduleReadyWakeup(profile.id, nowFn() + 3000);
         }
         return;
       }
-      if (!isEmailTakenOnServer && !proxyAvailable && cur.registerError) {
+      const isTransientRegErr = /คูลดาวน์|rate\s*limit|slow\s*down|timeout|timed\s*out|เชื่อมต่อ|network|captcha|502|503|504|429|proxy|ลองใหม่/i.test(String(cur.registerError || ''));
+      if (!isEmailTakenOnServer && !proxyAvailable && cur.registerError && !isTransientRegErr) {
         if (cur.registerQueueWaiting) {
           await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
           lastPushedQueueDigest.delete(profile.id);
@@ -2071,6 +2115,9 @@ function createAuthSync({
         (profile.pendingAccountSyncEmail && String(profile.pendingAccountSyncEmail).includes('@') ? profile.pendingAccountSyncEmail : '') ||
         ''
       ).trim().toLowerCase();
+      if (typeof smailproService?.markProfileEmailVerified === 'function') {
+        smailproService.markProfileEmailVerified(profile.id, confirmedMail);
+      }
       if (confirmedMail && confirmedMail.includes('@')) {
         const accountNeedsSync = String(profile.account || '').trim().toLowerCase() !== confirmedMail;
         const emailNeedsSync = !profile.forceEmailChangeFromSmailPro && String(profile.email || '').trim().toLowerCase() !== confirmedMail;
@@ -2403,13 +2450,30 @@ function createAuthSync({
     // 1) In-Game World `ยืนยันอีเมล` window (#sq [data-sq="verify"] / NC.OnlineVerify)
     // 2) Sign-In Overdue Email Verification modal (.cs-modal.cs-verify)
     // 3) Sign-Up Email OTP step (NC.OnlineLobby.codeSent)
-    let activeEmailForOtp = String(profile.email || cur.email || cur.username || profile.account || '').trim();
-    if (shouldRunVerifyAutomation && !profile.userOwnEmail && cur.awaitingEmailOtp && !activeEmailForOtp.includes('@') && cur.verifyMaskedEmail && smailproService && typeof smailproService.findEmailByMaskOrHistory === 'function') {
-      const matched = await smailproService.findEmailByMaskOrHistory(cur.verifyMaskedEmail, profile.id).catch(() => '');
-      if (matched && matched.includes('@')) {
-        activeEmailForOtp = matched;
-        updateProfile(profile.id, { email: matched });
-        profile.email = matched;
+    let activeEmailForOtp = String(cur.verifySentEmail || profile.email || cur.email || cur.username || profile.account || '').trim().toLowerCase();
+    // CRITICAL FIX: Verify that `activeEmailForOtp` actually matches the email shown in Nightcamp's `ยืนยันอีเมล`
+    // dialog (`ส่งรหัส 6 หลักไปที่ ra***@hotmail.com แล้ว`)! If profile.email was stale/mismatched, resolve the
+    // exact inbox from SmailPro Cloud History / Registry so we NEVER poll the wrong inbox while OTP sits unread!
+    if (shouldRunVerifyAutomation && !profile.userOwnEmail && cur.awaitingEmailOtp && cur.verifyMaskedEmail && smailproService && typeof smailproService.findEmailByMaskOrHistory === 'function') {
+      const normMask = String(cur.verifyMaskedEmail || '').trim().toLowerCase().replace(/\*\*\*/g, '•••');
+      const curMasked = (activeEmailForOtp.includes('@') && typeof smailproService.maskNightcampEmail === 'function')
+        ? smailproService.maskNightcampEmail(activeEmailForOtp)
+        : '';
+      const isMaskMismatch = Boolean(
+        !activeEmailForOtp.includes('@') ||
+        (normMask.includes('@') && (normMask.includes('•') || normMask.includes('*')) && curMasked && curMasked !== normMask) ||
+        (normMask.includes('@') && !normMask.includes('•') && !normMask.includes('*') && activeEmailForOtp !== normMask)
+      );
+      if (isMaskMismatch) {
+        const matched = await smailproService.findEmailByMaskOrHistory(cur.verifyMaskedEmail, profile.id).catch(() => '');
+        if (matched && matched.includes('@')) {
+          activeEmailForOtp = matched;
+          if (String(profile.email || '').trim().toLowerCase() !== matched) {
+            updateProfile(profile.id, { email: matched });
+            profile.email = matched;
+          }
+          console.log(`[AuthSync] 🎯 ${profile.name}: จับคู่หน้าต่างยืนยัน (${cur.verifyMaskedEmail}) -> กล่องเมลจริง "${matched}"`);
+        }
       }
     }
     if (shouldRunVerifyAutomation && !profile.userOwnEmail && cur.awaitingEmailOtp && activeEmailForOtp.includes('@')) {
@@ -2578,9 +2642,15 @@ function createAuthSync({
     running = true;
     try {
       const profiles = loadProfiles().slice().sort((a, b) => {
-        const prioA = (a.autoRegister || a.loginSyncPending) ? 0 : 1;
-        const prioB = (b.autoRegister || b.loginSyncPending) ? 0 : 1;
-        return prioA - prioB;
+        const score = (x) => {
+          if (!x) return 9;
+          if (forceBypassQueueIds.has(x.id)) return 0;
+          if (x.pendingAccountSyncEmail || x.forceEmailChangeFromSmailPro) return 1;
+          if (x.autoRegister || x.loginSyncPending) return 2;
+          if (!x.emailVerified && x.account) return 3;
+          return 4;
+        };
+        return score(a) - score(b);
       });
       for (const p of profiles) {
         try { await syncOne(p); } catch (e) {}
@@ -2629,14 +2699,42 @@ function createAuthSync({
     const profiles = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
     const profile = profiles.find(p => p && p.id === pid);
     if (!profile) return { success: false, error: 'Profile not found' };
-    if (!profile.autoRegister && !pw(profile)) {
+
+    // CRITICAL FIX: Always clear stale `registerError` and re-enable `autoRegister` if this profile
+    // does NOT yet have a confirmed character (even if a failed prior attempt already saved a temp password!)
+    const hasConfirmedChar = hasConfirmedProfileChar(profile);
+    if (!hasConfirmedChar && (!profile.autoRegister || profile.registerError)) {
+      if (profile.registerError) {
+        pendingCreds.delete(pid);
+      }
       updateProfile(pid, { autoRegister: true, registerError: '' });
       profile.autoRegister = true;
+      profile.registerError = '';
+    } else if (profile.registerError) {
+      updateProfile(pid, { registerError: '' });
+      profile.registerError = '';
     }
+
     if (profile.debugPort) {
       await evalProfilePort(profile.debugPort, `(() => {
         window.__pmForceRegisterNow = true;
         window.__pmRegisterQueueDismissedUntil = 0;
+        window.__ncLastFailedAuthKey = '';
+        try {
+          const c = JSON.parse(localStorage.getItem('pelican_auth_cfg') || '{}');
+          if (c && typeof c === 'object') {
+            let changed = false;
+            if (c.registerError) { c.registerError = ''; changed = true; }
+            if (c.register && (!c.username || !c.password)) { c.register = false; changed = true; }
+            if (changed) {
+              localStorage.setItem('pelican_auth_cfg', JSON.stringify(c));
+              if (window.__authConfig && typeof window.__authConfig === 'object') {
+                window.__authConfig.registerError = '';
+                if (!c.username || !c.password) window.__authConfig.register = false;
+              }
+            }
+          }
+        } catch (_) {}
         if (typeof window.__setPmRegisterQueueOverlay === 'function') {
           window.__setPmRegisterQueueOverlay(null);
         } else {
@@ -2645,10 +2743,22 @@ function createAuthSync({
         }
         return { success: true };
       })()`, 2500).catch(() => {});
-      setImmediate(() => syncOne(profile).catch(() => {}));
+
+      // Guarantee immediate execution even if `syncOne(pid)` is currently in-flight from tick()!
+      if (syncInFlight.has(pid)) {
+        pendingImmediateResync.add(pid);
+      } else {
+        setImmediate(() => syncOne(profile).catch(() => {}));
+      }
+      scheduleReadyWakeup(pid, now + 900);
     }
     console.log(`[AuthSync] ⚡ ลัดคิวสมัครไอดีทันที (ไม่ต้องรอคิว): ${profile.name || pid}`);
-    return { success: true, profileId: pid, profileName: profile.name || pid };
+    return {
+      success: true,
+      profileId: pid,
+      profileName: profile.name || pid,
+      message: `⚡ สั่งบอทลัดคิวสมัครไอดีให้ ${profile.name || pid} ทันทีแล้ว!`
+    };
   }
 
   function start() {

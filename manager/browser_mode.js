@@ -7470,7 +7470,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     userAgent: '',
     lastCheckedAt: 0,
     monitorTimer: null,
-    onSessionCallback: null
+    onSessionCallback: null,
+    actionChain: Promise.resolve(),
+    queueDepth: 0
   };
 
   function setSmailProSessionCallback(fn) {
@@ -7969,6 +7971,28 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
 
   async function smailproWebAction(payload = {}) {
     const action = String(payload?.action || '').trim();
+    // Drop non-critical UI syncs when other real SmailPro actions are already queued so OTP/create never lag
+    if (action === 'sync-ui-email' && smailproWebState.queueDepth >= 1) {
+      return { success: true, skipped: true, reason: 'busy_queue' };
+    }
+    smailproWebState.queueDepth++;
+    const runSerialized = async () => {
+      try {
+        return await smailproWebActionInner(payload);
+      } finally {
+        smailproWebState.queueDepth = Math.max(0, smailproWebState.queueDepth - 1);
+      }
+    };
+    const next = smailproWebState.actionChain.then(runSerialized, runSerialized);
+    smailproWebState.actionChain = next.catch(() => {});
+    return next;
+  }
+
+  async function smailproWebActionInner(payload = {}) {
+    const action = String(payload?.action || '').trim();
+    const protectedList = Array.isArray(payload?.protectedEmails)
+      ? payload.protectedEmails.map(e => String(e || '').trim().toLowerCase()).filter(Boolean)
+      : [];
     if (payload?.cookieHeader && (!smailproWebState.cookieHeader || (/remember_web_/i.test(payload.cookieHeader) && !/remember_web_/i.test(smailproWebState.cookieHeader)))) {
       smailproWebState.cookieHeader = String(payload.cookieHeader).trim();
     }
@@ -8075,12 +8099,26 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
               if (!app || !app.emailManager) return false;
               const email = ${JSON.stringify(emailObj)};
-              // Auto-archive oldest active email to History if active List is at 20/20 limit!
+              const targetAddr = String(email.address || '').trim().toLowerCase();
+              const protectedSet = new Set(${JSON.stringify(protectedList)});
+              protectedSet.add(targetAddr);
               const activeList = await app.emailManager.getAllEmails().catch(() => []);
               const maxLim = Number(app.limitActive) || 20;
-              const alreadyActive = Array.isArray(activeList) && activeList.some(e => e && String(e.address || '').toLowerCase() === String(email.address).toLowerCase());
-              if (!alreadyActive && Array.isArray(activeList) && activeList.length >= maxLim) {
-                const toArchive = activeList.slice(maxLim - 1);
+              const existingActive = Array.isArray(activeList)
+                ? activeList.find(e => e && String(e.address || '').trim().toLowerCase() === targetAddr)
+                : null;
+              // NEVER delete & re-add an email that is already present in the active list!
+              // Calling permanentlyDeleteEmail() on every poll made SmailPro drop active OTP inboxes & race with Alpine UI.
+              if (existingActive) {
+                return true;
+              }
+              if (Array.isArray(activeList) && activeList.length >= maxLim) {
+                // Only archive OLDEST emails that are NOT actively waiting for OTP!
+                const archivable = activeList
+                  .filter(e => e && e.address && !protectedSet.has(String(e.address).trim().toLowerCase()))
+                  .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+                const needFree = (activeList.length - maxLim) + 1;
+                const toArchive = archivable.slice(0, Math.max(0, needFree));
                 for (const oldItem of toArchive) {
                   if (oldItem && oldItem.address) {
                     if (typeof app.requestServerDelete === 'function') await app.requestServerDelete(oldItem.address).catch(() => {});
@@ -8088,10 +8126,13 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   }
                 }
               }
-              const dup = await app.emailManager.getEmail(email.address, true);
+              const dup = await app.emailManager.getEmail(email.address, true).catch(() => null);
               if (dup) {
-                await app.emailManager.permanentlyDeleteEmail(email.address);
                 email.messages = (Array.isArray(email.messages) && email.messages.length > 0) ? email.messages : (dup.messages || []);
+                if (!email.key && dup.key) email.key = dup.key;
+                if (typeof app.emailManager.permanentlyDeleteEmail === 'function') {
+                  await app.emailManager.permanentlyDeleteEmail(email.address).catch(() => {});
+                }
               }
               await app.emailManager.addEmail(email);
               if (typeof app.limit === 'function') {
@@ -8146,6 +8187,10 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       if (!(await browserAlive())) return { success: false, skipped: true };
       const addrToDel = String(payload?.address || '').trim().toLowerCase();
       if (!addrToDel) return { success: false };
+      // HARD GUARD: NEVER delete any email that is actively waiting for OTP or bound to an unverified profile!
+      if (protectedList.includes(addrToDel)) {
+        return { success: false, protected: true, skipped: true };
+      }
       try {
         const { sessionId } = await ensureSmailProWebTab({
           openVisibleWindow: false,
@@ -8194,13 +8239,19 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         expression: `(async () => {
           try {
             const excludeSet = new Set(${JSON.stringify(excludeList)});
+            const protectedSet = new Set(${JSON.stringify(protectedList)});
             const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
             const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
             if (app && app.emailManager) {
               const activeList = await app.emailManager.getAllEmails().catch(() => []);
               const maxLim = Number(app.limitActive) || 20;
               if (Array.isArray(activeList) && activeList.length >= maxLim) {
-                const toArchive = activeList.slice(maxLim - 1);
+                // Only archive OLDEST unprotected emails — NEVER delete any email actively waiting for OTP!
+                const archivable = activeList
+                  .filter(e => e && e.address && !protectedSet.has(String(e.address).trim().toLowerCase()))
+                  .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+                const needFree = (activeList.length - maxLim) + 1;
+                const toArchive = archivable.slice(0, Math.max(0, needFree));
                 for (const oldItem of toArchive) {
                   if (oldItem && oldItem.address) {
                     if (typeof app.requestServerDelete === 'function') await app.requestServerDelete(oldItem.address).catch(() => {});
@@ -8249,12 +8300,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             }
             const candAddr = String(data.address || '').trim().toLowerCase();
             if (excludeSet.has(candAddr)) {
-              if (app) {
-                if (typeof app.requestServerDelete === 'function') await app.requestServerDelete(candAddr).catch(() => {});
-                if (app.emailManager && typeof app.emailManager.deleteEmail === 'function') {
-                  await app.emailManager.deleteEmail(candAddr).catch(() => {});
-                }
-              }
+              // CRITICAL FIX: NEVER call requestServerDelete / deleteEmail on a collided pool email!
+              // Another screen on this PC may currently be using candAddr and waiting for its 6-digit OTP!
               return {
                 success: false,
                 status: 409,
@@ -8269,10 +8316,14 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               body: JSON.stringify({ email: data.address })
             }).catch(() => {});
             if (app && app.emailManager) {
-              const dup = await app.emailManager.getEmail(data.address, true).catch(() => null);
-              if (dup) await app.emailManager.permanentlyDeleteEmail(data.address).catch(() => {});
-              await app.emailManager.addEmail({ address: data.address, timestamp: data.timestamp, key: data.key, messages: dup?.messages || [] }).catch(() => {});
-              if (typeof app.limit === 'function') await app.limit(data.address).catch(() => {});
+              const activeNow = await app.emailManager.getAllEmails().catch(() => []);
+              const alreadyInActive = Array.isArray(activeNow) && activeNow.some(e => e && String(e.address || '').trim().toLowerCase() === candAddr);
+              if (!alreadyInActive) {
+                const dup = await app.emailManager.getEmail(data.address, true).catch(() => null);
+                if (dup) await app.emailManager.permanentlyDeleteEmail(data.address).catch(() => {});
+                await app.emailManager.addEmail({ address: data.address, timestamp: data.timestamp, key: data.key, messages: dup?.messages || [] }).catch(() => {});
+                if (typeof app.limit === 'function') await app.limit(data.address).catch(() => {});
+              }
             }
             return {
               success: true,
@@ -8324,6 +8375,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         expression: `(async () => {
           try {
             const addr = ${JSON.stringify(address)};
+            const protectedSet = new Set(${JSON.stringify(protectedList)});
+            protectedSet.add(addr);
             const domain = addr.split('@')[1] || '';
             const localPart = addr.split('@')[0] || '';
             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -8333,15 +8386,33 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             let curKey = ${JSON.stringify(key)};
             let curTs = ${Number(timestamp) || Math.floor(Date.now() / 1000)};
 
+            const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
+            const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
+            let cachedUiMessages = [];
+            // First check SmailPro's own IndexedDB & live Alpine state to recover key/messages WITHOUT calling /app/create!
+            if (app && app.emailManager && typeof app.emailManager.getEmail === 'function') {
+              const stored = await app.emailManager.getEmail(addr, true).catch(() => null);
+              if (stored) {
+                if (!curKey && stored.key) curKey = String(stored.key);
+                if (stored.timestamp && (!curTs || Number(stored.timestamp) < curTs)) curTs = Number(stored.timestamp);
+                if (Array.isArray(stored.messages) && stored.messages.length > 0) {
+                  cachedUiMessages = stored.messages;
+                }
+              }
+            }
+
             const restoreKey = async () => {
-              const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
-              const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
               if (app && app.emailManager) {
                 const activeList = await app.emailManager.getAllEmails().catch(() => []);
                 const maxLim = Number(app.limitActive) || 20;
                 const alreadyInList = Array.isArray(activeList) && activeList.some(e => e && String(e.address || '').toLowerCase() === addr);
                 if (!alreadyInList && Array.isArray(activeList) && activeList.length >= maxLim) {
-                  const toArchive = activeList.slice(maxLim - 1);
+                  // Only archive oldest UNPROTECTED emails (never delete emails waiting for OTP!)
+                  const archivable = activeList
+                    .filter(e => e && e.address && !protectedSet.has(String(e.address).trim().toLowerCase()))
+                    .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+                  const needFree = (activeList.length - maxLim) + 1;
+                  const toArchive = archivable.slice(0, Math.max(0, needFree));
                   for (const oldItem of toArchive) {
                     if (oldItem && oldItem.address) {
                       if (typeof app.requestServerDelete === 'function') await app.requestServerDelete(oldItem.address).catch(() => {});
@@ -8350,30 +8421,39 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   }
                 }
               }
-              for (const tp of ['real', 'alias']) {
-                for (const srv of ['2', '1', '3']) {
-                  const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
-                  const rRes = await fetch('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }).catch(() => null);
-                  if (rRes && rRes.status === 429) return false;
-                  if (rRes) {
-                    const rData = await rRes.json().catch(() => null);
-                    if (!rRes.ok && rData && /slow\s*down|try\s*again/i.test(String(rData.msg || rData.message || ''))) {
-                      return false;
+              // Gentle spaced restore (max 2 attempts, never burst 6x /app/create into 429!)
+              const restorePlan = [
+                { tp: 'real', srv: '2' },
+                { tp: 'real', srv: '1' }
+              ];
+              for (let ri = 0; ri < restorePlan.length; ri++) {
+                if (ri > 0) await new Promise(r => setTimeout(r, 1200));
+                const { tp, srv } = restorePlan[ri];
+                const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
+                const rRes = await fetch('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }).catch(() => null);
+                if (rRes && rRes.status === 429) return false;
+                if (rRes) {
+                  const rData = await rRes.json().catch(() => null);
+                  if (!rRes.ok && rData && /slow\s*down|try\s*again/i.test(String(rData.msg || rData.message || ''))) {
+                    return false;
+                  }
+                  if (rRes.ok && rData && rData.key) {
+                    curKey = String(rData.key);
+                    const rTs = Number(rData.timestamp) || 0;
+                    if (!curTs || (rTs > 0 && rTs < curTs)) {
+                      curTs = rTs;
                     }
-                    if (rRes.ok && rData && rData.key) {
-                      curKey = String(rData.key);
-                      const rTs = Number(rData.timestamp) || 0;
-                      if (!curTs || (rTs > 0 && rTs < curTs)) {
-                        curTs = rTs;
-                      }
-                      if (app && app.emailManager) {
+                    if (app && app.emailManager) {
+                      const activeNow = await app.emailManager.getAllEmails().catch(() => []);
+                      const alreadyInActive = Array.isArray(activeNow) && activeNow.some(e => e && String(e.address || '').trim().toLowerCase() === addr);
+                      if (!alreadyInActive) {
                         const dup = await app.emailManager.getEmail(addr, true).catch(() => null);
                         if (dup) await app.emailManager.permanentlyDeleteEmail(addr).catch(() => {});
                         await app.emailManager.addEmail({ address: addr, timestamp: curTs, key: curKey, messages: dup?.messages || [] }).catch(() => {});
                         if (typeof app.limit === 'function') await app.limit(addr).catch(() => {});
                       }
-                      return true;
                     }
+                    return true;
                   }
                 }
               }
@@ -8385,7 +8465,10 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             }
 
             let payloadToken = '';
-            const queryTs = Math.max(0, (Number(curTs) || Math.floor(Date.now() / 1000)) - 7200);
+            // Single 2-hour lookback window (avoid double subtraction!)
+            const nowSec = Math.floor(Date.now() / 1000);
+            const safeBaseTs = Math.min(Number(curTs) || nowSec, nowSec);
+            const queryTs = Math.max(0, safeBaseTs - 7200);
             for (let attempt = 0; attempt < 2; attempt++) {
               const pRes = await fetch('/app/inbox', {
                 method: 'POST',
@@ -8410,6 +8493,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             }
 
             if (!payloadToken) {
+              if (cachedUiMessages.length > 0) {
+                return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
+              }
               return {
                 success: false,
                 key: curKey,
@@ -8427,6 +8513,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             const mRes = await fetch(inboxUrl + '?payload=' + encodeURIComponent(payloadToken));
             const mData = await mRes.json().catch(() => ({}));
             if (!mRes.ok) {
+              if (cachedUiMessages.length > 0) {
+                return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
+              }
               return {
                 success: false,
                 key: curKey,
@@ -8434,11 +8523,12 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 error: mData?.detail?.error?.message || mData?.msg || mData?.message || ('Inbox HTTP ' + mRes.status)
               };
             }
+            const liveMsgs = Array.isArray(mData?.messages) ? mData.messages : [];
             return {
               success: true,
               key: curKey,
               timestamp: curTs,
-              messages: Array.isArray(mData?.messages) ? mData.messages : []
+              messages: liveMsgs.length > 0 ? liveMsgs : cachedUiMessages
             };
           } catch (e) {
             return { success: false, error: e.message || String(e) };

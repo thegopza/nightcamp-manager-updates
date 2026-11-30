@@ -26182,7 +26182,13 @@ window.forceRegisterProfileNow = async function(profileId, btnEl) {
       body: '{}'
     });
     const data = await res.json().catch(() => ({}));
-    const p = Array.isArray(profiles) ? profiles.find(x => x && x.id === profileId) : null;
+    if (!res.ok || data?.success === false) {
+      throw new Error(data?.error || ('HTTP ' + res.status));
+    }
+    const list = (typeof currentProfiles !== 'undefined' && Array.isArray(currentProfiles))
+      ? currentProfiles
+      : (Array.isArray(window.currentProfiles) ? window.currentProfiles : []);
+    const p = list.find(x => x && x.id === profileId) || null;
     if (p && !p.isRunning && typeof launchClient === 'function') {
       launchClient(profileId);
     }
@@ -26194,7 +26200,7 @@ window.forceRegisterProfileNow = async function(profileId, btnEl) {
     }
   } catch (err) {
     if (typeof showToast === 'function') {
-      showToast('สั่งลัดคิวสมัครไม่สำเร็จ: ' + err.message, 'error');
+      showToast('สั่งลัดคิวสมัครไม่สำเร็จ: ' + (err?.message || err), 'error');
     }
   } finally {
     if (btnEl) {
