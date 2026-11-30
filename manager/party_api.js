@@ -1676,8 +1676,7 @@ function createPartyService(opts) {
           hasConcreteLeaderMap &&
           leaderMapMinLv > 0 &&
           Number(S.level) > 0 &&
-          Number(S.level) < leaderMapMinLv &&
-          (S.planScriptEnabled || S.planActiveTargetMap || (leaderMapMinLv - Number(S.level) >= 2))
+          (leaderMapMinLv - Number(S.level) >= 4)
         );
         if (memberBelowLeaderMapMinLv) continue;
         const memberOnLeaderMap = Boolean(hasConcreteLeaderMap && mapsMatch(S.mapId, S.mapName, leaderMapId, leaderMap));
@@ -1814,8 +1813,7 @@ function createPartyService(opts) {
         leaderMap &&
         leaderMapMinLvForSync > 0 &&
         Number(S.level) > 0 &&
-        Number(S.level) < leaderMapMinLvForSync &&
-        (S.planScriptEnabled || S.planActiveTargetMap || (leaderMapMinLvForSync - Number(S.level) >= 2))
+        (leaderMapMinLvForSync - Number(S.level) >= 4)
       );
       const syncPayload = {
         partyId: party.id,

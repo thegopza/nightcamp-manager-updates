@@ -8393,7 +8393,6 @@ const partyService = createPartyService({
   isProfileExcluded: (id) => isProfileActivelyRunningAutoFarm(id),
   getChannelCheckMode: getEffectiveChannelCheckMode
 });
-partyService.start();
 
 // Auto Premium (VIP): buy Token with zeny and keep Premium going (manager/premium_api.js)
 const premiumService = createPremiumService({
@@ -8449,7 +8448,6 @@ const premiumService = createPremiumService({
   dataFile: path.join(__dirname, "data", "premium.json"),
   isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running)
 });
-premiumService.start();
 
 // Auto Guild & Daily Material Donation (manager/guild_api.js)
 const guildService = createGuildService({
@@ -8458,7 +8456,6 @@ const guildService = createGuildService({
   dataFile: path.join(__dirname, "data", "guilds.json"),
   isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running)
 });
-guildService.start();
 
 // Card Market Price & Velocity Tracker + Farm Map Switcher (manager/card_market_api.js)
 const cardMarketService = createCardMarketService({
@@ -8469,7 +8466,6 @@ const cardMarketService = createCardMarketService({
   getGameItems,
   humanCheckSolver
 });
-cardMarketService.start();
 
 // Centralized Market Misprice Sniper & Auto-Flip Engine (manager/market_sniper_api.js)
 const marketSniperService = createMarketSniperService({
@@ -8477,7 +8473,6 @@ const marketSniperService = createMarketSniperService({
   evalProfilePort,
   isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running)
 });
-marketSniperService.start();
 
 // Endless Tower 100-Floor Carry System (manager/tower_carry.js)
 const towerCarryService = createTowerCarryService({
@@ -8485,7 +8480,6 @@ const towerCarryService = createTowerCarryService({
   evalProfilePort,
   dataFile: path.join(__dirname, "data", "tower_carry.json")
 });
-towerCarryService.start();
 
 function getDefaultDeviceNickname() {
   const user = String(process.env.USERNAME || (typeof os.userInfo === 'function' ? os.userInfo()?.username : '') || '').trim();
@@ -18999,9 +18993,16 @@ server.on("error", (err) => {
     return;
   }
   console.error("[Manager] Server listen error:", err && err.message ? err.message : err);
+  process.exit(1);
 });
 
 server.listen(PORT, "127.0.0.1", () => {
+  partyService.start();
+  premiumService.start();
+  guildService.start();
+  cardMarketService.start();
+  marketSniperService.start();
+  towerCarryService.start();
   scriptCoordinator.start();
   if (!TEST_INSTANCE || process.env.PMHEE_ENABLE_FLEET_WORKER === '1') remoteFleet.start();
   if(!TEST_INSTANCE)botAutoUpdater.start();
