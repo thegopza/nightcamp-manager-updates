@@ -4108,8 +4108,9 @@ const NIGHTCAMP_LIVE_STATE_EVAL = `(() => {
     if (ncp && typeof s.isDead !== 'boolean') {
       s.isDead = Boolean(Number(ncp.dead || 0) > 0 || (typeof ncp.hp === 'number' && typeof ncp.maxHp === 'number' && ncp.maxHp > 0 && ncp.hp <= 0));
     }
-    if (!s.charRenew && typeof window.__getCharRenewState === 'function') {
-      s.charRenew = window.__getCharRenewState();
+    if (!s.charRenew) {
+      if (typeof window.__getCharRenewState === 'function') s.charRenew = window.__getCharRenewState();
+      else if (window.__charRenewState && typeof window.__charRenewState === 'object') s.charRenew = Object.assign({}, window.__charRenewState);
     }
     if (window.__pmForceRegisterNow) {
       s.forceRegisterNow = true;
@@ -8753,6 +8754,32 @@ function pickNextAutoRenewPlan() {
   return { planId: chosen.planId, planName: chosen.plan.name || chosen.planId };
 }
 
+function syncRenewedCharNameToProfile(profileId, newCharName, oldCharNameToClear = "") {
+  try {
+    const pid = String(profileId || "");
+    const nextName = String(newCharName || "").trim();
+    const clearOld = String(oldCharNameToClear || "").trim().toLowerCase();
+    const list = loadProfiles();
+    const idx = list.findIndex(x => x && String(x.id) === pid);
+    if (idx < 0) return false;
+    const p = list[idx];
+    let dirty = false;
+    if (nextName) {
+      if (String(p.charName || "").trim() !== nextName) { p.charName = nextName; dirty = true; }
+      if (String(p.lastCharName || "").trim() !== nextName) { p.lastCharName = nextName; dirty = true; }
+      p.charEditedAt = Date.now();
+    } else if (clearOld) {
+      if (String(p.charName || "").trim().toLowerCase() === clearOld) { p.charName = ""; dirty = true; }
+    }
+    if (dirty) {
+      saveProfiles(list);
+    }
+    return dirty;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function triggerProfileRenew(profileId, opts = {}) {
   const pid = String(profileId || "");
   if (!pid) return { success: false, error: "ไม่พบรหัสโปรไฟล์" };
@@ -8811,6 +8838,10 @@ async function triggerProfileRenew(profileId, opts = {}) {
     const now = Date.now();
     const prevRs = renewStateByProfile.get(pid) || {};
     const oldCharName = String(opts.oldCharName || profile.lastCharName || tr.charName || "").trim();
+    // Clear old pinned charName in profiles.json right away so auth_sync & browser_mode NEVER revert back to the old hero during reload!
+    if (oldCharName) {
+      syncRenewedCharNameToProfile(pid, "", oldCharName);
+    }
     renewStateByProfile.set(pid, {
       ...prevRs,
       active: true,
@@ -8824,13 +8855,14 @@ async function triggerProfileRenew(profileId, opts = {}) {
       deleteNote: "",
       statusText: source === "auto_renew"
         ? `✨ Auto Renew เริ่มทำงาน (Plan: ${planName || "เดิม"})...`
-        : `🪽 กำลัง Renew ตัวละครใหม่ (Plan: ${planName || "เดิม"})...`,
+        : `🕊️ กำลัง Renew ตัวละครใหม่ (Plan: ${planName || "เดิม"})...`,
       error: "",
       startedAt: now,
       completedAt: 0,
       celebratingUntil: 0,
       lastRenewAt: now,
-      planPushedForNewChar: false
+      planPushedForNewChar: false,
+      syncedNewCharName: ""
     });
 
     const evalPayload = JSON.stringify({
@@ -8841,18 +8873,22 @@ async function triggerProfileRenew(profileId, opts = {}) {
     });
     const evalCode = `(() => {
       const opts = ${evalPayload};
-      if (typeof window.__startCharRenew === 'function') {
+      if (Number(window.__charRenewEngineVer) >= 2 && typeof window.__startCharRenew === 'function') {
         return window.__startCharRenew(opts);
       }
-      // Fallback for tabs opened before bot.js v2.3.93 hot-reload: persist state & reload so v2.3.93 executes immediately in lobby!
+      // Self-contained v2 atomic Renew runner for tabs still running older bot.js (before hot-reload):
+      // Executes leaveMatch -> stop -> wait -> createHero -> deleteSlot -> pickSlot BEFORE reloading, so Click #1 always succeeds!
       try {
+        const KEY = 'pelican_char_renew_state_v1';
         const liveName = String(window.NC?.game?.player?.name || window.__authConfig?.charName || '').trim();
+        const oldName = (liveName && liveName !== '…') ? liveName : '';
+        let oldSlot = Number.isInteger(window.NC?.Online?.activeSlot) ? window.NC.Online.activeSlot : -1;
         const st = {
           active: true,
-          phase: 'lobby_renew',
+          phase: 'leaving_world',
           source: opts.source || 'manual',
-          oldCharName: liveName === '…' ? '' : liveName,
-          oldSlot: Number.isInteger(window.NC?.Online?.activeSlot) ? window.NC.Online.activeSlot : -1,
+          oldCharName: oldName,
+          oldSlot,
           newCharName: '',
           newSlot: -1,
           customName: String(opts.customName || '').trim(),
@@ -8863,15 +8899,223 @@ async function triggerProfileRenew(profileId, opts = {}) {
           startedAt: Date.now(),
           completedAt: 0,
           updatedAt: Date.now(),
-          statusText: '🪽 กำลังรีโหลดเข้าหน้าเลือกตัวละครเพื่อ Renew ตัวใหม่...',
+          statusText: '🕊️ กำลังเตรียมออกจากแมพเพื่อสร้างตัวใหม่ + ลบตัวเก่า...',
           error: ''
         };
-        localStorage.setItem('pelican_char_renew_state_v1', JSON.stringify(st));
-        try { if (window.NC?.Online?.socket?.open && window.NC?.Online?.matchId) window.NC.Online.socket.leaveMatch(window.NC.Online.matchId); } catch (_) {}
-        try { window.NC?.Online?.forgetMachine?.(); } catch (_) {}
-        try { window.NC?.Online?.stop?.(); } catch (_) {}
-        setTimeout(() => { window.location.reload(); }, 250);
-        return { success: true, fallbackReload: true, state: st };
+        const saveSt = (patch) => {
+          Object.assign(st, patch || {}, { updatedAt: Date.now() });
+          window.__charRenewState = st;
+          try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (_) {}
+          return st;
+        };
+        window.__charRenewState = st;
+        window.__getCharRenewState = () => Object.assign({}, window.__charRenewState || st);
+        saveSt();
+
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        const genName = (avoid) => {
+          const av = new Set((avoid || []).map(x => String(x || '').trim().toLowerCase()));
+          for (let i = 0; i < 16; i++) {
+            let c = '';
+            try { if (typeof window.__generateNightcampCharName === 'function') c = String(window.__generateNightcampCharName(5, 12) || '').trim(); } catch (_) {}
+            if (!c) {
+              const p1 = ['Nova','Luna','Sora','Kira','Aoi','Kazu','Mika','Yuki','Aero','Lumi','Vela','Zeph','Milo','Neko','Echo','Riven'];
+              const p2 = ['Star','Moon','Wind','Fox','Cat','Sky','Rain','Glow','Mist','Song','Leaf','Wave','Dew','Sun','Ash','Ray'];
+              c = p1[Math.floor(Math.random() * p1.length)] + p2[Math.floor(Math.random() * p2.length)] + Math.floor(10 + Math.random() * 89);
+            }
+            if (c.length >= 2 && c.length <= 16 && !av.has(c.toLowerCase())) return c;
+          }
+          return 'Nova' + Math.floor(10000 + Math.random() * 89999);
+        };
+
+        (async () => {
+          try {
+            const NC = window.NC;
+            const O = NC?.Online;
+            const game = NC?.game;
+            const p = game?.player;
+
+            // 1. Stop auto/quest & escape combat if in-world
+            window.__isBotRunning = false;
+            try { if (NC?.QuestAuto?.on) NC.QuestAuto.stop?.('Char Renew'); } catch (_) {}
+            try { if (NC?.Auto?.on) { if (typeof NC.Auto.stop === 'function') NC.Auto.stop(game); else NC.Auto.toggle?.(game); } } catch (_) {}
+            if (p && NC?.OnlineLobby?.entered) {
+              const waitStart = Date.now();
+              while (Date.now() - waitStart < 18000) {
+                if ((p.dead || 0) > 0) {
+                  saveSt({ statusText: '🕊️ ตัวละครตายอยู่ — กำลังเกิดกลับค่าย...' });
+                  try { NC?.OnlineFlow?.respawn?.(); } catch (_) {}
+                  try { document.querySelector('.dead-btn, [data-a="respawn"]')?.click?.(); } catch (_) {}
+                  await sleep(1200);
+                  continue;
+                }
+                const fl = (NC?.OnlineFlow && typeof NC.OnlineFlow.fightLeft === 'function') ? Number(NC.OnlineFlow.fightLeft() || 0) : 0;
+                if (fl > 0) {
+                  if (game?.mapId && game.mapId !== 'camp' && game.mapId !== 'homefarm') {
+                    try { NC.Econ?.warp?.(game, 'camp', { auto: true }); } catch (_) {}
+                  }
+                  saveSt({ statusText: '🕊️ รอพ้นสถานะต่อสู้ ' + Math.ceil(fl) + ' วิ...' });
+                  await sleep(1200);
+                  continue;
+                }
+                break;
+              }
+              try { if (NC?.Travel?.on) NC.Travel.stop?.(''); } catch (_) {}
+              saveSt({ phase: 'lobby_renew', statusText: '🕊️ กำลังออกจากแมพเพื่อสร้างตัวใหม่...' });
+              try { if (O?.socket?.open && O?.matchId) await O.socket.leaveMatch(O.matchId); } catch (_) {}
+              try { O?.forgetMachine?.(); } catch (_) {}
+              try { O?.stop?.(); } catch (_) {}
+              await sleep(1500);
+            }
+
+            if (!O || typeof O.characters !== 'function') {
+              saveSt({ active: false, phase: 'error', error: 'ยังไม่ได้เชื่อมต่อเซิร์ฟเวอร์เกม', statusText: '⚠️ ยังไม่ได้เชื่อมต่อเซิร์ฟเวอร์เกม' });
+              return;
+            }
+            if (!O.session && typeof O.prepare === 'function') { try { await O.prepare(); } catch (_) {} }
+            if (!O.session && typeof O.renewSession === 'function') { try { await O.renewSession(); } catch (_) {} }
+
+            saveSt({ phase: 'lobby_renew', statusText: '🕊️ กำลังโหลดช่องตัวละคร...' });
+            let slotsData = null;
+            for (let i = 0; i < 3; i++) {
+              try {
+                slotsData = await O.characters();
+                if (slotsData && Array.isArray(slotsData.slots) && slotsData.slots.length) break;
+              } catch (_) {
+                if (i === 0 && typeof O.renewSession === 'function') { try { await O.renewSession(); } catch (__) {} }
+                if (i < 2) await sleep(1500);
+              }
+            }
+            const slots = Array.isArray(slotsData?.slots) ? slotsData.slots : [];
+            const filled = slots.filter(s => s && !s.empty);
+            let empty = slots.filter(s => s && s.empty);
+            const oldLow = oldName.toLowerCase();
+            let oldObj = (oldLow ? filled.find(s => String(s.name || '').trim().toLowerCase() === oldLow) : null)
+              || (oldSlot >= 0 ? filled.find(s => Number(s.slot) === oldSlot) : null)
+              || (Number.isInteger(slotsData?.active) ? filled.find(s => Number(s.slot) === Number(slotsData.active)) : null)
+              || filled[0] || null;
+
+            const tryDel = async (obj, tries) => {
+              if (!obj || obj.empty || !obj.name) return { deleted: false, note: 'ไม่มีตัวเก่าให้ลบ' };
+              for (let a = 0; a < tries; a++) {
+                try {
+                  await O.deleteSlot(Number(obj.slot), String(obj.name));
+                  return { deleted: true, note: 'ลบตัวเก่า "' + obj.name + '" เรียบร้อย' };
+                } catch (e) {
+                  const m = String(e && e.message || e);
+                  if (/still in play|in play|busy|active|session|online|อยู่ในเกม|กำลังเล่น/i.test(m) && a < tries - 1) {
+                    await sleep(2000);
+                    continue;
+                  }
+                  break;
+                }
+              }
+              return { deleted: false, note: 'ลบตัวเก่า "' + obj.name + '" ไม่ได้ (ปล่อยไว้ตามเดิม)' };
+            };
+
+            let delEarly = false, delNote = '';
+            if (empty.length === 0) {
+              saveSt({ statusText: '🗑️ ช่องเต็ม (3/3) — กำลังพยายามลบตัวเก่า...' });
+              const cands = [];
+              if (oldObj) cands.push(oldObj);
+              cands.push(...filled.filter(s => !oldObj || s.slot !== oldObj.slot).sort((a, b) => (Number(a.lv) || 0) - (Number(b.lv) || 0)));
+              for (const c of cands) {
+                const r = await tryDel(c, 4);
+                delNote = r.note;
+                if (r.deleted) { delEarly = true; break; }
+              }
+              if (delEarly) {
+                try { slotsData = await O.characters(); empty = (slotsData?.slots || []).filter(s => s && s.empty); } catch (_) {}
+              }
+              if (empty.length === 0) {
+                saveSt({ active: false, phase: 'error', error: 'ช่องตัวละครเต็ม (3/3) ลบตัวเก่าไม่ได้', statusText: '⚠️ ช่องตัวละครเต็ม (3/3) ลบตัวเก่าไม่ได้' });
+                setTimeout(() => { window.location.reload(); }, 400);
+                return;
+              }
+            }
+
+            const targetSlot = Number(empty[0].slot);
+            const avoid = (slotsData?.slots || []).filter(s => s && !s.empty && s.name).map(s => String(s.name).trim());
+            const look = (NC?.Look && typeof NC.Look.random === 'function') ? NC.Look.random() : { g: 'f', hair: 'bun', hc: 'pink', eyes: 'round', ec: 'blue', mouth: 'smile' };
+            let createdName = '', lastErr = '';
+            for (let rd = 0; rd < 5 && !createdName; rd++) {
+              if (rd > 0) {
+                saveSt({ statusText: '⏳ ลองสร้างตัวละครใหม่อีกครั้ง (รอบ ' + (rd + 1) + '/5)...' });
+                await sleep(2200);
+                try {
+                  const chk = await O.characters();
+                  const hit = (chk?.slots || []).find(s => s && Number(s.slot) === targetSlot && !s.empty && s.name);
+                  if (hit) { createdName = String(hit.name).trim(); break; }
+                } catch (_) {}
+              }
+              for (let nt = 0; nt < 8; nt++) {
+                const cand = (rd === 0 && nt === 0 && st.customName.length >= 2) ? st.customName : genName(avoid);
+                avoid.push(cand);
+                saveSt({ newSlot: targetSlot, newCharName: cand, statusText: '🕊️ กำลังสร้างตัวใหม่ "' + cand + '" (ช่อง ' + (targetSlot + 1) + ')...' });
+                try {
+                  await O.createHero(targetSlot, cand, look);
+                  createdName = cand;
+                  break;
+                } catch (e) {
+                  lastErr = String(e && e.message || e);
+                  if (/name|ชื่อ|duplicate|ซ้ำ|invalid|คำ|already|taken|length|ตัวอักษร/i.test(lastErr)) continue;
+                  break;
+                }
+              }
+            }
+
+            if (!createdName) {
+              saveSt({ active: false, phase: 'error', error: lastErr || 'สร้างตัวใหม่ไม่สำเร็จ', statusText: '⚠️ สร้างตัวใหม่ไม่สำเร็จ: ' + lastErr.slice(0, 50) });
+              return;
+            }
+
+            let deletedOld = delEarly;
+            if (!delEarly && oldObj && Number(oldObj.slot) !== targetSlot && oldObj.name) {
+              saveSt({ newSlot: targetSlot, newCharName: createdName, statusText: '✨ สร้างตัว "' + createdName + '" แล้ว — กำลังลบตัวเก่า "' + oldObj.name + '"...' });
+              const dr = await tryDel(oldObj, 3);
+              deletedOld = dr.deleted;
+              delNote = dr.note;
+            }
+
+            for (let pt = 0; pt < 3; pt++) {
+              try { await O.pickSlot(targetSlot); break; } catch (_) { if (pt < 2) await sleep(800); }
+            }
+
+            try {
+              const rawAuth = localStorage.getItem('pelican_auth_cfg');
+              const ac = rawAuth ? (JSON.parse(rawAuth) || {}) : {};
+              ac.charName = createdName;
+              ac.charEditedAt = Date.now();
+              localStorage.setItem('pelican_auth_cfg', JSON.stringify(ac));
+              if (window.__authConfig) { window.__authConfig.charName = createdName; window.__authConfig.charEditedAt = ac.charEditedAt; }
+              localStorage.setItem('pelican_plan_script_enabled', 'true');
+              localStorage.setItem('pelican_plan_user_disabled', 'false');
+              localStorage.setItem('pelican_bot_running', 'true');
+            } catch (_) {}
+
+            saveSt({
+              phase: 'entering_new_char',
+              newSlot: targetSlot,
+              newCharName: createdName,
+              deletedOldChar: deletedOld,
+              deleteNote: delNote,
+              error: '',
+              statusText: '🚀 สร้างตัว "' + createdName + '" สำเร็จ' + (deletedOld ? ' (ลบตัวเก่าแล้ว)' : '') + ' — กำลังเข้าเกม...'
+            });
+            await sleep(400);
+            try {
+              const U = window.NC?.OnlineUpdate;
+              if (U && typeof U.leave === 'function') U.leave();
+              else window.location.reload();
+            } catch (_) {
+              window.location.reload();
+            }
+          } catch (err) {
+            saveSt({ active: false, phase: 'error', error: String(err && err.message || err), statusText: '⚠️ Renew ผิดพลาด: ' + String(err && err.message || err).slice(0, 60) });
+          }
+        })();
+
+        return { success: true, fallbackV2: true, state: st };
       } catch (e) {
         return { success: false, error: String(e && e.message || e) };
       }
@@ -8967,13 +9211,14 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
           newCharName: cr.newCharName || "",
           deletedOldChar: Boolean(cr.deletedOldChar),
           deleteNote: cr.deleteNote || "",
-          statusText: cr.statusText || "🪽 กำลัง Renew ตัวละคร...",
+          statusText: cr.statusText || "🕊️ กำลัง Renew ตัวละคร...",
           error: "",
           startedAt: cr.startedAt || now,
           completedAt: 0,
           celebratingUntil: 0,
           lastRenewAt: cr.startedAt || now,
-          planPushedForNewChar: false
+          planPushedForNewChar: false,
+          syncedNewCharName: ""
         };
         renewStateByProfile.set(pid, rs);
       } else {
@@ -8988,6 +9233,11 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
         if (cr.deleteNote) rs.deleteNote = cr.deleteNote;
         if (cr.statusText) rs.statusText = cr.statusText;
         rs.error = cr.error || "";
+      }
+      // Immediately persist the newly created hero name into profiles.json so auth_sync & browser_mode lock onto the new hero!
+      if (cr.phase === "entering_new_char" && cr.newCharName && rs.syncedNewCharName !== cr.newCharName) {
+        rs.syncedNewCharName = cr.newCharName;
+        syncRenewedCharNameToProfile(pid, cr.newCharName);
       }
       // Ensure trash mark stays cleared while renewing
       tr.trashMarked = false;
@@ -9019,7 +9269,13 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
         tr.trashMarkedAt = 0;
         tr.trashReason = "";
         tr.dismissedAt = now;
-        if (rs.newCharName) tr.charName = rs.newCharName;
+        if (rs.newCharName) {
+          tr.charName = rs.newCharName;
+          if (rs.syncedNewCharName !== rs.newCharName) {
+            rs.syncedNewCharName = rs.newCharName;
+            syncRenewedCharNameToProfile(pid, rs.newCharName);
+          }
+        }
 
         // Re-push assigned Plan once the new character is in-world so Plan Script definitely starts fresh!
         if (rs.planId && !rs.planPushedForNewChar) {
@@ -9037,6 +9293,35 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
       rs.phase = "error";
       rs.error = cr.error || "Renew ไม่สำเร็จ";
       rs.statusText = cr.statusText || `⚠️ ${rs.error}`;
+    }
+  }
+
+  // Server-side completion detector (handles tabs running older bot.js that finished reload & entered world on the brand-new hero!)
+  if (rs && rs.active && rs.phase === "entering_new_char" && rs.newCharName && isOnline && liveState && liveState.screenPhase === "in_game") {
+    const liveChar = String(liveState.charName || "").trim();
+    if (liveChar && liveChar.toLowerCase() === String(rs.newCharName).trim().toLowerCase()) {
+      rs.active = false;
+      rs.phase = "done";
+      rs.completedAt = now;
+      rs.celebratingUntil = now + 10000;
+      rs.lastRenewAt = now;
+      rs.statusText = `✨ Renew สำเร็จ! สร้างตัว "${liveChar}"${rs.deletedOldChar ? " (ลบตัวเก่าแล้ว)" : ""}`;
+      tr.timestamps = [];
+      tr.trashMarked = false;
+      tr.charName = liveChar;
+      syncRenewedCharNameToProfile(pid, liveChar);
+      if (rs.planId && !rs.planPushedForNewChar) {
+        rs.planPushedForNewChar = true;
+        const planToPush = (loadPlans().profiles || []).find(pl => pl && String(pl.id) === String(rs.planId));
+        if (planToPush) {
+          setImmediate(() => {
+            planSync.push(profile, planToPush, true).catch(() => {});
+          });
+        }
+      }
+      if (profile.debugPort && !liveState.isBotRunning) {
+        evalProfilePort(profile.debugPort, `(() => { try { localStorage.removeItem('pelican_char_renew_state_v1'); if (typeof window.startMasterBot === 'function') window.startMasterBot('bot'); } catch (_) {} return true; })()`, 3000).catch(() => {});
+      }
     }
   }
 

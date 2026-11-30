@@ -2096,7 +2096,7 @@ function buildProfileCard(p) {
           </svg>
         </div>
         <div class="angel-renew-banner">
-          <div class="angel-renew-title">${renewState?.source === 'auto_renew' ? '✨ AUTO RENEW' : '🪽 RENEW ตัวละคร'}</div>
+          <div class="angel-renew-title">${renewState?.source === 'auto_renew' ? '✨ AUTO RENEW' : '🕊️ RENEW ตัวละคร'}</div>
           <div class="angel-renew-step">${escapeHTML(renewState?.statusText || (renewState?.celebrating ? '✨ สร้างตัวใหม่สำเร็จพร้อมลุย!' : 'กำลังสร้างตัวละครใหม่...'))}</div>
           ${renewState?.planName ? `<div class="angel-renew-plan" title="${escapeHTML(renewState.planName)}">📜 ${escapeHTML(renewState.planName)}</div>` : ''}
           ${renewState?.active ? `<button type="button" class="btn-angel-cancel" onclick="cancelProfileRenew('${p.id}', event)" title="ยกเลิกขั้นตอน Renew">✕ ยกเลิก</button>` : ''}
@@ -2128,7 +2128,7 @@ function buildProfileCard(p) {
           <div class="trash-stamp-word"><span>🗑️</span><span>ขยะ</span></div>
           <div class="trash-stamp-reason">💀 ${escapeHTML(trashState?.reason || `ตาย ${deathCountNow}/${deathThresholdNow} รอบ ใน ${deathWindowNow} นาที`)}</div>
           <div class="trash-stamp-actions">
-            ${isOnline ? `<button type="button" class="btn-trash-renew" onclick="openProfileRenewModal('${p.id}', event)" title="สร้างตัวละครใหม่และลบตัวเก่าพร้อมเลือก Plan">🪽 Renew</button>` : ''}
+            ${isOnline ? `<button type="button" class="btn-trash-renew" onclick="openProfileRenewModal('${p.id}', event)" title="สร้างตัวละครใหม่และลบตัวเก่าพร้อมเลือก Plan">🕊️ Renew</button>` : ''}
             <button type="button" class="btn-trash-close" onclick="dismissProfileTrash('${p.id}', event)" title="ปิดแสตมป์ขยะและรีเซ็ตการนับการตายของจอนี้">✕ ปิด</button>
           </div>
         </div>
@@ -2258,7 +2258,7 @@ function buildProfileCard(p) {
                     <span>ตั้งค่า Plan Script & Auto-Quest</span>
                   </button>
                   <button type="button" class="card-menu-item" onclick="closeCardMenu(); openProfileRenewModal('${p.id}')" style="color: #fef08a;">
-                    <span class="cm-icon">🪽</span>
+                    <span class="cm-icon">🕊️</span>
                     <span>Renew ตัวละคร (สร้างใหม่ + ลบตัวเก่า)</span>
                   </button>
                   ${isOnline ? `
@@ -2489,7 +2489,7 @@ function buildProfileCard(p) {
             <span>📜</span> Plan
           </button>
           <button class="btn btn-sm btn-card-renew ${isAngelRenew ? 'is-renewing' : ''}" onclick="openProfileRenewModal('${p.id}', event)" ${!isOnline ? 'disabled' : ''} title="${isOnline ? 'Renew ตัวละคร: สร้างตัวใหม่ + ลบตัวเก่า และเลือก Plan ให้ตัวใหม่' : 'กรุณาเปิดจอเกมก่อนกด Renew'}">
-            <span>🪽</span> Renew
+            <span>🕊️</span> Renew
           </button>
         </div>
       </div>
@@ -26779,7 +26779,7 @@ if (document.readyState === 'loading') {
 }
 
 // ============================================================================
-// 🪽 CHARACTER RENEW MODAL, TRASH DISMISS & AUTO RENEW SETTINGS UI
+// 🕊️ CHARACTER RENEW MODAL, TRASH DISMISS & AUTO RENEW SETTINGS UI
 // ============================================================================
 let activeRenewModalProfileId = null;
 let selectedRenewPlanId = '__keep__';
@@ -26967,7 +26967,7 @@ async function openProfileRenewModal(profileId, ev) {
 
   if (confirmBtn) {
     confirmBtn.disabled = false;
-    confirmBtn.textContent = '🪽 ยืนยัน Renew สร้างตัวใหม่ทันที';
+    confirmBtn.textContent = '🕊️ ยืนยัน Renew สร้างตัวใหม่ทันที';
     confirmBtn.onclick = async () => {
       if (!activeRenewModalProfileId) return;
       const customName = (nameInput?.value || '').trim();
@@ -26987,18 +26987,18 @@ async function openProfileRenewModal(profileId, ev) {
         if (!res.ok || !data.success) {
           if (typeof showToast === 'function') showToast(`❌ ${data.error || 'สั่ง Renew ไม่สำเร็จ'}`, 'error');
           confirmBtn.disabled = false;
-          confirmBtn.textContent = '🪽 ยืนยัน Renew สร้างตัวใหม่ทันที';
+          confirmBtn.textContent = '🕊️ ยืนยัน Renew สร้างตัวใหม่ทันที';
           return;
         }
         closeModal();
         if (typeof showToast === 'function') {
-          showToast(`🪽 เริ่ม Renew ตัวละครใหม่ให้ ${profile.name} แล้ว${data.planName ? ` (Plan: ${data.planName})` : ''}`, 'success');
+          showToast(`🕊️ เริ่ม Renew ตัวละครใหม่ให้ ${profile.name} แล้ว${data.planName ? ` (Plan: ${data.planName})` : ''}`, 'success');
         }
         fetchProfiles();
       } catch (err) {
         if (typeof showToast === 'function') showToast(`❌ เกิดข้อผิดพลาด: ${err.message}`, 'error');
         confirmBtn.disabled = false;
-        confirmBtn.textContent = '🪽 ยืนยัน Renew สร้างตัวใหม่ทันที';
+        confirmBtn.textContent = '🕊️ ยืนยัน Renew สร้างตัวใหม่ทันที';
       }
     };
   }
@@ -27252,7 +27252,7 @@ async function openAutoRenewSettingsModal() {
           if (typeof showToast === 'function') {
             showToast(
               enabled
-                ? `🪽 บันทึก Auto Renew (เปิดใช้งาน · ตาย ${deathCountThreshold} รอบใน ${deathWindowMinutes} นาที · วน ${arDraftSettings.planIds.length} Plan)`
+                ? `🕊️ บันทึก Auto Renew (เปิดใช้งาน · ตาย ${deathCountThreshold} รอบใน ${deathWindowMinutes} นาที · วน ${arDraftSettings.planIds.length} Plan)`
                 : `💾 บันทึกการตั้งค่าแล้ว (Auto Renew ปิดอยู่ · แสตมป์ขยะเมื่อตาย ${deathCountThreshold} รอบใน ${deathWindowMinutes} นาที)`,
               'success'
             );
