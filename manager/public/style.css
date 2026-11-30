@@ -2148,12 +2148,13 @@ body {
 
 .card-action-row.main-actions {
   display: grid;
-  grid-template-columns: 1.05fr 1fr 0.78fr;
-  gap: 5px;
+  grid-template-columns: 1.04fr 0.88fr 0.72fr 0.86fr;
+  gap: 4px;
 }
 .card-action-row.main-actions .btn {
-  padding: 6px 8px;
-  font-size: 11.5px;
+  padding: 6px 5px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 .card-action-row.main-actions.single { grid-template-columns: 1fr; }
 
@@ -7018,6 +7019,641 @@ body {
     border-radius: 50%;
   }
 }
+
+/* ==========================================================================
+   🪽 CHARACTER RENEW BUTTON, TOXIC GREEN "ขยะ" STAMP VFX & ANGEL RENEW VFX
+   ========================================================================== */
+
+/* Card footer Renew button */
+.btn-card-renew {
+  border: 1px solid rgba(250, 204, 21, 0.45) !important;
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(56, 189, 248, 0.12)) !important;
+  color: #fef08a !important;
+  font-weight: 800 !important;
+  padding: 6px 5px !important;
+  transition: all 0.18s ease !important;
+}
+.btn-card-renew:hover:not(:disabled) {
+  border-color: rgba(254, 240, 138, 0.9) !important;
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.3), rgba(56, 189, 248, 0.22)) !important;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.38);
+  color: #fffbeb !important;
+}
+.btn-card-renew:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-card-renew.is-renewing {
+  border-color: #fef08a !important;
+  background: linear-gradient(135deg, rgba(254, 240, 138, 0.38), rgba(250, 204, 21, 0.25)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 16px rgba(254, 240, 138, 0.55);
+}
+
+/* Subtle death-counter warning chip on card before hitting "ขยะ" */
+.death-warn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: rgba(132, 204, 22, 0.16);
+  color: #bef264;
+  border: 1px solid rgba(163, 230, 53, 0.45);
+  white-space: nowrap;
+}
+
+/* ---------- 1. TOXIC GREEN "ขยะ" TRASH STAMP OVERLAY ---------- */
+.profile-card.is-trash-marked {
+  border: 2px solid #84cc16 !important;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.55),
+    0 0 24px rgba(132, 204, 22, 0.48),
+    inset 0 0 28px rgba(101, 163, 13, 0.28) !important;
+  animation: trashCardGlow 2.4s ease-in-out infinite;
+}
+.profile-card.is-trash-marked::before {
+  height: 4px !important;
+  background: linear-gradient(90deg, #4d7c0f, #a3e635, #65a30d, #bef264, #4d7c0f) !important;
+}
+
+@keyframes trashCardGlow {
+  0%, 100% {
+    border-color: #84cc16;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 20px rgba(132, 204, 22, 0.42), inset 0 0 22px rgba(101, 163, 13, 0.24);
+  }
+  50% {
+    border-color: #bef264;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), 0 0 34px rgba(163, 230, 53, 0.68), inset 0 0 36px rgba(132, 204, 22, 0.36);
+  }
+}
+
+.card-trash-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 60%, rgba(77, 124, 15, 0.42) 0%, rgba(20, 38, 10, 0.68) 72%, rgba(10, 22, 6, 0.8) 100%);
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+/* Rising toxic green stink fumes / rotten clouds */
+.trash-fumes-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.trash-fume {
+  position: absolute;
+  bottom: -24px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(163, 230, 53, 0.52) 0%, rgba(101, 163, 13, 0.28) 45%, rgba(54, 83, 20, 0) 74%);
+  filter: blur(8px);
+  opacity: 0;
+  animation: trashFumeRise 4.2s ease-in-out infinite;
+}
+.trash-fume.f1 { left: 8%;  width: 78px; height: 78px; animation-delay: 0s;   animation-duration: 3.9s; }
+.trash-fume.f2 { left: 32%; width: 96px; height: 96px; animation-delay: 1.1s; animation-duration: 4.6s; }
+.trash-fume.f3 { left: 58%; width: 84px; height: 84px; animation-delay: 2.0s; animation-duration: 4.1s; }
+.trash-fume.f4 { left: 74%; width: 70px; height: 70px; animation-delay: 0.6s; animation-duration: 3.7s; }
+.trash-fume.f5 { left: 20%; width: 66px; height: 66px; animation-delay: 2.7s; animation-duration: 4.4s; }
+
+@keyframes trashFumeRise {
+  0% {
+    transform: translate(0, 12px) scale(0.65);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.72;
+  }
+  55% {
+    transform: translate(14px, -110px) scale(1.18);
+    opacity: 0.55;
+  }
+  85% {
+    transform: translate(-10px, -210px) scale(1.42);
+    opacity: 0.2;
+  }
+  100% {
+    transform: translate(8px, -260px) scale(1.58);
+    opacity: 0;
+  }
+}
+
+/* Rising wavy stink lines SVG */
+.trash-stink-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.55;
+}
+.trash-stink-path {
+  fill: none;
+  stroke: #a3e635;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 28 18;
+  filter: drop-shadow(0 0 5px rgba(163, 230, 53, 0.7));
+  animation: trashStinkWave 2.6s linear infinite;
+}
+.trash-stink-path.s2 { stroke: #84cc16; animation-duration: 3.1s; animation-delay: -0.9s; }
+.trash-stink-path.s3 { stroke: #bef264; animation-duration: 2.3s; animation-delay: -1.6s; }
+
+@keyframes trashStinkWave {
+  0%   { stroke-dashoffset: 0;   transform: translateY(10px);  opacity: 0.25; }
+  45%  { opacity: 0.85; }
+  100% { stroke-dashoffset: 92;  transform: translateY(-22px); opacity: 0.15; }
+}
+
+/* Buzzing flies layer */
+.trash-flies-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.trash-fly {
+  position: absolute;
+  font-size: 14px;
+  line-height: 1;
+  filter: drop-shadow(0 0 5px rgba(190, 242, 100, 0.85));
+  will-change: transform;
+}
+.trash-fly.fly1 { top: 24%; left: 22%; animation: trashFlyBuzzA 3.1s ease-in-out infinite; }
+.trash-fly.fly2 { top: 28%; left: 72%; animation: trashFlyBuzzB 2.7s ease-in-out infinite -0.7s; font-size: 13px; }
+.trash-fly.fly3 { top: 64%; left: 18%; animation: trashFlyBuzzC 3.5s ease-in-out infinite -1.4s; font-size: 15px; }
+.trash-fly.fly4 { top: 62%; left: 76%; animation: trashFlyBuzzA 2.9s ease-in-out infinite -2.1s; font-size: 12px; }
+.trash-fly.fly5 { top: 42%; left: 50%; animation: trashFlyBuzzB 2.4s ease-in-out infinite -0.4s; font-size: 11px; }
+
+@keyframes trashFlyBuzzA {
+  0%   { transform: translate(0, 0) rotate(-10deg) scale(1); }
+  20%  { transform: translate(26px, -18px) rotate(16deg) scale(1.08); }
+  45%  { transform: translate(-14px, -28px) rotate(-18deg) scale(0.95); }
+  70%  { transform: translate(20px, 14px) rotate(12deg) scale(1.05); }
+  100% { transform: translate(0, 0) rotate(-10deg) scale(1); }
+}
+@keyframes trashFlyBuzzB {
+  0%   { transform: translate(0, 0) rotate(12deg); }
+  25%  { transform: translate(-28px, 16px) rotate(-16deg); }
+  50%  { transform: translate(16px, 24px) rotate(18deg); }
+  75%  { transform: translate(-18px, -16px) rotate(-12deg); }
+  100% { transform: translate(0, 0) rotate(12deg); }
+}
+@keyframes trashFlyBuzzC {
+  0%   { transform: translate(0, 0) rotate(0deg); }
+  30%  { transform: translate(32px, -22px) rotate(22deg); }
+  60%  { transform: translate(12px, 18px) rotate(-20deg); }
+  85%  { transform: translate(-20px, -10px) rotate(10deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+/* Bold centered rubber stamp "ขยะ" */
+.trash-stamp-box {
+  position: relative;
+  z-index: 4;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 12px 18px 11px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(17, 36, 10, 0.94), rgba(10, 23, 8, 0.96));
+  border: 3px dashed #a3e635;
+  outline: 2px solid rgba(132, 204, 22, 0.5);
+  outline-offset: 3px;
+  transform: rotate(-5.5deg);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.72),
+    0 0 26px rgba(132, 204, 22, 0.55),
+    inset 0 0 18px rgba(163, 230, 53, 0.16);
+  max-width: 88%;
+  text-align: center;
+  animation: trashStampWobble 3.4s ease-in-out infinite;
+}
+
+@keyframes trashStampWobble {
+  0%, 100% { transform: rotate(-5.5deg) scale(1); }
+  50%      { transform: rotate(-4.2deg) scale(1.025); }
+}
+
+.trash-stamp-word {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  line-height: 1;
+  color: #bef264;
+  text-shadow:
+    0 0 14px rgba(163, 230, 53, 0.95),
+    0 0 28px rgba(101, 163, 13, 0.8),
+    0 3px 0 rgba(20, 42, 10, 0.95);
+}
+
+.trash-stamp-reason {
+  font-size: 11px;
+  font-weight: 700;
+  color: #d9f99d;
+  background: rgba(54, 83, 20, 0.55);
+  border: 1px solid rgba(163, 230, 53, 0.38);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.trash-stamp-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.btn-trash-renew {
+  cursor: pointer;
+  border: 1px solid rgba(250, 204, 21, 0.75);
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.28), rgba(234, 179, 8, 0.18));
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 8px;
+  transition: all 0.16s ease;
+}
+.btn-trash-renew:hover {
+  background: linear-gradient(135deg, #facc15, #eab308);
+  color: #0f172a;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.65);
+}
+
+.btn-trash-close {
+  cursor: pointer;
+  border: 1px solid rgba(163, 230, 53, 0.65);
+  background: rgba(20, 42, 12, 0.85);
+  color: #ecfccb;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 8px;
+  transition: all 0.16s ease;
+}
+.btn-trash-close:hover {
+  background: rgba(132, 204, 22, 0.32);
+  border-color: #bef264;
+  color: #ffffff;
+}
+
+/* ---------- 2. RADIANT ANGEL WINGS + FALLING FEATHERS (AUTO RENEW VFX) ---------- */
+.profile-card.is-angel-renew {
+  border: 2px solid #fef08a !important;
+  animation: angelCardFlash 1.65s ease-in-out infinite !important;
+}
+.profile-card.is-angel-renew::before {
+  height: 4px !important;
+  background: linear-gradient(90deg, #fde047, #ffffff, #7dd3fc, #ffffff, #facc15) !important;
+}
+
+@keyframes angelCardFlash {
+  0%, 100% {
+    border-color: #fde047;
+    box-shadow:
+      0 12px 32px rgba(0, 0, 0, 0.45),
+      0 0 22px rgba(254, 240, 138, 0.55),
+      0 0 42px rgba(255, 255, 255, 0.22),
+      inset 0 0 24px rgba(254, 249, 195, 0.25);
+  }
+  50% {
+    border-color: #ffffff;
+    box-shadow:
+      0 14px 38px rgba(0, 0, 0, 0.48),
+      0 0 38px rgba(255, 255, 255, 0.9),
+      0 0 64px rgba(250, 204, 21, 0.72),
+      inset 0 0 44px rgba(255, 255, 255, 0.48);
+  }
+}
+
+.card-angel-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 252, 232, 0.36) 0%, rgba(254, 240, 138, 0.16) 38%, rgba(12, 20, 38, 0.62) 100%);
+  backdrop-filter: blur(1.5px);
+}
+
+/* Flashing celestial light sweep ("สว่างวาบๆ") */
+.angel-flash-sweep {
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0) 34%,
+    rgba(255, 253, 231, 0.42) 48%,
+    rgba(255, 255, 255, 0.75) 50%,
+    rgba(254, 240, 138, 0.38) 52%,
+    rgba(255, 255, 255, 0) 66%
+  );
+  transform: translateX(-85%) rotate(8deg);
+  animation: angelLightSweep 2.1s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes angelLightSweep {
+  0%   { transform: translateX(-85%) rotate(8deg); opacity: 0.25; }
+  45%  { opacity: 0.95; }
+  100% { transform: translateX(85%) rotate(8deg);  opacity: 0.25; }
+}
+
+/* Golden-white celestial halo pulse behind the flapping wings */
+.angel-halo-orb {
+  position: absolute;
+  width: 170px;
+  height: 170px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.72) 0%, rgba(254, 240, 138, 0.42) 38%, rgba(125, 211, 252, 0.15) 64%, rgba(255, 255, 255, 0) 76%);
+  filter: blur(10px);
+  animation: angelHaloPulse 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes angelHaloPulse {
+  0%, 100% { transform: scale(0.86); opacity: 0.6; }
+  50%      { transform: scale(1.18); opacity: 1; }
+}
+
+/* Dual flapping angel wings stage */
+.angel-wings-stage {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 210px;
+  height: 92px;
+  perspective: 420px;
+  filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 24px rgba(250, 204, 21, 0.72));
+}
+
+.angel-wing-svg {
+  width: 98px;
+  height: 86px;
+  overflow: visible;
+}
+.angel-wing-svg.wing-left {
+  transform-origin: 96% 58%;
+  animation: angelWingFlapL 1.15s ease-in-out infinite;
+}
+.angel-wing-svg.wing-right {
+  transform-origin: 4% 58%;
+  animation: angelWingFlapR 1.15s ease-in-out infinite;
+}
+
+@keyframes angelWingFlapL {
+  0%, 100% { transform: rotateZ(-10deg) rotateY(14deg) scale(1); }
+  45%      { transform: rotateZ(18deg)  rotateY(46deg) scale(0.95); }
+}
+@keyframes angelWingFlapR {
+  0%, 100% { transform: rotateZ(10deg)  rotateY(-14deg) scale(1); }
+  45%      { transform: rotateZ(-18deg) rotateY(-46deg) scale(0.95); }
+}
+
+.angel-core-spark {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #fef08a 52%, rgba(250, 204, 21, 0) 75%);
+  box-shadow: 0 0 20px #ffffff, 0 0 32px #fde047;
+  animation: angelHaloPulse 1.15s ease-in-out infinite;
+}
+
+/* Falling delicate feathers ("เศษขนร่วงโรย") */
+.angel-feathers-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.angel-feather {
+  position: absolute;
+  top: -26px;
+  width: 18px;
+  height: 28px;
+  opacity: 0;
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 10px rgba(250, 204, 21, 0.55));
+  will-change: transform, opacity;
+}
+.angel-feather.ft1 { left: 10%; width: 16px; animation: angelFeatherDriftA 3.6s ease-in-out infinite 0s; }
+.angel-feather.ft2 { left: 24%; width: 14px; animation: angelFeatherDriftB 4.2s ease-in-out infinite 0.7s; }
+.angel-feather.ft3 { left: 39%; width: 18px; animation: angelFeatherDriftA 3.9s ease-in-out infinite 1.4s; }
+.angel-feather.ft4 { left: 54%; width: 15px; animation: angelFeatherDriftB 4.5s ease-in-out infinite 0.3s; }
+.angel-feather.ft5 { left: 68%; width: 17px; animation: angelFeatherDriftA 3.7s ease-in-out infinite 2.0s; }
+.angel-feather.ft6 { left: 82%; width: 14px; animation: angelFeatherDriftB 4.1s ease-in-out infinite 1.0s; }
+.angel-feather.ft7 { left: 16%; width: 12px; animation: angelFeatherDriftB 4.8s ease-in-out infinite 2.6s; }
+.angel-feather.ft8 { left: 74%; width: 13px; animation: angelFeatherDriftA 4.4s ease-in-out infinite 3.1s; }
+
+@keyframes angelFeatherDriftA {
+  0%   { transform: translate(0, 0) rotate(-25deg); opacity: 0; }
+  12%  { opacity: 0.95; }
+  35%  { transform: translate(22px, 115px) rotate(22deg); opacity: 0.92; }
+  65%  { transform: translate(-18px, 225px) rotate(-18deg); opacity: 0.78; }
+  90%  { opacity: 0.35; }
+  100% { transform: translate(16px, 340px) rotate(28deg); opacity: 0; }
+}
+@keyframes angelFeatherDriftB {
+  0%   { transform: translate(0, 0) rotate(22deg); opacity: 0; }
+  12%  { opacity: 0.92; }
+  38%  { transform: translate(-24px, 120px) rotate(-24deg); opacity: 0.88; }
+  68%  { transform: translate(20px, 230px) rotate(20deg); opacity: 0.72; }
+  90%  { opacity: 0.3; }
+  100% { transform: translate(-14px, 340px) rotate(-26deg); opacity: 0; }
+}
+
+/* Luminous Renew Status Banner */
+.angel-renew-banner {
+  position: relative;
+  z-index: 4;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(30, 41, 59, 0.86));
+  border: 1.5px solid rgba(254, 240, 138, 0.8);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.6), 0 0 20px rgba(254, 240, 138, 0.45);
+  max-width: 90%;
+  text-align: center;
+}
+.angel-renew-title {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  background: linear-gradient(90deg, #ffffff, #fef08a, #bae6fd, #ffffff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.angel-renew-step {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fef9c3;
+  line-height: 1.35;
+}
+.angel-renew-plan {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  padding: 1.5px 8px;
+  border-radius: 999px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn-angel-cancel {
+  margin-top: 2px;
+  cursor: pointer;
+  border: 1px solid rgba(254, 240, 138, 0.45);
+  background: rgba(15, 23, 42, 0.75);
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  transition: all 0.15s ease;
+}
+.btn-angel-cancel:hover {
+  background: rgba(239, 68, 68, 0.3);
+  border-color: rgba(248, 113, 113, 0.75);
+  color: #fecaca;
+}
+
+/* ---------- 3. AUTO RENEW SETTINGS MODAL CONTROLS ---------- */
+.ar-switch {
+  position: relative;
+  display: inline-block;
+  width: 50px;
+  height: 28px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.ar-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.ar-switch-slider {
+  position: absolute;
+  inset: 0;
+  background: rgba(148, 163, 184, 0.28);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+  transition: 0.22s ease;
+}
+.ar-switch-slider::before {
+  content: "";
+  position: absolute;
+  height: 20px;
+  width: 20px;
+  left: 3px;
+  top: 3px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  transition: 0.22s ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.ar-switch input:checked + .ar-switch-slider {
+  background: linear-gradient(135deg, #facc15, #22c55e);
+  border-color: #fef08a;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
+}
+.ar-switch input:checked + .ar-switch-slider::before {
+  transform: translateX(22px);
+  background: #ffffff;
+}
+
+.ar-preset-chip {
+  cursor: pointer;
+  border: 1px solid rgba(163, 230, 53, 0.4);
+  background: rgba(54, 83, 20, 0.35);
+  color: #d9f99d;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  transition: all 0.15s ease;
+}
+.ar-preset-chip:hover {
+  background: rgba(132, 204, 22, 0.32);
+  border-color: #bef264;
+  color: #ffffff;
+}
+
+.ar-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.ar-queue-item.is-next {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.14), rgba(14, 165, 233, 0.1));
+  border-color: rgba(250, 204, 21, 0.65);
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.16);
+}
+
+.renew-plan-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  background: rgba(20, 29, 46, 0.9);
+  border: 1.5px solid rgba(148, 163, 184, 0.2);
+  transition: all 0.15s ease;
+}
+.renew-plan-option:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(28, 40, 62, 0.95);
+}
+.renew-plan-option.is-selected {
+  border-color: #facc15 !important;
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(56, 189, 248, 0.12)) !important;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.22);
+}
+
 
 
 

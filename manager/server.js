@@ -4105,6 +4105,12 @@ const NIGHTCAMP_LIVE_STATE_EVAL = `(() => {
     s.grossZenyGained = (typeof window.__grossZenyGained === 'number' && Number.isFinite(window.__grossZenyGained)) ? window.__grossZenyGained : null;
     s.consolidationReceiverMode = Boolean(window.__consolidationReceiverMode || window.__isConsolidating);
     s.registerQueueWaiting = Boolean(window.__pmRegisterQueueState && window.__pmRegisterQueueState.waiting);
+    if (ncp && typeof s.isDead !== 'boolean') {
+      s.isDead = Boolean(Number(ncp.dead || 0) > 0 || (typeof ncp.hp === 'number' && typeof ncp.maxHp === 'number' && ncp.maxHp > 0 && ncp.hp <= 0));
+    }
+    if (!s.charRenew && typeof window.__getCharRenewState === 'function') {
+      s.charRenew = window.__getCharRenewState();
+    }
     if (window.__pmForceRegisterNow) {
       s.forceRegisterNow = true;
       window.__pmForceRegisterNow = false;
@@ -8593,6 +8599,569 @@ async function stopAllProfiles() {
   }
   try { exec('taskkill /im "Aetheria Online.exe" /f /t'); } catch (_) {}
   return { success: true };
+}
+
+// ============================================================================
+// 🪽 CHARACTER RENEW, DEATH-TO-TRASH DETECTION & AUTO RENEW ENGINE
+// ============================================================================
+const AUTO_RENEW_SETTINGS_FILE = path.join(DATA_DIR, "auto_renew_settings.json");
+const DEFAULT_AUTO_RENEW_SETTINGS = {
+  enabled: false,
+  deathCountThreshold: 5,
+  deathWindowMinutes: 5,
+  planIds: [],
+  rotationIndex: 0
+};
+let cachedAutoRenewSettings = null;
+const deathTrackerByProfile = new Map();
+const renewStateByProfile = new Map();
+const renewTriggerInFlight = new Set();
+
+function sanitizeAutoRenewSettings(raw) {
+  const src = (raw && typeof raw === "object") ? raw : {};
+  const deathCountThreshold = Math.max(1, Math.min(100, Math.round(Number(src.deathCountThreshold) || DEFAULT_AUTO_RENEW_SETTINGS.deathCountThreshold)));
+  const deathWindowMinutes = Math.max(1, Math.min(180, Math.round(Number(src.deathWindowMinutes) || DEFAULT_AUTO_RENEW_SETTINGS.deathWindowMinutes)));
+  const planIds = Array.isArray(src.planIds)
+    ? src.planIds.map(x => String(x || "").trim()).filter(Boolean).slice(0, 50)
+    : [];
+  const rawRot = Math.floor(Number(src.rotationIndex) || 0);
+  const rotationIndex = planIds.length > 0 ? ((rawRot % planIds.length) + planIds.length) % planIds.length : 0;
+  return {
+    enabled: Boolean(src.enabled),
+    deathCountThreshold,
+    deathWindowMinutes,
+    planIds,
+    rotationIndex
+  };
+}
+
+function loadAutoRenewSettings() {
+  if (cachedAutoRenewSettings) return cachedAutoRenewSettings;
+  try {
+    if (fs.existsSync(AUTO_RENEW_SETTINGS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(AUTO_RENEW_SETTINGS_FILE, "utf8"));
+      cachedAutoRenewSettings = sanitizeAutoRenewSettings(parsed);
+      return cachedAutoRenewSettings;
+    }
+  } catch (_) {}
+  cachedAutoRenewSettings = sanitizeAutoRenewSettings(DEFAULT_AUTO_RENEW_SETTINGS);
+  return cachedAutoRenewSettings;
+}
+
+function saveAutoRenewSettings(patch) {
+  const cur = loadAutoRenewSettings();
+  const next = sanitizeAutoRenewSettings({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) });
+  cachedAutoRenewSettings = next;
+  try {
+    writeJsonAtomic(AUTO_RENEW_SETTINGS_FILE, next);
+  } catch (_) {}
+  return next;
+}
+
+function getOrCreateDeathTracker(profileId) {
+  const key = String(profileId || "");
+  let tr = deathTrackerByProfile.get(key);
+  if (!tr) {
+    tr = {
+      charName: "",
+      timestamps: [],
+      wasDead: false,
+      lastDeathAt: 0,
+      trashMarked: false,
+      trashMarkedAt: 0,
+      trashReason: "",
+      dismissedAt: 0
+    };
+    deathTrackerByProfile.set(key, tr);
+  }
+  return tr;
+}
+
+function getRenewStateSnapshot(profileId) {
+  const rs = renewStateByProfile.get(String(profileId || ""));
+  if (!rs) {
+    return {
+      active: false,
+      celebrating: false,
+      phase: "idle",
+      source: "manual",
+      planId: "",
+      planName: "",
+      oldCharName: "",
+      newCharName: "",
+      deletedOldChar: false,
+      deleteNote: "",
+      statusText: "",
+      error: "",
+      startedAt: 0,
+      completedAt: 0
+    };
+  }
+  const now = Date.now();
+  if (rs.active && rs.startedAt > 0 && (now - rs.startedAt > 180000)) {
+    rs.active = false;
+    rs.phase = "error";
+    rs.error = "หมดเวลารอ Renew (3 นาที)";
+    rs.statusText = "⚠️ หมดเวลารอ Renew (3 นาที)";
+  }
+  return {
+    active: Boolean(rs.active),
+    celebrating: Boolean(!rs.active && rs.celebratingUntil && now < rs.celebratingUntil),
+    phase: rs.phase || "idle",
+    source: rs.source || "manual",
+    planId: rs.planId || "",
+    planName: rs.planName || "",
+    oldCharName: rs.oldCharName || "",
+    newCharName: rs.newCharName || "",
+    deletedOldChar: Boolean(rs.deletedOldChar),
+    deleteNote: rs.deleteNote || "",
+    statusText: rs.statusText || "",
+    error: rs.error || "",
+    startedAt: rs.startedAt || 0,
+    completedAt: rs.completedAt || 0
+  };
+}
+
+function pickNextAutoRenewPlan() {
+  const settings = loadAutoRenewSettings();
+  const plansData = loadPlans();
+  const planMap = new Map((plansData.profiles || []).map(pl => [String(pl.id), pl]));
+  const validEntries = [];
+  for (let i = 0; i < settings.planIds.length; i++) {
+    const pid = String(settings.planIds[i]);
+    const pl = planMap.get(pid);
+    if (pl && !pl.isPartyGroup) {
+      validEntries.push({ planId: pid, plan: pl, listIdx: i });
+    }
+  }
+  if (validEntries.length === 0) {
+    return { planId: "", planName: "" };
+  }
+  const startIdx = settings.rotationIndex % settings.planIds.length;
+  // Find first valid plan at or after startIdx (wrap around)
+  let chosen = null;
+  for (let step = 0; step < settings.planIds.length; step++) {
+    const idx = (startIdx + step) % settings.planIds.length;
+    const hit = validEntries.find(e => e.listIdx === idx);
+    if (hit) {
+      chosen = hit;
+      saveAutoRenewSettings({ rotationIndex: (idx + 1) % settings.planIds.length });
+      break;
+    }
+  }
+  if (!chosen) chosen = validEntries[0];
+  return { planId: chosen.planId, planName: chosen.plan.name || chosen.planId };
+}
+
+async function triggerProfileRenew(profileId, opts = {}) {
+  const pid = String(profileId || "");
+  if (!pid) return { success: false, error: "ไม่พบรหัสโปรไฟล์" };
+  if (renewTriggerInFlight.has(pid)) {
+    return { success: false, error: "กำลังดำเนินการสั่ง Renew จอนี้อยู่แล้ว" };
+  }
+  renewTriggerInFlight.add(pid);
+  try {
+    const profiles = loadProfiles();
+    const profile = profiles.find(p => p && String(p.id) === pid);
+    if (!profile) return { success: false, error: "ไม่พบโปรไฟล์ที่ต้องการ" };
+    if (!profile.debugPort) return { success: false, error: "โปรไฟล์นี้ยังไม่มี Debug Port" };
+    const proc = runningProcesses[profile.id];
+    const isOpen = Boolean((proc && isProcessAlive(proc.pid)) || (browserMode && typeof browserMode.isOpen === "function" && browserMode.isOpen(profile.id)));
+    if (!isOpen) return { success: false, error: "จอเกมนี้ปิดอยู่ กรุณาเปิดจอเกมก่อนกด Renew" };
+
+    const source = opts.source === "auto_renew" ? "auto_renew" : "manual";
+    const customName = String(opts.customName || "").trim();
+    const rawPlanId = String(opts.planId || "").trim();
+    let assignedPlan = null;
+    let planId = "";
+    let planName = "";
+
+    const plansData = loadPlans();
+    if (rawPlanId && rawPlanId !== "__keep__") {
+      assignedPlan = (plansData.profiles || []).find(pl => pl && String(pl.id) === rawPlanId) || null;
+      if (!assignedPlan) return { success: false, error: "ไม่พบ Plan ที่เลือกไว้" };
+      planId = assignedPlan.id;
+      planName = assignedPlan.name || assignedPlan.id;
+      if (!plansData.assignments) plansData.assignments = {};
+      if (!plansData.pendingEnable) plansData.pendingEnable = {};
+      if (!plansData.userDisabled) plansData.userDisabled = {};
+      plansData.assignments[pid] = planId;
+      delete plansData.userDisabled[pid];
+      delete plansData.pendingEnable[pid];
+      savePlans(plansData);
+      try {
+        await planSync.push(profile, assignedPlan, true);
+      } catch (_) {}
+    } else {
+      const existingPlanId = plansData.assignments?.[pid] || "";
+      const existingPlan = existingPlanId ? (plansData.profiles || []).find(pl => pl && String(pl.id) === existingPlanId) : null;
+      planId = existingPlan ? existingPlan.id : "";
+      planName = existingPlan ? (existingPlan.name || existingPlan.id) : "คง Plan เดิม";
+    }
+
+    // Clear trash mark & death timestamps immediately when Renew begins
+    const tr = getOrCreateDeathTracker(pid);
+    tr.timestamps = [];
+    tr.trashMarked = false;
+    tr.trashMarkedAt = 0;
+    tr.trashReason = "";
+    tr.dismissedAt = Date.now();
+    tr.wasDead = false;
+
+    const now = Date.now();
+    const prevRs = renewStateByProfile.get(pid) || {};
+    const oldCharName = String(opts.oldCharName || profile.lastCharName || tr.charName || "").trim();
+    renewStateByProfile.set(pid, {
+      ...prevRs,
+      active: true,
+      phase: "leaving_world",
+      source,
+      planId,
+      planName,
+      oldCharName,
+      newCharName: "",
+      deletedOldChar: false,
+      deleteNote: "",
+      statusText: source === "auto_renew"
+        ? `✨ Auto Renew เริ่มทำงาน (Plan: ${planName || "เดิม"})...`
+        : `🪽 กำลัง Renew ตัวละครใหม่ (Plan: ${planName || "เดิม"})...`,
+      error: "",
+      startedAt: now,
+      completedAt: 0,
+      celebratingUntil: 0,
+      lastRenewAt: now,
+      planPushedForNewChar: false
+    });
+
+    const evalPayload = JSON.stringify({
+      source,
+      targetPlanId: planId,
+      targetPlanName: planName,
+      customName
+    });
+    const evalCode = `(() => {
+      const opts = ${evalPayload};
+      if (typeof window.__startCharRenew === 'function') {
+        return window.__startCharRenew(opts);
+      }
+      // Fallback for tabs opened before bot.js v2.3.93 hot-reload: persist state & reload so v2.3.93 executes immediately in lobby!
+      try {
+        const liveName = String(window.NC?.game?.player?.name || window.__authConfig?.charName || '').trim();
+        const st = {
+          active: true,
+          phase: 'lobby_renew',
+          source: opts.source || 'manual',
+          oldCharName: liveName === '…' ? '' : liveName,
+          oldSlot: Number.isInteger(window.NC?.Online?.activeSlot) ? window.NC.Online.activeSlot : -1,
+          newCharName: '',
+          newSlot: -1,
+          customName: String(opts.customName || '').trim(),
+          targetPlanId: String(opts.targetPlanId || '').trim(),
+          targetPlanName: String(opts.targetPlanName || '').trim(),
+          deletedOldChar: false,
+          deleteNote: '',
+          startedAt: Date.now(),
+          completedAt: 0,
+          updatedAt: Date.now(),
+          statusText: '🪽 กำลังรีโหลดเข้าหน้าเลือกตัวละครเพื่อ Renew ตัวใหม่...',
+          error: ''
+        };
+        localStorage.setItem('pelican_char_renew_state_v1', JSON.stringify(st));
+        try { if (window.NC?.Online?.socket?.open && window.NC?.Online?.matchId) window.NC.Online.socket.leaveMatch(window.NC.Online.matchId); } catch (_) {}
+        try { window.NC?.Online?.forgetMachine?.(); } catch (_) {}
+        try { window.NC?.Online?.stop?.(); } catch (_) {}
+        setTimeout(() => { window.location.reload(); }, 250);
+        return { success: true, fallbackReload: true, state: st };
+      } catch (e) {
+        return { success: false, error: String(e && e.message || e) };
+      }
+    })()`;
+
+    const res = await evalProfilePort(profile.debugPort, evalCode, 8000);
+    if (!res || res.success === false || (res.result && res.result.success === false)) {
+      const errMsg = res?.result?.error || res?.error || "ส่งคำสั่ง Renew ไปที่จอเกมไม่สำเร็จ";
+      const curRs = renewStateByProfile.get(pid);
+      if (curRs) {
+        curRs.active = false;
+        curRs.phase = "error";
+        curRs.error = errMsg;
+        curRs.statusText = `⚠️ ${errMsg}`;
+      }
+      return { success: false, error: errMsg };
+    }
+
+    return {
+      success: true,
+      planId,
+      planName,
+      source,
+      renewState: getRenewStateSnapshot(pid)
+    };
+  } finally {
+    renewTriggerInFlight.delete(pid);
+  }
+}
+
+async function dismissProfileTrash(profileId) {
+  const pid = String(profileId || "");
+  const tr = getOrCreateDeathTracker(pid);
+  tr.timestamps = [];
+  tr.trashMarked = false;
+  tr.trashMarkedAt = 0;
+  tr.trashReason = "";
+  tr.dismissedAt = Date.now();
+  tr.wasDead = false;
+  try {
+    const profile = loadProfiles().find(p => p && String(p.id) === pid);
+    if (profile && profile.debugPort) {
+      evalProfilePort(profile.debugPort, `(() => { try { if (typeof window.__resetNcDeathTracker === 'function') window.__resetNcDeathTracker(); } catch (_) {} return true; })()`, 2500).catch(() => {});
+    }
+  } catch (_) {}
+  return { success: true };
+}
+
+async function cancelProfileRenew(profileId) {
+  const pid = String(profileId || "");
+  const rs = renewStateByProfile.get(pid);
+  if (rs) {
+    rs.active = false;
+    rs.phase = "idle";
+    rs.celebratingUntil = 0;
+    rs.error = "";
+    rs.statusText = "⏹️ ยกเลิกการ Renew แล้ว";
+  }
+  try {
+    const profile = loadProfiles().find(p => p && String(p.id) === pid);
+    if (profile && profile.debugPort) {
+      await evalProfilePort(profile.debugPort, `(() => { try { if (typeof window.__cancelCharRenew === 'function') return window.__cancelCharRenew(); } catch (_) {} return true; })()`, 3500).catch(() => {});
+    }
+  } catch (_) {}
+  return { success: true };
+}
+
+function processProfileDeathAndRenew(profile, liveState, isOnline) {
+  const pid = String(profile.id || "");
+  const settings = loadAutoRenewSettings();
+  const threshold = settings.deathCountThreshold;
+  const windowMinutes = settings.deathWindowMinutes;
+  const windowMs = windowMinutes * 60 * 1000;
+  const now = Date.now();
+
+  const tr = getOrCreateDeathTracker(pid);
+  let rs = renewStateByProfile.get(pid) || null;
+
+  // 1. Sync Renew state from client liveState.charRenew
+  const cr = (isOnline && liveState && liveState.charRenew && typeof liveState.charRenew === "object")
+    ? liveState.charRenew
+    : null;
+  if (cr) {
+    if (cr.active && cr.phase && cr.phase !== "idle" && cr.phase !== "done" && cr.phase !== "error") {
+      if (!rs) {
+        rs = {
+          active: true,
+          phase: cr.phase,
+          source: cr.source || "manual",
+          planId: cr.targetPlanId || "",
+          planName: cr.targetPlanName || "",
+          oldCharName: cr.oldCharName || "",
+          newCharName: cr.newCharName || "",
+          deletedOldChar: Boolean(cr.deletedOldChar),
+          deleteNote: cr.deleteNote || "",
+          statusText: cr.statusText || "🪽 กำลัง Renew ตัวละคร...",
+          error: "",
+          startedAt: cr.startedAt || now,
+          completedAt: 0,
+          celebratingUntil: 0,
+          lastRenewAt: cr.startedAt || now,
+          planPushedForNewChar: false
+        };
+        renewStateByProfile.set(pid, rs);
+      } else {
+        rs.active = true;
+        rs.phase = cr.phase;
+        if (cr.source) rs.source = cr.source;
+        if (cr.targetPlanId) rs.planId = cr.targetPlanId;
+        if (cr.targetPlanName) rs.planName = cr.targetPlanName;
+        if (cr.oldCharName) rs.oldCharName = cr.oldCharName;
+        if (cr.newCharName) rs.newCharName = cr.newCharName;
+        rs.deletedOldChar = Boolean(cr.deletedOldChar);
+        if (cr.deleteNote) rs.deleteNote = cr.deleteNote;
+        if (cr.statusText) rs.statusText = cr.statusText;
+        rs.error = cr.error || "";
+      }
+      // Ensure trash mark stays cleared while renewing
+      tr.trashMarked = false;
+      tr.timestamps = [];
+    } else if (cr.phase === "done" && Number(cr.completedAt) > 0) {
+      const prevCompleted = Number(rs?.completedAt) || 0;
+      const isFreshDone = Number(cr.completedAt) > prevCompleted && (now - Number(cr.completedAt) < 120000);
+      if (isFreshDone) {
+        if (!rs) {
+          rs = { lastRenewAt: Number(cr.completedAt) };
+          renewStateByProfile.set(pid, rs);
+        }
+        rs.active = false;
+        rs.phase = "done";
+        rs.source = cr.source || rs.source || "manual";
+        rs.planId = cr.targetPlanId || rs.planId || "";
+        rs.planName = cr.targetPlanName || rs.planName || "";
+        rs.oldCharName = cr.oldCharName || rs.oldCharName || "";
+        rs.newCharName = cr.newCharName || rs.newCharName || "";
+        rs.deletedOldChar = Boolean(cr.deletedOldChar);
+        rs.deleteNote = cr.deleteNote || "";
+        rs.statusText = cr.statusText || `✨ Renew สำเร็จ! สร้างตัว "${rs.newCharName}"`;
+        rs.error = "";
+        rs.completedAt = Number(cr.completedAt);
+        rs.celebratingUntil = now + 10000;
+        rs.lastRenewAt = now;
+        tr.timestamps = [];
+        tr.trashMarked = false;
+        tr.trashMarkedAt = 0;
+        tr.trashReason = "";
+        tr.dismissedAt = now;
+        if (rs.newCharName) tr.charName = rs.newCharName;
+
+        // Re-push assigned Plan once the new character is in-world so Plan Script definitely starts fresh!
+        if (rs.planId && !rs.planPushedForNewChar) {
+          rs.planPushedForNewChar = true;
+          const planToPush = (loadPlans().profiles || []).find(pl => pl && String(pl.id) === String(rs.planId));
+          if (planToPush) {
+            setImmediate(() => {
+              planSync.push(profile, planToPush, true).catch(() => {});
+            });
+          }
+        }
+      }
+    } else if (cr.phase === "error" && rs && rs.active) {
+      rs.active = false;
+      rs.phase = "error";
+      rs.error = cr.error || "Renew ไม่สำเร็จ";
+      rs.statusText = cr.statusText || `⚠️ ${rs.error}`;
+    }
+  }
+
+  const renewSnap = getRenewStateSnapshot(pid);
+
+  // 2. Track player deaths when online & in-game (and not currently renewing)
+  const inGameNow = Boolean(isOnline && liveState && liveState.screenPhase === "in_game");
+  if (inGameNow && !renewSnap.active) {
+    const curChar = String(liveState.charName || "").trim();
+    if (curChar && curChar !== "…") {
+      if (tr.charName && tr.charName !== curChar) {
+        tr.timestamps = [];
+        tr.trashMarked = false;
+        tr.trashMarkedAt = 0;
+        tr.trashReason = "";
+        tr.wasDead = false;
+      }
+      tr.charName = curChar;
+    }
+
+    // Merge client-side rising-edge death timestamps (works accurately even between 2s server polls!)
+    if (Array.isArray(liveState.recentDeathTimestamps)) {
+      for (const rawTs of liveState.recentDeathTimestamps) {
+        const ts = Number(rawTs);
+        if (!Number.isFinite(ts) || ts <= tr.dismissedAt || (now - ts) > windowMs) continue;
+        if (!tr.timestamps.some(existing => Math.abs(existing - ts) < 3500)) {
+          tr.timestamps.push(ts);
+          if (ts > tr.lastDeathAt) tr.lastDeathAt = ts;
+        }
+      }
+    }
+
+    // Fallback server-side edge detection (works even on tabs running older bot.js)
+    const isDeadNow = Boolean(
+      liveState.isDead ||
+      (typeof liveState.hp === "number" && typeof liveState.hpMax === "number" && liveState.hpMax > 0 && liveState.hp <= 0)
+    );
+    if (isDeadNow && !tr.wasDead && (now - tr.lastDeathAt >= 4000)) {
+      if (!tr.timestamps.some(existing => Math.abs(existing - now) < 3500)) {
+        tr.timestamps.push(now);
+      }
+      tr.lastDeathAt = now;
+    }
+    tr.wasDead = isDeadNow;
+
+    // Prune timestamps outside the configured sliding window
+    tr.timestamps = tr.timestamps
+      .filter(ts => (now - ts) <= windowMs && ts > tr.dismissedAt)
+      .sort((a, b) => a - b);
+
+    // Check Trash threshold (e.g. 5 deaths in 5 minutes)
+    if (!tr.trashMarked && tr.timestamps.length >= threshold) {
+      tr.trashMarked = true;
+      tr.trashMarkedAt = now;
+      tr.trashReason = `ตาย ${tr.timestamps.length}/${threshold} รอบ ภายใน ${windowMinutes} นาที`;
+    }
+
+    // 3. Auto Renew trigger: ONLY fires when profile is marked "ขยะ" AND Auto Renew is ON!
+    const lastRenewAt = Number(rs?.lastRenewAt) || 0;
+    const canAutoRenew = Boolean(
+      settings.enabled &&
+      tr.trashMarked &&
+      !renewSnap.active &&
+      !renewTriggerInFlight.has(pid) &&
+      !profile.isBanned &&
+      !profile.isJailed &&
+      !profile.isIpDeviceBlocked &&
+      !liveState?.gemRush?.enabled &&
+      (now - lastRenewAt >= 60000)
+    );
+    if (canAutoRenew) {
+      const nextPlan = pickNextAutoRenewPlan();
+      setImmediate(() => {
+        triggerProfileRenew(pid, {
+          planId: nextPlan.planId,
+          source: "auto_renew",
+          oldCharName: curChar || profile.lastCharName || ""
+        }).catch(() => {});
+      });
+    }
+  } else if (!inGameNow) {
+    tr.wasDead = false;
+  }
+
+  return {
+    trashState: {
+      marked: Boolean(tr.trashMarked && !renewSnap.active),
+      deathCount: tr.timestamps.length,
+      threshold,
+      windowMinutes,
+      markedAt: tr.trashMarkedAt || 0,
+      reason: tr.trashReason || (tr.timestamps.length > 0 ? `ตาย ${tr.timestamps.length}/${threshold} รอบ ใน ${windowMinutes} นาที` : "")
+    },
+    renewState: renewSnap
+  };
+}
+
+function getAutoRenewPublicSummary(enrichedProfiles = []) {
+  const settings = loadAutoRenewSettings();
+  const plansData = loadPlans();
+  const planMap = new Map((plansData.profiles || []).map(pl => [String(pl.id), pl]));
+  const resolvedPlans = settings.planIds.map((pid, idx) => {
+    const pl = planMap.get(String(pid));
+    return {
+      index: idx,
+      planId: String(pid),
+      name: pl ? (pl.name || pid) : `(ไม่พบ Plan: ${pid})`,
+      missing: !pl,
+      class1Target: pl?.class1Target || "",
+      class2Target: pl?.class2Target || "",
+      isNext: settings.planIds.length > 0 && idx === (settings.rotationIndex % settings.planIds.length)
+    };
+  });
+  let trashCount = 0;
+  let activeRenewCount = 0;
+  for (const p of (enrichedProfiles || [])) {
+    if (p?.trashState?.marked) trashCount++;
+    if (p?.renewState?.active || p?.renewState?.celebrating) activeRenewCount++;
+  }
+  return {
+    ...settings,
+    resolvedPlans,
+    trashCount,
+    activeRenewCount
+  };
 }
 
 // ============================================================================
@@ -13650,6 +14219,8 @@ const server = http.createServer(async (req, res) => {
           ? 'smailpro'
           : (p.userOwnEmail || effectiveEmailVerified === true ? 'user_own' : (p.emailVerifySource || ''));
 
+        const deathRenewRes = processProfileDeathAndRenew(p, liveState, alive);
+
         return {
           ...p,
           emailVerified: effectiveEmailVerified,
@@ -13673,6 +14244,8 @@ const server = http.createServer(async (req, res) => {
           premiumUntil: effectivePremiumUntil,
           zenyRate,
           bandwidth,
+          trashState: deathRenewRes.trashState,
+          renewState: deathRenewRes.renewState,
           screenProxy: screenProxy.getProfileLeaseSnapshot(p.id),
           ipIsolation: getProfileIpIsolationInfo(p.id),
           windowState: windowStates[p.id] || { isHidden: false, zeroRender: false }
@@ -13882,8 +14455,77 @@ const server = http.createServer(async (req, res) => {
       channelCheckMode: getEffectiveChannelCheckMode(),
       lastJailAutoCloseEvent,
       delayLaunchConfig: loadDelayLaunchConfig(),
-      delayLaunchQueue: getDelayLaunchQueueSnapshot()
+      delayLaunchQueue: getDelayLaunchQueueSnapshot(),
+      autoRenewSummary: getAutoRenewPublicSummary(enriched)
     });
+  }
+
+  // GET /api/auto-renew/settings
+  if (req.method === "GET" && pathname === "/api/auto-renew/settings") {
+    return sendJSON({
+      success: true,
+      settings: getAutoRenewPublicSummary([])
+    });
+  }
+
+  // POST /api/auto-renew/settings
+  if (req.method === "POST" && pathname === "/api/auto-renew/settings") {
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 32768) req.destroy();
+    });
+    req.on("end", () => {
+      try {
+        const payload = JSON.parse(body || "{}");
+        saveAutoRenewSettings(payload);
+        return sendJSON({
+          success: true,
+          settings: getAutoRenewPublicSummary([])
+        });
+      } catch (e) {
+        return sendJSON({ success: false, error: e.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // POST /api/profiles/:id/renew
+  if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/renew$/)) {
+    const id = pathname.split("/")[3];
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 16384) req.destroy();
+    });
+    req.on("end", async () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        const result = await triggerProfileRenew(id, {
+          planId: payload.planId || "",
+          customName: payload.customName || "",
+          source: payload.source === "auto_renew" ? "auto_renew" : "manual"
+        });
+        return sendJSON(result, result.success ? 200 : 400);
+      } catch (e) {
+        return sendJSON({ success: false, error: e.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // POST /api/profiles/:id/dismiss-trash
+  if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/dismiss-trash$/)) {
+    const id = pathname.split("/")[3];
+    const result = await dismissProfileTrash(id);
+    return sendJSON(result);
+  }
+
+  // POST /api/profiles/:id/cancel-renew
+  if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/cancel-renew$/)) {
+    const id = pathname.split("/")[3];
+    const result = await cancelProfileRenew(id);
+    return sendJSON(result);
   }
 
   // GET /api/delay-launch/status
@@ -19043,6 +19685,21 @@ server.listen(PORT, "127.0.0.1", () => {
     }, 180000);
     setTimeout(() => syncStashTradeConfigToAllClients().catch(() => {}), 3500);
     setInterval(() => syncStashTradeConfigToAllClients().catch(() => {}), 25000);
+    // Background Death-to-Trash & Auto Renew watcher (keeps running even when dashboard tab is closed)
+    setInterval(() => {
+      if (Date.now() - lastProfilesZenyPollAt < 5500) return;
+      (async () => {
+        const profiles = loadProfiles() || [];
+        const openProfiles = profiles.filter(p => p && p.debugPort && browserMode && typeof browserMode.isOpen === "function" && browserMode.isOpen(p.id));
+        if (!openProfiles.length) return;
+        await mapWithConcurrency(openProfiles, 6, async (p) => {
+          const st = await queryClientState(p.debugPort).catch(() => null);
+          if (st && !st.error) {
+            processProfileDeathAndRenew(p, st, true);
+          }
+        });
+      })().catch(() => {});
+    }, 5000);
   }
   console.log(`========================================================`);
   console.log(`🚀 [PmheeNightcamp Manager] Running on http://127.0.0.1:${PORT}`);

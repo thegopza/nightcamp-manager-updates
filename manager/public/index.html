@@ -921,6 +921,11 @@
           <span class="icon">⚙️</span> <span>ตั้งค่าสมัครเมล</span>
           <span id="email-reg-mode-badge" class="badge" style="background: rgba(14, 165, 233, 0.28); color: #e0f2fe; border: 1px solid rgba(56, 189, 248, 0.45); padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 800;">Outlook</span>
         </button>
+        <button type="button" id="btn-auto-renew-settings" class="btn btn-ghost" onclick="if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal();}" title="ตั้งค่าระบบ Auto Renew & เงื่อนไขตรวจการตาย (ขยะ) พร้อมวน Plan เฉลี่ยอัตโนมัติ" style="border: 1px solid rgba(250, 204, 21, 0.5); background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(56, 189, 248, 0.12)); color: #fef08a; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+          <span class="icon">🪽</span> <span>Auto Renew</span>
+          <span id="auto-renew-status-badge" class="badge" style="background: rgba(148, 163, 184, 0.25); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.4); padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 800;">ปิด</span>
+          <span id="auto-renew-trash-count-badge" class="badge" style="display: none; background: rgba(132, 204, 22, 0.28); color: #bef264; border: 1px solid rgba(163, 230, 53, 0.65); padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 800;">🗑️ 0</span>
+        </button>
         <button id="btn-open-bulk-delete-profiles" class="btn btn-ghost" title="เลือกลบโปรไฟล์หลายรายการ หรือลบทุกโปรไฟล์" style="border: 1px solid rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.12); color: #fca5a5; font-weight: 600;">
           <span class="icon">🗑️</span> ลบโปรไฟล์
         </button>
@@ -4136,6 +4141,150 @@
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: MANUAL CHARACTER RENEW (CREATE NEW + DELETE OLD + PICK PLAN) -->
+  <div id="modal-profile-renew" class="modal-overlay" style="z-index: 10000030;">
+    <div class="modal-card" style="max-width: 620px; width: 95vw; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; border: 1.5px solid rgba(250, 204, 21, 0.55); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8), 0 0 36px rgba(250, 204, 21, 0.14);">
+      <div class="modal-header" style="background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(56, 189, 248, 0.12)); border-bottom: 1px solid rgba(250, 204, 21, 0.28); padding: 14px 18px; display: flex; justify-content: space-between; align-items: center;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 22px;">🪽</span>
+          <div>
+            <h3 style="margin: 0; font-size: 15.5px; font-weight: 800; color: #fef08a;">Renew ตัวละครใหม่ &amp; เลือก Plan</h3>
+            <div id="renew-modal-subtitle" style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px;">สร้างตัวละครใหม่และลบตัวเก่าทิ้ง (หากลบไม่ได้จะปล่อยไว้)</div>
+          </div>
+        </div>
+        <button type="button" class="btn-icon" id="btn-close-profile-renew" style="width: 30px; height: 30px; border-radius: 8px; background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); cursor: pointer;">✕</button>
+      </div>
+      <div class="modal-body" style="padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;">
+        <div style="background: rgba(250, 204, 21, 0.08); border: 1px solid rgba(250, 204, 21, 0.3); border-radius: 10px; padding: 10px 12px; font-size: 11.5px; color: #fef3c7; line-height: 1.5;">
+          ✨ <b>ขั้นตอนการทำงาน:</b> ระบบจะพากลับหน้าเลือกตัวละคร ➔ <b>สร้างตัวละครใหม่ก่อน</b> ➔ <b>พยายามลบตัวเก่าทิ้ง</b> (หากลบไม่ได้จะปล่อยตัวเก่าไว้ตามเดิม) ➔ เข้าเกมด้วยตัวใหม่พร้อมเปิดใช้ <b>Plan ที่เลือกด้านล่าง</b> และเริ่มบอทอัตโนมัติทันที
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label style="display: block; font-size: 11px; font-weight: 700; color: #94a3b8; margin-bottom: 4px;">✨ ชื่อตัวละครใหม่ (เว้นว่าง = สุ่มชื่อให้อัตโนมัติ)</label>
+            <input type="text" id="renew-custom-name-input" class="form-input" maxlength="16" placeholder="เช่น NovaKnight หรือเว้นว่างไว้..." style="width: 100%; font-size: 12.5px; padding: 7px 10px;">
+          </div>
+          <div>
+            <label style="display: block; font-size: 11px; font-weight: 700; color: #94a3b8; margin-bottom: 4px;">🔍 ค้นหา Plan สำหรับตัวละครใหม่</label>
+            <input type="text" id="renew-plan-search-input" class="form-input" placeholder="พิมพ์ชื่อ Plan หรืออาชีพ..." style="width: 100%; font-size: 12.5px; padding: 7px 10px;">
+          </div>
+        </div>
+
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <span style="font-size: 12px; font-weight: 800; color: #7dd3fc;">📜 เลือก Plan ที่จะให้ตัวละครใหม่ใช้งาน:</span>
+            <span id="renew-selected-plan-chip" style="font-size: 11px; font-weight: 700; color: #fde047; background: rgba(250, 204, 21, 0.14); border: 1px solid rgba(250, 204, 21, 0.35); padding: 2px 8px; border-radius: 999px;">เลือกแล้ว: คง Plan เดิม</span>
+          </div>
+          <div id="renew-plan-list" style="display: flex; flex-direction: column; gap: 7px; max-height: 290px; overflow-y: auto; padding-right: 4px;">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="padding: 12px 18px; border-top: 1px solid rgba(148, 163, 184, 0.16); display: flex; justify-content: flex-end; gap: 8px; background: rgba(9, 14, 26, 0.85);">
+        <button type="button" id="btn-cancel-profile-renew" class="btn btn-ghost">ยกเลิก</button>
+        <button type="button" id="btn-confirm-profile-renew" class="btn btn-primary" style="background: linear-gradient(135deg, #f59e0b, #eab308); color: #0f172a; font-weight: 800; border: 1px solid #fef08a; box-shadow: 0 4px 18px rgba(250, 204, 21, 0.35);">
+          🪽 ยืนยัน Renew สร้างตัวใหม่ทันที
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: AUTO RENEW & TRASH DEATH CONDITION SETTINGS -->
+  <div id="modal-auto-renew-settings" class="modal-overlay" style="z-index: 10000032;">
+    <div class="modal-card" style="max-width: 680px; width: 95vw; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; border: 1.5px solid rgba(250, 204, 21, 0.5); box-shadow: 0 28px 70px rgba(0, 0, 0, 0.82), 0 0 40px rgba(250, 204, 21, 0.12);">
+      <div class="modal-header" style="background: linear-gradient(135deg, rgba(250, 204, 21, 0.18), rgba(132, 204, 22, 0.12), rgba(56, 189, 248, 0.12)); border-bottom: 1px solid rgba(250, 204, 21, 0.28); padding: 14px 18px; display: flex; justify-content: space-between; align-items: center;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 24px;">🪽</span>
+          <div>
+            <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #fef08a;">ตั้งค่าระบบ Auto Renew &amp; ตรวจการตาย ("ขยะ")</h3>
+            <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px;">ตรวจจับตัวละครตายบ่อย ➔ แสตมป์ "ขยะ" ➔ สั่ง Renew สร้างตัวใหม่พร้อมวน Plan เฉลี่ยอัตโนมัติ</div>
+          </div>
+        </div>
+        <button type="button" class="btn-icon" id="btn-close-auto-renew-settings" style="width: 30px; height: 30px; border-radius: 8px; background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); cursor: pointer;">✕</button>
+      </div>
+
+      <div class="modal-body" style="padding: 15px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px;">
+        <!-- Master ON/OFF Toggle -->
+        <div id="ar-master-toggle-card" style="background: rgba(15, 23, 42, 0.82); border: 1.5px solid rgba(250, 204, 21, 0.35); border-radius: 12px; padding: 13px 15px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+          <div>
+            <div style="font-size: 14px; font-weight: 800; color: #fef9c3; display: flex; align-items: center; gap: 7px;">
+              <span>✨ เปิดใช้งานระบบ Auto Renew อัตโนมัติ</span>
+              <span id="ar-modal-status-pill" style="font-size: 10.5px; padding: 2px 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.25); color: #cbd5e1; font-weight: 800;">ปิดอยู่</span>
+            </div>
+            <div style="font-size: 11.5px; color: #94a3b8; margin-top: 3px; line-height: 1.45;">
+              Auto Renew จะทำงาน <b style="color:#bef264;">เฉพาะเมื่อการ์ดเข้าเงื่อนไข "ขยะ"</b> เท่านั้น (เมื่อปิดอยู่ ระบบจะยังคงแปะแสตมป์ "ขยะ" ให้ดูบนการ์ดตามปกติ)
+            </div>
+          </div>
+          <label class="ar-switch" title="เปิด/ปิด ระบบ Auto Renew">
+            <input type="checkbox" id="chk-auto-renew-enabled">
+            <span class="ar-switch-slider"></span>
+          </label>
+        </div>
+
+        <!-- Section 1: Death-to-Trash Condition -->
+        <div style="background: rgba(20, 35, 16, 0.52); border: 1.5px solid rgba(132, 204, 22, 0.42); border-radius: 12px; padding: 13px 15px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+            <div style="font-size: 13px; font-weight: 800; color: #bef264;">🗑️ เงื่อนไขการตรวจจับการตาย ➔ ติดแสตมป์ "ขยะ"</div>
+            <span style="font-size: 10.5px; color: #a3e635; background: rgba(132, 204, 22, 0.16); border: 1px solid rgba(163, 230, 53, 0.35); padding: 2px 8px; border-radius: 999px; font-weight: 700;">ปรับค่าได้อิสระ</span>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: rgba(9, 16, 10, 0.65); border: 1px solid rgba(132, 204, 22, 0.25); border-radius: 10px; padding: 10px 12px;">
+            <span style="font-size: 12.5px; font-weight: 700; color: #e2e8f0;">ถ้าภายใน</span>
+            <input type="number" id="input-ar-death-window" class="form-input" min="1" max="180" value="5" style="width: 74px; text-align: center; font-size: 14px; font-weight: 800; color: #bef264; padding: 5px 8px;">
+            <span style="font-size: 12.5px; font-weight: 700; color: #e2e8f0;">นาที · ตายครบ</span>
+            <input type="number" id="input-ar-death-count" class="form-input" min="1" max="100" value="5" style="width: 74px; text-align: center; font-size: 14px; font-weight: 800; color: #bef264; padding: 5px 8px;">
+            <span style="font-size: 12.5px; font-weight: 700; color: #e2e8f0;">รอบ ➔ แสตมป์ <b style="color:#a3e635;">"ขยะ"</b></span>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <span style="font-size: 11px; color: #94a3b8; font-weight: 700;">ตั้งค่าด่วน:</span>
+            <button type="button" class="ar-preset-chip" data-deaths="3" data-mins="3">⚡ 3 นาที · ตาย 3 รอบ</button>
+            <button type="button" class="ar-preset-chip" data-deaths="5" data-mins="5">🗑️ 5 นาที · ตาย 5 รอบ (แนะนำ)</button>
+            <button type="button" class="ar-preset-chip" data-deaths="10" data-mins="10">💀 10 นาที · ตาย 10 รอบ</button>
+            <button type="button" class="ar-preset-chip" data-deaths="5" data-mins="10">🔥 10 นาที · ตาย 5 รอบ</button>
+          </div>
+        </div>
+
+        <!-- Section 2: Round-Robin Plan Rotation Queue -->
+        <div style="background: rgba(15, 23, 42, 0.78); border: 1.5px solid rgba(56, 189, 248, 0.35); border-radius: 12px; padding: 13px 15px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+            <div>
+              <div style="font-size: 13px; font-weight: 800; color: #7dd3fc;">🔄 รายการ Plan สำหรับวนสลับเฉลี่ยเมื่อ Auto Renew</div>
+              <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">กด <b>➕ เพิ่ม Plan</b> ได้เรื่อยๆ ระบบจะสลับวน Plan ให้เฉลี่ยกันทุกรอบที่ Auto Renew (เช่น ใส่ไว้ 3 Plan ก็จะสลับ #1 ➔ #2 ➔ #3 ➔ #1 ไปเรื่อยๆ)</div>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <select id="select-ar-add-plan" class="form-input" style="flex: 1; font-size: 12.5px; padding: 7px 10px;">
+              <option value="">-- กำลังโหลดรายการ Plan... --</option>
+            </select>
+            <button type="button" id="btn-ar-add-plan" class="btn btn-primary btn-sm" style="white-space: nowrap; padding: 8px 14px; font-weight: 800; background: linear-gradient(135deg, #0ea5e9, #6366f1); border: none;">
+              ➕ เพิ่ม Plan
+            </button>
+          </div>
+
+          <div id="ar-plan-queue-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto;">
+            <!-- Populated by JS -->
+          </div>
+
+          <div id="ar-rotation-summary-line" style="font-size: 11.5px; color: #fde68a; background: rgba(250, 204, 21, 0.08); border: 1px dashed rgba(250, 204, 21, 0.32); border-radius: 8px; padding: 7px 10px;">
+            🔄 ยังไม่ได้เพิ่ม Plan — ระบบจะคง Plan เดิมของจอนั้นไว้เมื่อ Auto Renew
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer" style="padding: 12px 18px; border-top: 1px solid rgba(148, 163, 184, 0.16); display: flex; justify-content: space-between; align-items: center; gap: 8px; background: rgba(9, 14, 26, 0.88);">
+        <span style="font-size: 11px; color: #94a3b8;">✨ เมื่อ Auto Renew ทำงาน การ์ดจะสว่างวาบพร้อมปีกนางฟ้าและเศษขนร่วงโรย</span>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="btn-cancel-auto-renew-settings" class="btn btn-ghost">ยกเลิก</button>
+          <button type="button" id="btn-save-auto-renew-settings" class="btn btn-success" style="padding: 8px 18px; font-weight: 800;">
+            💾 บันทึกการตั้งค่า Auto Renew
+          </button>
         </div>
       </div>
     </div>

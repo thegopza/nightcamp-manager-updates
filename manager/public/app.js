@@ -419,6 +419,12 @@ async function fetchProfiles() {
         window.currentProfiles = currentProfiles;
         currentBandwidthSummary = data.bandwidthSummary || null;
         allWindowsHidden = !!data.allWindowsHidden;
+        if (data.autoRenewSummary) {
+          window.__autoRenewSummary = data.autoRenewSummary;
+          if (typeof updateAutoRenewToolbarBadge === 'function') {
+            updateAutoRenewToolbarBadge(data.autoRenewSummary);
+          }
+        }
         
         const lblHideAll = document.getElementById("lbl-toggle-all-windows");
         if (lblHideAll) {
@@ -1932,6 +1938,13 @@ function buildProfileCard(p) {
   const isPostSellOverweightStop = Boolean(state?.postSellOverweightStop || p.postSellOverweightStop);
   const postSellStopReason = state?.postSellStopReason || p.postSellStopReason || 'ขายแล้วยังน้ำหนักเกิน';
   const postSellStopDetail = state?.postSellStopDetail || p.postSellStopDetail || postSellStopReason;
+  const trashState = p.trashState || null;
+  const renewState = p.renewState || null;
+  const isAngelRenew = Boolean(!isBanned && !isIpDeviceBlocked && !isJailed && (renewState?.active || renewState?.celebrating));
+  const isTrashMarked = Boolean(!isBanned && !isIpDeviceBlocked && !isJailed && !isAngelRenew && trashState?.marked);
+  const deathCountNow = Number(trashState?.deathCount) || 0;
+  const deathThresholdNow = Number(trashState?.threshold) || 5;
+  const deathWindowNow = Number(trashState?.windowMinutes) || 5;
 
   const rawSavedClass = (p.charClass === 'Hunter' && !p.lastCharClass) ? '' : (p.lastCharClass || p.charClass || '');
   const isCleanCharName = v => {
@@ -2036,8 +2049,95 @@ function buildProfileCard(p) {
         </div>`;
 
   const isHighlightTarget = (captchaHighlightUntilMap.get(String(p.id)) || 0) > Date.now();
+  const safeSvgUid = String(p.id || 'x').replace(/[^a-zA-Z0-9_-]/g, '');
+  const featherGradId = `agFeatherGrad_${safeSvgUid}`;
+  const wingGradLId = `wingGradL_${safeSvgUid}`;
+  const wingGradRId = `wingGradR_${safeSvgUid}`;
+  const featherSvg = `<svg viewBox="0 0 24 36" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C17.5 6.5 21 14 18 22.5C16.2 27.6 12.6 30.8 10.2 34C10.8 29.8 11.2 26 11.6 22.5C8.2 21 5.6 17.5 5 13C4.5 9.2 7.5 5.2 12 2Z" fill="url(#${featherGradId})" stroke="#ffffff" stroke-width="0.7" stroke-opacity="0.75"/><path d="M12 5C12.2 13 11.4 23 10.2 34" stroke="#fef08a" stroke-width="1" stroke-linecap="round"/><defs><linearGradient id="${featherGradId}" x1="5" y1="2" x2="19" y2="34" gradientUnits="userSpaceOnUse"><stop stop-color="#ffffff"/><stop offset="0.55" stop-color="#fef9c3"/><stop offset="1" stop-color="#fde047" stop-opacity="0.72"/></linearGradient></defs></svg>`;
+  const angelOverlayHtml = isAngelRenew ? `
+      <div class="card-angel-overlay" title="${escapeHTML(renewState?.statusText || 'กำลัง Renew ตัวละครใหม่')}">
+        <div class="angel-flash-sweep"></div>
+        <div class="angel-halo-orb"></div>
+        <div class="angel-feathers-layer" aria-hidden="true">
+          <span class="angel-feather ft1">${featherSvg}</span>
+          <span class="angel-feather ft2">${featherSvg}</span>
+          <span class="angel-feather ft3">${featherSvg}</span>
+          <span class="angel-feather ft4">${featherSvg}</span>
+          <span class="angel-feather ft5">${featherSvg}</span>
+          <span class="angel-feather ft6">${featherSvg}</span>
+          <span class="angel-feather ft7">${featherSvg}</span>
+          <span class="angel-feather ft8">${featherSvg}</span>
+        </div>
+        <div class="angel-wings-stage" aria-hidden="true">
+          <svg class="angel-wing-svg wing-left" viewBox="0 0 110 92" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="${wingGradLId}" x1="106" y1="54" x2="8" y2="12" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="55%" stop-color="#fef9c3"/>
+                <stop offset="100%" stop-color="#bae6fd" stop-opacity="0.92"/>
+              </linearGradient>
+            </defs>
+            <path d="M104 54C88 26 52 8 8 12C22 25 36 33 48 36C31 35 16 32 6 28C18 42 36 49 52 50C37 51 22 50 14 48C26 60 44 65 62 63C49 67 36 69 27 68C40 77 58 79 76 74C66 80 55 83 46 83C64 88 86 82 104 62Z" fill="url(#${wingGradLId})" stroke="#ffffff" stroke-width="1.3" stroke-linejoin="round"/>
+            <path d="M101 56C82 36 52 24 22 20" stroke="#fde047" stroke-width="1.1" stroke-linecap="round" opacity="0.75"/>
+            <path d="M98 59C78 48 54 42 26 40" stroke="#ffffff" stroke-width="1" stroke-linecap="round" opacity="0.7"/>
+          </svg>
+          <div class="angel-core-spark"></div>
+          <svg class="angel-wing-svg wing-right" viewBox="0 0 110 92" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="${wingGradRId}" x1="4" y1="54" x2="102" y2="12" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="55%" stop-color="#fef9c3"/>
+                <stop offset="100%" stop-color="#bae6fd" stop-opacity="0.92"/>
+              </linearGradient>
+            </defs>
+            <path d="M6 54C22 26 58 8 102 12C88 25 74 33 62 36C79 35 94 32 104 28C92 42 74 49 58 50C73 51 88 50 96 48C84 60 66 65 48 63C61 67 74 69 83 68C70 77 52 79 34 74C44 80 55 83 64 83C46 88 24 82 6 62Z" fill="url(#${wingGradRId})" stroke="#ffffff" stroke-width="1.3" stroke-linejoin="round"/>
+            <path d="M9 56C28 36 58 24 88 20" stroke="#fde047" stroke-width="1.1" stroke-linecap="round" opacity="0.75"/>
+            <path d="M12 59C32 48 56 42 84 40" stroke="#ffffff" stroke-width="1" stroke-linecap="round" opacity="0.7"/>
+          </svg>
+        </div>
+        <div class="angel-renew-banner">
+          <div class="angel-renew-title">${renewState?.source === 'auto_renew' ? '✨ AUTO RENEW' : '🪽 RENEW ตัวละคร'}</div>
+          <div class="angel-renew-step">${escapeHTML(renewState?.statusText || (renewState?.celebrating ? '✨ สร้างตัวใหม่สำเร็จพร้อมลุย!' : 'กำลังสร้างตัวละครใหม่...'))}</div>
+          ${renewState?.planName ? `<div class="angel-renew-plan" title="${escapeHTML(renewState.planName)}">📜 ${escapeHTML(renewState.planName)}</div>` : ''}
+          ${renewState?.active ? `<button type="button" class="btn-angel-cancel" onclick="cancelProfileRenew('${p.id}', event)" title="ยกเลิกขั้นตอน Renew">✕ ยกเลิก</button>` : ''}
+        </div>
+      </div>` : '';
+
+  const trashOverlayHtml = isTrashMarked ? `
+      <div class="card-trash-overlay" title="${escapeHTML(trashState?.reason || `ตายครบ ${deathThresholdNow} รอบ ภายใน ${deathWindowNow} นาที`)}">
+        <div class="trash-fumes-layer" aria-hidden="true">
+          <span class="trash-fume f1"></span>
+          <span class="trash-fume f2"></span>
+          <span class="trash-fume f3"></span>
+          <span class="trash-fume f4"></span>
+          <span class="trash-fume f5"></span>
+          <svg class="trash-stink-svg" viewBox="0 0 300 320" preserveAspectRatio="none">
+            <path class="trash-stink-path" d="M58 295 Q40 240 66 190 T54 90 T68 18" />
+            <path class="trash-stink-path s2" d="M152 308 Q174 248 144 196 T162 96 T146 14" />
+            <path class="trash-stink-path s3" d="M244 292 Q222 236 250 184 T236 86 T252 16" />
+          </svg>
+        </div>
+        <div class="trash-flies-layer" aria-hidden="true">
+          <span class="trash-fly fly1">🪰</span>
+          <span class="trash-fly fly2">🪰</span>
+          <span class="trash-fly fly3">🪰</span>
+          <span class="trash-fly fly4">🪰</span>
+          <span class="trash-fly fly5">🪰</span>
+        </div>
+        <div class="trash-stamp-box">
+          <div class="trash-stamp-word"><span>🗑️</span><span>ขยะ</span></div>
+          <div class="trash-stamp-reason">💀 ${escapeHTML(trashState?.reason || `ตาย ${deathCountNow}/${deathThresholdNow} รอบ ใน ${deathWindowNow} นาที`)}</div>
+          <div class="trash-stamp-actions">
+            ${isOnline ? `<button type="button" class="btn-trash-renew" onclick="openProfileRenewModal('${p.id}', event)" title="สร้างตัวละครใหม่และลบตัวเก่าพร้อมเลือก Plan">🪽 Renew</button>` : ''}
+            <button type="button" class="btn-trash-close" onclick="dismissProfileTrash('${p.id}', event)" title="ปิดแสตมป์ขยะและรีเซ็ตการนับการตายของจอนี้">✕ ปิด</button>
+          </div>
+        </div>
+      </div>` : '';
+
   return `
-    <article class="profile-card ${isOnline ? 'is-online' : 'is-offline'} ${p.isMain ? 'is-main' : ''} ${hasPremium ? 'is-premium' : ''} ${isActivelyFarming ? 'is-farming' : ''} ${isErrorScreen ? 'is-screen-error' : ''} ${(isJailed || isBanned || isIpDeviceBlocked) ? 'is-jailed' : ''} ${isMenuOpen ? 'menu-open' : ''} ${isHighlightTarget ? 'is-captcha-target-highlight' : ''}" id="card-${p.id}" data-profile-id="${p.id}" style="--h: ${hue};">
+    <article class="profile-card ${isOnline ? 'is-online' : 'is-offline'} ${p.isMain ? 'is-main' : ''} ${hasPremium ? 'is-premium' : ''} ${isActivelyFarming ? 'is-farming' : ''} ${isErrorScreen ? 'is-screen-error' : ''} ${(isJailed || isBanned || isIpDeviceBlocked) ? 'is-jailed' : ''} ${isTrashMarked ? 'is-trash-marked' : ''} ${isAngelRenew ? 'is-angel-renew' : ''} ${isMenuOpen ? 'menu-open' : ''} ${isHighlightTarget ? 'is-captcha-target-highlight' : ''}" id="card-${p.id}" data-profile-id="${p.id}" style="--h: ${hue};">
+      ${angelOverlayHtml}
+      ${trashOverlayHtml}
       ${isBanned ? `
       <div class="card-jail-cross-overlay" title="ตรวจพบบัญชีนี้ถูกระงับการใช้งาน ระบบได้บล็อค Proxy IP และสั่งปิดจอในวง Device/IP เดียวกันเรียบร้อยแล้ว">
         <svg class="jail-cross-svg" viewBox="0 0 200 200" preserveAspectRatio="none" aria-hidden="true">
@@ -2092,6 +2192,7 @@ function buildProfileCard(p) {
               ${isIpDeviceBlocked ? `<span class="jail-card-badge" title="ปิดจออัตโนมัติเพราะอยู่ในวง IP/Device เดียวกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}">☣️ มะเร็ง</span>` : ''}
               ${isJailed ? `<span class="jail-card-badge" title="ตัวละครนี้อยู่ในแมพคุก">⛓️ ติดคุก</span>` : ''}
               ${isPostSellOverweightStop ? `<span class="jail-card-badge" style="background:rgba(239,68,68,0.24);color:#fecaca;border-color:#ef4444;" title="${escapeHTML(postSellStopDetail)}">⚠️ ${escapeHTML(postSellStopReason)}</span>` : ''}
+              ${(isOnline && deathCountNow > 0 && !isTrashMarked && !isAngelRenew) ? `<span class="death-warn-chip" title="ตัวละครตายไปแล้ว ${deathCountNow}/${deathThresholdNow} รอบ ภายใน ${deathWindowNow} นาที (ครบ ${deathThresholdNow} รอบจะติดแสตมป์ขยะ)">💀 ${deathCountNow}/${deathThresholdNow}</span>` : ''}
               ${hasPremium ? `<span class="premium-card-badge" title="ตัวละครนี้มีสถานะ Premium">👑 PREMIUM</span>` : ''}
               ${p.isMain ? `<span class="chip chip-main">★ MAIN</span>` : ''}
             </div>
@@ -2155,6 +2256,10 @@ function buildProfileCard(p) {
                   <button type="button" class="card-menu-item" onclick="closeCardMenu(); openScriptPlanModal('${p.id}')">
                     <span class="cm-icon">📜</span>
                     <span>ตั้งค่า Plan Script & Auto-Quest</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openProfileRenewModal('${p.id}')" style="color: #fef08a;">
+                    <span class="cm-icon">🪽</span>
+                    <span>Renew ตัวละคร (สร้างใหม่ + ลบตัวเก่า)</span>
                   </button>
                   ${isOnline ? `
                   <button type="button" class="card-menu-item" onclick="closeCardMenu(); openConfigCopyDialog('${p.id}')">
@@ -2378,10 +2483,13 @@ function buildProfileCard(p) {
             <span>▶️</span> เปิดจอเกม
           </button>`}
           <button class="btn btn-sm btn-bot-menu" onclick="openWebBotHUD('${p.id}')" title="เปิดหน้าต่างเมนูบอท (หน้าตาเหมือนในเกม) สำหรับ Session นี้">
-            <span>🎮</span> เมนูบอท
+            <span>🎮</span> เมนู
           </button>
-          <button class="btn btn-sm btn-ghost" onclick="openClientQuickPlanPicker('${p.id}')" title="คลิกเพื่อเลือก Plan มาใส่จอนี้ทันที (1-Click Quick Plan Picker)" style="border: 1px solid rgba(56, 189, 248, 0.38); background: rgba(56, 189, 248, 0.1); color: #7dd3fc; font-weight: 700; padding: 5px 8px;">
+          <button class="btn btn-sm btn-ghost" onclick="openClientQuickPlanPicker('${p.id}')" title="คลิกเพื่อเลือก Plan มาใส่จอนี้ทันที (1-Click Quick Plan Picker)" style="border: 1px solid rgba(56, 189, 248, 0.38); background: rgba(56, 189, 248, 0.1); color: #7dd3fc; font-weight: 700; padding: 5px 5px;">
             <span>📜</span> Plan
+          </button>
+          <button class="btn btn-sm btn-card-renew ${isAngelRenew ? 'is-renewing' : ''}" onclick="openProfileRenewModal('${p.id}', event)" ${!isOnline ? 'disabled' : ''} title="${isOnline ? 'Renew ตัวละคร: สร้างตัวใหม่ + ลบตัวเก่า และเลือก Plan ให้ตัวใหม่' : 'กรุณาเปิดจอเกมก่อนกด Renew'}">
+            <span>🪽</span> Renew
           </button>
         </div>
       </div>
@@ -26575,6 +26683,523 @@ if (document.readyState === 'loading') {
 } else {
   setTimeout(initEmailRegSettingsUi, 0);
 }
+
+// ============================================================================
+// 🪽 CHARACTER RENEW MODAL, TRASH DISMISS & AUTO RENEW SETTINGS UI
+// ============================================================================
+let activeRenewModalProfileId = null;
+let selectedRenewPlanId = '__keep__';
+let arDraftSettings = {
+  enabled: false,
+  deathCountThreshold: 5,
+  deathWindowMinutes: 5,
+  planIds: [],
+  rotationIndex: 0
+};
+let arUiInitialized = false;
+
+function updateAutoRenewToolbarBadge(summary) {
+  if (!summary || typeof summary !== 'object') return;
+  const statusBadge = document.getElementById('auto-renew-status-badge');
+  const trashBadge = document.getElementById('auto-renew-trash-count-badge');
+  const btn = document.getElementById('btn-auto-renew-settings');
+  if (statusBadge) {
+    if (summary.enabled) {
+      const planCount = Array.isArray(summary.planIds) ? summary.planIds.length : 0;
+      statusBadge.textContent = planCount > 0 ? `เปิด (${planCount} แผน)` : 'เปิดอยู่';
+      statusBadge.style.background = 'rgba(34, 197, 94, 0.28)';
+      statusBadge.style.color = '#86efac';
+      statusBadge.style.borderColor = 'rgba(74, 222, 128, 0.65)';
+    } else {
+      statusBadge.textContent = 'ปิด';
+      statusBadge.style.background = 'rgba(148, 163, 184, 0.24)';
+      statusBadge.style.color = '#cbd5e1';
+      statusBadge.style.borderColor = 'rgba(148, 163, 184, 0.4)';
+    }
+  }
+  if (trashBadge) {
+    const tCount = Number(summary.trashCount) || 0;
+    if (tCount > 0) {
+      trashBadge.style.display = 'inline-flex';
+      trashBadge.textContent = `🗑️ ${tCount}`;
+      trashBadge.title = `มี ${tCount} จอที่ติดแสตมป์ "ขยะ"`;
+    } else {
+      trashBadge.style.display = 'none';
+    }
+  }
+  if (btn) {
+    if (summary.enabled) {
+      btn.style.boxShadow = '0 0 14px rgba(250, 204, 21, 0.28)';
+      btn.style.borderColor = 'rgba(254, 240, 138, 0.78)';
+    } else {
+      btn.style.boxShadow = 'none';
+      btn.style.borderColor = 'rgba(250, 204, 21, 0.45)';
+    }
+  }
+}
+window.updateAutoRenewToolbarBadge = updateAutoRenewToolbarBadge;
+
+async function ensureRenewSoloPlansLoaded() {
+  try {
+    const res = await fetch(`${API_BASE}/api/plan-profiles`);
+    const data = await res.json();
+    if (data && data.success) {
+      currentPlanProfiles = data.profiles || [];
+      currentPlanAssignments = data.assignments || {};
+    }
+  } catch (_) {}
+  return (currentPlanProfiles || []).filter(pl => pl && !pl.hiddenInMainList && !(typeof isPartyGroupPlan === 'function' && isPartyGroupPlan(pl)) && !pl.isPartyGroup);
+}
+
+function getRenewPlanClassLabel(pl) {
+  if (!pl) return '';
+  if (typeof planClassLabel === 'function') {
+    const c1 = planClassLabel(pl.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
+    const c2 = planClassLabel(pl.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
+    return `${c1} ➔ ${c2}`;
+  }
+  return [pl.class1Target, pl.class2Target].filter(Boolean).join(' ➔ ');
+}
+
+async function openProfileRenewModal(profileId, ev) {
+  if (ev) ev.stopPropagation();
+  const profile = (currentProfiles || []).find(p => p && p.id === profileId);
+  if (!profile) return;
+  if (!profile.isRunning) {
+    if (typeof showToast === 'function') showToast('⚠️ กรุณาเปิดจอเกมนี้ก่อนสั่ง Renew ตัวละคร', 'warning');
+    return;
+  }
+
+  activeRenewModalProfileId = profileId;
+  const soloPlans = await ensureRenewSoloPlansLoaded();
+  const assignedPlanId = (currentPlanAssignments && currentPlanAssignments[profileId]) || '';
+  const assignedPlan = soloPlans.find(pl => pl.id === assignedPlanId) || (currentPlanProfiles || []).find(pl => pl && pl.id === assignedPlanId) || null;
+  selectedRenewPlanId = assignedPlan ? assignedPlan.id : '__keep__';
+
+  const modal = document.getElementById('modal-profile-renew');
+  if (!modal) return;
+
+  const subEl = document.getElementById('renew-modal-subtitle');
+  const charLabel = profile.liveState?.charName || profile.lastCharName || 'ไม่ระบุชื่อ';
+  const lvLabel = profile.liveState?.baseLv ?? profile.lastLevel ?? '';
+  if (subEl) {
+    subEl.textContent = `จอ: ${profile.name} · ตัวเก่า: ${charLabel}${lvLabel ? ` (Lv.${lvLabel})` : ''} ➔ สร้างตัวใหม่ + ลบตัวเก่า`;
+  }
+  const nameInput = document.getElementById('renew-custom-name-input');
+  const searchInput = document.getElementById('renew-plan-search-input');
+  if (nameInput) nameInput.value = '';
+  if (searchInput) searchInput.value = '';
+
+  const updateSelectedChip = () => {
+    const chip = document.getElementById('renew-selected-plan-chip');
+    if (!chip) return;
+    if (selectedRenewPlanId === '__keep__') {
+      chip.textContent = `เลือกแล้ว: คง Plan เดิม${assignedPlan ? ` (${assignedPlan.name})` : ''}`;
+    } else {
+      const hit = soloPlans.find(pl => pl.id === selectedRenewPlanId);
+      chip.textContent = `เลือกแล้ว: ${hit ? hit.name : selectedRenewPlanId}`;
+    }
+  };
+
+  const renderPlanList = (query = '') => {
+    const listEl = document.getElementById('renew-plan-list');
+    if (!listEl) return;
+    const q = String(query || '').trim().toLowerCase();
+    const filtered = soloPlans.filter(pl => {
+      if (!q) return true;
+      const hay = [pl.name, pl.description, getRenewPlanClassLabel(pl)].map(x => String(x || '').toLowerCase()).join(' ');
+      return hay.includes(q);
+    });
+
+    const keepOptionHtml = !q ? `
+      <div class="renew-plan-option ${selectedRenewPlanId === '__keep__' ? 'is-selected' : ''}" data-plan-id="__keep__">
+        <div style="min-width: 0; flex: 1;">
+          <div style="font-size: 13px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <span>📌 คง Plan เดิมของจอนี้ไว้</span>
+            ${assignedPlan ? `<span style="font-size: 10.5px; color: #7dd3fc; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); padding: 1px 7px; border-radius: 999px;">${escapeHTML(assignedPlan.name)}</span>` : ''}
+          </div>
+          <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">สร้างตัวใหม่และใช้ Plan ที่จอนี้ถืออยู่เดิมโดยไม่เปลี่ยนแผน</div>
+        </div>
+        <span style="font-size: 15px;">${selectedRenewPlanId === '__keep__' ? '🟡' : '⚪'}</span>
+      </div>
+    ` : '';
+
+    const itemsHtml = filtered.map(pl => {
+      const isSel = selectedRenewPlanId === pl.id;
+      const isCur = pl.id === assignedPlanId;
+      const clsPath = getRenewPlanClassLabel(pl);
+      const trigCnt = Array.isArray(pl.triggers) ? pl.triggers.length : 0;
+      return `
+        <div class="renew-plan-option ${isSel ? 'is-selected' : ''}" data-plan-id="${escapeHTML(pl.id)}">
+          <div style="min-width: 0; flex: 1;">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <span style="font-size: 13px; font-weight: 800; color: #f8fafc;">${escapeHTML(pl.name)}</span>
+              ${isCur ? `<span style="font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: rgba(34, 197, 94, 0.22); color: #86efac; border: 1px solid rgba(74, 222, 128, 0.45);">ใช้อยู่</span>` : ''}
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 3px; font-size: 10.5px;">
+              ${clsPath ? `<span style="padding: 1px 6px; border-radius: 5px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3); font-weight: 700;">${escapeHTML(clsPath)}</span>` : ''}
+              <span style="color: #94a3b8;">${trigCnt} เงื่อนไข</span>
+            </div>
+          </div>
+          <span style="font-size: 15px;">${isSel ? '🟡' : '⚪'}</span>
+        </div>
+      `;
+    }).join('');
+
+    listEl.innerHTML = keepOptionHtml + (itemsHtml || `<div style="text-align:center;color:#94a3b8;padding:18px;font-size:12px;">ไม่พบ Plan ที่ตรงกับคำค้นหา</div>`);
+    listEl.querySelectorAll('.renew-plan-option').forEach(el => {
+      el.addEventListener('click', () => {
+        selectedRenewPlanId = el.getAttribute('data-plan-id') || '__keep__';
+        renderPlanList(searchInput?.value || '');
+        updateSelectedChip();
+      });
+    });
+  };
+
+  renderPlanList('');
+  updateSelectedChip();
+
+  if (searchInput) {
+    searchInput.oninput = () => renderPlanList(searchInput.value);
+  }
+
+  const closeModal = () => modal.classList.remove('active');
+  const closeBtn = document.getElementById('btn-close-profile-renew');
+  const cancelBtn = document.getElementById('btn-cancel-profile-renew');
+  const confirmBtn = document.getElementById('btn-confirm-profile-renew');
+  if (closeBtn) closeBtn.onclick = closeModal;
+  if (cancelBtn) cancelBtn.onclick = closeModal;
+  modal.onmousedown = (e) => { if (e.target === modal) closeModal(); };
+
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = '🪽 ยืนยัน Renew สร้างตัวใหม่ทันที';
+    confirmBtn.onclick = async () => {
+      if (!activeRenewModalProfileId) return;
+      const customName = (nameInput?.value || '').trim();
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '⏳ กำลังสั่ง Renew ตัวละคร...';
+      try {
+        const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(activeRenewModalProfileId)}/renew`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            planId: selectedRenewPlanId === '__keep__' ? '' : selectedRenewPlanId,
+            customName,
+            source: 'manual'
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          if (typeof showToast === 'function') showToast(`❌ ${data.error || 'สั่ง Renew ไม่สำเร็จ'}`, 'error');
+          confirmBtn.disabled = false;
+          confirmBtn.textContent = '🪽 ยืนยัน Renew สร้างตัวใหม่ทันที';
+          return;
+        }
+        closeModal();
+        if (typeof showToast === 'function') {
+          showToast(`🪽 เริ่ม Renew ตัวละครใหม่ให้ ${profile.name} แล้ว${data.planName ? ` (Plan: ${data.planName})` : ''}`, 'success');
+        }
+        fetchProfiles();
+      } catch (err) {
+        if (typeof showToast === 'function') showToast(`❌ เกิดข้อผิดพลาด: ${err.message}`, 'error');
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '🪽 ยืนยัน Renew สร้างตัวใหม่ทันที';
+      }
+    };
+  }
+
+  modal.classList.add('active');
+}
+window.openProfileRenewModal = openProfileRenewModal;
+
+async function dismissProfileTrash(profileId, ev) {
+  if (ev) ev.stopPropagation();
+  try {
+    const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(profileId)}/dismiss-trash`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    const data = await res.json();
+    if (data && data.success) {
+      if (typeof showToast === 'function') showToast('✅ ปิดแสตมป์ "ขยะ" และรีเซ็ตการนับการตายแล้ว', 'success');
+      fetchProfiles();
+    }
+  } catch (_) {}
+}
+window.dismissProfileTrash = dismissProfileTrash;
+
+async function cancelProfileRenew(profileId, ev) {
+  if (ev) ev.stopPropagation();
+  try {
+    const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(profileId)}/cancel-renew`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    const data = await res.json();
+    if (data && data.success) {
+      if (typeof showToast === 'function') showToast('⏹️ ยกเลิกขั้นตอน Renew แล้ว', 'info');
+      fetchProfiles();
+    }
+  } catch (_) {}
+}
+window.cancelProfileRenew = cancelProfileRenew;
+
+async function openAutoRenewSettingsModal() {
+  const modal = document.getElementById('modal-auto-renew-settings');
+  if (!modal) return;
+  const soloPlans = await ensureRenewSoloPlansLoaded();
+
+  try {
+    const res = await fetch(`${API_BASE}/api/auto-renew/settings`);
+    const data = await res.json();
+    if (data && data.success && data.settings) {
+      arDraftSettings = {
+        enabled: Boolean(data.settings.enabled),
+        deathCountThreshold: Number(data.settings.deathCountThreshold) || 5,
+        deathWindowMinutes: Number(data.settings.deathWindowMinutes) || 5,
+        planIds: Array.isArray(data.settings.planIds) ? data.settings.planIds.slice() : [],
+        rotationIndex: Number(data.settings.rotationIndex) || 0
+      };
+    }
+  } catch (_) {}
+
+  const chkEnabled = document.getElementById('chk-auto-renew-enabled');
+  const pillStatus = document.getElementById('ar-modal-status-pill');
+  const toggleCard = document.getElementById('ar-master-toggle-card');
+  const inpWindow = document.getElementById('input-ar-death-window');
+  const inpCount = document.getElementById('input-ar-death-count');
+  const selAddPlan = document.getElementById('select-ar-add-plan');
+  const btnAddPlan = document.getElementById('btn-ar-add-plan');
+  const queueListEl = document.getElementById('ar-plan-queue-list');
+  const rotSummaryEl = document.getElementById('ar-rotation-summary-line');
+  const saveBtn = document.getElementById('btn-save-auto-renew-settings');
+  const closeBtn = document.getElementById('btn-close-auto-renew-settings');
+  const cancelBtn = document.getElementById('btn-cancel-auto-renew-settings');
+
+  const syncMasterStatusVisual = () => {
+    const on = Boolean(chkEnabled && chkEnabled.checked);
+    arDraftSettings.enabled = on;
+    if (pillStatus) {
+      pillStatus.textContent = on ? '🟢 เปิดใช้งานอยู่' : '⚪ ปิดอยู่';
+      pillStatus.style.background = on ? 'rgba(34, 197, 94, 0.25)' : 'rgba(148, 163, 184, 0.24)';
+      pillStatus.style.color = on ? '#86efac' : '#cbd5e1';
+    }
+    if (toggleCard) {
+      toggleCard.style.borderColor = on ? 'rgba(250, 204, 21, 0.72)' : 'rgba(148, 163, 184, 0.28)';
+      toggleCard.style.background = on
+        ? 'linear-gradient(135deg, rgba(250, 204, 21, 0.12), rgba(34, 197, 94, 0.08))'
+        : 'rgba(15, 23, 42, 0.82)';
+    }
+  };
+
+  if (chkEnabled) {
+    chkEnabled.checked = arDraftSettings.enabled;
+    chkEnabled.onchange = syncMasterStatusVisual;
+  }
+  syncMasterStatusVisual();
+
+  if (inpWindow) inpWindow.value = arDraftSettings.deathWindowMinutes;
+  if (inpCount) inpCount.value = arDraftSettings.deathCountThreshold;
+
+  modal.querySelectorAll('.ar-preset-chip').forEach(btn => {
+    btn.onclick = () => {
+      const d = Number(btn.getAttribute('data-deaths')) || 5;
+      const m = Number(btn.getAttribute('data-mins')) || 5;
+      if (inpCount) inpCount.value = d;
+      if (inpWindow) inpWindow.value = m;
+    };
+  });
+
+  if (selAddPlan) {
+    if (soloPlans.length === 0) {
+      selAddPlan.innerHTML = `<option value="">-- ยังไม่มี Solo Plan ในระบบ --</option>`;
+    } else {
+      selAddPlan.innerHTML = soloPlans.map(pl => {
+        const cls = getRenewPlanClassLabel(pl);
+        return `<option value="${escapeHTML(pl.id)}">${escapeHTML(pl.name)}${cls ? ` (${escapeHTML(cls)})` : ''}</option>`;
+      }).join('');
+    }
+  }
+
+  const renderPlanQueue = () => {
+    if (!queueListEl) return;
+    const planMap = new Map(soloPlans.map(pl => [String(pl.id), pl]));
+    const list = arDraftSettings.planIds || [];
+    const nextIdx = list.length > 0 ? ((arDraftSettings.rotationIndex % list.length) + list.length) % list.length : 0;
+
+    if (list.length === 0) {
+      queueListEl.innerHTML = `
+        <div style="text-align: center; padding: 16px 12px; border: 1px dashed rgba(148, 163, 184, 0.28); border-radius: 9px; color: #94a3b8; font-size: 11.5px;">
+          ยังไม่ได้เลือก Plan สำหรับวนเฉลี่ย — เลือก Plan ด้านบนแล้วกด <b>➕ เพิ่ม Plan</b> ได้เรื่อยๆ
+        </div>
+      `;
+      if (rotSummaryEl) {
+        rotSummaryEl.innerHTML = '🔄 ยังไม่ได้เพิ่ม Plan — ระบบจะคง Plan เดิมของจอนั้นไว้เมื่อ Auto Renew';
+      }
+      return;
+    }
+
+    queueListEl.innerHTML = list.map((pid, idx) => {
+      const pl = planMap.get(String(pid));
+      const isNext = idx === nextIdx;
+      const pName = pl ? pl.name : `(ไม่พบ Plan: ${pid})`;
+      const cls = pl ? getRenewPlanClassLabel(pl) : '';
+      return `
+        <div class="ar-queue-item ${isNext ? 'is-next' : ''}">
+          <div style="display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;">
+            <span style="min-width: 26px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 900; background: ${isNext ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.16)'}; color: ${isNext ? '#fef08a' : '#7dd3fc'}; border: 1px solid ${isNext ? 'rgba(250, 204, 21, 0.65)' : 'rgba(56, 189, 248, 0.35)'};">#${idx + 1}</span>
+            <div style="min-width: 0; flex: 1;">
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <span style="font-size: 12.5px; font-weight: 800; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(pName)}</span>
+                ${isNext ? `<span style="font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: rgba(250, 204, 21, 0.25); color: #fef08a; border: 1px solid rgba(250, 204, 21, 0.6);">👉 รอบถัดไป</span>` : ''}
+              </div>
+              ${cls ? `<div style="font-size: 10.5px; color: #7dd3fc; margin-top: 1px;">${escapeHTML(cls)}</div>` : ''}
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+            <button type="button" class="btn btn-ghost btn-sm ar-q-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} style="padding: 3px 6px; font-size: 10.5px;" title="เลื่อนขึ้น">▲</button>
+            <button type="button" class="btn btn-ghost btn-sm ar-q-down" data-idx="${idx}" ${idx === list.length - 1 ? 'disabled' : ''} style="padding: 3px 6px; font-size: 10.5px;" title="เลื่อนลง">▼</button>
+            <button type="button" class="btn btn-ghost btn-sm ar-q-del" data-idx="${idx}" style="padding: 3px 7px; font-size: 11px; color: #fca5a5; border-color: rgba(248, 113, 113, 0.35);" title="นำ Plan นี้ออกจากรายการ">✕</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    queueListEl.querySelectorAll('.ar-q-up').forEach(b => {
+      b.onclick = () => {
+        const i = Number(b.getAttribute('data-idx'));
+        if (i > 0) {
+          const tmp = arDraftSettings.planIds[i - 1];
+          arDraftSettings.planIds[i - 1] = arDraftSettings.planIds[i];
+          arDraftSettings.planIds[i] = tmp;
+          renderPlanQueue();
+        }
+      };
+    });
+    queueListEl.querySelectorAll('.ar-q-down').forEach(b => {
+      b.onclick = () => {
+        const i = Number(b.getAttribute('data-idx'));
+        if (i < arDraftSettings.planIds.length - 1) {
+          const tmp = arDraftSettings.planIds[i + 1];
+          arDraftSettings.planIds[i + 1] = arDraftSettings.planIds[i];
+          arDraftSettings.planIds[i] = tmp;
+          renderPlanQueue();
+        }
+      };
+    });
+    queueListEl.querySelectorAll('.ar-q-del').forEach(b => {
+      b.onclick = () => {
+        const i = Number(b.getAttribute('data-idx'));
+        arDraftSettings.planIds.splice(i, 1);
+        if (arDraftSettings.rotationIndex >= arDraftSettings.planIds.length) {
+          arDraftSettings.rotationIndex = 0;
+        }
+        renderPlanQueue();
+      };
+    });
+
+    if (rotSummaryEl) {
+      const chain = list.map((pid, idx) => {
+        const pl = planMap.get(String(pid));
+        const shortN = pl ? pl.name : pid;
+        return `<b>[${idx + 1}] ${escapeHTML(shortN.length > 26 ? shortN.slice(0, 26) + '…' : shortN)}</b>`;
+      }).join(' ➔ ');
+      rotSummaryEl.innerHTML = `🔄 <b>วนสลับเฉลี่ย ${list.length} Plan:</b> ${chain} ➔ วนกลับ <b>[1]</b>`;
+    }
+  };
+
+  renderPlanQueue();
+
+  if (btnAddPlan) {
+    btnAddPlan.onclick = () => {
+      const pid = String(selAddPlan?.value || '').trim();
+      if (!pid) {
+        if (typeof showToast === 'function') showToast('⚠️ กรุณาเลือก Plan ที่ต้องการเพิ่มก่อน', 'warning');
+        return;
+      }
+      arDraftSettings.planIds.push(pid);
+      renderPlanQueue();
+    };
+  }
+
+  const closeModal = () => modal.classList.remove('active');
+  if (closeBtn) closeBtn.onclick = closeModal;
+  if (cancelBtn) cancelBtn.onclick = closeModal;
+  modal.onmousedown = (e) => { if (e.target === modal) closeModal(); };
+
+  if (saveBtn) {
+    saveBtn.disabled = false;
+    saveBtn.textContent = '💾 บันทึกการตั้งค่า Auto Renew';
+    saveBtn.onclick = async () => {
+      const deathWindowMinutes = Math.max(1, Math.min(180, Math.round(Number(inpWindow?.value) || 5)));
+      const deathCountThreshold = Math.max(1, Math.min(100, Math.round(Number(inpCount?.value) || 5)));
+      const enabled = Boolean(chkEnabled && chkEnabled.checked);
+      saveBtn.disabled = true;
+      saveBtn.textContent = '⏳ กำลังบันทึก...';
+      try {
+        const res = await fetch(`${API_BASE}/api/auto-renew/settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            enabled,
+            deathCountThreshold,
+            deathWindowMinutes,
+            planIds: arDraftSettings.planIds,
+            rotationIndex: arDraftSettings.rotationIndex
+          })
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          window.__autoRenewSummary = data.settings;
+          updateAutoRenewToolbarBadge(data.settings);
+          if (typeof showToast === 'function') {
+            showToast(
+              enabled
+                ? `🪽 บันทึก Auto Renew (เปิดใช้งาน · ตาย ${deathCountThreshold} รอบใน ${deathWindowMinutes} นาที · วน ${arDraftSettings.planIds.length} Plan)`
+                : `💾 บันทึกการตั้งค่าแล้ว (Auto Renew ปิดอยู่ · แสตมป์ขยะเมื่อตาย ${deathCountThreshold} รอบใน ${deathWindowMinutes} นาที)`,
+              'success'
+            );
+          }
+          closeModal();
+          fetchProfiles();
+        } else {
+          if (typeof showToast === 'function') showToast(`❌ ${data.error || 'บันทึกไม่สำเร็จ'}`, 'error');
+        }
+      } catch (err) {
+        if (typeof showToast === 'function') showToast(`❌ ${err.message}`, 'error');
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = '💾 บันทึกการตั้งค่า Auto Renew';
+      }
+    };
+  }
+
+  modal.classList.add('active');
+}
+window.openAutoRenewSettingsModal = openAutoRenewSettingsModal;
+
+function initAutoRenewToolbarBadge() {
+  if (arUiInitialized) return;
+  arUiInitialized = true;
+  fetch(`${API_BASE}/api/auto-renew/settings`)
+    .then(r => r.json())
+    .then(d => {
+      if (d && d.success && d.settings) {
+        window.__autoRenewSummary = d.settings;
+        updateAutoRenewToolbarBadge(d.settings);
+      }
+    })
+    .catch(() => {});
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initAutoRenewToolbarBadge, { once: true });
+} else {
+  setTimeout(initAutoRenewToolbarBadge, 200);
+}
+
 
 
 
