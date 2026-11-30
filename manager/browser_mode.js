@@ -5893,11 +5893,50 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           const outRes = await handleOutlookFlowRequest(c, bodyObj);
           return reply(200, outRes);
         }
+        if (url.pathname === '/api/screenshot') {
+          if (!c.sessionId) return reply(503, { success: false, error: 'NO_CDP_SESSION' });
+          try {
+            const cropMode = String(url.searchParams.get('crop') || '').trim().toLowerCase();
+            let clip = undefined;
+            if (cropMode === 'xtrade') {
+              try {
+                const rectRes = await evaluate(c, `(() => {
+                  const el = document.querySelector('#sq [data-sq="xtrade"], #sq .xtrade, [data-sq="xtrade"]');
+                  if (!el) return null;
+                  const r = el.getBoundingClientRect();
+                  if (!r || r.width < 40 || r.height < 40) return null;
+                  const pad = 42;
+                  const x = Math.max(0, Math.floor(r.left - pad));
+                  const y = Math.max(0, Math.floor(r.top - pad));
+                  const w = Math.min(window.innerWidth - x, Math.ceil(r.width + pad * 2));
+                  const h = Math.min(window.innerHeight - y, Math.ceil(r.height + pad * 2));
+                  return (w >= 80 && h >= 80) ? { x, y, width: w, height: h, scale: 1 } : null;
+                })()`, 2500, false);
+                if (rectRes && typeof rectRes === 'object' && rectRes.width >= 80 && rectRes.height >= 80) {
+                  clip = rectRes;
+                }
+              } catch (_) {}
+            }
+            const shotParams = { format: 'jpeg', quality: 65, fromSurface: true };
+            if (clip) shotParams.clip = clip;
+            const shot = await send('Page.captureScreenshot', shotParams, c.sessionId, 6500);
+            if (!shot || !shot.data) {
+              return reply(500, { success: false, error: 'EMPTY_SCREENSHOT' });
+            }
+            return reply(200, {
+              success: true,
+              cropped: Boolean(clip),
+              dataUrl: 'data:image/jpeg;base64,' + shot.data
+            });
+          } catch (e) {
+            return reply(500, { success: false, error: e.message || 'SCREENSHOT_FAILED' });
+          }
+        }
         if (url.pathname === '/api/window') {
           await windowAction(c, url.searchParams.get('action'), url.searchParams);
           return reply(200, { success: true });
         }
-        reply(200, { name: 'PmheeAether browser-mode client', profileId: c.profileId, endpoints: ['/api/eval', '/api/state', '/api/window', '/api/outlook-flow'] });
+        reply(200, { name: 'PmheeAether browser-mode client', profileId: c.profileId, endpoints: ['/api/eval', '/api/state', '/api/screenshot', '/api/window', '/api/outlook-flow'] });
       } catch (e) {
         if (isGoneError(e)) drop(c);
         reply(500, { success: false, error: e.message });

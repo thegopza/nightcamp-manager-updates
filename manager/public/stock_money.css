@@ -777,8 +777,8 @@ body.sm-modal-open #sm-dock-root {
 }
 
 .sm-subdialog {
-  width: min(620px, 95vw);
-  max-height: 90vh;
+  width: min(680px, 95vw);
+  max-height: 92vh;
   overflow-y: auto;
   border-radius: 16px;
   background: #0d1628;
@@ -876,4 +876,158 @@ body.sm-modal-open #sm-dock-root {
   padding: 36px 16px;
   color: #94a3b8;
   font-size: 13.5px;
+}
+
+/* ==================== DIRECT CUSTOMER 2-STAGE TRADE UI ==================== */
+.sm-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px 16px 0;
+}
+
+.sm-mode-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.sm-mode-tab:hover {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #e2e8f0;
+}
+
+.sm-mode-tab.is-active {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(217, 119, 6, 0.14));
+  border-color: rgba(251, 191, 36, 0.8);
+  color: #fef3c7;
+  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.18);
+}
+
+.sm-mode-tab.is-active.direct {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(5, 150, 105, 0.14));
+  border-color: rgba(52, 211, 153, 0.82);
+  color: #d1fae5;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.2);
+}
+
+.sm-holder-card {
+  background: linear-gradient(135deg, rgba(12, 74, 110, 0.34), rgba(15, 23, 42, 0.88));
+  border: 1.5px solid rgba(56, 189, 248, 0.42);
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sm-holder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sm-holder-radar {
+  font-size: 12px;
+  color: #bae6fd;
+  background: rgba(2, 6, 23, 0.56);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  border-radius: 8px;
+  padding: 6px 9px;
+  line-height: 1.45;
+}
+
+.sm-confirm-panel {
+  background: linear-gradient(155deg, rgba(6, 78, 59, 0.42), rgba(15, 23, 42, 0.94));
+  border: 2px solid rgba(52, 211, 153, 0.82);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  box-shadow: 0 0 26px rgba(16, 185, 129, 0.22);
+  animation: smConfirmPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes smConfirmPulse {
+  0%, 100% { box-shadow: 0 0 18px rgba(16, 185, 129, 0.2); }
+  50% { box-shadow: 0 0 32px rgba(52, 211, 153, 0.42); }
+}
+
+.sm-confirm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 8px;
+}
+
+.sm-confirm-stat {
+  background: rgba(2, 6, 23, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+
+.sm-confirm-stat .k {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.sm-confirm-stat .v {
+  font-size: 14px;
+  font-weight: 900;
+  color: #f8fafc;
+  margin-top: 2px;
+}
+
+.sm-shot-wrap {
+  background: #020617;
+  border: 1.5px solid rgba(52, 211, 153, 0.45);
+  border-radius: 11px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+
+.sm-shot-wrap img {
+  max-width: 100%;
+  max-height: 265px;
+  border-radius: 8px;
+  cursor: zoom-in;
+  object-fit: contain;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.sm-confirm-actions {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 10px;
+}
+
+.sm-confirm-actions .sm-btn.confirm-go {
+  background: linear-gradient(135deg, #10b981, #059669);
+  border: 1.5px solid #6ee7b7;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 900;
+  padding: 11px 14px;
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
+}
+
+.sm-confirm-actions .sm-btn.confirm-go:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
 }

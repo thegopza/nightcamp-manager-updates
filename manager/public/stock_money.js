@@ -1151,7 +1151,7 @@
     }
   }
 
-  function openPullConfirmModal(consignorUser, listing, localProfiles) {
+  function openPullConfirmModal(consignorUser, listing, localProfiles, initialMode = 'merchant_pull') {
     const serverNorm = String(listing.serverName || '').toLowerCase();
     const candidates = (localProfiles || [])
       .filter(p => p && p.profileId)
@@ -1163,18 +1163,31 @@
         return (b.baseLv || 0) - (a.baseLv || 0);
       });
 
+    let activeMode = initialMode === 'direct_customer' ? 'direct_customer' : 'merchant_pull';
+
     openSubModal(`
       <div class="sm-header" style="padding:13px 16px;">
-        <div class="sm-title" style="font-size:15.5px;">🤝 ดึงเอมข้ามเครื่องอัตโนมัติ</div>
+        <div class="sm-title" style="font-size:15.5px;" id="sm-pull-modal-title">🤝 ดึงเอมข้ามเครื่อง / เทรดตรงให้ลูกค้า</div>
         <button type="button" class="sm-btn ghost sm" id="sm-sub-close">✕</button>
       </div>
-      <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+
+      <div class="sm-mode-tabs" role="tablist">
+        <button type="button" class="sm-mode-tab ${activeMode === 'merchant_pull' ? 'is-active' : ''}" data-pull-mode="merchant_pull">
+          🤝 ดึงเข้าตัวพ่อค้า
+        </button>
+        <button type="button" class="sm-mode-tab direct ${activeMode === 'direct_customer' ? 'is-active' : ''}" data-pull-mode="direct_customer">
+          🎯 เทรดตรงให้ลูกค้า (ยืนยัน 2 ชั้น)
+        </button>
+      </div>
+
+      <div style="padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px;">
         <div class="sm-banner info" style="display:block;">
-          <div><b>ผู้ฝากขาย:</b> 👤 ${esc(consignorUser.username)} · ตัวละคร <b>${esc(listing.charName)}</b> (Lv.${listing.baseLv})</div>
-          <div style="margin-top:4px;"><b>เซิร์ฟเวอร์:</b> ${esc(listing.serverName)} · <b>เอมพร้อมดึง:</b> <span style="color:#fde68a;font-weight:900;">${fmtNum(listing.availableZeny)} Z</span> ${listing.channel ? '· CH ' + listing.channel : ''}</div>
+          <div><b>ตัวถือเงิน (ผู้ฝากขาย):</b> 👤 ${esc(consignorUser.username)} · ตัวละคร <b>${esc(listing.charName)}</b> (Lv.${listing.baseLv})</div>
+          <div style="margin-top:4px;"><b>เซิร์ฟเวอร์:</b> ${esc(listing.serverName)} · <b>เอมพร้อมดึง:</b> <span style="color:#fde68a;font-weight:900;">${fmtNum(listing.availableZeny)} Z</span> ${listing.channel ? '· <span style="color:#7dd3fc;font-weight:800;">CH ' + listing.channel + '</span>' : ''}</div>
         </div>
 
-        <div>
+        <!-- MODE 1: MERCHANT CROSS-MACHINE PULL -->
+        <div id="sm-mode-panel-merchant" style="${activeMode === 'merchant_pull' ? '' : 'display:none;'}">
           <label class="sm-muted" style="display:block;margin-bottom:4px;">เลือกตัวละครรับเงินบนเครื่องพ่อค้า (ต้องอยู่เซิร์ฟ ${esc(listing.serverName)} และเปิดจอออนไลน์)</label>
           <select class="sm-select" id="sm-pull-receiver" style="width:100%;">
             ${candidates.length === 0
@@ -1187,8 +1200,30 @@
           </select>
         </div>
 
+        <!-- MODE 2: DIRECT CUSTOMER TRADE (2-STAGE OFFER-FIRST CONFIRM) -->
+        <div id="sm-mode-panel-direct" style="${activeMode === 'direct_customer' ? 'display:flex;flex-direction:column;gap:10px;' : 'display:none;'}">
+          <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:10px;">
+            <div>
+              <label class="sm-muted" style="display:block;margin-bottom:4px;color:#a7f3d0;font-weight:700;">🎯 ชื่อตัวละครลูกค้าในเกม (พิมพ์ให้ตรงเป๊ะ) *</label>
+              <input type="text" class="sm-input" id="sm-direct-char" placeholder="เช่น Nasuk" style="width:100%;font-weight:800;border-color:rgba(52,211,153,0.5);">
+            </div>
+            <div>
+              <label class="sm-muted" style="display:block;margin-bottom:4px;color:#7dd3fc;font-weight:700;">📡 Channel ที่ลูกค้ารอ (เว้นว่าง = CH ตัวถือเงิน)</label>
+              <div style="display:flex;gap:5px;align-items:center;">
+                <input type="number" class="sm-input" id="sm-direct-ch" min="1" max="999" placeholder="${listing.channel ? 'เช่น ' + listing.channel : 'เช่น 1'}" style="width:100%;font-weight:800;">
+                ${listing.channel ? `<button type="button" class="sm-btn ghost sm" id="sm-direct-use-holder-ch" title="ไม่ต้องย้าย CH ให้ลูกค้ามาหาตัวถือเงินที่ CH ${listing.channel}">CH ${listing.channel}</button>` : ''}
+              </div>
+            </div>
+          </div>
+          <div style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(52,211,153,0.45);border-radius:10px;padding:9px 11px;line-height:1.5;">
+            🛡️ <b>ระบบปลอดภัย 2 ชั้น (โชว์เงินก่อน ยังไม่กดยืนยัน):</b>
+            <br>• ตัวถือเงิน (<b>${esc(listing.charName)}</b>) จะวาร์ปเข้าค่ายและ <b>สแกนเรดาร์หาลูกค้าตลอดเวลา</b> (แม้ระหว่างรอคูลดาวน์ย้าย CH หากลูกค้าเดินมา CH ของตัวถือเงินจะเทรดทันที!)
+            <br>• เมื่อเปิดหน้าเทรด ระบบจะ <b>วางเงินโชว์บนโต๊ะอย่างเดียว ยังไม่กดยืนยัน</b> และส่ง <b>สถานะ + ภาพหน้าจอสด</b> กลับมาให้พ่อค้ากดปุ่ม <b>"✅ ยืนยันกดเทรดจริง"</b> บน Manager อีกรอบ!
+          </div>
+        </div>
+
         <div>
-          <label class="sm-muted" style="display:block;margin-bottom:4px;">จำนวนเอมที่ต้องการดึง (ใส่ 0 หรือกด Max เพื่อดึงทั้งหมดที่มี)</label>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">จำนวนเอมที่ต้องการเทรด (ใส่ 0 หรือกด Max เพื่อดึงทั้งหมดที่มี)</label>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <input type="number" class="sm-input" id="sm-pull-amount" min="0" max="${listing.availableZeny}" value="${listing.availableZeny}" style="flex:1;min-width:150px;font-weight:800;color:#fde68a;">
             <button type="button" class="sm-btn ghost sm" data-sm-amt="${listing.availableZeny}">Max (${fmtShortZ(listing.availableZeny)})</button>
@@ -1201,7 +1236,7 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <div>
             <label class="sm-muted" style="display:block;margin-bottom:4px;">🏷️ ชื่อลูกค้าที่ซื้อ (สำหรับสรุปกราฟยอดขาย)</label>
-            <input type="text" class="sm-input" id="sm-pull-buyer" placeholder="เช่น คุณต้น / ลูกค้าประจำ A" style="width:100%;">
+            <input type="text" class="sm-input" id="sm-pull-buyer" placeholder="เช่น คุณต้น / เว้นว่าง = ใช้ชื่อตัวละครลูกค้า" style="width:100%;">
           </div>
           <div>
             <label class="sm-muted" style="display:block;margin-bottom:4px;">💵 ราคาขายลูกค้า (บาท · แก้ทีหลังได้)</label>
@@ -1214,18 +1249,20 @@
           <input type="text" class="sm-input" id="sm-pull-note" placeholder="บันทึกช่วยจำ (ไม่บังคับ)" style="width:100%;">
         </div>
 
-        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#cbd5e1;cursor:pointer;">
+        <label id="sm-pull-vault-row" style="display:${activeMode === 'merchant_pull' ? 'flex' : 'none'};align-items:center;gap:8px;font-size:12.5px;color:#cbd5e1;cursor:pointer;">
           <input type="checkbox" id="sm-pull-vault" checked>
           🏦 ฝากเอมที่รับได้เข้าคลัง (Vault) ของตัวรับอัตโนมัติหลังเทรดเสร็จ
         </label>
 
-        <div style="font-size:11.5px;color:#94a3b8;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.16);border-radius:10px;padding:9px 11px;line-height:1.5;">
+        <div id="sm-mode-note-merchant" style="${activeMode === 'merchant_pull' ? '' : 'display:none;'}font-size:11.5px;color:#94a3b8;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.16);border-radius:10px;padding:9px 11px;line-height:1.5;">
           🛡️ <b>ระบบเทรดอัตโนมัติโดยเซิร์ฟเวอร์กลาง:</b> จัดการ CH และคูลดาวน์ย้าย CH ให้อัตโนมัติ, ยืนยันยอดจากส่วนต่างเงินจริงทั้ง 2 ฝั่ง (ป้องกันยอดเบิ้ล/จอแลค), และบันทึกบัญชีค้างเคลียร์ให้ผู้ฝากขายทราบทันที
         </div>
 
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
           <button type="button" class="sm-btn ghost" id="sm-pull-cancel">ยกเลิก</button>
-          <button type="button" class="sm-btn gold" id="sm-pull-start">🚀 เริ่มดึงเงินข้ามเครื่อง</button>
+          <button type="button" class="sm-btn ${activeMode === 'direct_customer' ? 'green' : 'gold'}" id="sm-pull-start">
+            ${activeMode === 'direct_customer' ? '🎯 เริ่มเทรดตรง (สแกน & โชว์เงินก่อน)' : '🚀 เริ่มดึงเงินข้ามเครื่อง'}
+          </button>
         </div>
       </div>
     `);
@@ -1240,15 +1277,88 @@
       };
     });
 
+    const useHolderChBtn = sub.querySelector('#sm-direct-use-holder-ch');
+    if (useHolderChBtn) {
+      useHolderChBtn.onclick = () => {
+        const chInp = sub.querySelector('#sm-direct-ch');
+        if (chInp) chInp.value = String(listing.channel || '');
+      };
+    }
+
     const startBtn = sub.querySelector('#sm-pull-start');
+    const syncModeUi = (nextMode) => {
+      activeMode = nextMode;
+      sub.querySelectorAll('[data-pull-mode]').forEach(btn => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-pull-mode') === activeMode);
+      });
+      const mPanel = sub.querySelector('#sm-mode-panel-merchant');
+      const dPanel = sub.querySelector('#sm-mode-panel-direct');
+      const vRow = sub.querySelector('#sm-pull-vault-row');
+      const mNote = sub.querySelector('#sm-mode-note-merchant');
+      if (mPanel) mPanel.style.display = activeMode === 'merchant_pull' ? '' : 'none';
+      if (dPanel) dPanel.style.display = activeMode === 'direct_customer' ? 'flex' : 'none';
+      if (vRow) vRow.style.display = activeMode === 'merchant_pull' ? 'flex' : 'none';
+      if (mNote) mNote.style.display = activeMode === 'merchant_pull' ? '' : 'none';
+      if (startBtn) {
+        startBtn.classList.toggle('gold', activeMode === 'merchant_pull');
+        startBtn.classList.toggle('green', activeMode === 'direct_customer');
+        startBtn.textContent = activeMode === 'direct_customer'
+          ? '🎯 เริ่มเทรดตรง (สแกน & โชว์เงินก่อน)'
+          : '🚀 เริ่มดึงเงินข้ามเครื่อง';
+      }
+      if (activeMode === 'direct_customer') {
+        setTimeout(() => sub.querySelector('#sm-direct-char')?.focus(), 40);
+      }
+    };
+    sub.querySelectorAll('[data-pull-mode]').forEach(btn => {
+      btn.onclick = () => syncModeUi(btn.getAttribute('data-pull-mode'));
+    });
+
     startBtn.onclick = async () => {
-      const sel = sub.querySelector('#sm-pull-receiver');
-      const receiverProfileId = sel?.value || '';
-      const receiverCharName = sel?.selectedOptions?.[0]?.getAttribute('data-char') || receiverProfileId;
       const requestedZeny = Math.max(0, Math.floor(Number(sub.querySelector('#sm-pull-amount')?.value || 0) || 0));
       const buyerName = String(sub.querySelector('#sm-pull-buyer')?.value || '').trim();
       const saleThb = Math.max(0, Number(sub.querySelector('#sm-pull-sale-thb')?.value || 0) || 0);
       const note = String(sub.querySelector('#sm-pull-note')?.value || '').trim();
+
+      if (activeMode === 'direct_customer') {
+        const customerCharName = String(sub.querySelector('#sm-direct-char')?.value || '').trim();
+        const rawCh = Number(sub.querySelector('#sm-direct-ch')?.value || 0);
+        const customerTargetChannel = (Number.isFinite(rawCh) && rawCh > 0) ? Math.floor(rawCh) : 0;
+        if (!customerCharName) {
+          notifyToast('⚠️ กรุณากรอกชื่อตัวละครลูกค้าที่ต้องการเทรดตรง');
+          sub.querySelector('#sm-direct-char')?.focus();
+          return;
+        }
+        startBtn.disabled = true;
+        startBtn.textContent = '⏳ กำลังสั่งตัวถือเงินเข้าค่าย & สแกนหาลูกค้า...';
+        try {
+          const res = await apiFetch('/api/stock-money/trade/start', {
+            method: 'POST',
+            body: {
+              mode: 'direct_customer',
+              listingId: listing.listingId,
+              customerCharName,
+              customerTargetChannel,
+              requestedZeny,
+              buyerName: buyerName || customerCharName,
+              saleThb,
+              note
+            }
+          });
+          STATE.activeTradeId = res.tradeId;
+          STATE.activeTrade = res.trade;
+          openLiveTradeTracker(res.tradeId);
+        } catch (e) {
+          notifyToast('⚠️ เริ่มเทรดตรงไม่สำเร็จ: ' + e.message);
+          startBtn.disabled = false;
+          startBtn.textContent = '🎯 เริ่มเทรดตรง (สแกน & โชว์เงินก่อน)';
+        }
+        return;
+      }
+
+      const sel = sub.querySelector('#sm-pull-receiver');
+      const receiverProfileId = sel?.value || '';
+      const receiverCharName = sel?.selectedOptions?.[0]?.getAttribute('data-char') || receiverProfileId;
       const depositReceiverVault = Boolean(sub.querySelector('#sm-pull-vault')?.checked);
 
       if (!receiverProfileId) {
@@ -1261,6 +1371,7 @@
         const res = await apiFetch('/api/stock-money/trade/start', {
           method: 'POST',
           body: {
+            mode: 'merchant_pull',
             listingId: listing.listingId,
             receiverProfileId,
             receiverCharName,
@@ -1283,10 +1394,14 @@
   }
 
   function renderLiveTradeContent(trade) {
-    const stepLabels = ['1. ตรวจ 2 เครื่อง', '2. เตรียมพ่อค้า', '3. เตรียมผู้ฝาก', '4. เทรด P2P', '5. บันทึก & คืนบอท'];
+    const isDirect = trade?.mode === 'direct_customer';
+    const stepLabels = isDirect
+      ? ['1. ตรวจตัวถือเงิน', '2. ค่าย & เบิกคลัง', '3. สแกน & โชว์เงิน', '4. พ่อค้ายืนยัน', '5. บันทึก & คืนบอท']
+      : ['1. ตรวจ 2 เครื่อง', '2. เตรียมพ่อค้า', '3. เตรียมผู้ฝาก', '4. เทรด P2P', '5. บันทึก & คืนบอท'];
     const curStep = Number(trade?.stepIndex || 1);
     const isDone = trade?.status === 'completed';
     const isFail = trade?.status === 'failed' || trade?.status === 'cancelled';
+    const awaitingConfirm = Boolean(isDirect && trade?.status === 'running' && trade?.awaitingMerchantConfirm);
 
     const stepperHtml = stepLabels.map((lbl, idx) => {
       const n = idx + 1;
@@ -1300,28 +1415,138 @@
       `<div class="sm-log-line ${esc(l.level || 'info')}">[${fmtClock(l.time)}] ${esc(l.text)}</div>`
     ).join('') || '<div class="sm-muted">กำลังรอข้อความสถานะจากเซิร์ฟเวอร์กลาง...</div>';
 
+    // Direct Mode: Live Holder Radar Card (so merchant can tell customer exact holder name & CH!)
+    let holderCardHtml = '';
+    if (isDirect && trade?.holderInfo) {
+      const h = trade.holderInfo;
+      const mapDisplay = h.mapId === 'camp' ? 'ค่ายกลางป่า (ลานกองไฟ)' : (h.mapId || 'กำลังโหลด...');
+      const canChangeCh = !isDone && !isFail && !awaitingConfirm && curStep <= 3;
+      holderCardHtml = `
+        <div class="sm-holder-card">
+          <div class="sm-holder-row">
+            <div style="font-size:12.5px;">
+              <b style="color:#7dd3fc;">🧭 ข้อมูลตัวถือเงินสด (แจ้งลูกค้าเดินมาหาได้):</b>
+              <div style="margin-top:3px;color:#f8fafc;">
+                👤 <b>${esc(h.charName || trade.consignorCharName)}</b> (Lv.${h.lv || '?'}) · 🏕️ ${esc(mapDisplay)} ·
+                <span class="sm-pill warn" style="font-size:12px;">CH ${h.channel || '?'}</span>
+                ${h.x != null ? `<span class="sm-muted" style="margin-left:4px;">(${h.x}, ${h.y})</span>` : ''}
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="sm-btn ghost sm" id="sm-direct-copy-holder" style="border-color:rgba(56,189,248,0.55);color:#bae6fd;">📋 คัดลอกชื่อ &amp; CH ส่งลูกค้า</button>
+            </div>
+          </div>
+          <div class="sm-holder-radar">
+            ${h.customerSpotted
+              ? `<span style="color:#6ee7b7;font-weight:800;">🎯 เรดาร์พบ "${esc(trade.customerCharName)}" บน CH ${h.channel || '?'} แล้ว! (ระยะ ${h.customerDist ?? '?'}px)</span>`
+              : `<span>🔍 ${esc(h.radarHint || ('กำลังสแกนหา "' + trade.customerCharName + '" ในค่าย...'))}</span>`}
+            ${Number(h.chCooldownLeftSec || 0) > 0
+              ? `<div style="margin-top:4px;color:#fde68a;font-weight:700;">⏳ คูลดาวน์ย้าย CH ของตัวถือเงินเหลือ ${h.chCooldownLeftSec} วิ — แนะนำแจ้งลูกค้ามาที่ <b>CH ${h.channel || '?'}</b> แทนเพื่อเทรดทันที!</div>`
+              : ''}
+          </div>
+          ${canChangeCh ? `
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;">
+            <span class="sm-muted">เปลี่ยน CH เป้าหมายระหว่างรอ:</span>
+            <input type="number" class="sm-input" id="sm-direct-live-ch-input" min="1" max="999" value="${trade.customerTargetChannel || ''}" placeholder="CH" style="width:76px;padding:4px 7px;font-size:12px;">
+            <button type="button" class="sm-btn ghost sm" id="sm-direct-live-ch-apply">📡 สลับไป CH นี้</button>
+            ${trade.customerTargetChannel ? `<button type="button" class="sm-btn ghost sm" id="sm-direct-live-ch-stay">📍 ไม่ต้องย้าย (รอ CH ${h.channel || '?'})</button>` : ''}
+          </div>` : ''}
+        </div>
+      `;
+    }
+
+    // Direct Mode: 2-Stage Merchant Confirmation Panel (Gold offered on table, waiting for Merchant's click!)
+    let confirmPanelHtml = '';
+    if (awaitingConfirm && trade?.directTradePreview) {
+      const pv = trade.directTradePreview;
+      const nameOk = pv.partnerExactMatch !== false;
+      confirmPanelHtml = `
+        <div class="sm-confirm-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="font-size:14.5px;font-weight:900;color:#6ee7b7;">
+              💰 เทรดโชว์เงินให้ลูกค้าแล้ว! กรุณาตรวจสอบและกดยืนยันเทรด
+            </div>
+            <button type="button" class="sm-btn ghost sm" id="sm-direct-refresh-shot" style="border-color:rgba(52,211,153,0.55);color:#a7f3d0;">📸 อัปเดตภาพหน้าจอ</button>
+          </div>
+
+          <div class="sm-confirm-grid">
+            <div class="sm-confirm-stat">
+              <div class="k">คู่เทรดในหน้าต่างจริง</div>
+              <div class="v" style="color:${nameOk ? '#6ee7b7' : '#fca5a5'};">${nameOk ? '✅' : '⚠️'} ${esc(pv.partnerName || trade.customerCharName)}</div>
+            </div>
+            <div class="sm-confirm-stat">
+              <div class="k">ยอดเงินที่วางโชว์บนโต๊ะ</div>
+              <div class="v" style="color:#fde68a;">${fmtNum(pv.ourOfferedCoins || trade.plannedZeny)} Z</div>
+            </div>
+            <div class="sm-confirm-stat">
+              <div class="k">สถานะฝั่งลูกค้า</div>
+              <div class="v" style="color:${pv.partnerOk ? '#6ee7b7' : '#fbbf24'};">${pv.partnerOk ? '✅ กดยืนยันแล้ว' : '⏳ กำลังตรวจดู'}</div>
+            </div>
+            <div class="sm-confirm-stat">
+              <div class="k">สถานะฝั่งตัวถือเงิน</div>
+              <div class="v" style="color:#7dd3fc;">🔒 รอพ่อค้ากดยืนยัน</div>
+            </div>
+          </div>
+
+          ${pv.screenshotDataUrl ? `
+            <div class="sm-shot-wrap">
+              <img src="${pv.screenshotDataUrl}" id="sm-direct-shot-img" alt="ภาพหน้าต่างเทรดสดจากเครื่องผู้ฝากขาย" title="คลิกเพื่อขยายภาพเต็มจอ">
+              <div class="sm-muted" style="font-size:11px;">📸 ภาพหน้าจอสดจากเครื่องผู้ฝากขาย (${fmtClock(pv.screenshotAt)}) · คลิกที่ภาพเพื่อขยายใหญ่</div>
+            </div>
+          ` : `
+            <div class="sm-muted" style="font-size:11.5px;background:rgba(2,6,23,0.5);padding:8px 10px;border-radius:8px;text-align:center;">
+              ℹ️ ยืนยันสถานะสดจากเซิร์ฟเวอร์เกมเรียบร้อยแล้ว: หน้าต่างเทรดเปิดกับ <b>${esc(pv.partnerName)}</b> และวางเงินโชว์ <b>${fmtNum(pv.ourOfferedCoins)} Z</b> (ยังไม่กดยืนยัน)
+            </div>
+          `}
+
+          <div class="sm-confirm-actions">
+            <button type="button" class="sm-btn confirm-go" id="sm-direct-confirm-btn">
+              ✅ ยืนยันกดเทรดจริง (${fmtNum(pv.ourOfferedCoins || trade.plannedZeny)} Z ➜ ${esc(pv.partnerName || trade.customerCharName)})
+            </button>
+            <button type="button" class="sm-btn danger" id="sm-direct-cancel-confirm-btn">
+              🛑 ยกเลิก &amp; ปิดหน้าเทรด
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
     return `
       <div class="sm-header" style="padding:13px 16px;">
         <div class="sm-title" style="font-size:15.5px;">
-          ${isDone ? '✅ เทรดข้ามเครื่องสำเร็จ!' : (isFail ? '❌ การเทรดสิ้นสุดลง' : '🔄 กำลังเทรดข้ามเครื่องอัตโนมัติ...')}
+          ${isDone
+            ? (isDirect ? '✅ เทรดตรงให้ลูกค้าสำเร็จ!' : '✅ เทรดข้ามเครื่องสำเร็จ!')
+            : (isFail
+              ? '❌ การเทรดสิ้นสุดลง'
+              : (awaitingConfirm ? '💰 โชว์เงินแล้ว — รอพ่อค้ากดยืนยันเทรด!' : (isDirect ? '🎯 กำลังดำเนินการเทรดตรงให้ลูกค้า...' : '🔄 กำลังเทรดข้ามเครื่องอัตโนมัติ...')))}
         </div>
         <button type="button" class="sm-btn ghost sm" id="sm-trade-close-btn">✕ ปิดหน้าต่าง</button>
       </div>
       <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:rgba(15,23,42,0.82);border:1px solid rgba(148,163,184,0.18);border-radius:11px;padding:10px 12px;font-size:12.5px;">
           <div>
-            <div><b>ผู้ส่ง (ฝากขาย):</b> 👤 ${esc(trade?.consignorUsername || '-')} · <b>${esc(trade?.consignorCharName || '-')}</b></div>
-            <div style="margin-top:3px;"><b>ผู้รับ (พ่อค้า):</b> 🏪 ${esc(trade?.merchantUsername || '-')} · <b>${esc(trade?.merchantCharName || '-')}</b></div>
+            <div><b>ผู้ส่ง (ตัวถือเงินฝากขาย):</b> 👤 ${esc(trade?.consignorUsername || '-')} · <b>${esc(trade?.consignorCharName || '-')}</b></div>
+            <div style="margin-top:3px;">
+              ${isDirect
+                ? `<b>ปลายทาง (ลูกค้าเทรดตรง):</b> 🎯 <b style="color:#6ee7b7;">${esc(trade?.customerCharName || '-')}</b> · พ่อค้าสั่งการ: 🏪 ${esc(trade?.merchantUsername || '-')}`
+                : `<b>ผู้รับ (พ่อค้า):</b> 🏪 ${esc(trade?.merchantUsername || '-')} · <b>${esc(trade?.merchantCharName || '-')}</b>`}
+            </div>
           </div>
           <div style="text-align:right;">
-            <div><span class="sm-pill sky">${esc(trade?.serverName || '-')}</span> ${trade?.targetChannel ? `<span class="sm-pill warn">CH ${trade.targetChannel}</span>` : ''}</div>
+            <div>
+              <span class="sm-pill sky">${esc(trade?.serverName || '-')}</span>
+              ${trade?.targetChannel ? `<span class="sm-pill warn">เป้าหมาย CH ${trade.targetChannel}</span>` : ''}
+            </div>
             <div class="sm-zeny" style="margin-top:4px;font-size:15px;">
-              ${isDone ? `รับจริง ${fmtNum(trade.verifiedZeny)} Z` : `เป้าหมาย ${fmtNum(trade?.plannedZeny || trade?.requestedZeny || 0)} Z`}
+              ${isDone ? `ส่งจริง ${fmtNum(trade.verifiedZeny)} Z` : `ยอดเทรด ${fmtNum(trade?.plannedZeny || trade?.requestedZeny || 0)} Z`}
             </div>
           </div>
         </div>
 
         <div class="sm-stepper">${stepperHtml}</div>
+
+        ${holderCardHtml}
+        ${confirmPanelHtml}
 
         <div style="font-size:13px;font-weight:800;color:${isDone ? '#6ee7b7' : (isFail ? '#fca5a5' : '#fde68a')};">
           ${esc(trade?.stepText || '')}
@@ -1330,10 +1555,10 @@
 
         <div class="sm-log-box" id="sm-trade-log-box">${logsHtml}</div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="sm-muted">Trade ID: <code>${esc(trade?.tradeId || '')}</code></span>
           <div style="display:flex;gap:8px;">
-            ${(!isDone && !isFail) ? '<button type="button" class="sm-btn danger sm" id="sm-trade-abort-btn">🛑 ยกเลิกเทรด</button>' : ''}
+            ${(!isDone && !isFail && !awaitingConfirm) ? '<button type="button" class="sm-btn danger sm" id="sm-trade-abort-btn">🛑 ยกเลิกเทรด</button>' : ''}
             ${isDone ? '<button type="button" class="sm-btn gold sm" id="sm-trade-goto-settle-btn">💳 ไปหน้าเคลียร์ยอด &amp; สลิป</button>' : ''}
             <button type="button" class="sm-btn ghost sm" id="sm-trade-done-btn">${isDone || isFail ? 'ปิด' : 'ซ่อนไว้เบื้องหลัง'}</button>
           </div>
@@ -1345,25 +1570,125 @@
   function openLiveTradeTracker(tradeId) {
     STATE.activeTradeId = tradeId;
     const renderNow = (trade) => {
+      // Preserve live CH input value if merchant is actively typing into it
+      const existingChInput = document.querySelector('#sm-submodal #sm-direct-live-ch-input');
+      const isEditingLiveCh = Boolean(existingChInput && document.activeElement === existingChInput);
+      const draftChVal = isEditingLiveCh ? existingChInput.value : null;
+
       openSubModal(renderLiveTradeContent(trade));
       const sub = document.getElementById('sm-submodal');
+      if (isEditingLiveCh) {
+        const nextChInput = sub.querySelector('#sm-direct-live-ch-input');
+        if (nextChInput) {
+          nextChInput.value = draftChVal;
+          nextChInput.focus();
+        }
+      }
       const logBox = sub.querySelector('#sm-trade-log-box');
       if (logBox) logBox.scrollTop = logBox.scrollHeight;
       sub.querySelector('#sm-trade-close-btn').onclick = closeSubModal;
       sub.querySelector('#sm-trade-done-btn').onclick = closeSubModal;
-      const abortBtn = sub.querySelector('#sm-trade-abort-btn');
-      if (abortBtn) {
-        abortBtn.onclick = async () => {
-          abortBtn.disabled = true;
+
+      const wireCancel = (btn) => {
+        if (!btn) return;
+        btn.onclick = async () => {
+          btn.disabled = true;
           try {
             await apiFetch('/api/stock-money/trade/cancel', { method: 'POST', body: { tradeId } });
-            notifyToast('🛑 ส่งคำสั่งยกเลิกเทรดแล้ว กำลังคืนสถานะทั้ง 2 ฝั่ง...');
+            notifyToast('🛑 ส่งคำสั่งยกเลิกเทรดแล้ว กำลังปิดหน้าต่างเทรดและคืนสถานะ...');
           } catch (e) {
             notifyToast('⚠️ ยกเลิกไม่สำเร็จ: ' + e.message);
-            abortBtn.disabled = false;
+            btn.disabled = false;
+          }
+        };
+      };
+      wireCancel(sub.querySelector('#sm-trade-abort-btn'));
+      wireCancel(sub.querySelector('#sm-direct-cancel-confirm-btn'));
+
+      // Direct trade: Copy holder name & CH for customer
+      const copyHolderBtn = sub.querySelector('#sm-direct-copy-holder');
+      if (copyHolderBtn && trade?.holderInfo) {
+        copyHolderBtn.onclick = () => {
+          const h = trade.holderInfo;
+          const txt = `${trade.serverName || ''} · ค่ายกลางป่า (ลานกองไฟ) · CH ${h.channel || '?'} · ชื่อตัวส่ง: ${h.charName || trade.consignorCharName}`;
+          try { navigator.clipboard.writeText(txt); } catch (_) {}
+          notifyToast('📋 คัดลอกแล้ว: ' + txt);
+        };
+      }
+
+      // Direct trade: Update target CH on the fly
+      const applyChBtn = sub.querySelector('#sm-direct-live-ch-apply');
+      if (applyChBtn) {
+        applyChBtn.onclick = async () => {
+          const val = Number(sub.querySelector('#sm-direct-live-ch-input')?.value || 0);
+          if (!Number.isFinite(val) || val <= 0 || val > 999) {
+            notifyToast('⚠️ กรุณากรอกเลข Channel 1–999');
+            return;
+          }
+          applyChBtn.disabled = true;
+          try {
+            await apiFetch('/api/stock-money/trade/update-channel', { method: 'POST', body: { tradeId, targetChannel: Math.floor(val) } });
+            notifyToast(`📡 เปลี่ยนเป้าหมายเป็น CH ${Math.floor(val)} แล้ว!`);
+          } catch (e) {
+            notifyToast('⚠️ เปลี่ยน CH ไม่สำเร็จ: ' + e.message);
           }
         };
       }
+      const stayChBtn = sub.querySelector('#sm-direct-live-ch-stay');
+      if (stayChBtn) {
+        stayChBtn.onclick = async () => {
+          stayChBtn.disabled = true;
+          try {
+            await apiFetch('/api/stock-money/trade/update-channel', { method: 'POST', body: { tradeId, targetChannel: 0 } });
+            notifyToast('📍 ยกเลิกการย้าย CH แล้ว — รอสแกนลูกค้าที่ CH ปัจจุบันของตัวถือเงิน');
+          } catch (e) {
+            notifyToast('⚠️ ไม่สำเร็จ: ' + e.message);
+          }
+        };
+      }
+
+      // Direct trade: Zoom live screenshot in Lightbox
+      const shotImg = sub.querySelector('#sm-direct-shot-img');
+      if (shotImg) {
+        shotImg.onclick = () => openLightbox(
+          shotImg.src,
+          `ภาพหน้าต่างเทรดสด: ${trade.consignorCharName} ➜ ${trade.directTradePreview?.partnerName || trade.customerCharName} (${fmtNum(trade.directTradePreview?.ourOfferedCoins || trade.plannedZeny)} Z)`
+        );
+      }
+
+      // Direct trade: Refresh screenshot on demand
+      const refShotBtn = sub.querySelector('#sm-direct-refresh-shot');
+      if (refShotBtn) {
+        refShotBtn.onclick = async () => {
+          refShotBtn.disabled = true;
+          refShotBtn.textContent = '📸 กำลังถ่ายภาพ...';
+          try {
+            await apiFetch('/api/stock-money/trade/snapshot', { method: 'POST', body: { tradeId } });
+          } catch (_) {}
+        };
+      }
+
+      // Direct trade: 2-STAGE FINAL CONFIRM BUTTON!
+      const confirmBtn = sub.querySelector('#sm-direct-confirm-btn');
+      if (confirmBtn) {
+        confirmBtn.onclick = async () => {
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = '⏳ กำลังส่งคำสั่งกดยืนยันในหน้าต่างเทรด...';
+          try {
+            const res = await apiFetch('/api/stock-money/trade/confirm', { method: 'POST', body: { tradeId } });
+            if (res?.trade) {
+              STATE.activeTrade = res.trade;
+              renderNow(res.trade);
+            }
+            notifyToast('✅ ยืนยันแล้ว! ตัวถือเงินกำลังกดยืนยันในเกมให้ลูกค้า...');
+          } catch (e) {
+            notifyToast('⚠️ กดยืนยันไม่สำเร็จ: ' + e.message);
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = '✅ ยืนยันกดเทรดจริง';
+          }
+        };
+      }
+
       const goSettle = sub.querySelector('#sm-trade-goto-settle-btn');
       if (goSettle) {
         goSettle.onclick = () => {
