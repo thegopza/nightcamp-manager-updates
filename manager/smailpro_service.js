@@ -63,6 +63,53 @@ function createSmailProService({
   let lastLiveSessionResult = null;
   let liveSessionVerifyPromise = null;
   let sessionDisconnectAlert = '';
+  let smailproRateLimitUntil = 0;
+  let lastSmailProCreateAt = 0;
+  let allocateQueueChain = Promise.resolve();
+  const MIN_CREATE_SPACING_MS = 2600;
+
+  function parseSmailProRateLimitSec(errOrMsg) {
+    const raw = String(errOrMsg?.message || errOrMsg || '').trim();
+    if (!/slow\s*down|try\s*again\s*in|too\s*many\s*(attempts|requests)|rate\s*limit/i.test(raw) && Number(errOrMsg?.statusCode) !== 429) {
+      return 0;
+    }
+    const m = raw.match(/try\s*again\s*in\s*(\d+)\s*second/i) || raw.match(/(\d+)\s*second/i) || raw.match(/อีก\s*(\d+)\s*วินาที/);
+    return m ? Math.max(1, Number(m[1])) : 30;
+  }
+
+  function recordSmailProRateLimit(errOrMsg) {
+    const sec = parseSmailProRateLimitSec(errOrMsg);
+    if (sec <= 0) return null;
+    smailproRateLimitUntil = Math.max(smailproRateLimitUntil, Date.now() + (sec + 2) * 1000);
+    const remainSec = Math.max(1, Math.ceil((smailproRateLimitUntil - Date.now()) / 1000));
+    const err = new Error(`⏳ SmailPro ติดคูลดาวน์สร้างเมลถี่เกินไป — รออัตโนมัติอีก ${remainSec} วินาที แล้วระบบจะดึงเมลและสมัครต่อให้เอง...`);
+    err.rateLimited = true;
+    err.retryAfterSec = remainSec;
+    err.retryAfterMs = Math.max(2000, smailproRateLimitUntil - Date.now());
+    return err;
+  }
+
+  async function waitForSmailProCreateSlot() {
+    const now = Date.now();
+    if (smailproRateLimitUntil > now) {
+      const waitMs = smailproRateLimitUntil - now;
+      if (waitMs <= 6500) {
+        await new Promise(r => setTimeout(r, waitMs + 250));
+      } else {
+        const remainSec = Math.max(1, Math.ceil(waitMs / 1000));
+        const err = new Error(`⏳ SmailPro ติดคูลดาวน์สร้างเมลถี่เกินไป — รออัตโนมัติอีก ${remainSec} วินาที แล้วระบบจะดึงเมลและสมัครต่อให้เอง...`);
+        err.rateLimited = true;
+        err.retryAfterSec = remainSec;
+        err.retryAfterMs = waitMs;
+        throw err;
+      }
+    }
+    const elapsed = Date.now() - lastSmailProCreateAt;
+    if (elapsed < MIN_CREATE_SPACING_MS) {
+      await new Promise(r => setTimeout(r, MIN_CREATE_SPACING_MS - elapsed));
+    }
+    lastSmailProCreateAt = Date.now();
+  }
 
   function setBrowserMode(bm) {
     browserModeRef = bm || null;
@@ -985,7 +1032,8 @@ function createSmailProService({
           const msg = parsed?.msg || parsed?.message || parsed?.detail?.error?.message || `HTTP ${res.statusCode}`;
           const err = new Error(msg);
           err.statusCode = res.statusCode;
-          reject(err);
+          const rlErr = recordSmailProRateLimit(err);
+          reject(rlErr || err);
         });
       });
       req.on('timeout', () => {
@@ -1250,6 +1298,8 @@ function createSmailProService({
       query = { username: 'random', type: 'alias', domain: 'random.com', server: '1' };
     }
 
+    await waitForSmailProCreateSlot();
+
     let createdAddr = '';
     let createdTs = 0;
     let createdKey = '';
@@ -1258,6 +1308,7 @@ function createSmailProService({
     if (s.smailproWebCookie) {
       try {
         for (let hTry = 0; hTry < 2; hTry++) {
+          if (hTry > 0) await waitForSmailProCreateSlot();
           const qs = new URLSearchParams({ ...query, _t: String(Date.now() + hTry) }).toString();
           const data = await nodeSmailProWebRequest(`/app/create?${qs}`, { method: 'GET' });
           if (data && data.address) {
@@ -1270,7 +1321,10 @@ function createSmailProService({
             }
           }
         }
-      } catch (_) {}
+      } catch (hErr) {
+        const rlErr = hErr?.rateLimited ? hErr : recordSmailProRateLimit(hErr);
+        if (rlErr) throw rlErr;
+      }
     }
 
     if (!createdAddr && browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
@@ -1286,6 +1340,8 @@ function createSmailProService({
         createdKey = String(res.key || '');
         via = 'web_premium';
       } else if (res && res.error) {
+        const rlErr = recordSmailProRateLimit(res.error);
+        if (rlErr) throw rlErr;
         throw new Error(res.error);
       }
     }
@@ -1296,11 +1352,21 @@ function createSmailProService({
       let key = createdKey;
       const fam = detectProviderFamilyFromEmail(email, providerFamily);
 
-      // Pre-verify inbox health so we NEVER use an Outlook/Gmail pool account whose OAuth refresh token is expired!
-      const checkRes = await webFetchInboxMessages({ email, timestamp, key });
-      if (checkRes && checkRes.key) key = String(checkRes.key);
-
       saveEmailInboxKey(email, { timestamp, key });
+      // Pre-verify inbox health so we NEVER use an Outlook/Gmail pool account whose OAuth refresh token is expired!
+      try {
+        const checkRes = await webFetchInboxMessages({ email, timestamp, key });
+        if (checkRes && checkRes.key) {
+          key = String(checkRes.key);
+          saveEmailInboxKey(email, { timestamp, key });
+        }
+      } catch (verifyErr) {
+        if (/token refresh failed|invalid_client/i.test(String(verifyErr?.message || ''))) {
+          throw verifyErr;
+        }
+        const rlErr = verifyErr?.rateLimited ? verifyErr : recordSmailProRateLimit(verifyErr);
+        if (rlErr && !key) throw rlErr;
+      }
       // Save to SmailPro Cloud History (so all machines sharing this SmailPro Premium account see it in Cloud History!)
       nodeSmailProWebRequest('/app/history', { method: 'POST', bodyObj: { email } }).catch(() => {});
       if (via === 'web_headless' && browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
@@ -1351,7 +1417,14 @@ function createSmailProService({
     };
   }
 
-  async function allocateUniqueSmailProEmail({
+  async function allocateUniqueSmailProEmail(opts) {
+    const runTask = () => allocateUniqueSmailProEmailInner(opts);
+    const queued = allocateQueueChain.then(runTask, runTask);
+    allocateQueueChain = queued.catch(() => {});
+    return queued;
+  }
+
+  async function allocateUniqueSmailProEmailInner({
     profileId,
     profileName = '',
     password = '',
@@ -1537,6 +1610,13 @@ function createSmailProService({
           providerFamily: created.providerFamily
         };
       } catch (err) {
+        const rlErr = err?.rateLimited ? err : recordSmailProRateLimit(err);
+        if (rlErr) {
+          throw rlErr;
+        }
+        if (err?.sessionExpired) {
+          throw err;
+        }
         lastErr = err;
       }
     }
@@ -1570,7 +1650,14 @@ function createSmailProService({
           if (!localPart || !domain) return false;
           for (const tp of tpOrder) {
             for (const srv of srvOrder) {
-              const rData = await nodeSmailProWebRequest(`/app/create?${new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString()}`, { method: 'GET' }).catch(() => null);
+              if (smailproRateLimitUntil > Date.now()) return false;
+              let rData = null;
+              try {
+                rData = await nodeSmailProWebRequest(`/app/create?${new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString()}`, { method: 'GET' });
+              } catch (rErr) {
+                const rlErr = rErr?.rateLimited ? rErr : recordSmailProRateLimit(rErr);
+                if (rlErr) return false;
+              }
               if (rData && rData.key) {
                 curKey = String(rData.key);
                 const rTs = Number(rData.timestamp) || 0;
@@ -1595,9 +1682,11 @@ function createSmailProService({
           }).catch(() => null);
           first = Array.isArray(pArr) ? pArr[0] : null;
           if (first && first.payload) break;
-          if (attempt === 0) {
+          if (attempt === 0 && (!curKey || forceRestoreKey)) {
             const ok = await restoreHeadlessKey();
             if (!ok) break;
+          } else {
+            break;
           }
         }
         if (first && first.payload) {
@@ -1649,7 +1738,11 @@ function createSmailProService({
           timestamp: curTs
         };
       }
-      if (res && res.error) throw new Error(res.error);
+      if (res && res.error) {
+        const rlErr = recordSmailProRateLimit(res.error);
+        if (rlErr) throw rlErr;
+        throw new Error(res.error);
+      }
     }
 
     throw new Error('ยังไม่ได้เชื่อมต่อเซสชัน SmailPro Web');
@@ -1883,6 +1976,16 @@ function createSmailProService({
         message: `📨 กำลังเช็กกล่องจดหมาย SmailPro (${cleanEmail}) · พบ ${messages.length} ข้อความ...`
       };
     } catch (err) {
+      const rlErr = err?.rateLimited ? err : recordSmailProRateLimit(err);
+      if (rlErr) {
+        state.lastPollAt = Date.now() + Math.max(0, rlErr.retryAfterMs - 4500);
+        return {
+          success: true,
+          status: 'polling_otp',
+          email: cleanEmail,
+          message: `⏳ SmailPro ติดคูลดาวน์ชั่วคราว — รออัตโนมัติอีก ${rlErr.retryAfterSec} วินาที แล้วระบบจะเช็กรหัส OTP ต่อให้เอง...`
+        };
+      }
       return {
         success: false,
         status: err.sessionExpired ? 'session_expired' : 'polling_otp',

@@ -8219,7 +8219,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   await app.emailManager.deleteEmail(candAddr).catch(() => {});
                 }
               }
-              await new Promise(r => setTimeout(r, 350));
+              await new Promise(r => setTimeout(r, 2200));
             }
             if (!data || !data.address) {
               return {
@@ -8321,9 +8321,13 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 for (const srv of ['2', '1', '3']) {
                   const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
                   const rRes = await fetch('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }).catch(() => null);
-                  if (rRes && rRes.ok) {
+                  if (rRes && rRes.status === 429) return false;
+                  if (rRes) {
                     const rData = await rRes.json().catch(() => null);
-                    if (rData && rData.key) {
+                    if (!rRes.ok && rData && /slow\s*down|try\s*again/i.test(String(rData.msg || rData.message || ''))) {
+                      return false;
+                    }
+                    if (rRes.ok && rData && rData.key) {
                       curKey = String(rData.key);
                       const rTs = Number(rData.timestamp) || 0;
                       if (!curTs || (rTs > 0 && rTs < curTs)) {
@@ -8364,9 +8368,11 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   break;
                 }
               }
-              if (attempt === 0) {
+              if (attempt === 0 && !curKey) {
                 const ok = await restoreKey();
                 if (!ok) break;
+              } else {
+                break;
               }
             }
 

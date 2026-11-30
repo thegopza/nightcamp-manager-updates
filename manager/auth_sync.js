@@ -1879,7 +1879,7 @@ function createAuthSync({
             });
           }
         } catch (err) {
-          const errMsg = String(err.message || '').startsWith('⚠️') ? String(err.message) : `⚠️ SmailPro: ${err.message}`;
+          const errMsg = /^[⚠️⏳]/.test(String(err.message || '').trim()) ? String(err.message) : `⚠️ SmailPro: ${err.message}`;
           if (profile.registerError !== errMsg) {
             updateProfile(profile.id, { registerError: errMsg });
             profile.registerError = errMsg;
@@ -1891,7 +1891,8 @@ function createAuthSync({
             outlookReady: false,
             outlookStatusMsg: errMsg
           }), 3500).catch(() => {});
-          scheduleReadyWakeup(profile.id, nowFn() + 4500);
+          const waitMs = (err?.rateLimited && err?.retryAfterMs) ? Math.min(5000, Math.max(2500, Number(err.retryAfterMs))) : 4500;
+          scheduleReadyWakeup(profile.id, nowFn() + waitMs);
           return;
         }
       } else if (isEmailSysEnabled && !isSmailProMode && /@outlook\.com$/i.test(cred.username) && !cred.outlookReady && !cur.outlookReady) {
@@ -2205,12 +2206,15 @@ function createAuthSync({
                 scheduleReadyWakeup(profile.id, nowFn() + 2500);
               }
             } catch (allocErr) {
-              const errMsg = String(allocErr?.message || '').startsWith('⚠️') ? String(allocErr.message) : `⚠️ SmailPro: ${allocErr?.message || allocErr}`;
+              const errMsg = /^[⚠️⏳]/.test(String(allocErr?.message || '').trim()) ? String(allocErr.message) : `⚠️ SmailPro: ${allocErr?.message || allocErr}`;
               await evalProfilePort(profile.debugPort, pushJs({
                 emailVerifySystemEnabled: false,
                 triggerEmailChangeNow: false,
                 outlookStatusMsg: errMsg
               }), 2500).catch(() => {});
+              if (allocErr?.rateLimited && allocErr?.retryAfterMs) {
+                scheduleReadyWakeup(profile.id, nowFn() + Math.min(5000, Math.max(2500, Number(allocErr.retryAfterMs))));
+              }
             }
           }
         } else {

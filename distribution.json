@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "3a0e7f38f82d37d56e34a2e17b9aeb9b5553c663",
+  "sourceCommit": "478a2cd5dd6a416243aaa4623be344a520f6499f",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "4324efb32209384a050612e3803bbacc389be486",
-      "sha256": "02c149631b48868288efedecd60441ac76db898b869c3b6dc97c4c2c15330bae"
+      "sha": "d5eacbcbe50604bb262cb5cc873962d3aa5020d7",
+      "sha256": "9e4026381ebf3d634eb6097686dc59df349e0c1f16dfe1a19c6abd6c648594ae"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "119d411407770142a218af9c9c075edf155683b6",
-      "sha256": "d8183f7dc851c92c302ce6280ed2b9b1750d029e3fb24f6b92e4234a8f5324ac"
+      "sha": "ca5a17a69f782a97bedc6896c8f252a9dd2dd38c",
+      "sha256": "7e5e59609f9e35c51107f63509903f4502d10023d9ffcd3f9907648d87b1fdb0"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "4153ecd754058b413b2fa72327b042c1380b4fe1",
-      "sha256": "94abee0b87beec8df68a89951fa7aabeeb85ae11d6b9f6469ae96f978845aa38"
+      "sha": "115a534bba665a7d1cbda472e45bfd4d573be53c",
+      "sha256": "e142716e78ef584b8b0304d9781e287bdf5d6ab508a61b6234be9180e6e57d6b"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "79f30724470b7217c9a8d80c937c86e7746e46a1",
-      "sha256": "77b6bb8980b36339fd1827c5a6fb23dba4b27844051ade08527b984a9557172c"
+      "sha": "404b12c154b44e31cc4b1096a2a3cb5ea1bff0f3",
+      "sha256": "9f64b5a58104ff1ecbfc1559ce51a8cc6b82f4364ae47a71c1c91013bbe10255"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -514,8 +514,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "895f1095d892a459986a6df19d86a9ff769cd39c",
-      "sha256": "c5a740e7937bd51fbd3b78f98eb84660b38f283faf2d46776d2e37ffd1de4e91"
+      "sha": "a244731b4e8088aff96ff6f6e3849560b6cda50e",
+      "sha256": "01042904319f0f023fdb115a549f94d2034f6646a4b59630bd391e6b32223c3d"
     },
     {
       "path": "manager/test_isolation.js",
