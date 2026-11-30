@@ -1133,8 +1133,9 @@
             <div class="zeny-controls-row">
               <div class="zeny-inputs-grid">
                 <div class="zeny-receiver-box">
-                  <label for="zeny-receiver-select" class="zeny-input-label">
-                    👑 ตัวละครที่รับเงิน (Receiver):
+                  <label for="zeny-receiver-select" class="zeny-input-label" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
+                    <span>👑 ตัวละครที่รับเงิน (Receiver):</span>
+                    <span id="zeny-receiver-server-badge" style="font-size: 11px; padding: 1px 8px; border-radius: 99px; background: rgba(14, 165, 233, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); font-weight: 700;">🌐 เซิร์ฟตัวรับ: -</span>
                   </label>
                   <select id="zeny-receiver-select" class="zeny-select">
                     <option value="">-- เลือกตัวละครที่รับเงิน --</option>
@@ -1317,6 +1318,7 @@
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
               <h3 style="font-size: 14px; font-weight: 700; color: #f8fafc; margin: 0;">📋 รายชื่อจอเกม (Sessions) ทั้งหมด</h3>
               <span class="badge" id="zeny-senders-count-badge" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3);">0 จอ</span>
+              <span class="badge" id="zeny-table-server-filter-badge" style="background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.4); font-weight: 700;">🌐 เลือกได้เฉพาะเซิร์ฟเดียวกับตัวรับ</span>
             </div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <div style="display: inline-flex; align-items: center; gap: 5px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(250, 204, 21, 0.42); border-radius: 7px; padding: 2px 7px;">

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "9bb0490131da7b8768fc78aef182172a821f5245",
+  "sourceCommit": "e2f2905cb0b409bcf104202fdee3b1a1496d2757",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "d0338481fe7f8d2bda80299faa0e6d1effa2c478",
-      "sha256": "2dd2492b7fb5bd5b236b56f616397ac41fc0b1cee400922fd76fc24b171846ad"
+      "sha": "6c61449d5157fda0a8de9b993c980aa141029d54",
+      "sha256": "92d5f4982899206d5944e74f0f68dad19ee58d12f32ce0a530a8893dadc13eda"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -314,8 +314,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "ed1488c46c73ba9e3daa13a096f7602156580157",
-      "sha256": "2a9c297c9cad8aab9de34103a61ce286b0d7d125838b35ae8242e02dffd8739b"
+      "sha": "05948be59a1ac7e2aef26b8e38ccdef86a85af46",
+      "sha256": "f52cbef012a15dacf4fa4956bbcc37fef0d0cf159f4d667fa972c0b908e5e85a"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "91531bb2250a2dc348ee685504a42fa6f5ca4286",
-      "sha256": "7b5de49de4fd3fcbc6ea401c564ebe047f43cfd7e27fa7bda310e4383107bf00"
+      "sha": "83a4792704d0a8dfa398692382e48b0f1b1428f2",
+      "sha256": "6b63f6d9133f35d1bfe2fc1a344047eb92b80b4d5415bb8dba5466528196afa3"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -504,8 +504,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "26e375e689062c0fd35c28940f3b6f0fd0c7cb56",
-      "sha256": "4c56ec8618e4f5c61c5e40a9c1a07794e5dcf2ba5e6ac78f9a42be79b7111894"
+      "sha": "294202f4bb1b0499f021ea88c9cb200bf11c6d8d",
+      "sha256": "73f6d6e714cc2d8211a775409d186efc6480ed70451100e3887432388de9b858"
     },
     {
       "path": "manager/sim_api.js",

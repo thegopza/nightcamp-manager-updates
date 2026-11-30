@@ -16560,15 +16560,33 @@ public class PmFocus {
           syncStashTradeConfigToAllClients(itemCfg).catch(() => {});
         }
 
+        const normalizeServerKeyAndLabel = (raw) => {
+          const s = String(raw || '').trim();
+          const low = s.toLowerCase();
+          if (low.includes('moonlight') || /^s1\b/i.test(s)) return { key: 'moonlight', label: 'S1 · Moonlight' };
+          if (low.includes('stardust') || /^s2\b/i.test(s)) return { key: 'stardust', label: 'S2 · Stardust' };
+          if (low.includes('nightfall') || /^s3\b/i.test(s)) return { key: 'nightfall', label: 'S3 · Nightfall' };
+          if (low.includes('sunflare') || /^s4\b/i.test(s)) return { key: 'sunflare', label: 'S4 · Sunflare' };
+          if (!s) return { key: '', label: 'ไม่ระบุเซิร์ฟ' };
+          return { key: low.replace(/[^a-z0-9_-]+/g, '_'), label: s };
+        };
+        const isSameServerCheck = (sndCheck, recCheck) => {
+          if (!recCheck || !recCheck.serverKey) return true;
+          if (!sndCheck || !sndCheck.serverKey) return false;
+          return sndCheck.serverKey === recCheck.serverKey;
+        };
+
         const profiles = loadProfiles();
         const checkProfileTradeEligible = async (pid) => {
           const p = profiles.find(x => x.id === pid);
-          if (!p) return { ok: false, isAutoFarmRunning: false, hasPremium: false, lvOk: false, baseLv: 0, tradeLevel: 31, tradeLockMsg: '', name: pid, ip: 'LOCAL' };
+          if (!p) return { ok: false, isAutoFarmRunning: false, hasPremium: false, lvOk: false, baseLv: 0, tradeLevel: 31, tradeLockMsg: '', name: pid, ip: 'LOCAL', serverKey: '', serverLabel: 'ไม่ระบุเซิร์ฟ' };
           const ip = getProfileIpGroupKey(pid);
           let st = null;
           if (p.debugPort) {
             st = await queryClientState(p.debugPort);
           }
+          const rawSrv = ((st && !st.error && st.serverName) ? st.serverName : '') || p.serverName || p.lastServerName || '';
+          const srvMeta = normalizeServerKeyAndLabel(rawSrv);
           if (isProfileActivelyRunningAutoFarm(pid, (st && !st.error) ? st : null)) {
             return {
               ok: false,
@@ -16579,7 +16597,9 @@ public class PmFocus {
               tradeLevel: 31,
               tradeLockMsg: 'กำลังรันระบบฟาร์มเพชร (ข้ามอัตโนมัติ)',
               name: (st && !st.error && st.charName) || p.lastCharName || p.name,
-              ip
+              ip,
+              serverKey: srvMeta.key,
+              serverLabel: srvMeta.label
             };
           }
           if (st && !st.error) {
@@ -16598,7 +16618,9 @@ public class PmFocus {
               tradeLevel,
               tradeLockMsg,
               name: st.charName || p.name,
-              ip
+              ip,
+              serverKey: srvMeta.key,
+              serverLabel: srvMeta.label
             };
           }
           const hasPremium = Number(p.lastPremiumUntil || 0) > Date.now();
@@ -16614,7 +16636,9 @@ public class PmFocus {
             tradeLevel,
             tradeLockMsg: '',
             name: p.lastCharName || p.name,
-            ip
+            ip,
+            serverKey: srvMeta.key,
+            serverLabel: srvMeta.label
           };
         };
 
@@ -16629,7 +16653,7 @@ public class PmFocus {
             if (Array.from(activeConsolidationTasks.values()).some(t => t.ip === recCheck.ip)) continue;
             const sChecks = await Promise.all(g.senderProfileIds.map(async sid => ({ sid, ...(await checkProfileTradeEligible(sid)) })));
             const validSenders = sChecks
-              .filter(sc => sc.ok && sc.sid !== g.receiverProfileId && sc.ip === recCheck.ip && !activeConsolidationProfiles.has(sc.sid))
+              .filter(sc => sc.ok && sc.sid !== g.receiverProfileId && sc.ip === recCheck.ip && isSameServerCheck(sc, recCheck) && !activeConsolidationProfiles.has(sc.sid))
               .map(sc => sc.sid);
             if (validSenders.length > 0) {
               validatedGroups.push({
@@ -16644,7 +16668,7 @@ public class PmFocus {
               success: false,
               error: activeConsolidationTasks.size > 0
                 ? "วง IP ที่เลือกกำลังดำเนินการรวมเงินอยู่แล้วในขณะนี้"
-                : "ไม่พบวง IP ที่มีทั้งตัวรับและผู้โอนเลเวลถึงเกณฑ์เทรด (Lv.31+) พร้อมโอนในวงเดียวกัน"
+                : "ไม่พบวง IP ที่มีทั้งตัวรับและผู้โอนอยู่เซิร์ฟเวอร์เดียวกันและเลเวลถึงเกณฑ์เทรด (Lv.31+)"
             }, activeConsolidationTasks.size > 0 ? 409 : 400);
           }
           runIpGroupsConsolidationWorkflow(validatedGroups, keepZeny, {
@@ -16692,10 +16716,11 @@ public class PmFocus {
         }
 
         let validSenders = senderChecks
-          .filter(sc => sc.ok && !activeConsolidationProfiles.has(sc.sid))
+          .filter(sc => sc.ok && isSameServerCheck(sc, recCheck) && !activeConsolidationProfiles.has(sc.sid))
           .map(sc => sc.sid);
         if (validSenders.length === 0) {
           const anyBusy = senderChecks.some(sc => activeConsolidationProfiles.has(sc.sid));
+          const anyDiffServer = senderChecks.some(sc => !isSameServerCheck(sc, recCheck));
           const anyAutoFarm = senderChecks.some(sc => sc.isAutoFarmRunning);
           const anyUnderLv = senderChecks.some(sc => !sc.lvOk);
           const minReqLv = senderChecks.find(sc => sc.tradeLevel)?.tradeLevel || recCheck.tradeLevel || 31;
@@ -16703,22 +16728,24 @@ public class PmFocus {
             success: false,
             error: anyBusy
               ? "จอผู้โอนที่เลือกกำลังติดภารกิจรวมเงินอยู่ในขณะนี้"
-              : (anyAutoFarm
-                ? "จอผู้โอนที่เลือกกำลังรันระบบฟาร์มเพชรอยู่ — ระบบรวมเงินข้ามให้อัตโนมัติเพื่อไม่ให้กระทบ"
-                : (anyUnderLv
-                  ? `จอผู้โอนที่เลือกเลเวลต่ำกว่าเกณฑ์เทรด Lv.${minReqLv} (ต้องเลเวล Lv.${minReqLv}+ จึงจะเทรดโอนเงินได้)`
-                  : `จอผู้โอนที่เลือกไม่เข้าเกณฑ์เทรด (ต้องเลเวล Lv.${minReqLv}+ เท่านั้น)`))
+              : (anyDiffServer
+                ? `จอผู้โอนที่เลือกอยู่คนละเซิร์ฟเวอร์กับตัวรับเงิน (${recCheck.name} อยู่เซิร์ฟ ${recCheck.serverLabel} — เลือกโอนได้เฉพาะตัวละครที่อยู่เซิร์ฟเดียวกันเท่านั้น)`
+                : (anyAutoFarm
+                  ? "จอผู้โอนที่เลือกกำลังรันระบบฟาร์มเพชรอยู่ — ระบบรวมเงินข้ามให้อัตโนมัติเพื่อไม่ให้กระทบ"
+                  : (anyUnderLv
+                    ? `จอผู้โอนที่เลือกเลเวลต่ำกว่าเกณฑ์เทรด Lv.${minReqLv} (ต้องเลเวล Lv.${minReqLv}+ จึงจะเทรดโอนเงินได้)`
+                    : `จอผู้โอนที่เลือกไม่เข้าเกณฑ์เทรด (ต้องเลเวล Lv.${minReqLv}+ เท่านั้น)`)))
           }, anyBusy ? 409 : 400);
         }
 
         if (sameIpOnly) {
           validSenders = senderChecks
-            .filter(sc => sc.ok && sc.ip === recCheck.ip && !activeConsolidationProfiles.has(sc.sid))
+            .filter(sc => sc.ok && sc.ip === recCheck.ip && isSameServerCheck(sc, recCheck) && !activeConsolidationProfiles.has(sc.sid))
             .map(sc => sc.sid);
           if (validSenders.length === 0) {
             return sendJSON({
               success: false,
-              error: `ไม่มีจอผู้โอนที่ว่างอยู่ในวง IP เดียวกับตัวรับ (${recCheck.ip}) ที่เลเวล Lv.${recCheck.tradeLevel || 31}+`
+              error: `ไม่มีจอผู้โอนที่ว่างอยู่ในเซิร์ฟ ${recCheck.serverLabel} และวง IP เดียวกับตัวรับ (${recCheck.ip}) ที่เลเวล Lv.${recCheck.tradeLevel || 31}+`
             }, 400);
           }
         }
