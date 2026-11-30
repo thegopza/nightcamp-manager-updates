@@ -4951,7 +4951,10 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const createParams = c.browserContextId
         ? { url: initialUrl, browserContextId: c.browserContextId }
         : { url: initialUrl };
-      const created = await send('Target.createTarget', createParams, undefined, 10000);
+      let created = await send('Target.createTarget', createParams, undefined, 10000).catch(() => null);
+      if (!created?.targetId) {
+        created = await send('Target.createTarget', { ...createParams, newWindow: true, width: 980, height: 740 }, undefined, 10000);
+      }
       targetId = created.targetId;
     }
 
@@ -7786,18 +7789,48 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       if (!allowCreateTab && !openVisibleWindow) {
         throw new Error('NO_OPEN_SMAILPRO_TAB');
       }
-      const created = await send('Target.createTarget', openVisibleWindow ? {
-        url: 'https://smailpro.com/temporary-email',
-        newWindow: true,
-        width: 1100,
-        height: 800
-      } : {
-        url: 'https://smailpro.com/temporary-email',
-        newWindow: false,
-        background: true
-      });
+      let created = null;
+      let openedAsBackgroundWindow = false;
+      if (openVisibleWindow) {
+        created = await send('Target.createTarget', {
+          url: 'https://smailpro.com/temporary-email',
+          newWindow: true,
+          width: 1100,
+          height: 800
+        });
+      } else {
+        created = await send('Target.createTarget', {
+          url: 'https://smailpro.com/temporary-email',
+          newWindow: false,
+          background: true
+        }).catch(() => null);
+        if (!created?.targetId) {
+          openedAsBackgroundWindow = true;
+          created = await send('Target.createTarget', {
+            url: 'https://smailpro.com/temporary-email',
+            newWindow: true,
+            width: 960,
+            height: 700
+          }).catch(async () => {
+            return await send('Target.createTarget', {
+              url: 'https://smailpro.com/temporary-email'
+            });
+          });
+        }
+      }
       const targetId = created?.targetId;
       if (!targetId) throw new Error('ไม่สามารถเปิดแท็บ SmailPro ในเบราว์เซอร์ได้');
+      if (openedAsBackgroundWindow && !openVisibleWindow) {
+        try {
+          const winInfo = await send('Browser.getWindowForTarget', { targetId }, undefined, 3000);
+          if (winInfo && winInfo.windowId) {
+            await send('Browser.setWindowBounds', {
+              windowId: winInfo.windowId,
+              bounds: { windowState: 'minimized' }
+            }, undefined, 3000).catch(() => {});
+          }
+        } catch (_) {}
+      }
       target = { targetId, url: 'https://smailpro.com/temporary-email' };
       createdNew = true;
       if (openVisibleWindow && startupPages.length > 0) {
