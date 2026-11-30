@@ -2625,11 +2625,13 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         }
       `;
       execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], { timeout: 6000, windowsHide: true }, () => {
-        for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'lockfile']) {
-          try {
-            const lp = path.join(userDataDir, lockName);
-            if (fs.existsSync(lp)) fs.unlinkSync(lp);
-          } catch (_) {}
+        for (const dirCand of [userDataDir, `${userDataDir}_edge`]) {
+          for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'lockfile']) {
+            try {
+              const lp = path.join(dirCand, lockName);
+              if (fs.existsSync(lp)) fs.unlinkSync(lp);
+            } catch (_) {}
+          }
         }
         setTimeout(resolve, 400);
       });
@@ -2713,11 +2715,13 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     }
     const exe = findBrowser(desiredKind);
     if (!exe) throw new Error('ไม่พบ Google Chrome หรือ Microsoft Edge ในเครื่อง');
-    fs.mkdirSync(userDataDir, { recursive: true });
+    const isEdgeExe = /msedge\.exe$/i.test(exe);
+    const activeUserDataDir = (isRealSession && isEdgeExe) ? `${userDataDir}_edge` : userDataDir;
+    fs.mkdirSync(activeUserDataDir, { recursive: true });
     if (isRealSession) {
       for (const bloatDir of ['component_crx_cache', 'optimization_guide_model_store', 'CertificateRevocation', 'WasmTtsEngine', 'Safe Browsing', 'Crashpad', 'segmentation_platform', 'OnDeviceHeadSuggestModel', 'GrShaderCache', 'ShaderCache']) {
         try {
-          const bp = path.join(userDataDir, bloatDir);
+          const bp = path.join(activeUserDataDir, bloatDir);
           if (fs.existsSync(bp)) fs.rmSync(bp, { recursive: true, force: true });
         } catch (_) {}
       }
@@ -2726,7 +2730,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     if (isRealSession && process.env.PELICAN_TEST_INSTANCE !== '1') {
       try {
         const os = require('os');
-        const cCacheDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'PmheeNightcamp', 'browser_cache');
+        const cCacheDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'PmheeNightcamp', isEdgeExe ? 'browser_cache_edge' : 'browser_cache');
         fs.mkdirSync(cCacheDir, { recursive: true });
         extraCacheArgs.push(`--disk-cache-dir=${cCacheDir}`, '--disk-cache-size=104857600');
       } catch (_) {}
@@ -2734,7 +2738,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     const isCloakBrowser = /cloakbrowser/i.test(exe);
     const args = [
       `--remote-debugging-port=${CDP_PORT}`, '--remote-allow-origins=*',
-      `--user-data-dir=${userDataDir}`,
+      `--user-data-dir=${activeUserDataDir}`,
       ...extraCacheArgs,
       ...(isCloakBrowser ? ['--fingerprint-platform=windows'] : []),
       '--disable-component-update',
@@ -7483,9 +7487,10 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const name = part.slice(0, eq).trim();
       const value = part.slice(eq + 1).trim();
       if (!name || !value) continue;
+      // Omit `domain` for smailpro.com so Chromium sets a host-only cookie matching smailpro.com's Set-Cookie header
       out.push(
-        { name, value, domain: 'smailpro.com', path: '/', url: 'https://smailpro.com/temporary-email' },
-        { name, value, domain: '.sonjj.com', path: '/', url: 'https://my.sonjj.com/' }
+        { name, value, path: '/', secure: true, sameSite: 'Lax', url: 'https://smailpro.com/temporary-email' },
+        { name, value, domain: '.sonjj.com', path: '/', secure: true, sameSite: 'Lax', url: 'https://my.sonjj.com/' }
       );
     }
     return out;
@@ -7570,11 +7575,11 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             const spans = Array.from(document.querySelectorAll('#menu span, header span, nav span'));
             for (const sp of spans) {
               const t = String(sp.textContent || '').trim();
-              if (t && (t.includes('@') || (/^Hi!\\s+/i.test(t) && !/Guest/i.test(t)))) {
+              if (t && /^Hi!\s+/i.test(t) && !/Guest/i.test(t)) {
                 userText += (userText ? ' · ' : '') + t;
               }
             }
-            if (userText && !/Guest/i.test(userText)) {
+            if (userText && /^Hi!\s+/i.test(userText) && !/Guest/i.test(userText)) {
               isLoggedIn = true;
             }
             const historyItems = [];
@@ -7873,6 +7878,10 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     if (effectiveCookieToInject) {
       const cdpCookies = parseCookieHeaderToCdpCookies(effectiveCookieToInject);
       if (cdpCookies.length > 0) {
+        for (const ckName of ['sonjj_session', 'XSRF-TOKEN']) {
+          await send('Network.deleteCookies', { name: ckName, domain: '.smailpro.com' }, sessionId, 2000).catch(() => {});
+          await send('Network.deleteCookies', { name: ckName, domain: 'smailpro.com' }, sessionId, 2000).catch(() => {});
+        }
         await send('Network.setCookies', { cookies: cdpCookies }, sessionId, 4000).catch(() => {});
       }
     }
@@ -7941,13 +7950,26 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       };
     }
 
-    const snap = await inspectAndHarvestSmailProTab(sessionId);
+    let snap = await inspectAndHarvestSmailProTab(sessionId);
+    if (snap && !snap.isLoggedIn && !cookieHeaderToInject && smailproWebState.cookieHeader && /remember_web_/i.test(smailproWebState.cookieHeader)) {
+      const cdpCookies = parseCookieHeaderToCdpCookies(smailproWebState.cookieHeader);
+      if (cdpCookies.length > 0) {
+        for (const ckName of ['sonjj_session', 'XSRF-TOKEN']) {
+          await send('Network.deleteCookies', { name: ckName, domain: '.smailpro.com' }, sessionId, 2000).catch(() => {});
+          await send('Network.deleteCookies', { name: ckName, domain: 'smailpro.com' }, sessionId, 2000).catch(() => {});
+        }
+        await send('Network.setCookies', { cookies: cdpCookies }, sessionId, 4000).catch(() => {});
+        await send('Page.navigate', { url: 'https://smailpro.com/temporary-email' }, sessionId, 8000).catch(() => {});
+        await new Promise(res => setTimeout(res, 1200));
+        snap = await inspectAndHarvestSmailProTab(sessionId);
+      }
+    }
     return { sessionId, targetId: target.targetId, snapshot: snap };
   }
 
   async function smailproWebAction(payload = {}) {
     const action = String(payload?.action || '').trim();
-    if (payload?.cookieHeader && !smailproWebState.cookieHeader) {
+    if (payload?.cookieHeader && (!smailproWebState.cookieHeader || (/remember_web_/i.test(payload.cookieHeader) && !/remember_web_/i.test(smailproWebState.cookieHeader)))) {
       smailproWebState.cookieHeader = String(payload.cookieHeader).trim();
     }
 
@@ -8191,41 +8213,52 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
             const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
             if (csrf) headers['X-CSRF-TOKEN'] = csrf;
+            if (app && !app.isLoggedIn && typeof app.captcha === 'function') {
+              const capToken = await app.captcha('create').catch(() => '');
+              if (capToken) headers['x-captcha'] = capToken;
+            }
             let data = null;
             let lastStatus = 0;
-            for (let attempt = 0; attempt < 3; attempt++) {
-              const q = new URLSearchParams({ ...query, _t: String(Date.now() + attempt) }).toString();
-              const res = await fetch('/app/create?' + q, {
-                method: 'GET',
-                headers,
-                credentials: 'same-origin'
-              });
-              lastStatus = res.status;
-              data = await res.json().catch(() => null);
-              if (!res.ok || !data || !data.address) {
-                return {
-                  success: false,
-                  status: res.status,
-                  error: (data && (data.msg || data.message)) || ('HTTP ' + res.status)
-                };
+            const q = new URLSearchParams({ ...query, _t: String(Date.now()) }).toString();
+            let res = await fetch('/app/create?' + q, {
+              method: 'GET',
+              headers,
+              credentials: 'same-origin'
+            });
+            lastStatus = res.status;
+            data = await res.json().catch(() => null);
+            if (!res.ok && res.status === 403 && /captcha/i.test(String(data?.msg || data?.message || '')) && app && typeof app.captcha === 'function' && !headers['x-captcha']) {
+              const capToken = await app.captcha('create').catch(() => '');
+              if (capToken) {
+                headers['x-captcha'] = capToken;
+                res = await fetch('/app/create?' + q, {
+                  method: 'GET',
+                  headers,
+                  credentials: 'same-origin'
+                });
+                lastStatus = res.status;
+                data = await res.json().catch(() => null);
               }
-              const candAddr = String(data.address || '').trim().toLowerCase();
-              if (!excludeSet.has(candAddr)) {
-                break;
-              }
+            }
+            if (!res.ok || !data || !data.address) {
+              return {
+                success: false,
+                status: res.status,
+                error: (data && (data.msg || data.message)) || ('HTTP ' + res.status)
+              };
+            }
+            const candAddr = String(data.address || '').trim().toLowerCase();
+            if (excludeSet.has(candAddr)) {
               if (app) {
                 if (typeof app.requestServerDelete === 'function') await app.requestServerDelete(candAddr).catch(() => {});
                 if (app.emailManager && typeof app.emailManager.deleteEmail === 'function') {
                   await app.emailManager.deleteEmail(candAddr).catch(() => {});
                 }
               }
-              await new Promise(r => setTimeout(r, 2200));
-            }
-            if (!data || !data.address) {
               return {
                 success: false,
-                status: lastStatus,
-                error: 'HTTP ' + lastStatus
+                status: 409,
+                error: 'DUPLICATE_POOL_EMAIL'
               };
             }
             // Save to SmailPro Cloud History & update UI List (1/20)
@@ -8452,10 +8485,11 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             }
             const restoreMsgKey = async () => {
               if (!localPart || !domain) return false;
-              for (const tp of ['real', 'alias']) {
-                for (const srv of ['2', '1', '3']) {
+              for (const tp of ['real']) {
+                for (const srv of ['2', '1']) {
                   const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
                   const rRes = await fetch('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }).catch(() => null);
+                  if (rRes && (rRes.status === 429 || rRes.status === 403)) return false;
                   if (rRes && rRes.ok) {
                     const rData = await rRes.json().catch(() => null);
                     if (rData && rData.key) {
@@ -8471,8 +8505,14 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               await restoreMsgKey();
             }
 
+            if (app && !app.isLoggedIn && typeof app.captcha === 'function') {
+              const capToken = await app.captcha('message').catch(() => '');
+              if (capToken) headers['x-captcha'] = capToken;
+            }
+
             let payloadToken = '';
             let lastStatus = 0;
+            let lastErrMsg = '';
             for (let attempt = 0; attempt < 2; attempt++) {
               const qObj = { email: addr, mid };
               if (curKey) qObj.key = curKey;
@@ -8488,13 +8528,29 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 payloadToken = txt;
                 break;
               }
-              if (attempt === 0) {
+              let errJson = null;
+              try { errJson = JSON.parse(txt || '{}'); } catch (_) {}
+              lastErrMsg = String(errJson?.msg || errJson?.message || '');
+              if (pRes.status === 403 && /captcha/i.test(lastErrMsg) && app && typeof app.captcha === 'function' && attempt === 0) {
+                const capToken = await app.captcha('message').catch(() => '');
+                if (capToken) {
+                  headers['x-captcha'] = capToken;
+                  continue;
+                }
+                break;
+              }
+              if (pRes.status === 429 || /slow\s*down|try\s*again/i.test(lastErrMsg)) {
+                break;
+              }
+              if (attempt === 0 && (!curKey || pRes.status === 401)) {
                 const ok = await restoreMsgKey();
                 if (!ok) break;
+              } else {
+                break;
               }
             }
             if (!payloadToken) {
-              return { success: false, error: 'HTTP ' + lastStatus + ' cannot fetch message payload' };
+              return { success: false, error: lastErrMsg || ('HTTP ' + lastStatus + ' cannot fetch message payload') };
             }
 
             const isGoogle = domain === 'gmail.com' || domain === 'googlemail.com';

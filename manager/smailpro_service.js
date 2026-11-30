@@ -66,7 +66,24 @@ function createSmailProService({
   let smailproRateLimitUntil = 0;
   let lastSmailProCreateAt = 0;
   let allocateQueueChain = Promise.resolve();
-  const MIN_CREATE_SPACING_MS = 2600;
+  let apiKeyExhausted = false;
+  const createCallTimestamps = [];
+  const MIN_CREATE_SPACING_MS = 4500;
+  const MAX_CREATES_PER_WINDOW = 11;
+  const CREATE_WINDOW_MS = 62000;
+
+  function pruneCreateTimestamps(now = Date.now()) {
+    while (createCallTimestamps.length > 0 && now - createCallTimestamps[0] >= CREATE_WINDOW_MS) {
+      createCallTimestamps.shift();
+    }
+  }
+
+  function noteSmailProCreateCall() {
+    const now = Date.now();
+    pruneCreateTimestamps(now);
+    createCallTimestamps.push(now);
+    lastSmailProCreateAt = now;
+  }
 
   function parseSmailProRateLimitSec(errOrMsg) {
     const raw = String(errOrMsg?.message || errOrMsg || '').trim();
@@ -80,7 +97,7 @@ function createSmailProService({
   function recordSmailProRateLimit(errOrMsg) {
     const sec = parseSmailProRateLimitSec(errOrMsg);
     if (sec <= 0) return null;
-    smailproRateLimitUntil = Math.max(smailproRateLimitUntil, Date.now() + (sec + 2) * 1000);
+    smailproRateLimitUntil = Math.max(smailproRateLimitUntil, Date.now() + (sec + 3) * 1000);
     const remainSec = Math.max(1, Math.ceil((smailproRateLimitUntil - Date.now()) / 1000));
     const err = new Error(`⏳ SmailPro ติดคูลดาวน์สร้างเมลถี่เกินไป — รออัตโนมัติอีก ${remainSec} วินาที แล้วระบบจะดึงเมลและสมัครต่อให้เอง...`);
     err.rateLimited = true;
@@ -91,24 +108,25 @@ function createSmailProService({
 
   async function waitForSmailProCreateSlot() {
     const now = Date.now();
+    pruneCreateTimestamps(now);
+    if (createCallTimestamps.length >= MAX_CREATES_PER_WINDOW) {
+      const oldest = createCallTimestamps[0];
+      smailproRateLimitUntil = Math.max(smailproRateLimitUntil, oldest + CREATE_WINDOW_MS);
+    }
     if (smailproRateLimitUntil > now) {
       const waitMs = smailproRateLimitUntil - now;
-      if (waitMs <= 6500) {
-        await new Promise(r => setTimeout(r, waitMs + 250));
-      } else {
-        const remainSec = Math.max(1, Math.ceil(waitMs / 1000));
-        const err = new Error(`⏳ SmailPro ติดคูลดาวน์สร้างเมลถี่เกินไป — รออัตโนมัติอีก ${remainSec} วินาที แล้วระบบจะดึงเมลและสมัครต่อให้เอง...`);
-        err.rateLimited = true;
-        err.retryAfterSec = remainSec;
-        err.retryAfterMs = waitMs;
-        throw err;
-      }
+      const remainSec = Math.max(1, Math.ceil(waitMs / 1000));
+      const err = new Error(`⏳ SmailPro ติดคูลดาวน์สร้างเมลถี่เกินไป — รออัตโนมัติอีก ${remainSec} วินาที แล้วระบบจะดึงเมลและสมัครต่อให้เอง...`);
+      err.rateLimited = true;
+      err.retryAfterSec = remainSec;
+      err.retryAfterMs = waitMs;
+      throw err;
     }
     const elapsed = Date.now() - lastSmailProCreateAt;
     if (elapsed < MIN_CREATE_SPACING_MS) {
       await new Promise(r => setTimeout(r, MIN_CREATE_SPACING_MS - elapsed));
     }
-    lastSmailProCreateAt = Date.now();
+    noteSmailProCreateCall();
   }
 
   function setBrowserMode(bm) {
@@ -259,10 +277,18 @@ function createSmailProService({
 
   function onWebSessionHarvested(snapshot = {}) {
     if (!snapshot || typeof snapshot !== 'object') return;
+    const cur = loadSettings();
     const patch = {
       smailproWebCheckedAt: Date.now()
     };
-    if (snapshot.cookieHeader) patch.smailproWebCookie = String(snapshot.cookieHeader).trim();
+    const incomingCookie = String(snapshot.cookieHeader || '').trim();
+    const existingCookie = String(cur.smailproWebCookie || '').trim();
+    const existingHasRemember = /remember_web_/i.test(existingCookie);
+    const incomingHasRemember = /remember_web_/i.test(incomingCookie);
+    // NEVER overwrite a stored persistent login cookie (`remember_web_*`) with an unauthenticated Guest cookie!
+    if (incomingCookie && (snapshot.isLoggedIn || incomingHasRemember || !existingHasRemember)) {
+      patch.smailproWebCookie = incomingCookie;
+    }
     if (snapshot.csrfToken) patch.smailproWebCsrf = String(snapshot.csrfToken).trim();
     if (snapshot.userAgent) patch.smailproWebUserAgent = String(snapshot.userAgent).trim();
     if (snapshot.host === 'smailpro.com') {
@@ -281,7 +307,7 @@ function createSmailProService({
           sessionExpired: false,
           error: ''
         };
-      } else if (snapshot.explicitlyLoggedOut) {
+      } else if (snapshot.explicitlyLoggedOut && !existingHasRemember) {
         patch.smailproWebLoggedIn = false;
         patch.smailproWebIsPremium = false;
       }
@@ -365,8 +391,11 @@ function createSmailProService({
     for (const ib of activeInboxes.values()) {
       if (ib && String(ib.email || '').trim().toLowerCase() === clean) return true;
     }
+    if (reg.accounts.some(a => String(a?.email || a?.username || '').trim().toLowerCase() === clean && /^smailpro/i.test(String(a?.provider || '')))) {
+      return true;
+    }
     if (getMode() === 'smailpro') {
-      // In SmailPro mode, an email without an inboxKey/activeInbox (e.g. a legacy @gmail.com registered before SmailPro was enabled)
+      // In SmailPro mode, an email without an inboxKey/activeInbox/smailpro-provider (e.g. a legacy @gmail.com registered before SmailPro was enabled)
       // cannot receive OTPs via SmailPro and must be replaced with a real SmailPro inbox!
       return false;
     }
@@ -1304,21 +1333,20 @@ function createSmailProService({
     let createdTs = 0;
     let createdKey = '';
     let via = 'web_headless';
+    let headlessGotDuplicate = false;
 
     if (s.smailproWebCookie) {
       try {
-        for (let hTry = 0; hTry < 2; hTry++) {
-          if (hTry > 0) await waitForSmailProCreateSlot();
-          const qs = new URLSearchParams({ ...query, _t: String(Date.now() + hTry) }).toString();
-          const data = await nodeSmailProWebRequest(`/app/create?${qs}`, { method: 'GET' });
-          if (data && data.address) {
-            const cand = String(data.address).trim().toLowerCase();
-            if (!excludeSet.has(cand)) {
-              createdAddr = cand;
-              createdTs = Number(data.timestamp) || Math.floor(Date.now() / 1000);
-              createdKey = String(data.key || '');
-              break;
-            }
+        const qs = new URLSearchParams({ ...query, _t: String(Date.now()) }).toString();
+        const data = await nodeSmailProWebRequest(`/app/create?${qs}`, { method: 'GET' });
+        if (data && data.address) {
+          const cand = String(data.address).trim().toLowerCase();
+          if (!excludeSet.has(cand)) {
+            createdAddr = cand;
+            createdTs = Number(data.timestamp) || Math.floor(Date.now() / 1000);
+            createdKey = String(data.key || '');
+          } else {
+            headlessGotDuplicate = true;
           }
         }
       } catch (hErr) {
@@ -1327,7 +1355,7 @@ function createSmailProService({
       }
     }
 
-    if (!createdAddr && browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
+    if (!createdAddr && !headlessGotDuplicate && browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
       const res = await browserModeRef.smailproWebAction({
         action: 'web-create',
         query,
@@ -1340,6 +1368,11 @@ function createSmailProService({
         createdKey = String(res.key || '');
         via = 'web_premium';
       } else if (res && res.error) {
+        if (res.error === 'DUPLICATE_POOL_EMAIL') {
+          const dupErr = new Error('DUPLICATE_POOL_EMAIL');
+          dupErr.duplicatePoolEmail = true;
+          throw dupErr;
+        }
         const rlErr = recordSmailProRateLimit(res.error);
         if (rlErr) throw rlErr;
         throw new Error(res.error);
@@ -1353,20 +1386,6 @@ function createSmailProService({
       const fam = detectProviderFamilyFromEmail(email, providerFamily);
 
       saveEmailInboxKey(email, { timestamp, key });
-      // Pre-verify inbox health so we NEVER use an Outlook/Gmail pool account whose OAuth refresh token is expired!
-      try {
-        const checkRes = await webFetchInboxMessages({ email, timestamp, key });
-        if (checkRes && checkRes.key) {
-          key = String(checkRes.key);
-          saveEmailInboxKey(email, { timestamp, key });
-        }
-      } catch (verifyErr) {
-        if (/token refresh failed|invalid_client/i.test(String(verifyErr?.message || ''))) {
-          throw verifyErr;
-        }
-        const rlErr = verifyErr?.rateLimited ? verifyErr : recordSmailProRateLimit(verifyErr);
-        if (rlErr && !key) throw rlErr;
-      }
       // Save to SmailPro Cloud History (so all machines sharing this SmailPro Premium account see it in Cloud History!)
       nodeSmailProWebRequest('/app/history', { method: 'POST', bodyObj: { email } }).catch(() => {});
       if (via === 'web_headless' && browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
@@ -1382,6 +1401,12 @@ function createSmailProService({
         key,
         via
       };
+    }
+
+    if (headlessGotDuplicate) {
+      const dupErr = new Error('DUPLICATE_POOL_EMAIL');
+      dupErr.duplicatePoolEmail = true;
+      throw dupErr;
     }
 
     throw new Error('ยังไม่ได้ Login เว็บ SmailPro ในระบบบอท — กรุณาเปิดหน้า "⚙️ ตั้งค่าสมัครเมล" แล้วกดปุ่ม "🌐 เปิดหน้าเว็บ SmailPro เพื่อ Login"');
@@ -1497,10 +1522,12 @@ function createSmailProService({
     // Snapshot all emails used BEFORE this allocation starts (so web-create saving inboxKeys doesn't self-reject its own newly created email)
     const preExistingUsedSet = buildPreExistingUsedEmailSet(existingSet);
 
-    for (let i = 0; i < sequence.length; i++) {
+    const maxStepsPerRun = Math.min(sequence.length, 4);
+    for (let i = 0; i < maxStepsPerRun; i++) {
       const step = sequence[i];
       try {
         let created = null;
+        const canUseApiKey = Boolean(settings.smailproApiKey && !apiKeyExhausted && settings.smailproAuthMode !== 'web');
         if (useWebFirst) {
           try {
             created = await requestOneSmailProWebEmail({
@@ -1511,12 +1538,28 @@ function createSmailProService({
             });
           } catch (webErr) {
             lastErr = webErr;
-            if (settings.smailproApiKey) {
-              created = await requestOneSmailProEmail({
-                providerFamily: step.providerFamily,
-                addressType: step.addressType,
-                apiKey: settings.smailproApiKey
-              });
+            if (webErr?.duplicatePoolEmail) {
+              continue;
+            }
+            const rlErr = webErr?.rateLimited ? webErr : recordSmailProRateLimit(webErr);
+            if (rlErr) throw rlErr;
+            if (webErr?.sessionExpired || /captcha|ยังไม่ได้ Login|หลุด/i.test(String(webErr?.message || ''))) {
+              throw webErr;
+            }
+            if (canUseApiKey) {
+              try {
+                created = await requestOneSmailProEmail({
+                  providerFamily: step.providerFamily,
+                  addressType: step.addressType,
+                  apiKey: settings.smailproApiKey
+                });
+              } catch (apiErr) {
+                if (/402|Insufficient credit/i.test(String(apiErr?.message || ''))) {
+                  apiKeyExhausted = true;
+                  throw webErr;
+                }
+                throw apiErr;
+              }
             } else {
               throw webErr;
             }
@@ -1530,6 +1573,7 @@ function createSmailProService({
             });
           } catch (apiErr) {
             if (/402|Insufficient credit/i.test(String(apiErr.message || ''))) {
+              apiKeyExhausted = true;
               created = await requestOneSmailProWebEmail({
                 providerFamily: step.providerFamily,
                 addressType: step.addressType,
@@ -1614,7 +1658,7 @@ function createSmailProService({
         if (rlErr) {
           throw rlErr;
         }
-        if (err?.sessionExpired) {
+        if (err?.sessionExpired || /captcha|ยังไม่ได้ Login|หลุด/i.test(String(err?.message || ''))) {
           throw err;
         }
         lastErr = err;
@@ -1648,15 +1692,16 @@ function createSmailProService({
         const tpOrder = s.smailproAddressType === 'alias' ? ['alias', 'real'] : ['real', 'alias'];
         const restoreHeadlessKey = async () => {
           if (!localPart || !domain) return false;
-          for (const tp of tpOrder) {
-            for (const srv of srvOrder) {
+          for (const tp of tpOrder.slice(0, 1)) {
+            for (const srv of srvOrder.slice(0, 2)) {
               if (smailproRateLimitUntil > Date.now()) return false;
               let rData = null;
               try {
+                await waitForSmailProCreateSlot();
                 rData = await nodeSmailProWebRequest(`/app/create?${new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString()}`, { method: 'GET' });
               } catch (rErr) {
                 const rlErr = rErr?.rateLimited ? rErr : recordSmailProRateLimit(rErr);
-                if (rlErr) return false;
+                if (rlErr || /captcha/i.test(String(rErr?.message || ''))) return false;
               }
               if (rData && rData.key) {
                 curKey = String(rData.key);
@@ -1675,20 +1720,11 @@ function createSmailProService({
           await restoreHeadlessKey();
         }
         let first = null;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const pArr = await nodeSmailProWebRequest('/app/inbox', {
-            method: 'POST',
-            bodyObj: [{ address: email, timestamp: getQueryTs(curTs), key: curKey }]
-          }).catch(() => null);
-          first = Array.isArray(pArr) ? pArr[0] : null;
-          if (first && first.payload) break;
-          if (attempt === 0 && (!curKey || forceRestoreKey)) {
-            const ok = await restoreHeadlessKey();
-            if (!ok) break;
-          } else {
-            break;
-          }
-        }
+        const pArr = await nodeSmailProWebRequest('/app/inbox', {
+          method: 'POST',
+          bodyObj: [{ address: email, timestamp: getQueryTs(curTs), key: curKey }]
+        }).catch(() => null);
+        first = Array.isArray(pArr) ? pArr[0] : null;
         if (first && first.payload) {
           if (first.key) {
             curKey = String(first.key);
@@ -1752,34 +1788,22 @@ function createSmailProService({
     const s = loadSettings();
     const diskInfo = getEmailInboxKey(email);
     let curKey = String(key || diskInfo?.key || '').trim();
-    if (s.smailproWebCookie) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          if (!curKey && attempt > 0) {
-            const refreshed = await webFetchInboxMessages({ email, timestamp: diskInfo?.timestamp || 0, key: '', forceRestoreKey: true }).catch(() => null);
-            if (refreshed && refreshed.key) curKey = String(refreshed.key);
-          }
-          const qParams = { email, mid };
-          if (curKey) qParams.key = curKey;
-          const payloadToken = await nodeSmailProWebRequest(`/app/message?${new URLSearchParams(qParams).toString()}`, {
-            method: 'GET',
-            expectText: true
-          });
-          if (payloadToken && !payloadToken.startsWith('{')) {
-            const fam = detectProviderFamilyFromEmail(email, s.smailproProvider);
-            const apiPath = fam === 'gmail'
-              ? '/v1/temp_gmail/message'
-              : (fam === 'outlook' ? '/v1/temp_outlook/message' : '/v1/temp_email/message');
-            const msgData = await nodeSmailProWebRequest(`https://api.sonjj.com${apiPath}?payload=${encodeURIComponent(payloadToken)}`, { method: 'GET' });
-            return String(msgData?.body || '');
-          }
-        } catch (_) {
-          if (attempt === 0) {
-            const refreshed = await webFetchInboxMessages({ email, timestamp: diskInfo?.timestamp || 0, key: '', forceRestoreKey: true }).catch(() => null);
-            if (refreshed && refreshed.key) curKey = String(refreshed.key);
-          }
+    if (s.smailproWebCookie && curKey) {
+      try {
+        const qParams = { email, mid, key: curKey };
+        const payloadToken = await nodeSmailProWebRequest(`/app/message?${new URLSearchParams(qParams).toString()}`, {
+          method: 'GET',
+          expectText: true
+        });
+        if (payloadToken && !payloadToken.startsWith('{')) {
+          const fam = detectProviderFamilyFromEmail(email, s.smailproProvider);
+          const apiPath = fam === 'gmail'
+            ? '/v1/temp_gmail/message'
+            : (fam === 'outlook' ? '/v1/temp_outlook/message' : '/v1/temp_email/message');
+          const msgData = await nodeSmailProWebRequest(`https://api.sonjj.com${apiPath}?payload=${encodeURIComponent(payloadToken)}`, { method: 'GET' });
+          return String(msgData?.body || '');
         }
-      }
+      } catch (_) {}
     }
     if (browserModeRef && typeof browserModeRef.smailproWebAction === 'function') {
       const res = await browserModeRef.smailproWebAction({
@@ -1790,6 +1814,10 @@ function createSmailProService({
         cookieHeader: s.smailproWebCookie || ''
       });
       if (res && res.success && res.body) return String(res.body);
+      if (res && res.error) {
+        const rlErr = recordSmailProRateLimit(res.error);
+        if (rlErr) throw rlErr;
+      }
     }
     throw new Error('ไม่สามารถอ่านเนื้อหาอีเมลจาก SmailPro Web ได้');
   }
@@ -1840,6 +1868,7 @@ function createSmailProService({
       let messages = [];
       let usedWebForInbox = false;
 
+      const canUseApiKeyForOtp = Boolean(settings.smailproApiKey && !apiKeyExhausted && settings.smailproAuthMode !== 'web');
       if (useWebFirst) {
         try {
           const webInbox = await webFetchInboxMessages({
@@ -1852,7 +1881,7 @@ function createSmailProService({
           messages = webInbox.messages;
           usedWebForInbox = true;
         } catch (webErr) {
-          if (!settings.smailproApiKey) throw webErr;
+          if (!canUseApiKeyForOtp) throw webErr;
         }
       }
 
@@ -1877,15 +1906,20 @@ function createSmailProService({
           messages = Array.isArray(inboxRes?.messages) ? inboxRes.messages : [];
         } catch (apiErr) {
           if (/402|Insufficient credit/i.test(String(apiErr.message || ''))) {
-            const webInbox = await webFetchInboxMessages({
-              email: cleanEmail,
-              timestamp: state.createdAtSec,
-              key: state.key
-            });
-            if (webInbox.key) state.key = webInbox.key;
-            if (webInbox.timestamp) state.createdAtSec = webInbox.timestamp;
-            messages = webInbox.messages;
-            usedWebForInbox = true;
+            apiKeyExhausted = true;
+            if (!useWebFirst) {
+              const webInbox = await webFetchInboxMessages({
+                email: cleanEmail,
+                timestamp: state.createdAtSec,
+                key: state.key
+              });
+              if (webInbox.key) state.key = webInbox.key;
+              if (webInbox.timestamp) state.createdAtSec = webInbox.timestamp;
+              messages = webInbox.messages;
+              usedWebForInbox = true;
+            } else {
+              throw apiErr;
+            }
           } else {
             throw apiErr;
           }

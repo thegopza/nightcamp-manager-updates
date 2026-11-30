@@ -349,8 +349,8 @@ const READ_JS = `(() => {
       !window.NC?.OnlineVerify?.state?.() &&
       vfCachedEmail &&
       !vfCachedEmail.confirmed &&
-      (vfCachedEmail.dueAt > 0 || window.__ncForceEmailChangeFromSmailPro) &&
-      (Date.now() - (window.__ncLastAutoOpenVerifyAt || 0) > 5000)
+      (vfCachedEmail.dueAt > 0 || window.__ncForceEmailChangeFromSmailPro || (c.email && String(c.email).includes('@'))) &&
+      (Date.now() - (window.__ncLastAutoOpenVerifyAt || 0) > 15000)
     ) {
       window.__ncLastAutoOpenVerifyAt = Date.now();
       try { window.NC?.OnlineVerify?.open?.(); } catch (_) {}
@@ -2142,9 +2142,8 @@ function createAuthSync({
       );
       const needsNewSmailProAllocation = Boolean(
         profile.forceEmailChangeFromSmailPro ||
-        (!profileEmailNow && !isServerEmailManaged) ||
-        cur.changeEmailRejected ||
-        (isEmailVerificationEnabled && !isProfileEmailManaged && !isServerEmailManaged && (cur.inWorldVerifyOpen || cur.lobbyVerifyModalOpen))
+        cur.changeEmailRejected === 'taken' ||
+        ((!profileEmailNow || (isEmailVerificationEnabled && !isProfileEmailManaged)) && !isServerEmailManaged && (cur.inWorldVerifyOpen || cur.lobbyVerifyModalOpen))
       );
       if (alreadyHasPendingReplacement) {
         if (isSmailProVerifyMode && !smailproSessionLive.ok) {
