@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "5b68c82615cc1aa1ad15509c936c17861fb3d724",
+  "sourceCommit": "70a8ba7c47e541f7a8f9b636648dcd660e11d1a7",
   "files": [
     {
       "path": "manager/asset_cache.js",
