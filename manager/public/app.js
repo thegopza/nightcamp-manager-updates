@@ -18958,7 +18958,7 @@ function setupPlanModalEventListeners() {
     return result;
   }
 
-  function openPartyGroupAssignModal(groupPlanId, opts = {}) {
+  async function openPartyGroupAssignModal(groupPlanId, opts = {}) {
     const groupPlan = currentPlanProfiles.find(p => p && p.id === groupPlanId);
     if (!groupPlan) return;
 
@@ -18983,28 +18983,58 @@ function setupPlanModalEventListeners() {
     while (slotSubIds.length < 5) slotSubIds.push('');
     const slotSubPlans = slotSubIds.map(sid => currentPlanProfiles.find(p => p && p.id === sid) || groupPlan);
 
-    // Pre-populate selected profile IDs:
-    // - If lockedFirstId is set, start with [lockedFirstId] plus any profiles already assigned to this group's slots (up to 5)
-    // - Otherwise start with profiles currently assigned to this group's slots (up to 5)
-    let selectedIds = [];
-    if (lockedFirstId) selectedIds.push(lockedFirstId);
-    for (const sid of slotSubIds) {
-      if (!sid) continue;
-      for (const [cid, apid] of Object.entries(currentPlanAssignments || {})) {
-        if (apid === sid && !selectedIds.includes(cid) && currentProfiles.some(p => p && p.id === cid)) {
-          if (lockedFirstId) {
-            const pA = currentProfiles.find(p => p && p.id === lockedFirstId);
-            const pB = currentProfiles.find(p => p && p.id === cid);
-            const srvA = typeof getProfileEffectiveServerKey === 'function' ? getProfileEffectiveServerKey(pA) : '';
-            const srvB = typeof getProfileEffectiveServerKey === 'function' ? getProfileEffectiveServerKey(pB) : '';
-            if (srvA && srvB && srvA !== srvB) continue;
+    // Fetch live active parties so we NEVER accidentally pre-select or steal members from another existing party!
+    const existingPartyByProfileId = new Map(); // profileId -> { partyId, leaderId, leaderName }
+    try {
+      const pRes = await fetch(`${API_BASE}/api/parties`);
+      const pData = await pRes.json();
+      if (pData && pData.success) {
+        for (const pt of (pData.parties || [])) {
+          const lName = pt.leader?.charName || pt.leader?.profileName || 'หัวตี้';
+          if (pt.leader?.id) {
+            existingPartyByProfileId.set(String(pt.leader.id), { partyId: pt.id, leaderId: String(pt.leader.id), leaderName: lName });
           }
-          if (selectedIds.length < 5) selectedIds.push(cid);
+          for (const m of (pt.members || [])) {
+            if (m && m.id) {
+              existingPartyByProfileId.set(String(m.id), { partyId: pt.id, leaderId: String(pt.leader?.id || ''), leaderName: lName });
+            }
+          }
+        }
+        for (const ig of (pData.inGameParties || [])) {
+          const lName = ig.leaderName || 'หัวตี้ในเกม';
+          for (const pid of (ig.managedProfileIds || [])) {
+            if (pid && !existingPartyByProfileId.has(String(pid))) {
+              existingPartyByProfileId.set(String(pid), { partyId: ig.id, leaderId: String(ig.leaderProfileId || ''), leaderName: lName });
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    const lockedPartyInfo = lockedFirstId ? existingPartyByProfileId.get(lockedFirstId) : null;
+    // Start ONLY with [lockedFirstId] when opened from a card (or empty [] when opened globally).
+    // NEVER pre-select profiles from other groups just because they use the same slot plan IDs!
+    let selectedIds = lockedFirstId ? [lockedFirstId] : [];
+    // If lockedFirstId is already in an active party and the user opened the modal on that party's member, pre-fill only its own party teammates
+    if (lockedPartyInfo && lockedPartyInfo.partyId) {
+      for (const [pid, info] of existingPartyByProfileId.entries()) {
+        if (info.partyId === lockedPartyInfo.partyId && !selectedIds.includes(pid) && selectedIds.length < 5) {
+          selectedIds.push(pid);
         }
       }
     }
 
+    let allowStealExistingParty = false;
     let slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
+
+    const isProtectedByOtherParty = (pid) => {
+      if (allowStealExistingParty) return false;
+      if (pid === lockedFirstId) return false;
+      const info = existingPartyByProfileId.get(String(pid));
+      if (!info) return false;
+      if (lockedPartyInfo && info.partyId === lockedPartyInfo.partyId) return false;
+      return true;
+    };
 
     const getProfileServerBadge = (p) => {
       if (!p) return '';
@@ -19016,14 +19046,16 @@ function setupPlanModalEventListeners() {
     const renderAssignModal = () => {
       const needMore = Math.max(0, 5 - selectedIds.length);
       const headerSubtitle = lockedProfile
-        ? `🎯 เริ่มจาก <b style="color:#38bdf8;">${escapeHTML(lockedProfile.name)}</b> (ล็อกเป็นจอที่ 1) — กรุณาติ๊กเลือกเพิ่มอีก <b style="color:#fde68a;">4 จอ</b> เพื่อให้ครบปาร์ตี้ 5 คน (เลือกแล้ว <b>${selectedIds.length}/5</b> จอ)`
+        ? `🎯 เริ่มจาก <b style="color:#38bdf8;">${escapeHTML(lockedProfile.name)} (${escapeHTML(lockedProfile.liveState?.charName || lockedProfile.lastCharName || '')})</b> — กรุณาติ๊กเลือกเพิ่มอีก <b style="color:#fde68a;">4 จอ</b> เพื่อให้ครบปาร์ตี้ 5 คน (เลือกแล้ว <b>${selectedIds.length}/5</b> จอ)`
         : `กรุณาติ๊กเลือกจอเกม <b style="color:#fde68a;">5 จอ</b> สำหรับปาร์ตี้นี้ — ระบบจะจับคู่ยัด Plan ทั้ง 5 ตำแหน่งและสร้างปาร์ตี้ให้อัตโนมัติ (เลือกแล้ว <b>${selectedIds.length}/5</b> จอ)`;
 
       const profileRowsHtml = currentProfiles.map(p => {
         if (!p) return '';
         const isLocked = p.id === lockedFirstId;
         const isChecked = selectedIds.includes(p.id);
-        const disableCheck = !isChecked && selectedIds.length >= 5;
+        const partyInfo = existingPartyByProfileId.get(String(p.id));
+        const protectedOther = isProtectedByOtherParty(p.id);
+        const disableCheck = (!isChecked && selectedIds.length >= 5) || protectedOther;
         const st = p.liveState || {};
         const charName = st.charName || p.lastCharName || 'ยังไม่สร้างตัว/ออฟไลน์';
         const cls = st.charClass || p.lastCharClass || p.charClass || '';
@@ -19032,16 +19064,17 @@ function setupPlanModalEventListeners() {
         const slotIdx = slotAssignedProfileIds.indexOf(p.id);
 
         return `
-          <label class="pp-row" style="display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; cursor: ${disableCheck ? 'not-allowed' : 'pointer'}; opacity: ${disableCheck ? '0.5' : '1'}; background: ${isChecked ? 'rgba(245, 158, 11, 0.14)' : 'rgba(15, 23, 42, 0.7)'}; border: 1px solid ${isChecked ? 'rgba(251, 191, 36, 0.5)' : 'rgba(148, 163, 184, 0.16)'};">
+          <label class="pp-row" style="display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; cursor: ${disableCheck ? 'not-allowed' : 'pointer'}; opacity: ${disableCheck ? '0.52' : '1'}; background: ${isChecked ? 'rgba(245, 158, 11, 0.14)' : 'rgba(15, 23, 42, 0.7)'}; border: 1px solid ${isChecked ? 'rgba(251, 191, 36, 0.5)' : 'rgba(148, 163, 184, 0.16)'};">
             <input type="checkbox" class="pgam-prof-cb" value="${escapeHTML(p.id)}" ${isChecked ? 'checked' : ''} ${isLocked || disableCheck ? 'disabled' : ''} style="accent-color: #f59e0b; width: 15px; height: 15px;">
             <span class="pp-dot ${p.isRunning ? 'on' : ''}" title="${p.isRunning ? 'ออนไลน์' : 'ออฟไลน์'}"></span>
             <span style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
               <span style="font-size: 12.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                ${escapeHTML(p.name || p.id)}
+                ${escapeHTML(p.name || p.id)} <span style="color:#38bdf8;">[${escapeHTML(charName)}]</span>
                 ${isLocked ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45);">📌 จอตั้งต้น</span>` : ''}
                 ${srvLbl ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.15); color: #cbd5e1;">🌐 ${escapeHTML(srvLbl)}</span>` : ''}
+                ${partyInfo ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.4);">🔒 อยู่ตี้ ${escapeHTML(partyInfo.leaderName)}</span>` : ''}
               </span>
-              <small style="font-size: 11px; color: #94a3b8;">${escapeHTML(charName)}${cls ? ' · ' + escapeHTML(cls) : ''}${lv ? ' Lv.' + escapeHTML(String(lv)) : ''}</small>
+              <small style="font-size: 11px; color: #94a3b8;">${cls ? escapeHTML(cls) : 'นักเดินทาง'}${lv ? ' · Lv.' + escapeHTML(String(lv)) : ''} · Port ${escapeHTML(String(p.debugPort || '-'))}</small>
             </span>
             ${slotIdx >= 0 ? `<span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${slotIdx === 0 ? 'rgba(245, 158, 11, 0.25)' : 'rgba(20, 184, 166, 0.2)'}; color: ${slotIdx === 0 ? '#fde68a' : '#5eead4'}; border: 1px solid ${slotIdx === 0 ? 'rgba(251, 191, 36, 0.5)' : 'rgba(45, 212, 191, 0.4)'};">${slotIdx === 0 ? '👑 ช่อง 1 (หัวตี้)' : `🤝 ช่องที่ ${slotIdx + 1}`}</span>` : ''}
           </label>
@@ -19085,13 +19118,19 @@ function setupPlanModalEventListeners() {
           </div>
 
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
-            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
               <button type="button" class="btn btn-primary btn-sm" id="pgam-autopick-5" style="font-size: 11.5px; padding: 5px 11px; font-weight: 800; background: linear-gradient(135deg, #0284c7, #2563eb);">
-                ⚡ เลือกให้ครบ 5 จออัตโนมัติ (เซิร์ฟเดียวกัน)
+                ⚡ เลือกให้ครบ 5 จอว่างอัตโนมัติ (ไม่ดึงตี้เดิม)
               </button>
               <button type="button" class="btn btn-secondary btn-sm" id="pgam-clear-picks" style="font-size: 11px; padding: 5px 10px;">
                 ล้างที่เลือก${lockedFirstId ? ' (ยกเว้นจอตั้งต้น)' : ''}
               </button>
+              ${existingPartyByProfileId.size > 0 ? `
+                <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: #94a3b8; cursor: pointer; margin-left: 4px;">
+                  <input type="checkbox" id="pgam-allow-steal-cb" ${allowStealExistingParty ? 'checked' : ''} style="accent-color: #f59e0b;">
+                  <span>ปลดล็อกจอที่มีตี้แล้ว</span>
+                </label>
+              ` : ''}
             </div>
             <span style="font-size: 11.5px; font-weight: 800; color: ${selectedIds.length === 5 ? '#4ade80' : '#fbbf24'};">
               ${selectedIds.length === 5 ? '✅ เลือกครบ 5 จอแล้ว พร้อมยัดแผนและสร้างปาร์ตี้!' : `⏳ เลือกแล้ว ${selectedIds.length} / 5 จอ (ขาดอีก ${needMore} จอ)`}
@@ -19174,6 +19213,14 @@ function setupPlanModalEventListeners() {
         };
       });
 
+      const allowStealCb = modal.querySelector('#pgam-allow-steal-cb');
+      if (allowStealCb) {
+        allowStealCb.onchange = () => {
+          allowStealExistingParty = Boolean(allowStealCb.checked);
+          renderAssignModal();
+        };
+      }
+
       modal.querySelector('#pgam-clear-picks').onclick = () => {
         selectedIds = lockedFirstId ? [lockedFirstId] : [];
         slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
@@ -19183,38 +19230,40 @@ function setupPlanModalEventListeners() {
       modal.querySelector('#pgam-autopick-5').onclick = () => {
         const anchorProf = (lockedFirstId && currentProfiles.find(p => p && p.id === lockedFirstId))
           || (selectedIds[0] && currentProfiles.find(p => p && p.id === selectedIds[0]))
-          || currentProfiles.find(p => p && p.isRunning)
+          || currentProfiles.find(p => p && p.isRunning && !isProtectedByOtherParty(p.id))
           || currentProfiles[0];
         const anchorSrv = (anchorProf && typeof getProfileEffectiveServerKey === 'function')
           ? getProfileEffectiveServerKey(anchorProf)
           : '';
+        const anchorIdx = anchorProf ? currentProfiles.findIndex(p => p && p.id === anchorProf.id) : 0;
 
-        // Sort candidates: online + same server first
-        const candidates = currentProfiles.slice().sort((a, b) => {
-          const aRun = a?.isRunning ? 1 : 0;
-          const bRun = b?.isRunning ? 1 : 0;
-          if (aRun !== bRun) return bRun - aRun;
-          if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
-            const aSame = getProfileEffectiveServerKey(a) === anchorSrv ? 1 : 0;
-            const bSame = getProfileEffectiveServerKey(b) === anchorSrv ? 1 : 0;
-            if (aSame !== bSame) return bSame - aSame;
-          }
-          return 0;
-        });
+        // Order candidates starting from anchorIdx forward so adjacent profiles in the same 5-screen group (e.g. จอที่ 26..30) are picked together!
+        const rotated = [
+          ...currentProfiles.slice(Math.max(0, anchorIdx)),
+          ...currentProfiles.slice(0, Math.max(0, anchorIdx))
+        ];
 
-        for (const c of candidates) {
+        // Pass 1: online, NOT in another party, not already using a party slot plan in another group, same server
+        for (const c of rotated) {
           if (selectedIds.length >= 5) break;
           if (!c || selectedIds.includes(c.id)) continue;
+          if (isProtectedByOtherParty(c.id)) continue;
+          if (!c.isRunning) continue;
           if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
             const cSrv = getProfileEffectiveServerKey(c);
             if (cSrv && cSrv !== anchorSrv) continue;
           }
           selectedIds.push(c.id);
         }
-        // Fallback if fewer than 5 had known same server
-        for (const c of candidates) {
+        // Pass 2: any free profile (not in another party) on same server
+        for (const c of rotated) {
           if (selectedIds.length >= 5) break;
           if (!c || selectedIds.includes(c.id)) continue;
+          if (isProtectedByOtherParty(c.id)) continue;
+          if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
+            const cSrv = getProfileEffectiveServerKey(c);
+            if (cSrv && cSrv !== anchorSrv) continue;
+          }
           selectedIds.push(c.id);
         }
         slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);

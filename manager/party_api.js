@@ -548,7 +548,7 @@ function sanitizeParty(p) {
     lootMode: LOOT_MODES.includes(p.lootMode) ? p.lootMode : 'personal',
     groupMode: GROUP_MODES.includes(p.groupMode) ? p.groupMode : 'g',
     syncMap: p.syncMap !== false,
-    autoFill: p.autoFill !== false,
+    autoFill: Boolean(p.autoFill === true),
     priestFlow: Boolean(p.priestFlow === true),
     shareGear: Boolean(p.shareGear === true),
     oneTimeInviteOnly: Boolean(p.oneTimeInviteOnly === true),
@@ -1305,7 +1305,9 @@ function createPartyService(opts) {
     const isLeader = !L.party || L.party.leader === L.name;
     const partyFull = L.party && L.party.members.length >= (L.party.maxMembers || MAX_MEMBERS);
 
-    // Track one-time initial party formation: once a member has joined in-game, never force-reinvite them if the user later leaves or kicks them!
+    // Track one-time initial party formation: once a member is confirmed inside L's in-game party,
+    // record them in joinedOnceIds so if the user later manually leaves or kicks them, we never force-reinvite them
+    // while NEVER deleting the party or dropping members during map/channel room transitions!
     if (!Array.isArray(party.joinedOnceIds)) party.joinedOnceIds = [];
     let joinTrackChanged = false;
     if (L.party && L.party.leader === L.name && Array.isArray(L.party.members) && L.party.members.length > 1) {
@@ -1313,66 +1315,22 @@ function createPartyService(opts) {
         party.leaderJoinedOnce = true;
         joinTrackChanged = true;
       }
-    }
-    for (const id of party.memberIds.slice()) {
-      const S = states.get(id);
-      if (S && S.ok && S.name && inGame.has(S.name)) {
-        if (!party.joinedOnceIds.includes(String(id))) {
-          party.joinedOnceIds.push(String(id));
-          joinTrackChanged = true;
-        }
-      }
-    }
-    if (party.oneTimeInviteOnly) {
-      // If leader already formed the party once and then disbanded/left it in-game, release the party completely
-      if (party.leaderJoinedOnce && L.partyKnown && !L.isTraveling && (!L.party || !Array.isArray(L.party.members) || L.party.members.length <= 1)) {
-        const anyMemberConfirmedOut = party.joinedOnceIds.some(jid => {
-          const ms = states.get(jid);
-          return ms && ms.ok && ms.name && ms.partyKnown && !ms.isTraveling && (!ms.party || ms.party.leader !== L.name);
-        });
-        if (anyMemberConfirmedOut) {
-          for (const cid of [party.leaderId].concat(party.memberIds)) {
-            const cp = profiles.get(cid), cs = states.get(cid);
-            if (cp && cs && cs.ok && cs.helpers && cs.helpers.updatePartySyncState) {
-              await act(cp, ACTIONS.syncClientPartyState(null), 'clear-disbanded-plangrp-sync');
-            }
+      for (const id of party.memberIds) {
+        const S = states.get(id), m = mrt(party.id, id);
+        if (S && S.ok && S.name && inGame.has(S.name)) {
+          m.outOfPartySince = 0;
+          m.clearedSyncAfterLeave = false;
+          if (!party.joinedOnceIds.includes(String(id))) {
+            party.joinedOnceIds.push(String(id));
+            joinTrackChanged = true;
           }
-          parties = parties.filter(x => x !== party);
-          runtime.delete(party.id);
-          save();
-          return;
         }
-      }
-      // If any member already joined once and later left or was kicked in-game, remove them from party.memberIds so they are never forced back in!
-      for (const id of party.memberIds.slice()) {
-        if (!party.joinedOnceIds.includes(String(id))) continue;
-        const P = profiles.get(id), S = states.get(id);
-        if (!S || !S.ok || !S.name || !S.partyKnown || S.isTraveling || !L.partyKnown || L.isTraveling) continue;
-        if (!inGame.has(S.name) && (!S.party || S.party.leader !== L.name)) {
-          party.memberIds = party.memberIds.filter(x => x !== id);
-          if (!party.excludedIds.includes(String(id))) party.excludedIds.push(String(id));
-          party.followModes = sanitizeFollowModes(party);
-          party.autoModes = sanitizeAutoModes(party);
-          joinTrackChanged = true;
-          if (P && S.helpers && S.helpers.updatePartySyncState) {
-            await act(P, ACTIONS.syncClientPartyState(null), 'clear-left-member-sync');
-          }
-          notes.push(`สมาชิก ${S.name} แยกปาร์ตี้/ออกจากตี้แล้ว — ไม่บังคับดึงกลับเข้าตี้ (รันตาม Plan ปกติ)`);
-        }
-      }
-      if (party.memberIds.length === 0) {
-        if (leaderP && L && L.ok && L.helpers && L.helpers.updatePartySyncState) {
-          await act(leaderP, ACTIONS.syncClientPartyState(null), 'clear-empty-plangrp-leader-sync');
-        }
-        parties = parties.filter(x => x !== party);
-        runtime.delete(party.id);
-        save();
-        return;
       }
     }
     if (joinTrackChanged) save();
 
     const missingAssignedNames = party.memberIds
+      .filter(id => !(party.oneTimeInviteOnly && party.joinedOnceIds.includes(String(id))))
       .map(id => states.get(id))
       .filter(S => S && S.ok && S.name && !inGame.has(S.name))
       .map(S => S.name);
@@ -1387,7 +1345,25 @@ function createPartyService(opts) {
       const P = profiles.get(id), S = states.get(id), m = mrt(party.id, id);
       if (isAutoFarmProtected(id, S)) continue;
       if (!S || !S.ok || !S.name) continue;
-      if (inGame.has(S.name)) { m.inviteAttempts = 0; continue; }
+      if (inGame.has(S.name)) {
+        m.inviteAttempts = 0;
+        m.outOfPartySince = 0;
+        m.clearedSyncAfterLeave = false;
+        continue;
+      }
+      // If this party is oneTimeInviteOnly and this member ALREADY joined L's party once, do NOT force-reinvite them if they later left/were kicked!
+      if (party.oneTimeInviteOnly && party.joinedOnceIds.includes(String(id))) {
+        if (!S.isTraveling && !L.isTraveling && S.partyKnown && L.partyKnown && (!S.party || S.party.leader !== L.name)) {
+          if (!m.outOfPartySince) m.outOfPartySince = now();
+          if (now() - m.outOfPartySince >= 15000 && !m.clearedSyncAfterLeave) {
+            m.clearedSyncAfterLeave = true;
+            if (P && S.helpers && S.helpers.updatePartySyncState) {
+              await act(P, ACTIONS.syncClientPartyState(null), 'clear-left-member-sync');
+            }
+          }
+        }
+        continue;
+      }
       if (S.party && S.party.leader !== L.name) {
         if (now() - m.leaveAt >= T.leaveCooldownMs) {
           m.leaveAt = now();
@@ -1400,19 +1376,6 @@ function createPartyService(opts) {
       if (!isLeader || partyFull) continue;
       if (now() - m.inviteAt < T.inviteCooldownMs) continue;
       if (m.inviteAttempts >= T.inviteMaxAttempts) {
-        if (party.oneTimeInviteOnly) {
-          if (!party.joinedOnceIds.includes(String(id))) party.joinedOnceIds.push(String(id));
-          party.memberIds = party.memberIds.filter(x => x !== id);
-          if (!party.excludedIds.includes(String(id))) party.excludedIds.push(String(id));
-          party.followModes = sanitizeFollowModes(party);
-          m.inviteAttempts = 0;
-          if (P && S.helpers && S.helpers.updatePartySyncState) {
-            await act(P, ACTIONS.syncClientPartyState(null), 'clear-failed-onetime-sync');
-          }
-          notes.push('ชวน ' + S.name + ' ครบจำนวนครั้งเริ่มต้นแล้ว — ปล่อยฟาร์มตาม Plan ปกติ');
-          save();
-          continue;
-        }
         if (party.autoFill) {
           tempExcluded.set(party.id + ':' + id, now() + T.excludeAfterFailMs);
           party.memberIds = party.memberIds.filter(x => x !== id);
@@ -1683,6 +1646,8 @@ function createPartyService(opts) {
         const P = profiles.get(id), S = states.get(id), m = mrt(party.id, id);
         if (isAutoFarmProtected(id, S)) continue;
         if (!S || !S.ok || !S.name) continue;
+        const alreadyJoinedAndLeft = Boolean(party.oneTimeInviteOnly && Array.isArray(party.joinedOnceIds) && party.joinedOnceIds.includes(String(id)) && !inGame.has(S.name));
+        if (alreadyJoinedAndLeft) continue;
         const canPreJoinMoveCh = Boolean(!inGame.has(S.name) && !partyFull && !(S.party && S.party.leader !== L.name));
         if (!inGame.has(S.name) && !canPreJoinMoveCh) continue;
         if (planBlocked(S)) continue; // the plan still levels this character on its own maps
@@ -1805,7 +1770,12 @@ function createPartyService(opts) {
       }
     }
     for (const id of [party.leaderId].concat(party.memberIds)) {
-      const P = profiles.get(id), S = states.get(id);
+      const P = profiles.get(id), S = states.get(id), m = mrt(party.id, id);
+      if (id !== party.leaderId && party.oneTimeInviteOnly && Array.isArray(party.joinedOnceIds) && party.joinedOnceIds.includes(String(id)) && (!S || !S.name || !inGame.has(S.name))) {
+        if (m.outOfPartySince && (now() - m.outOfPartySince >= 15000)) {
+          continue;
+        }
+      }
       if (isAutoFarmProtected(id, S)) {
         if (P && S && S.ok && S.hasPmPartySync && S.helpers && S.helpers.updatePartySyncState) {
           const clr = await act(P, ACTIONS.syncClientPartyState(null), 'clear-autofarm-party-sync');
@@ -2683,7 +2653,7 @@ function createPartyService(opts) {
         ? body.memberIds.map(String).filter(id => id && id !== leaderId && profiles.has(id) && !taken.has(id))
         : [];
       const party = sanitizeParty({ id: 'party_' + now().toString(36) + Math.random().toString(36).slice(2, 6), leaderId,
-        memberIds: initialMembers, autoFill: body.autoFill, syncMap: body.syncMap, priestFlow: body.priestFlow, followModes: body.followModes,
+        memberIds: initialMembers, autoFill: Boolean(body.autoFill === true), syncMap: body.syncMap, priestFlow: body.priestFlow, followModes: body.followModes,
         expMode: body.expMode, lootMode: body.lootMode, groupMode: body.groupMode, createdAt: now() });
       parties.push(party);
       save();

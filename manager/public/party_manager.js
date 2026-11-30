@@ -766,9 +766,9 @@
   async function createParty(leaderId) {
     busy = true;
     try {
-      const r = await api('', { leaderId });
+      const r = await api('', { leaderId, autoFill: false });
       if (r.success === false) toast(r.error || 'เพิ่มตี้ไม่สำเร็จ', 'error');
-      else { toast('สร้างปาร์ตี้แล้ว · กำลังดึงสมาชิกเข้าตี้และซิงค์เควส/แชนแนลเดียวกัน', 'success'); closePicker(); }
+      else { toast('สร้างปาร์ตี้แล้ว · กดที่ช่องว่างเพื่อเลือกสมาชิกเข้าตี้ (ปิดเติมคนอัตโนมัติเป็นค่าเริ่มต้น)', 'success'); closePicker(); }
     } finally { busy = false; }
   }
 
