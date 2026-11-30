@@ -10508,7 +10508,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
   const pfc = state?.perfConfig || {
     dotMonsters: true,
     dotNpcs: true,
-    dotPlayer: false,
+    dotPlayer: true,
     hideMapBg: true,
     hideEffects: true,
     hideOtherPlayers: true,
@@ -11270,7 +11270,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         <span>🟢 แสดง NPC เป็น "จุดเขียว + ชื่อ NPC" (ลบตัว NPC)</span>
       </label>
       <label style="display:flex; align-items:center; gap:6px; font-size:10px; color:#7dd3fc; cursor:pointer; font-weight:600;" title="แทนที่การวาดโมเดลกระดูก/ชุด/ทรงผมตัวละครของเราและตี้ด้วยจุดสีฟ้า ประหยัด CPU/GPU สูงสุดเวลาเปิดหลายจอ">
-        <input type="checkbox" id="p-nc-perf-dot-player" ${pfc.dotPlayer ? 'checked' : ''} style="accent-color:#0ea5e9;">
+        <input type="checkbox" id="p-nc-perf-dot-player" ${pfc.dotPlayer !== false ? 'checked' : ''} style="accent-color:#0ea5e9;">
         <span>🔵 แสดงตัวละครเรา & ตี้เป็น "จุดฟ้า + ชื่อ" (ประหยัดสูงสุด)</span>
       </label>
       <label style="display:flex; align-items:center; gap:6px; font-size:10px; color:#cbd5e1; cursor:pointer;">
@@ -13257,7 +13257,7 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-gather-defend', 'bool', st => st.gatherConfig?.defendOnAggro !== false],
   ['#p-nc-perf-dot-monsters', 'bool', st => st.perfConfig?.dotMonsters !== false],
   ['#p-nc-perf-dot-npcs', 'bool', st => st.perfConfig?.dotNpcs !== false],
-  ['#p-nc-perf-dot-player', 'bool', st => Boolean(st.perfConfig?.dotPlayer)],
+  ['#p-nc-perf-dot-player', 'bool', st => st.perfConfig?.dotPlayer !== false],
   ['#p-nc-perf-hide-map', 'bool', st => st.perfConfig?.hideMapBg !== false],
   ['#p-nc-perf-hide-fx', 'bool', st => st.perfConfig?.hideEffects !== false],
   ['#p-nc-perf-hide-players', 'bool', st => st.perfConfig?.hideOtherPlayers !== false],
@@ -13690,6 +13690,7 @@ function populateWebHudData(profileId, data) {
     const pfc = st.perfConfig;
     setField('#p-nc-perf-dot-monsters', pfc.dotMonsters !== false, true);
     setField('#p-nc-perf-dot-npcs', pfc.dotNpcs !== false, true);
+    setField('#p-nc-perf-dot-player', pfc.dotPlayer !== false, true);
     setField('#p-nc-perf-hide-map', pfc.hideMapBg !== false, true);
     setField('#p-nc-perf-hide-fx', pfc.hideEffects !== false, true);
     setField('#p-nc-perf-hide-players', pfc.hideOtherPlayers !== false, true);

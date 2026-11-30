@@ -9,6 +9,36 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.59',
+      date: '2026-11-30 22:56',
+      type: 'minor',
+      title: 'ตั้งค่าเริ่มต้น "🔵 แสดงตัวละครเรา & ตี้เป็น จุดฟ้า + ชื่อ (ประหยัดสูงสุด)" เป็นเปิด (ON) อัตโนมัติสำหรับโปรไฟล์ใหม่ทุกจอ',
+      badge: 'ULTRA-SPEC SAVER · PLAYER BLUE DOT DEFAULT ON · BOT v2.3.98',
+      uiPreviews: [
+        {
+          label: 'เปิดใช้งานตัวเลือก "🔵 แสดงตัวละครเรา & ตี้เป็น จุดฟ้า + ชื่อ (ประหยัดสูงสุด)" เป็นค่าเริ่มต้นอัตโนมัติเมื่อสร้างโปรไฟล์ใหม่',
+          title: 'โปรไฟล์ใหม่เปิดโหมดจุดฟ้าประหยัดสเปคสูงสุดให้อัตโนมัติทันที (ไม่กระทบการตั้งค่าที่บันทึกไว้ในโปรไฟล์เก่า)',
+          desc: 'เมื่อสร้างโปรไฟล์ใหม่ ระบบจะติ๊กเปิด "🔵 แสดงตัวละครเรา & ตี้เป็น จุดฟ้า + ชื่อ (ประหยัดสูงสุด)" ไว้ให้ทันทีเพื่อลดภาระ CPU และการ์ดจอสูงสุดตั้งแต่เปิดจอแรก ส่วนโปรไฟล์เก่าที่เคยกดปรับปิดหรือเปิดไว้แล้วจะยังคงจำค่าเดิมของผู้ใช้งานตามปกติ และซิงก์สถานะช่องติ๊กระหว่างเมนูบอทในเกมกับหน้า Manager ให้ตรงกันเสมอ',
+          img: 'assets/updates/ui_v2359_dot_player_default_on.svg',
+          mockupHtml: `
+            <div style="background:rgba(12,74,110,0.42);border:1.5px solid rgba(56,189,248,0.65);border-radius:9px;padding:9px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-family:'Prompt',sans-serif;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:#0ea5e9;color:#082f49;font-size:12px;font-weight:900;">✓</span>
+                <span style="font-size:11.5px;font-weight:800;color:#e0f2fe;">🔵 แสดงตัวละครเรา &amp; ตี้เป็น "จุดฟ้า + ชื่อ" (ประหยัดสูงสุด)</span>
+              </div>
+              <span style="background:#0284c7;color:#f0f9ff;border:1px solid #7dd3fc;border-radius:999px;padding:2px 9px;font-size:10px;font-weight:800;white-space:nowrap;">✨ ค่าเริ่มต้น: ON</span>
+            </div>
+          `
+        }
+      ],
+      features: [
+        '🔵 ตั้งค่าเริ่มต้นตัวเลือก "แสดงตัวละครเรา & ตี้เป็น จุดฟ้า + ชื่อ (ประหยัดสูงสุด)" เป็นเปิด (ON) อัตโนมัติสำหรับโปรไฟล์ที่สร้างใหม่ทุกจอ ช่วยลดกินสเปคตั้งแต่เริ่มโดยไม่ต้องไล่ติ๊กเอง (โปรไฟล์เดิมที่บันทึกค่าไว้แล้วยังคงจำค่าเดิมตามปกติ)'
+      ],
+      fixes: [
+        '🔄 ซิงก์สถานะช่องติ๊ก "จุดฟ้า + ชื่อ" ระหว่างเมนูบอทในเกมกับแผงควบคุมบนหน้า Manager ให้แสดงตรงกันตลอดเวลา'
+      ]
+    },
+    {
       version: 'v2.3.58',
       date: '2026-11-30 22:50',
       type: 'fix',

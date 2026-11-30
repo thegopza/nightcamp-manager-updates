@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "37a1a1b4980cf67817e2faacca31291d5b8a03d8",
+  "sourceCommit": "61cac05facc46f4b590cf2d00ba0bd8b75831990",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "780207c6e7eab262a8af5ea4f38f1b5c2dc1ba7e",
-      "sha256": "654efd73d5c3d2a2f98ac76eecec27e5982c59f1bb0ebdad7879b07b8cf05434"
+      "sha": "d28df931741b753b7287e9a059d905c0bd5e22ae",
+      "sha256": "839d66c4feb0fa03b4d6a38ebe917ac95eb987cab9c5effbfff04cad6f57965a"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "33b99d37d2a6901352b6435d21b6f32adefaee00",
-      "sha256": "b96b872cd09b44b2794fb3e2a5a2874144925803135db93b31b6a419fce925b5"
+      "sha": "0cb487e178b34609844c13b99e4b90fc336ea3c4",
+      "sha256": "6fd21a7de918c2c814b79cb1d0c27939c768b7ce5fdbcf59f12dc0c04a46b485"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
