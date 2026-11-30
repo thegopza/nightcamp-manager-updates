@@ -778,10 +778,13 @@ const pushJs = cfg => `(() => {
   if (patch.username && c.username && sameUser(patch.username, c.username) && !String(patch.username).includes('@') && String(c.username).includes('@')) {
     patch.username = c.username;
   }
+  const isSignedInForPush = Boolean(window.NC?.Online?.account?.kind && window.NC.Online.account.kind !== 'device');
   const onlineSt = String(window.NC?.Online?.status || '');
   const isActivelyInGameOrQueue = Boolean(
-    window.NC?.OnlineLobby?.entered === true ||
-    ['online', 'reconnecting', 'connecting', 'syncing', 'checking', 'transferring', 'channel'].includes(onlineSt)
+    isSignedInForPush && (
+      window.NC?.OnlineLobby?.entered === true ||
+      ['online', 'reconnecting', 'connecting', 'syncing', 'checking', 'transferring', 'channel'].includes(onlineSt)
+    )
   );
   const isDiffUser = Boolean(patch.username && c.username && !sameUser(patch.username, c.username));
   if (patch.forceResetAuth || (isDiffUser && !isActivelyInGameOrQueue)) {
@@ -1414,6 +1417,7 @@ function createAuthSync({
       }).catch(() => {});
     }
     pendingCreds.delete(profile.id);
+    forceBypassQueueIds.delete(profile.id);
     return updated || profile;
   }
 
@@ -1548,6 +1552,29 @@ function createAuthSync({
       return;
     }
 
+    // Handle in-game overlay "⚡ สมัครเลย" click cleanly (even if profile.autoRegister had been flipped off earlier)
+    if (cur.registerQueueForceNow) {
+      forceBypassQueueIds.add(profile.id);
+      lastPushedQueueDigest.delete(profile.id);
+      const nowForce = nowFn();
+      const qIdxF = waveState.queueOrder.indexOf(profile.id);
+      if (qIdxF !== -1) waveState.queueOrder.splice(qIdxF, 1);
+      waveState.admitted.set(profile.id, {
+        slotIndex: waveState.admitted.size,
+        admittedAt: nowForce,
+        readyAt: 0,
+        completedAt: 0,
+        timedOut: false,
+        forced: true
+      });
+      await evalProfilePort(profile.debugPort, `(() => { window.__pmForceRegisterNow = false; window.__pmRegisterQueueDismissedUntil = 0; return { ok: true }; })()`, 1500).catch(() => {});
+      if (!hasConfirmedProfileChar(profile) && !cur.inGame && (!profile.autoRegister || profile.registerError)) {
+        updateProfile(profile.id, { autoRegister: true, registerError: '' });
+        profile.autoRegister = true;
+        profile.registerError = '';
+      }
+    }
+
     // 1. If the user manually entered ID/Password in the in-game Bot HUD, logged in manually on the game screen,
     // or the in-game Bot HUD already has credentials while Manager is empty or in autoRegister/generatedAccount mode,
     // adopt the user's credentials into the Manager profile instead of leaving Manager blank or overwriting with a bot account!
@@ -1618,6 +1645,30 @@ function createAuthSync({
         });
       }
       return;
+    }
+
+    // Auto-recover blank unregistered profiles stuck at the login/register door with autoRegister=false
+    // (e.g., previously flipped off by a transient error or stranded with empty credentials & no queue overlay)
+    const isBlankStuckAtDoor = Boolean(
+      !profile.autoRegister &&
+      profile.autoLoginEnabled !== false &&
+      !profile.account &&
+      !pw(profile) &&
+      !hasConfirmedProfileChar(profile) &&
+      !cur.inGame &&
+      !cur.liveAccountEmail &&
+      !cur.isEditingAuth &&
+      cur.enabled !== false &&
+      (
+        (!cur.username && !cur.password) ||
+        (cur.generatedUser && !cur.registerDone && !cur.verifiedLoginAt && (!cur.outlookReady || !cur.register))
+      )
+    );
+    if (isBlankStuckAtDoor) {
+      updateProfile(profile.id, { autoRegister: true, registerError: '' });
+      profile.autoRegister = true;
+      profile.registerError = '';
+      console.log(`[AuthSync] 🔧 ${profile.name}: ตรวจพบหน้าจอสมัครสมาชิกค้างแบบไม่มีไอดี/ไม่มีคิว -> เปิดระบบสมัครอัตโนมัติให้อัตโนมัติ`);
     }
 
     if (profile.autoRegister) {
@@ -1801,10 +1852,38 @@ function createAuthSync({
           }
         }
       }
-      // CRITICAL FIX: Only early-return as "already submitting signup" if client ACTUALLY has both username & password!
-      // Previously, when `cur.register === true` and `cur.username === ''`, `!/@outlook\.com$/i.test('')` was TRUE,
-      // permanently deadlocking the screen on an empty Register modal!
-      if (!isEmailTakenOnServer && !proxyAvailable && cur.register && cur.username && cur.password && (cur.outlookReady || !/@outlook\.com$/i.test(cur.username || ''))) {
+      // CRITICAL FIX: Only early-return as "already submitting signup" if client ACTUALLY has both username & password,
+      // is NOT stuck on a self-generated @outlook.com when Email Verify is OFF or in SmailPro mode,
+      // and was NOT just forced to re-push via "⚡ สมัครเลย"!
+      const emailSettingsPre = smailproService && typeof smailproService.loadSettings === 'function'
+        ? smailproService.loadSettings()
+        : { enabled: false };
+      const isEmailSysPre = Boolean(emailSettingsPre && emailSettingsPre.enabled);
+      const isSmailProPre = Boolean(isEmailSysPre && smailproService && smailproService.getMode() === 'smailpro');
+      const isStuckClientGenOutlook = Boolean(
+        cur.generatedUser &&
+        !cur.registerDone &&
+        !cur.verifiedLoginAt &&
+        /@outlook\.com$/i.test(cur.username || '') &&
+        !cur.outlookReady &&
+        (!isEmailSysPre || isSmailProPre)
+      );
+      const isForcedNeedsRepush = Boolean(
+        forceBypassQueueIds.has(profile.id) &&
+        !cur.awaitingEmailOtp &&
+        !cur.inGame &&
+        (nowFn() - (Number(profile.lastAuthSyncPushAt) || 0) > 12000)
+      );
+      if (
+        !isEmailTakenOnServer &&
+        !proxyAvailable &&
+        !isStuckClientGenOutlook &&
+        !isForcedNeedsRepush &&
+        cur.register &&
+        cur.username &&
+        cur.password &&
+        (cur.outlookReady || !/@outlook\.com$/i.test(cur.username || ''))
+      ) {
         const cred = getCandidateCreds(profile);
         if (cur.username !== cred.username) cred.username = cur.username;
         if (cur.awaitingEmailOtp) {
@@ -1812,13 +1891,19 @@ function createAuthSync({
         }
         return;
       }
-      const isTransientRegErr = /คูลดาวน์|rate\s*limit|slow\s*down|timeout|timed\s*out|เชื่อมต่อ|network|captcha|502|503|504|429|proxy|ลองใหม่/i.test(String(cur.registerError || ''));
+      const isTransientRegErr = /คูลดาวน์|rate\s*limit|slow\s*down|timeout|timed\s*out|เชื่อมต่อ|network|captcha|502|503|504|429|proxy|ลองใหม่|failed\s*to\s*fetch|เซิร์ฟเวอร์|ชั่วคราว|ผิดพลาด|ไม่สำเร็จ/i.test(String(cur.registerError || ''));
       if (!isEmailTakenOnServer && !proxyAvailable && cur.registerError && !isTransientRegErr) {
         if (cur.registerQueueWaiting) {
           await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
           lastPushedQueueDigest.delete(profile.id);
         }
-        updateProfile(profile.id, { autoRegister: false, registerError: cur.registerError });
+        // Only turn off autoRegister if this profile already has an explicit account/password;
+        // NEVER leave a blank unregistered profile permanently stuck with autoRegister=false!
+        const keepAutoReg = !profile.account && !pw(profile) && !hasConfirmedProfileChar(profile);
+        updateProfile(profile.id, { autoRegister: keepAutoReg, registerError: cur.registerError });
+        if (keepAutoReg) {
+          scheduleReadyWakeup(profile.id, nowFn() + 8000);
+        }
         return;
       }
       if (cur.registerQueueForceNow) {
@@ -1880,6 +1965,7 @@ function createAuthSync({
         }
         if (pxReady.migrated) {
           console.log(`[AuthSync] 🛡️🔄 ${profile.name}: ย้ายหน้าต่างเข้าช่องทาง Proxy แยกจอ (${pxReady.ip || 'assigned'}) เรียบร้อย — รอรอบถัดไปเพื่อส่งคำสั่งสมัคร`);
+          scheduleReadyWakeup(profile.id, nowFn() + 2500);
           return;
         }
         if (pxReady.proxied && pxReady.ip) {
@@ -1894,6 +1980,9 @@ function createAuthSync({
       const isEmailSysEnabled = Boolean(emailSettingsNow && emailSettingsNow.enabled);
       const isSmailProMode = Boolean(isEmailSysEnabled && smailproService && smailproService.getMode() === 'smailpro');
       if (!isEmailSysEnabled) {
+        if (cred.generatedUser && /@outlook\.com$/i.test(cred.username || '') && !profile.account) {
+          cred.username = String(cred.username).replace(/@outlook\.com$/i, '@gmail.com');
+        }
         cred.outlookReady = true;
       } else if (isSmailProMode && (!cred.isSmailPro || !cred.outlookReady)) {
         try {
@@ -1928,9 +2017,13 @@ function createAuthSync({
             updateProfile(profile.id, { registerError: errMsg });
             profile.registerError = errMsg;
           }
+          // CRITICAL: NEVER push `register: true` without username/password!
+          // Pushing `register: true` with empty creds causes bot.js to locally invent a bogus @outlook.com
+          // address with `outlookReady: false`, permanently freezing the Register modal!
           await evalProfilePort(profile.debugPort, pushJs({
             enabled: true,
-            register: true,
+            emailVerifySystemEnabled: true,
+            register: false,
             registerDone: false,
             outlookReady: false,
             outlookStatusMsg: errMsg
@@ -1980,6 +2073,7 @@ function createAuthSync({
           } else {
             await evalProfilePort(profile.debugPort, pushJs({
               enabled: true,
+              emailVerifySystemEnabled: true,
               autoResumeBot: Boolean(profile.autoResumeBot),
               username: cred.username,
               password: cred.password,
@@ -1996,6 +2090,14 @@ function createAuthSync({
             return;
           }
         } else {
+          await evalProfilePort(profile.debugPort, pushJs({
+            enabled: true,
+            emailVerifySystemEnabled: true,
+            register: false,
+            registerDone: false,
+            outlookReady: false,
+            outlookStatusMsg: '⏳ กำลังเปิดแท็บสมัครเมล Outlook ในเบราว์เซอร์ (รอการตอบสนอง)...'
+          }), 2500).catch(() => {});
           scheduleReadyWakeup(profile.id, nowFn() + 2500);
           return;
         }
@@ -2005,7 +2107,7 @@ function createAuthSync({
         enabled: true, autoResumeBot: Boolean(profile.autoResumeBot), emailVerifySystemEnabled: isEmailSysEnabled,
         username: cred.username, email: cred.username, password: cred.password,
         serverName: profile.serverName || '', charName: profile.charName || cred.charName || '',
-        register: true, registerDone: false, outlookReady: true, autoCreateChar: true, generatedUser: !!cred.generatedUser,
+        register: true, registerDone: false, outlookReady: true, outlookStatusMsg: '', autoCreateChar: true, generatedUser: !!cred.generatedUser,
         ...(identityChangedAt > 0 ? { forceResetAuth: true } : {})
       }), 4500);
       if (pushRes?.success && pushRes.result?.abortedByUserCreds && pushRes.result.username && pushRes.result.password) {
@@ -2703,13 +2805,15 @@ function createAuthSync({
     // CRITICAL FIX: Always clear stale `registerError` and re-enable `autoRegister` if this profile
     // does NOT yet have a confirmed character (even if a failed prior attempt already saved a temp password!)
     const hasConfirmedChar = hasConfirmedProfileChar(profile);
+    const existingPending = pendingCreds.get(pid);
+    if (!hasConfirmedChar && (!profile.account || profile.registerError || (existingPending && !existingPending.outlookReady))) {
+      pendingCreds.delete(pid);
+    }
     if (!hasConfirmedChar && (!profile.autoRegister || profile.registerError)) {
-      if (profile.registerError) {
-        pendingCreds.delete(pid);
-      }
-      updateProfile(pid, { autoRegister: true, registerError: '' });
+      updateProfile(pid, { autoRegister: true, registerError: '', lastAuthSyncPushAt: 0 });
       profile.autoRegister = true;
       profile.registerError = '';
+      profile.lastAuthSyncPushAt = 0;
     } else if (profile.registerError) {
       updateProfile(pid, { registerError: '' });
       profile.registerError = '';
@@ -2717,20 +2821,30 @@ function createAuthSync({
 
     if (profile.debugPort) {
       await evalProfilePort(profile.debugPort, `(() => {
-        window.__pmForceRegisterNow = true;
+        // CRITICAL: Set __pmForceRegisterNow = false (NOT true!) because Manager has ALREADY accepted
+        // the force-register command. Leaving it true caused queryClientState() to re-trigger forceRegisterNow()
+        // in an infinite loop every 2 seconds, repeatedly wiping c.register = false!
+        window.__pmForceRegisterNow = false;
         window.__pmRegisterQueueDismissedUntil = 0;
         window.__ncLastFailedAuthKey = '';
+        window.__pmOutlookFlowStatusMsg = '';
         try {
           const c = JSON.parse(localStorage.getItem('pelican_auth_cfg') || '{}');
           if (c && typeof c === 'object') {
             let changed = false;
             if (c.registerError) { c.registerError = ''; changed = true; }
             if (c.register && (!c.username || !c.password)) { c.register = false; changed = true; }
+            if (c.generatedUser && !c.registerDone && !c.verifiedLoginAt && (!c.outlookReady || !c.username || !c.password)) {
+              c.username = '';
+              c.password = '';
+              c.register = false;
+              c.outlookReady = false;
+              changed = true;
+            }
             if (changed) {
               localStorage.setItem('pelican_auth_cfg', JSON.stringify(c));
               if (window.__authConfig && typeof window.__authConfig === 'object') {
-                window.__authConfig.registerError = '';
-                if (!c.username || !c.password) window.__authConfig.register = false;
+                Object.assign(window.__authConfig, c);
               }
             }
           }

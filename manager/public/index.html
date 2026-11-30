@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="fleet_dashboard.css?v=nc1.1.1">
   <link rel="stylesheet" href="support_chat.css?v=nc1.1.1">
   <link rel="stylesheet" href="stock_money.css?v=nc2.3.60">
+  <link rel="stylesheet" href="stealth_consolidate.css?v=nc2.3.61">
   <style id="nc-cleanup-overrides">
     #hw-tab, #hw-scrim, #hw-drawer,
     #pm-tab, #pm-scrim, #pm-drawer,
@@ -1001,6 +1002,9 @@
             <button type="button" class="tab-btn" data-tab="zeny" id="tab-btn-zeny" role="tab">
               <span class="icon">💰</span> ระบบรวมเงิน
             </button>
+            <button type="button" class="tab-btn" data-tab="stealth-zeny" id="tab-btn-stealth-zeny" role="tab" title="ระบบทยอยรวมเงินแบบเนียนผ่านตลาดกลาง (เลือกตัวรับได้หลายตัว + ซื้อของสุ่มพรางตัว + วางขายอาวุธคำนวณภาษีอัตโนมัติ)">
+              <span class="icon">🛡️</span> Newรวมเงิน <span class="tab-count" id="tab-badge-stealth-zeny" style="background:rgba(16,185,129,0.22);color:#6ee7b7;border:1px solid rgba(52,211,153,0.45);">Beta</span>
+            </button>
             <button type="button" class="tab-btn" data-tab="market" id="tab-btn-market" role="tab">
               <span class="icon">🏪</span> ตลาดกลาง <span class="tab-count" id="tab-count-market">0</span><span class="tab-alert-dot" id="tab-alert-market" style="display:none;"></span>
             </button>
@@ -1377,6 +1381,9 @@
           </div>
         </div>
       </section>
+
+      <!-- TAB: STEALTH MARKET CONSOLIDATION ("🛡️ Newรวมเงิน (Beta)") -->
+      <section class="tab-pane" data-pane="stealth-zeny" id="stealth-zeny-pane"></section>
 
       <!-- TAB: GLOBAL MARKET OVERVIEW (ตลาดกลางรวมทุกตัวละคร) -->
       <section class="tab-pane" data-pane="market" id="market-overview-pane"></section>
@@ -2756,7 +2763,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.83"></script>
+  <script src="app.js?v=nc2.3.84"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2773,7 +2780,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.84"></script>
+  <script src="update_log.js?v=nc2.3.85"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -4380,6 +4387,7 @@
   </div>
 
   <script src="stock_money.js?v=nc2.3.60"></script>
+  <script src="stealth_consolidate.js?v=nc2.3.61"></script>
 
 </body>
 </html>

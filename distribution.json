@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "0f8e46a17b8be77a8467cda67729d0fcdd23e20a",
+  "sourceCommit": "de52a40f392dbab27f38bf9579cd7b2afb51ca27",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "f482b7bb3ff5d0a936ece091d1185bac3c536e93",
-      "sha256": "e47344924cf3a765b77fadce68e5c9d8386c3efad90585e87bb502407d49269b"
+      "sha": "a6da9b02c053b7f6b89f06b508f364fd15a75922",
+      "sha256": "b921e995a815fb640c3de7c7406b69e0647c3bd4633efd28966f7b1cc89fd979"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "d28df931741b753b7287e9a059d905c0bd5e22ae",
-      "sha256": "839d66c4feb0fa03b4d6a38ebe917ac95eb987cab9c5effbfff04cad6f57965a"
+      "sha": "2ae51855d0641dadca9fe9170c21f6f7b6d1c832",
+      "sha256": "783dcfd72537d6c967f4ee8320c745ebbf3af8da17e57ba1a812d6d30cea309b"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -226,6 +226,11 @@
       "path": "manager/public/assets/updates/ui_v2360_stock_money_consignment.svg",
       "sha": "b078afbf41ed3f8f6c312c0a174151a3860fef9c",
       "sha256": "b3a9af53b06789b2141dc2bc637419d5a9bed13dcb6938a06af25181c301707e"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2361_stealth_consolidate_and_reg_fix.svg",
+      "sha": "12a5e48b8cc520e155e8765e54900ea8955f36d6",
+      "sha256": "d2d4c7c84c6e6d1e75c4c1a78bc64d1145c808c8c784d2c6c4c4bd2d69765f82"
     },
     {
       "path": "manager/public/bot_update.css",
@@ -334,8 +339,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "e74c19027acae8278313ef411e67c7487157a8a0",
-      "sha256": "7554b6611c7723eb86694f29be840e34d7ab6f771de1a5acf752b750b9d9a187"
+      "sha": "b7812a6761a33965ad3a548d757198c5ac030784",
+      "sha256": "7995c7336b5c82e6bfa8fd7d1a4efe05284e2c0a87bf3777b8a7cfc90ee19a9d"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -423,6 +428,16 @@
       "sha256": "b6b0dd2f7e70c5bc772dfbcb00710d77307bab3268bcbaaf23ee3ec37ef3e746"
     },
     {
+      "path": "manager/public/stealth_consolidate.css",
+      "sha": "53788c23d0af5f39b186494f8b5a59e7331ab240",
+      "sha256": "d5257804752f08e7781cb07f868c5b472a9e77fd0b32fa4ad10e1fc1307216ba"
+    },
+    {
+      "path": "manager/public/stealth_consolidate.js",
+      "sha": "690371f9cc7334071617bc68ed0ed17ad4d96227",
+      "sha256": "5b1205a4762a38eaf0f2e051b564c934746dee45700213e489f735643fb3a216"
+    },
+    {
       "path": "manager/public/stock_money.css",
       "sha": "2626ffddbdd2f3989c1848582df1cacc0d0a66e2",
       "sha256": "30e0144063aad1c610987a5c270fec83dc0d5c0554e9603a71c7af3849515b9d"
@@ -449,8 +464,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "9432428c0987d87c1948dfe45c4692e33e20a1c4",
-      "sha256": "5e7e1294ee7e2b35313e29bceccacd32b0f9408f32446ce332994fb4233fc2fa"
+      "sha": "ab9d4dccbbc0c8025793398fc9ac6d245990fde7",
+      "sha256": "e42759f83cbbcab9a8fa8ded1f96f12871ece9737b0cf0842134da61a5a2d55f"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -534,8 +549,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "eec5f206b09b9940a9028c41214baef909a5c799",
-      "sha256": "1cda45d7095c0a75bdb3b5f7a1b8bf525b1446d0a9205fd1198a9f4af3efe620"
+      "sha": "2319009e7dbfc93ef70cebefe911f149fe115c34",
+      "sha256": "dc024169c027067463b3518f001e436d3d25d31182df819e9d458dcc9b8b8711"
     },
     {
       "path": "manager/sim_api.js",
@@ -546,6 +561,11 @@
       "path": "manager/smailpro_service.js",
       "sha": "2195636edb997ca014441750ef73f712fb9d2bbf",
       "sha256": "01d9063d1f9a8004a4b0d0ec0f7ba549545c536fda88d14f84914e76bbbd6fc7"
+    },
+    {
+      "path": "manager/stealth_market_consolidator.js",
+      "sha": "84c36aad717a906cc61ed5500a02c842d38ad9ac",
+      "sha256": "094509ad737f7279f2f6c210412bedb78318f6d98b4f8653fb843f654d2993c2"
     },
     {
       "path": "manager/stock_money_client.js",

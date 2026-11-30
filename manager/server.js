@@ -122,6 +122,7 @@ const { loadScriptRollout, saveScriptRolloutSelection } = require('./script_roll
 const { createRemoteFleetService } = require('./remote_fleet');
 const { createFleetZenyConsolidationService } = require('./fleet_zeny_consolidation');
 const { createStockMoneyClient } = require('./stock_money_client');
+const { createStealthMarketConsolidator } = require('./stealth_market_consolidator');
 const { createEmbeddedHumanCheckBridge, buildClientCaptchaPolicyInstallSnippet } = require('./embedded_human_check_bridge');
 const PROFILES_BACKUP_FILE = path.join(__dirname, "data", "profiles.backup.json");
 const PLANS_BACKUP_FILE = path.join(__dirname, "data", "plans.backup.json");
@@ -8206,7 +8207,7 @@ const botAutoUpdater = createBotAutoUpdater({
   getGameDir: () => installer.getEffectiveGamePath(),
   getManagedRelease: (force) => scriptCoordinator.refreshRelease ? scriptCoordinator.refreshRelease(force) : scriptCoordinator.release?.(),
   getCachedManagedRelease: () => scriptCoordinator.release?.(),
-  isConsolidating: () => Boolean((typeof consolidationState !== 'undefined' && consolidationState && consolidationState.running) || (typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || (typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock())),
+  isConsolidating: () => Boolean((typeof consolidationState !== 'undefined' && consolidationState && consolidationState.running) || (typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || (typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock()) || (typeof stealthConsolidator !== 'undefined' && stealthConsolidator && stealthConsolidator.hasActiveBurstLock())),
   dataDir: path.join(__dirname, "data")
 });
 // Auto-login / auto-register: game clients get their profile's ID + password (manager/auth_sync.js)
@@ -8374,7 +8375,7 @@ const managerUpdater = createManagerSelfUpdater({
   managerDir: __dirname,
   dataDir: path.join(__dirname, "data"),
   // Never restart in the middle of reloading game clients or a zeny consolidation run
-  isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || Boolean(typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock())
+  isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || Boolean(typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock()) || Boolean(typeof stealthConsolidator !== 'undefined' && stealthConsolidator && stealthConsolidator.hasActiveBurstLock())
 });
 
 const VALID_CHANNEL_CHECK_MODES = ["no_overlap", "always", "all", "party_only", "solo_only", "off"];
@@ -8477,7 +8478,7 @@ const premiumService = createPremiumService({
     premiumGoal: consolidationState.premiumGoal || null
   }),
   dataFile: path.join(__dirname, "data", "premium.json"),
-  isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || Boolean(typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock())
+  isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || Boolean(typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock()) || Boolean(typeof stealthConsolidator !== 'undefined' && stealthConsolidator && stealthConsolidator.hasActiveBurstLock())
 });
 
 // Auto Guild & Daily Material Donation (manager/guild_api.js)
@@ -8485,7 +8486,7 @@ const guildService = createGuildService({
   loadProfiles,
   evalProfilePort,
   dataFile: path.join(__dirname, "data", "guilds.json"),
-  isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || Boolean(typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock())
+  isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || Boolean(typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock()) || Boolean(typeof stealthConsolidator !== 'undefined' && stealthConsolidator && stealthConsolidator.hasActiveBurstLock())
 });
 
 // Card Market Price & Velocity Tracker + Farm Map Switcher (manager/card_market_api.js)
@@ -8502,7 +8503,7 @@ const cardMarketService = createCardMarketService({
 const marketSniperService = createMarketSniperService({
   loadProfiles,
   evalProfilePort,
-  isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || Boolean(typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock())
+  isBusy: () => botAutoUpdater.isBusy() || consolidationState.running || Boolean(typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) || Boolean(typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock()) || Boolean(typeof stealthConsolidator !== 'undefined' && stealthConsolidator && stealthConsolidator.hasActiveBurstLock())
 });
 
 // Endless Tower 100-Floor Carry System (manager/tower_carry.js)
@@ -12226,6 +12227,36 @@ const stockMoneyClient = createStockMoneyClient({
 humanCheckSolver.addAccountChangedListener?.(() => { stockMoneyClient.syncListingsNow().catch(() => {}); });
 stockMoneyClient.start();
 
+const stealthConsolidator = createStealthMarketConsolidator({
+  dataDir: path.join(__dirname, 'data'),
+  loadProfiles,
+  evalProfilePort,
+  isProfileRunning: (p) => {
+    if (!p || !p.id) return false;
+    const proc = runningProcesses && runningProcesses[p.id];
+    const isOpenBrowser = Boolean(browserMode && typeof browserMode.isOpen === 'function' && browserMode.isOpen(p.id));
+    const cached = (p.debugPort && clientStateCacheByPort) ? clientStateCacheByPort.get(p.debugPort) : null;
+    const freshState = (cached && cached.state && (Date.now() - Number(cached.ts || 0) < 60000)) ? cached.state : null;
+    return Boolean((proc && isProcessAlive && isProcessAlive(proc.pid)) || isOpenBrowser || (freshState && !freshState.error));
+  },
+  getClientLiveState: (p) => {
+    if (!p || !p.debugPort || !clientStateCacheByPort) return null;
+    const cached = clientStateCacheByPort.get(p.debugPort);
+    if (!cached || !cached.state || cached.state.error) return null;
+    if (Date.now() - Number(cached.ts || 0) > 90000) return null;
+    return cached.state;
+  },
+  isExternalBusyForProfile: (pid) => Boolean(
+    activeConsolidationProfiles.has(pid) ||
+    consolidationState.running ||
+    (typeof fleetZenyService !== 'undefined' && fleetZenyService && fleetZenyService.getState()?.running) ||
+    (typeof stockMoneyClient !== 'undefined' && stockMoneyClient && stockMoneyClient.hasActiveTradeLock()) ||
+    isProfileActivelyRunningAutoFarm(pid) ||
+    botAutoUpdater.isBusy()
+  )
+});
+stealthConsolidator.start();
+
 const server = http.createServer(async (req, res) => {
   req.setEncoding('utf8');   // request bodies are built with += (Thai split across chunks -> U+FFFD)
   if (!allowLocalRequest(req, PORT)) {
@@ -12481,6 +12512,9 @@ const server = http.createServer(async (req, res) => {
 
   // Stock Money Consignment & Merchant Cross-Machine Trade ("ฝากขายเอม") — see stock_money_client.js
   if (await stockMoneyClient.handleRoute(req, res, pathname, parsedUrl, sendJSON)) return;
+
+  // Newรวมเงิน (Beta) — Stealth Market Consolidation Engine — see stealth_market_consolidator.js
+  if (await stealthConsolidator.handleRoute(req, res, pathname, parsedUrl, sendJSON)) return;
 
   // Support Chat (Messenger synced by Username)
   if (pathname === '/api/support/poll' && req.method === 'GET') {
@@ -16451,8 +16485,9 @@ const server = http.createServer(async (req, res) => {
         const parsed = JSON.parse(body || "{}");
         const prev = smailproService.loadSettings();
         const saved = smailproService.saveSettings(parsed);
-        if (prev.mode !== saved.mode) {
+        if (prev.mode !== saved.mode || prev.enabled !== saved.enabled) {
           authSync.resetAllPendingRegistrations?.();
+          setImmediate(() => authSync.tick().catch(() => {}));
         }
         return sendJSON({
           success: true,

@@ -2303,7 +2303,7 @@ function buildProfileCard(p) {
             </div>
             <div class="card-subline-badges">
               ${emailVerifyInfo ? `<span class="email-verify-chip tone-${emailVerifyInfo.tone}" onclick="event.stopPropagation(); ${emailVerifyInfo.action === 'focus' ? `focusClientWindow('${p.id}')` : `openEditModal('${p.id}')`}" title="${escapeHTML(emailVerifyInfo.title)}">${escapeHTML(emailVerifyInfo.label)}</span>` : ''}
-              ${(p.autoRegister || state?.registerQueueWaiting || (state?.screenDetail && /รอคิวสมัคร/.test(state.screenDetail))) ? `<button type="button" class="btn-card-reload-inline" onclick="event.stopPropagation(); forceRegisterProfileNow('${p.id}', this)" style="background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:1px solid rgba(52,211,153,0.75);font-weight:800;padding:1px 7px;font-size:10px;box-shadow:0 2px 8px rgba(16,185,129,0.28);" title="สั่งบอทลัดคิวสมัครไอดีให้จอนี้ทันทีโดยไม่ต้องรอคิว">⚡ สมัครเลย</button>` : ''}
+              ${(p.autoRegister || state?.registerQueueWaiting || (state?.screenDetail && /รอคิวสมัคร/.test(state.screenDetail)) || (!p.account && isPreGameScreen && state?.isOnline && /รอรับข้อมูล\s*ID|กำลังสมัครเมล|สมัครสมาชิก/.test(String(state?.botStatus || state?.screenDetail || '')))) ? `<button type="button" class="btn-card-reload-inline" onclick="event.stopPropagation(); forceRegisterProfileNow('${p.id}', this)" style="background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:1px solid rgba(52,211,153,0.75);font-weight:800;padding:1px 7px;font-size:10px;box-shadow:0 2px 8px rgba(16,185,129,0.28);" title="สั่งบอทลัดคิวสมัครไอดีให้จอนี้ทันทีโดยไม่ต้องรอคิว">⚡ สมัครเลย</button>` : ''}
               ${p.registerError ? `<span class="email-verify-chip tone-unverified" title="${escapeHTML(p.registerError)}">${/^[⚠️⏳🔄🛡️]/.test(String(p.registerError).trim()) ? '' : '⚠️ '}${escapeHTML(p.registerError)}</span>` : ''}
             </div>
           </div>
@@ -8401,10 +8401,15 @@ function switchMainTab(tabName) {
     el.style.display = (only === tabName) ? "" : "none";
   });
   try { localStorage.setItem("manager.activeTab", tabName); } catch (e) {}
+  try { window.dispatchEvent(new CustomEvent("pm-main-tab-changed", { detail: { tabName } })); } catch (e) {}
 
   if (tabName === "zeny") {
     updateZenyConsolidationView();
     pollConsolidationStatus();
+  } else if (tabName === "stealth-zeny") {
+    if (window.StealthConsolidate && typeof window.StealthConsolidate.onTabShown === "function") {
+      window.StealthConsolidate.onTabShown();
+    }
   } else if (tabName === "market") {
     if (window.MarketOverview && typeof window.MarketOverview.onTabShown === "function") {
       window.MarketOverview.onTabShown();
