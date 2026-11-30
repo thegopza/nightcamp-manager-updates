@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "1fc7357789c51ccd580e71cf042cfeb0542d8c79",
+  "sourceCommit": "b52ba09d3272e6719881e91aca727743e5e59849",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -144,8 +144,8 @@
     },
     {
       "path": "manager/party_api.js",
-      "sha": "c89af717bbad52c30538ef2ea21fc9ed38d4f1b0",
-      "sha256": "eca77c8c5c305917e3fe2c3ab32dc199af35dccd5d559be35dc1abd2a1362384"
+      "sha": "7cbf54f9916411939d99f465674b7b2a666f7077",
+      "sha256": "f9147fa1d55234362cad09e97a13d97741dcb46dfa3bd123ad8f31eccaf8fb00"
     },
     {
       "path": "manager/plan_sync.js",
@@ -179,8 +179,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "2fe1fffea93574ae56278001a47e6df5ada5edd3",
-      "sha256": "4faa2f8ba06fdd1bb3b4147e81cd670eeb7a7104945182b81f3193c1d2c88902"
+      "sha": "4153ecd754058b413b2fa72327b042c1380b4fe1",
+      "sha256": "94abee0b87beec8df68a89951fa7aabeeb85ae11d6b9f6469ae96f978845aa38"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "c44d17330e054a11ffbb7021e7e5dd055ef1146c",
-      "sha256": "27a651026db1b97112e9d3abcf2e80040c02abe3fabc2758f7b4a885b076bb50"
+      "sha": "7d852365df3233fca10062a3cad0794b378062bc",
+      "sha256": "8c8ebd75589bee2d940e8db9d2684910f1369ca925c10dc4aecf99470126f438"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

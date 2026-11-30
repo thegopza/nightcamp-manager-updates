@@ -16875,7 +16875,7 @@ function createNewPlanProfile() {
   const defaultPartyName = `👑 [กลุ่มปาร์ตี้ 5 คน] เซ็ตตี้ฟาร์ม #${visibleCount + 1}`;
 
   modal.innerHTML = `
-    <div class="modal-card" style="width: min(540px, 94vw); background: #0f172a; border: 1.5px solid rgba(56, 189, 248, 0.45); border-radius: 14px; padding: 18px 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.85); color: #f8fafc;">
+    <div class="modal-card" style="width: min(560px, 94vw) !important; max-width: min(560px, 94vw) !important; background: #0f172a; border: 1.5px solid rgba(56, 189, 248, 0.45); border-radius: 14px; padding: 18px 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.85); color: #f8fafc;">
       <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 14px;">
         <div>
           <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #f8fafc;">➕ สร้าง Plan Profile ใหม่</h3>
@@ -18695,7 +18695,7 @@ function setupPlanModalEventListeners() {
       }).join('');
 
       modal.innerHTML = `
-        <div class="modal-card" style="width: min(780px, 95vw); max-height: 90vh; display: flex; flex-direction: column; background: #0f172a; border: 1.5px solid rgba(251, 191, 36, 0.5); border-radius: 14px; padding: 16px 20px; box-shadow: 0 25px 65px rgba(0,0,0,0.85); color: #f8fafc;">
+        <div class="modal-card" style="width: min(860px, 95vw) !important; max-width: min(860px, 95vw) !important; max-height: 90vh; display: flex; flex-direction: column; background: #0f172a; border: 1.5px solid rgba(251, 191, 36, 0.5); border-radius: 14px; padding: 16px 20px; box-shadow: 0 25px 65px rgba(0,0,0,0.85); color: #f8fafc;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 12px;">
             <div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -19084,21 +19084,29 @@ function setupPlanModalEventListeners() {
       const slotMappingHtml = PARTY_SLOT_ROLE_META.map((meta, sIdx) => {
         const sp = slotSubPlans[sIdx];
         const assignedPid = slotAssignedProfileIds[sIdx] || '';
+        const c1Short = sp ? planClassLabel(sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : '-';
         const c2Short = sp ? planClassLabel(sp.class2Target || sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : '-';
         return `
-          <div style="display: grid; grid-template-columns: 155px 1fr 195px; gap: 8px; align-items: center; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 8px; padding: 6px 10px;">
-            <div style="font-size: 11.5px; font-weight: 800; color: ${meta.badgeColor}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-              ${sIdx === 0 ? '👑 ช่อง 1 (หัวตี้)' : `🤝 ช่องที่ ${sIdx + 1} (ลูกตี้)`}
+          <div style="display: flex; flex-direction: column; gap: 5px; min-width: 0; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 8px; padding: 7px 10px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex-wrap: wrap;">
+              <span style="font-size: 11.5px; font-weight: 800; color: ${meta.badgeColor}; white-space: nowrap;">
+                ${sIdx === 0 ? '👑 ช่อง 1 (หัวตี้)' : `🤝 ช่องที่ ${sIdx + 1} (ลูกตี้)`}
+              </span>
+              <span style="font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.75); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-weight: 700; white-space: nowrap;">
+                ${escapeHTML(c1Short)} ➔ ${escapeHTML(c2Short)}
+              </span>
             </div>
-            <div style="font-size: 11.5px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHTML(sp ? sp.name : '')}">
-              <b>[${escapeHTML(c2Short)}]</b> ${escapeHTML(sp ? sp.name : '-')}
+            <div style="font-size: 11px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;" title="${escapeHTML(sp ? sp.name : '')}">
+              📜 ${escapeHTML(sp ? sp.name : '-')}
             </div>
-            <select class="form-select pgam-slot-prof-select" data-slot-idx="${sIdx}" style="font-size: 11.5px; padding: 4px 8px; font-weight: 700;">
-              <option value="">— ยังไม่ได้เลือกจอ —</option>
+            <select class="form-select pgam-slot-prof-select" data-slot-idx="${sIdx}" style="width: 100%; min-width: 0; font-size: 12px; padding: 5px 9px; font-weight: 700; background: rgba(15, 23, 42, 0.9); color: #f8fafc; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 6px;">
+              <option value="">— ยังไม่ได้เลือกจอสำหรับช่องที่ ${sIdx + 1} —</option>
               ${selectedIds.map(pid => {
                 const pr = currentProfiles.find(x => x && x.id === pid);
                 const cname = pr?.liveState?.charName || pr?.lastCharName || '';
-                return `<option value="${escapeHTML(pid)}" ${pid === assignedPid ? 'selected' : ''}>${escapeHTML(pr ? pr.name : pid)}${cname ? ` (${escapeHTML(cname)})` : ''}</option>`;
+                const cls = pr?.liveState?.charClass || pr?.lastCharClass || '';
+                const lv = pr?.liveState?.level || pr?.lastLevel || '';
+                return `<option value="${escapeHTML(pid)}" ${pid === assignedPid ? 'selected' : ''}>${escapeHTML(pr ? pr.name : pid)}${cname ? ` [${escapeHTML(cname)}]` : ''}${cls ? ` · ${escapeHTML(cls)}` : ''}${lv ? ` Lv.${escapeHTML(String(lv))}` : ''}</option>`;
               }).join('')}
             </select>
           </div>
@@ -19106,15 +19114,16 @@ function setupPlanModalEventListeners() {
       }).join('');
 
       modal.innerHTML = `
-        <div class="modal-card" style="width: min(820px, 95vw); max-height: 90vh; display: flex; flex-direction: column; background: #0f172a; border: 1.5px solid rgba(251, 191, 36, 0.55); border-radius: 14px; padding: 16px 20px; box-shadow: 0 25px 65px rgba(0,0,0,0.85); color: #f8fafc;">
+        <div class="modal-card" style="width: min(940px, 96vw) !important; max-width: min(940px, 96vw) !important; max-height: 92vh; display: flex; flex-direction: column; background: #0f172a; border: 1.5px solid rgba(251, 191, 36, 0.55); border-radius: 14px; padding: 16px 20px; box-shadow: 0 25px 65px rgba(0,0,0,0.85); color: #f8fafc; box-sizing: border-box;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 10px;">
-            <div>
-              <h3 style="margin: 0; font-size: 15.5px; font-weight: 800; color: #fde68a; display: flex; align-items: center; gap: 7px;">
-                <span>👑</span> ใช้งานกลุ่มแผนปาร์ตี้: <span style="color: #f8fafc;">${escapeHTML(groupPlan.name)}</span>
-              </h3>
-              <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 3px;">${headerSubtitle}</div>
+            <div style="min-width: 0; flex: 1;">
+              <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 3px;">
+                <span style="font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.5); white-space: nowrap;">👑 ใช้งานกลุ่มแผนปาร์ตี้ 5 ตำแหน่ง</span>
+                <h3 style="margin: 0; font-size: 15.5px; font-weight: 800; color: #f8fafc; line-height: 1.35;">${escapeHTML(groupPlan.name)}</h3>
+              </div>
+              <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px;">${headerSubtitle}</div>
             </div>
-            <button type="button" class="modal-close" id="pgam-close-x" style="font-size: 22px;">&times;</button>
+            <button type="button" class="modal-close" id="pgam-close-x" style="font-size: 22px; flex-shrink: 0;">&times;</button>
           </div>
 
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
@@ -19138,25 +19147,25 @@ function setupPlanModalEventListeners() {
           </div>
 
           <!-- 2-Column Layout: Left = Screen Checklist, Right = 5-Slot Auto Assignment -->
-          <div style="display: grid; grid-template-columns: 1fr 1.15fr; gap: 12px; flex: 1 1 auto; min-height: 0; overflow: hidden;">
-            <div style="display: flex; flex-direction: column; min-height: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 10px; padding: 8px;">
+          <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; flex: 1 1 auto; min-height: 0; overflow: hidden;">
+            <div style="display: flex; flex-direction: column; min-height: 0; min-width: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 10px; padding: 8px 10px;">
               <div style="font-size: 11.5px; font-weight: 800; color: #38bdf8; margin-bottom: 6px;">
                 🖥️ 1. ติ๊กเลือกจอเกม (${lockedFirstId ? 'เลือกเพิ่มอีก 4 จอให้ครบ 5' : 'เลือก 5 จอ'})
               </div>
-              <div style="flex: 1 1 auto; min-height: 0; max-height: 310px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 4px;">
+              <div style="flex: 1 1 auto; min-height: 0; max-height: 390px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 4px;">
                 ${profileRowsHtml}
               </div>
             </div>
 
-            <div style="display: flex; flex-direction: column; min-height: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(251, 191, 36, 0.25); border-radius: 10px; padding: 8px 10px;">
+            <div style="display: flex; flex-direction: column; min-height: 0; min-width: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(251, 191, 36, 0.25); border-radius: 10px; padding: 8px 10px;">
               <div style="font-size: 11.5px; font-weight: 800; color: #fde68a; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;">
                 <span>🎯 2. ตำแหน่ง Plan ปาร์ตี้ 1–5 (จัดให้อัตโนมัติ · สลับจอได้)</span>
               </div>
-              <div style="display: flex; flex-direction: column; gap: 6px; overflow-y: auto;">
+              <div style="flex: 1 1 auto; min-height: 0; max-height: 330px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; padding-right: 4px;">
                 ${slotMappingHtml}
               </div>
               <div style="margin-top: 8px; padding: 7px 9px; border-radius: 7px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(52, 211, 153, 0.28); font-size: 10.5px; color: #A7F3D0; line-height: 1.45;">
-                💡 <b>ระบบสร้างปาร์ตี้อัตโนมัติ (เฉพาะครั้งแรกที่ใส่ Plan):</b> เมื่อกดยืนยัน ระบบจะยัด Plan ให้ทั้ง 5 จอและสร้างปาร์ตี้โดยให้ <b>ช่องที่ 1 เป็นหัวตี้</b> ทันที · หากภายหลังผู้ใช้งานกดแยกปาร์ตี้หรือเตะคนในตี้ออก ระบบจะไม่บังคับดึงกลับเข้าตี้ และตัวที่ออกตี้จะยังคงรันตาม Plan ปกติ
+                💡 <b>ระบบสร้างปาร์ตี้อัตโนมัติ (เฉพาะครั้งแรกที่ใส่ Plan):</b> เมื่อกดยืนยัน ระบบจะยัด Plan ให้ทั้ง 5 จอและสร้างปาร์ตี้โดยให้ <b>ช่องที่ 1 เป็นหัวตี้</b> ทันที · หากภายหลังผู้ใช้งานกดแยกปาร์ตี้หรือเตะคนในตี้ออกในเกมเอง ระบบจะไม่บังคับดึงกลับเข้าตี้ และตัวที่ออกตี้จะยังคงรันตาม Plan ปกติ
               </div>
             </div>
           </div>

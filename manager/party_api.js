@@ -205,6 +205,8 @@ const READ_JS = `(() => {
     plan,
     partyKnown: !!g.party,
     hasPmPartySync: Boolean(window.__pmPartySync || window.__ncPendingPartyLeader),
+    manualPartyLeaveAt: Number(window.__userManualPartyLeaveAt) || 0,
+    manualKickedNames: Array.isArray(window.__userManualKickedNames) ? window.__userManualKickedNames : [],
     follow: follow || null,
     party: party ? {
       leader: party.leader,
@@ -1330,7 +1332,6 @@ function createPartyService(opts) {
     if (joinTrackChanged) save();
 
     const missingAssignedNames = party.memberIds
-      .filter(id => !(party.oneTimeInviteOnly && party.joinedOnceIds.includes(String(id))))
       .map(id => states.get(id))
       .filter(S => S && S.ok && S.name && !inGame.has(S.name))
       .map(S => S.name);
@@ -1340,8 +1341,15 @@ function createPartyService(opts) {
       notes.push(`👤 พบผู้เล่นนอกทีมในตี้: ${outsidersInGame.join(', ')}`);
     }
 
+    const partyAssignTs = Number(party.assignTs || party.createdAt || 0);
+    const kickedByLeaderLow = new Set(
+      (Array.isArray(L.manualKickedNames) ? L.manualKickedNames : [])
+        .map(n => String(n || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+
     // Invites
-    for (const id of party.memberIds) {
+    for (const id of party.memberIds.slice()) {
       const P = profiles.get(id), S = states.get(id), m = mrt(party.id, id);
       if (isAutoFarmProtected(id, S)) continue;
       if (!S || !S.ok || !S.name) continue;
@@ -1351,17 +1359,22 @@ function createPartyService(opts) {
         m.clearedSyncAfterLeave = false;
         continue;
       }
-      // If this party is oneTimeInviteOnly and this member ALREADY joined L's party once, do NOT force-reinvite them if they later left/were kicked!
-      if (party.oneTimeInviteOnly && party.joinedOnceIds.includes(String(id))) {
-        if (!S.isTraveling && !L.isTraveling && S.partyKnown && L.partyKnown && (!S.party || S.party.leader !== L.name)) {
-          if (!m.outOfPartySince) m.outOfPartySince = now();
-          if (now() - m.outOfPartySince >= 15000 && !m.clearedSyncAfterLeave) {
-            m.clearedSyncAfterLeave = true;
-            if (P && S.helpers && S.helpers.updatePartySyncState) {
-              await act(P, ACTIONS.syncClientPartyState(null), 'clear-left-member-sync');
-            }
-          }
+      // Honor explicit manual in-game Leave or Kick by the user (after partyAssignTs):
+      // Detach that member from the party so we never force-reinvite them and they continue running their Plan solo!
+      const userManuallyLeftOrKicked = Boolean(
+        (S.manualPartyLeaveAt && S.manualPartyLeaveAt > partyAssignTs) ||
+        kickedByLeaderLow.has(String(S.name).trim().toLowerCase())
+      );
+      if (userManuallyLeftOrKicked) {
+        party.memberIds = party.memberIds.filter(x => x !== id);
+        if (!Array.isArray(party.excludedIds)) party.excludedIds = [];
+        if (!party.excludedIds.includes(id)) party.excludedIds.push(id);
+        party.followModes = sanitizeFollowModes(party);
+        save();
+        if (P && S.helpers && S.helpers.updatePartySyncState) {
+          await act(P, ACTIONS.syncClientPartyState(null), 'clear-manual-left-member-sync');
         }
+        notes.push(`🚪 ${S.name} กดออกจากตี้/ถูกเตะในเกม — แยกไปรันตาม Plan ปกติ (ไม่บังคับดึงกลับ)`);
         continue;
       }
       if (S.party && S.party.leader !== L.name) {
@@ -1646,11 +1659,13 @@ function createPartyService(opts) {
         const P = profiles.get(id), S = states.get(id), m = mrt(party.id, id);
         if (isAutoFarmProtected(id, S)) continue;
         if (!S || !S.ok || !S.name) continue;
-        const alreadyJoinedAndLeft = Boolean(party.oneTimeInviteOnly && Array.isArray(party.joinedOnceIds) && party.joinedOnceIds.includes(String(id)) && !inGame.has(S.name));
-        if (alreadyJoinedAndLeft) continue;
-        const canPreJoinMoveCh = Boolean(!inGame.has(S.name) && !partyFull && !(S.party && S.party.leader !== L.name));
+        const canPreJoinMoveCh = Boolean(!inGame.has(S.name) && !partyFull);
         if (!inGame.has(S.name) && !canPreJoinMoveCh) continue;
         if (planBlocked(S)) continue; // the plan still levels this character on its own maps
+        // Allow channel sync for members on ANY channelled map (even if below leaderMapMinLv or on a lower quest map!)
+        if (S.botRunning !== false && !(S.busy && S.busy.length) && anchorSnap && !anchorInPk && S.mapId && S.mapId !== 'puppetroom' && typeof desiredCh === 'number' && (S.channel !== desiredCh || S.pkChannel) && (Number(S.channelCooldownLeftMs) || 0) <= 15000 && S.helpers && S.helpers.moveToChannel) {
+          movers.push(id);
+        }
         const nonNavBusy = Array.isArray(S.busy)
           ? S.busy.filter(f => f !== '__isNavigating' && f !== '__isWalkingToMap')
           : [];
@@ -1690,9 +1705,6 @@ function createPartyService(opts) {
         if ((wrongTarget || wrongCurrentMap) && S.helpers && S.helpers.setTargetFarmMap && now() - m.mapAt >= T.mapCooldownMs) {
           m.mapAt = now();
           await act(P, ACTIONS.setMap(leaderMap, S.botRunning), 'set-map');
-        }
-        if (S.botRunning !== false && !(S.busy && S.busy.length) && anchorSnap && anchorOnFarm && !anchorInPk && S.mapId && (S.mapId === anchorSnap.mapId || S.mapId === 'camp') && typeof desiredCh === 'number' && (S.channel !== desiredCh || S.pkChannel) && (Number(S.channelCooldownLeftMs) || 0) <= 15000 && S.helpers && S.helpers.moveToChannel) {
-          movers.push(id);
         }
       }
       if ((needsInitialChannelCheck || movers.length) && !rt.gathering && (triggeredByPostSell || channelOverlapsOtherParty || anchorHasPendingSpread || now() - rt.gatherAt >= T.gatherCooldownMs) && !isBusy()) {
@@ -1770,12 +1782,7 @@ function createPartyService(opts) {
       }
     }
     for (const id of [party.leaderId].concat(party.memberIds)) {
-      const P = profiles.get(id), S = states.get(id), m = mrt(party.id, id);
-      if (id !== party.leaderId && party.oneTimeInviteOnly && Array.isArray(party.joinedOnceIds) && party.joinedOnceIds.includes(String(id)) && (!S || !S.name || !inGame.has(S.name))) {
-        if (m.outOfPartySince && (now() - m.outOfPartySince >= 15000)) {
-          continue;
-        }
-      }
+      const P = profiles.get(id), S = states.get(id);
       if (isAutoFarmProtected(id, S)) {
         if (P && S && S.ok && S.hasPmPartySync && S.helpers && S.helpers.updatePartySyncState) {
           const clr = await act(P, ACTIONS.syncClientPartyState(null), 'clear-autofarm-party-sync');
@@ -1797,6 +1804,11 @@ function createPartyService(opts) {
           (!anchorInField && (!leaderMap || mapsMatch(rt.settledMapId, rt.settledMapId, leaderMapId, leaderMap)))
         )
       );
+      const effectiveSettledChannel = settledMatchesPartyMap
+        ? rt.settledChannel
+        : (anchorSnap && typeof anchorSnap.channel === 'number' && !anchorSnap.pkChannel
+          ? anchorSnap.channel
+          : (typeof L.channel === 'number' && !L.pkChannel ? L.channel : null));
       const leaderMapMinLvForSync = Number((leaderMap === L.targetMap ? L.targetMapMinLv : L.mapMinLv) || L.targetMapMinLv || L.mapMinLv) || 0;
       const memberBelowLeaderMapForSync = Boolean(
         leaderMap &&
@@ -1820,7 +1832,7 @@ function createPartyService(opts) {
         forcedMap: (party.syncMap && id !== party.leaderId && !planBlocked(S) && !memberBelowLeaderMapForSync && leaderMap && !isAutoMapToken(leaderMap) && !isCityMapName(leaderMap)) ? leaderMap : null,
         partyMapId: (anchorInField && anchorSnap.mapId) || rt.settledMapId || null,
         partyMapName: leaderMap || (anchorSnap && anchorSnap.mapName) || null,
-        settledChannel: settledMatchesPartyMap ? rt.settledChannel : null,
+        settledChannel: effectiveSettledChannel,
         lastPartyChannelSwitchAt: rt.lastPostSellFollowAt || rt.settledChannelAt || 0,
         ownPartyCountByCh,
         maxMemberLevel,
@@ -2108,9 +2120,9 @@ function createPartyService(opts) {
       for (const id of [party.leaderId].concat(party.memberIds)) {
         const S = states.get(id);
         if (!S || !S.ok || !S.name) continue;
-        if (id !== party.leaderId && !inGameNow.has(S.name)) continue;
+        if (id !== party.leaderId && !inGameNow.has(S.name) && !(movers || []).includes(id)) continue;
         if (S.botRunning === false || planBlocked(S) || (S.busy && S.busy.length) || !(S.helpers && S.helpers.moveToChannel)) continue;
-        if ((S.mapId === anchorSnap.mapId || S.mapId === 'camp') && S.channel !== targetCh) todoIds.push(id);
+        if (S.mapId && S.mapId !== 'puppetroom' && S.channel !== targetCh) todoIds.push(id);
       }
       for (const id of movers || []) {
         if (!todoIds.includes(id)) {
@@ -2168,7 +2180,7 @@ function createPartyService(opts) {
       const follow = [party.leaderId].concat(party.memberIds).filter(id => {
         if (id === anchorId) return false;
         const S = states.get(id);
-        return S && S.ok && S.name && S.botRunning !== false && (id === party.leaderId || inGame2.has(S.name)) && !planBlocked(S) && !(S.busy && S.busy.length) && S.helpers && S.helpers.moveToChannel && (S.mapId === anchorSnap.mapId || S.mapId === 'camp') && S.channel !== real;
+        return S && S.ok && S.name && S.botRunning !== false && !planBlocked(S) && !(S.busy && S.busy.length) && S.helpers && S.helpers.moveToChannel && S.mapId && S.mapId !== 'puppetroom' && S.channel !== real;
       });
       const second = await moveAll(follow, real);
       rt.channelNote = second.ok
