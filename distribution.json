@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "b458b26a938855cec3a1b6be04fd8a0152bbed7c",
+  "sourceCommit": "b2e2a55baa024d54b99dbc78ea20ba891243ea94",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -419,8 +419,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "0e86e62f161a4197f93031e3eed9dbdd3d1c71da",
-      "sha256": "cc38dcf11fa1df2f128952699486f6ff812a26cf79daca1f7c101e52f770fd53"
+      "sha": "2e78d72d56fe32b9522d1ff64a3106a5609d5fb8",
+      "sha256": "88d02b7bf50d74032bca9555ce1e56f4967048f023c64e9ad756b9a769c96219"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -504,8 +504,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "0ec43145eb9d9c51d2f837d8d15e1f385f678f8a",
-      "sha256": "d520623416a79a534729e357d9afbc18607a9efba107e82c39af200de18a9264"
+      "sha": "ed28207ec63233cdb16f1cae07a264fe766d85ee",
+      "sha256": "e7fe07b83d75d36260b65672ae52bbdd3db72a42f079a1a1d2f728b28946974c"
     },
     {
       "path": "manager/sim_api.js",
