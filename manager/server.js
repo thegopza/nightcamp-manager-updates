@@ -16026,8 +16026,13 @@ public class PmFocus {
         const shouldEnablePlan = ${JSON.stringify(planShouldEnable)};
         const userDis = localStorage.getItem('pelican_plan_user_disabled') === 'true';
         if (wantMode !== 'gather' && assignedPlan && typeof window.__applyScriptPlan === 'function') {
-          const curId = window.__currentScriptPlan ? window.__currentScriptPlan.id : null;
-          if (curId !== assignedPlan.id || (shouldEnablePlan && !userDis && !window.__planScriptEnabled)) {
+          const curP = window.__currentScriptPlan;
+          const curId = curP ? curP.id : null;
+          const curUpd = curP ? (curP.updatedAt || null) : null;
+          const curTr = curP && (Array.isArray(curP.__rawTriggers) && curP.__rawTriggers.length > 0 ? curP.__rawTriggers : (Array.isArray(curP.triggers) ? curP.triggers : []));
+          const curTc = Array.isArray(curTr) ? curTr.length : -1;
+          const wantTc = Array.isArray(assignedPlan.triggers) ? assignedPlan.triggers.length : 0;
+          if (curId !== assignedPlan.id || curUpd !== (assignedPlan.updatedAt || null) || curTc !== wantTc || (shouldEnablePlan && !userDis && !window.__planScriptEnabled)) {
             window.__applyScriptPlan(assignedPlan, (shouldEnablePlan && !userDis) ? true : undefined);
           }
         }

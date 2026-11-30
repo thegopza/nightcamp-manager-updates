@@ -13238,10 +13238,18 @@ function populateWebHudData(profileId, data) {
     setField('#p-nc-smart-autoquest-enabled', st.smartAutoQuestEnabled, true);
     const mapHintEl = hud.querySelector('#p-nc-target-map-hint');
     if (mapHintEl) {
-      mapHintEl.textContent = st.smartAutoQuestEnabled
-        ? '⚠️ ตอนนี้เปิด Smart Auto-Quest อยู่ (เควสใหญ่สุด · หากต้องการฟาร์มแมพนี้ให้ติ๊กปิด Auto-Quest)'
-        : '✅ ล็อกแมพฟาร์มประจำทำงานอยู่ (วาร์ป/เดินไปฟาร์ม + ตาย/ขายของเสร็จกลับมาแมพนี้)';
-      mapHintEl.style.color = st.smartAutoQuestEnabled ? '#fcd34d' : '#86efac';
+      if (st.smartAutoQuestEnabled) {
+        mapHintEl.textContent = '⚠️ ตอนนี้เปิด Smart Auto-Quest อยู่ (เควสใหญ่สุด · หากต้องการฟาร์มแมพนี้ให้ติ๊กปิด Auto-Quest)';
+        mapHintEl.style.color = '#fcd34d';
+      } else if (st.planScriptEnabled && st.targetFarmMap && st.targetFarmMap !== 'auto') {
+        const mOpt = NIGHTCAMP_FARM_MAP_OPTIONS.find(([id]) => id === st.targetFarmMap);
+        const mLabel = mOpt ? mOpt[1] : st.targetFarmMap;
+        mapHintEl.textContent = `✅ แมพฟาร์มประจำซิงค์ตามแผน (Plan): ${mLabel}`;
+        mapHintEl.style.color = '#38bdf8';
+      } else {
+        mapHintEl.textContent = '✅ ล็อกแมพฟาร์มประจำทำงานอยู่ (วาร์ป/เดินไปฟาร์ม + ตาย/ขายของเสร็จกลับมาแมพนี้)';
+        mapHintEl.style.color = '#86efac';
+      }
     }
   }
   if (typeof st.upgradeBotAiEnabled === 'boolean') setField('#p-nc-upgrade-ai-enabled', st.upgradeBotAiEnabled, true);

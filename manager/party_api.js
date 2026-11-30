@@ -137,6 +137,34 @@ const READ_JS = `(() => {
       needsPriestBuff = Boolean(buffStatus && buffStatus.needsPriest);
     }
   } catch (e) {}
+  const getMapMinLv = (rawId) => {
+    try {
+      const NC = window.NC;
+      const id = String(rawId || '').trim();
+      if (!id || id === 'auto' || id === 'camp' || id === 'puppetroom' || id === 'homefarm') return 0;
+      const info = typeof NC?.mapInfo === 'function' ? NC.mapInfo(id) : null;
+      if (Array.isArray(info?.lv) && Number(info.lv[0]) > 0) return Number(info.lv[0]);
+      const M = NC?.MAPS?.[id];
+      if (M) {
+        if (Array.isArray(M.lv) && Number(M.lv[0]) > 0) return Number(M.lv[0]);
+        if (M.lv && typeof M.lv === 'object') {
+          let lo = Infinity;
+          for (const v of Object.values(M.lv)) {
+            if (Array.isArray(v) && Number(v[0]) > 0 && Number(v[0]) < lo) lo = Number(v[0]);
+          }
+          if (Number.isFinite(lo)) return lo;
+        }
+        if (M.lvText) {
+          const m = /(\d+)\s*[-–~]\s*(\d+)/.exec(String(M.lvText));
+          if (m) return Number(m[1]) || 0;
+        }
+      }
+    } catch (e) {}
+    return 0;
+  };
+  const resolvedTargetMap = (window.__smartAutoQuestEnabled || window.__planActiveModeType === 'auto_quest')
+    ? null
+    : (window.__partyEffectiveFollowerMap || (window.__planScriptEnabled && window.__planActiveTargetMap) || window.__targetFarmMap || (live && live.targetMap) || null);
   return {
     ok: true,
     name: (me && me.name) || (live && live.charName) || null,
@@ -144,6 +172,7 @@ const READ_JS = `(() => {
     classId: (me && me.classId) || (live && live.classId) || null,
     mapId: room.state.mapId || null,
     mapName: room.state.displayName || null,
+    mapMinLv: getMapMinLv(room.state.mapId),
     serverName: (live && live.serverName) || null,
     channel: typeof room.state.channel === 'number' ? room.state.channel : null,
     channelCooldownLeftMs: (typeof window.getChannelSwitchCooldownLeftMs === 'function'
@@ -151,11 +180,11 @@ const READ_JS = `(() => {
       : Math.max(0, ((Number(window.NC?.Online?.snap?.self?.channelMoveAt) || 0) + 300000) - Date.now())),
     pendingChannelSpread: window.__ncPendingChannelSpread || null,
     pkChannel: Boolean(room.state.pk || (typeof window.isCurrentChannelPk === 'function' && window.isCurrentChannelPk())),
-    targetMap: (window.__smartAutoQuestEnabled || window.__planActiveModeType === 'auto_quest')
-      ? null
-      : (window.__partyEffectiveFollowerMap || (window.__planScriptEnabled && window.__planActiveTargetMap) || window.__targetFarmMap || (live && live.targetMap) || null),
+    targetMap: resolvedTargetMap,
+    targetMapMinLv: getMapMinLv(resolvedTargetMap),
     keptFarmMap: window.__keptFarmMap || null,
     smartAutoQuestEnabled: Boolean(window.__smartAutoQuestEnabled || window.__planActiveModeType === 'auto_quest'),
+    planScriptEnabled: Boolean(window.__planScriptEnabled),
     planAutoQuestActive: Boolean(window.__planActiveModeType === 'auto_quest'),
     planActiveModeType: window.__planActiveModeType || '',
     planActiveTargetMap: window.__planActiveTargetMap || null,
@@ -1576,6 +1605,15 @@ function createPartyService(opts) {
           : [];
         if (nonNavBusy.length) continue;
         const hasConcreteLeaderMap = Boolean(leaderMap && !isAutoMapToken(leaderMap) && !isCityMapName(leaderMap));
+        const leaderMapMinLv = Number((leaderMap === L.targetMap ? L.targetMapMinLv : L.mapMinLv) || L.targetMapMinLv || L.mapMinLv) || 0;
+        const memberBelowLeaderMapMinLv = Boolean(
+          hasConcreteLeaderMap &&
+          leaderMapMinLv > 0 &&
+          Number(S.level) > 0 &&
+          Number(S.level) < leaderMapMinLv &&
+          (S.planScriptEnabled || S.planActiveTargetMap || (leaderMapMinLv - Number(S.level) >= 2))
+        );
+        if (memberBelowLeaderMapMinLv) continue;
         const memberOnLeaderMap = Boolean(hasConcreteLeaderMap && mapsMatch(S.mapId, S.mapName, leaderMapId, leaderMap));
         const memberTargetsLeaderMap = Boolean(
           hasConcreteLeaderMap &&
@@ -1703,6 +1741,14 @@ function createPartyService(opts) {
           (!anchorInField && (!leaderMap || mapsMatch(rt.settledMapId, rt.settledMapId, leaderMapId, leaderMap)))
         )
       );
+      const leaderMapMinLvForSync = Number((leaderMap === L.targetMap ? L.targetMapMinLv : L.mapMinLv) || L.targetMapMinLv || L.mapMinLv) || 0;
+      const memberBelowLeaderMapForSync = Boolean(
+        leaderMap &&
+        leaderMapMinLvForSync > 0 &&
+        Number(S.level) > 0 &&
+        Number(S.level) < leaderMapMinLvForSync &&
+        (S.planScriptEnabled || S.planActiveTargetMap || (leaderMapMinLvForSync - Number(S.level) >= 2))
+      );
       const syncPayload = {
         partyId: party.id,
         managed: true,
@@ -1712,7 +1758,7 @@ function createPartyService(opts) {
         isAnchorPriest: Boolean(priest && String(priest.id) === String(id)),
         followMode: effMode,
         syncMap: Boolean(party.syncMap),
-        forcedMap: (party.syncMap && id !== party.leaderId && !planBlocked(S) && leaderMap && !isAutoMapToken(leaderMap) && !isCityMapName(leaderMap)) ? leaderMap : null,
+        forcedMap: (party.syncMap && id !== party.leaderId && !planBlocked(S) && !memberBelowLeaderMapForSync && leaderMap && !isAutoMapToken(leaderMap) && !isCityMapName(leaderMap)) ? leaderMap : null,
         partyMapId: (anchorInField && anchorSnap.mapId) || rt.settledMapId || null,
         partyMapName: leaderMap || (anchorSnap && anchorSnap.mapName) || null,
         settledChannel: settledMatchesPartyMap ? rt.settledChannel : null,
