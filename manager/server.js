@@ -8944,13 +8944,15 @@ async function triggerProfileRenew(profileId, opts = {}) {
             let c = '';
             try { if (typeof window.__generateNightcampCharName === 'function') c = String(window.__generateNightcampCharName(5, 12) || '').trim(); } catch (_) {}
             if (!c) {
-              const p1 = ['Nova','Luna','Sora','Kira','Aoi','Kazu','Mika','Yuki','Aero','Lumi','Vela','Zeph','Milo','Neko','Echo','Riven'];
-              const p2 = ['Star','Moon','Wind','Fox','Cat','Sky','Rain','Glow','Mist','Song','Leaf','Wave','Dew','Sun','Ash','Ray'];
-              c = p1[Math.floor(Math.random() * p1.length)] + p2[Math.floor(Math.random() * p2.length)] + Math.floor(10 + Math.random() * 89);
+              const p1 = ['Dark','Shadow','Blood','Frost','Flame','Storm','Void','Crimson','Silver','Night','Kuro','Yami','Ashen','Silent','Iron','Chaos'];
+              const p2 = ['Lord','King','Knight','Reaper','Slayer','Wolf','Raven','Blade','Fang','Walker','Hunter','Mage','Viper','Hawk','Soul','Crown'];
+              c = p1[Math.floor(Math.random() * p1.length)] + p2[Math.floor(Math.random() * p2.length)];
             }
             if (c.length >= 2 && c.length <= 16 && !av.has(c.toLowerCase())) return c;
           }
-          return 'Nova' + Math.floor(10000 + Math.random() * 89999);
+          const fp1 = ['Dark','Shadow','Blood','Frost','Flame','Storm','Void','Crimson','Silver','Night'];
+          const fp2 = ['Reign','Lord','Knight','Reaper','Blade','Fang','Hunter','Viper','Soul','Crown'];
+          return fp1[Math.floor(Math.random() * fp1.length)] + fp2[Math.floor(Math.random() * fp2.length)];
         };
 
         (async () => {
@@ -9074,7 +9076,14 @@ async function triggerProfileRenew(profileId, opts = {}) {
                 } catch (_) {}
               }
               for (let nt = 0; nt < 8; nt++) {
-                const cand = (rd === 0 && nt === 0 && st.customName.length >= 2) ? st.customName : genName(avoid);
+                let cand = (rd === 0 && nt === 0 && st.customName.length >= 2) ? st.customName : '';
+                if (!cand && typeof window.__pickFreeNightcampCharName === 'function') {
+                  try {
+                    const pickedFree = String(await window.__pickFreeNightcampCharName(5, 13) || '').trim();
+                    if (pickedFree && !avoid.some(x => String(x || '').toLowerCase() === pickedFree.toLowerCase())) cand = pickedFree;
+                  } catch (_) {}
+                }
+                if (!cand) cand = genName(avoid);
                 avoid.push(cand);
                 saveSt({ newSlot: targetSlot, newCharName: cand, statusText: '🕊️ กำลังสร้างตัวใหม่ "' + cand + '" (ช่อง ' + (targetSlot + 1) + ')...' });
                 try {

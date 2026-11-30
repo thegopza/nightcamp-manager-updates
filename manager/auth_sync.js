@@ -11,6 +11,7 @@
 
 const crypto = require('crypto');
 const http = require('http');
+const { genCharName } = require('./char_name_pool');
 
 const SYNC_MS = 10 * 1000;
 const rInt = (min, max) => crypto.randomInt(min, max + 1);
@@ -192,28 +193,7 @@ function genPersonProfile() {
   };
 }
 
-const usedCharNames = new Set();
-function genCharName(existingSet) {
-  const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : '';
-  const patterns = [
-    () => cap(pickOne(USER_STEMS)) + cap(pickOne(USER_NICKS)),
-    () => cap(pickOne(USER_NICKS)) + cap(pickOne(USER_STEMS)),
-    () => cap(genProceduralThaiName()),
-    () => cap(pickOne(USER_STEMS)) + String(rInt(10, 99)),
-    () => cap(pickOne(USER_NICKS)) + cap(pickOne(USER_TAGS)) + (rInt(0, 1) ? String(rInt(1, 99)) : ''),
-    () => cap(genPronounceableWord()) + (rInt(0, 1) ? cap(pickOne(USER_TAGS)) : '')
-  ];
-  for (let i = 0; i < 60; i++) {
-    let name = pickOne(patterns)().replace(/[^A-Za-z0-9]/g, '');
-    if (name.length > 12) name = name.slice(0, 12);
-    const low = name.toLowerCase();
-    if (name.length >= 4 && !usedCharNames.has(low) && !(existingSet && existingSet.has(low))) {
-      usedCharNames.add(low);
-      return name;
-    }
-  }
-  return 'Kira' + String(rInt(1000, 9999));
-}
+// Character name generator moved to ./char_name_pool.js (massive authentic English RPG + Anime + Thai Cool/Funny/Cute/Real Nicknames pool with ~95%+ zero trailing numbers!)
 
 function genPassword() {
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
