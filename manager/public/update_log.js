@@ -9,6 +9,41 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.74',
+      date: '2026-12-01 19:25',
+      type: 'fix',
+      title: 'แก้ไข 2 จุดสำคัญระบบยืนยันอีเมล: ปิดระบบแล้วบอทจะไม่ไปปิดหน้าต่างยืนยันเมลในเกมอีก + กดกู้คืน (Restore) อีเมล Gmail/Outlook จาก History Cloud อัตโนมัติเพื่อรับ OTP',
+      badge: 'NO AUTO-CLOSE WHEN OFF · SMAILPRO CLOUD HISTORY AUTO-RESTORE',
+      uiPreviews: [
+        {
+          label: 'ไม่รบกวนหน้าต่างยืนยันอีเมลเมื่อปิดระบบ + กู้คืนอีเมล Gmail & Outlook จาก History Cloud เพื่อรับ OTP อัตโนมัติ',
+          title: 'ไม่ปิดหน้าต่างยืนยันอีเมลเองเมื่อปิดระบบ + กด Restore อีเมลจาก Cloud History อัตโนมัติ',
+          desc: 'แก้ปัญหาการใช้งานจริงทั้งสองส่วน: (1) หากปิดระบบยืนยันอีเมลอัตโนมัติไว้ แล้วผู้เล่นเปิดหน้าต่างยืนยันอีเมลในเกมขึ้นมาจัดการเอง บอทจะไม่สั่งปิดหน้าต่างหรือสลับอีเมลให้เองอีกต่อไป (2) สำหรับไอดีที่สมัครด้วย Gmail หรือ Outlook (ทั้งเมลปกติและเมล +alias / จุดคั่น) แล้วกล่องจดหมายหลุดไปอยู่ในแท็บ History Cloud ระบบจะซิงก์ข้อมูลจาก Cloud และกดกู้คืน (Restore) กล่องเมลกลับมาเปิดรับรหัส OTP 6 หลักให้โดยอัตโนมัติ',
+          img: 'assets/updates/ui_v2374_email_verify_respect_and_cloud_restore.svg',
+          mockupHtml: `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="background:rgba(6,78,59,0.3);border:1px solid rgba(52,211,153,0.52);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#6ee7b7;">🛡️ ปิดระบบยืนยันเมล = ไม่ไปยุ่ง</div>
+                <div style="font-size:10px;color:#d1fae5;margin-top:3px;">เปิดหน้าต่างยืนยันอีเมลในเกมจัดการเองได้ตามปกติ บอทไม่สั่งปิดหน้าต่างทิ้งอีกต่อไป</div>
+              </div>
+              <div style="background:rgba(14,116,144,0.28);border:1px solid rgba(56,189,248,0.55);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#bae6fd;">☁️ Restore Gmail/Outlook จาก Cloud</div>
+                <div style="font-size:10px;color:#e0f2fe;margin-top:3px;">เมลที่หลุดไปอยู่ History Cloud จะถูกกู้คืนกลับมารับ OTP 6 หลักให้อัตโนมัติทั้งแบบปกติและ +alias</div>
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        '☁️ กู้คืน (Restore) กล่องเมลจากแท็บ Cloud History อัตโนมัติ: เมื่อเปิดรับ OTP แล้วเมลเดิมของโปรไฟล์ (ทั้ง Gmail และ Outlook รวมถึงเมลรูปแบบมีเครื่องหมาย + หรือจุดคั่น) หลุดจาก 20 ช่องใช้งานไปอยู่ใน History Cloud ระบบจะดึงคืนกลับมาเปิดรับรหัส OTP 6 หลักให้อัตโนมัติทันที',
+        '🔄 ซิงก์รายชื่อจากแท็บ Cloud History ก่อนเช็กสถานะเมล: ป้องกันการเข้าใจผิดว่าอีเมลของโปรไฟล์เป็นเมลภายนอกเมื่อลิสต์ใช้งานเต็มหรือเปิดบนเครื่องใหม่'
+      ],
+      fixes: [
+        '🛡️ แก้ไขปัญหาบอทปิดหน้าต่างยืนยันอีเมลในเกมเองทั้งที่ผู้ใช้ปิดระบบยืนยันเมลอยู่: เมื่อปิดระบบยืนยันอีเมลไว้ บอทจะไม่ยุ่ง ไม่สั่งปิดหน้าต่าง และไม่เปลี่ยนอีเมลของผู้ใช้โดยพลการ',
+        '📨 แก้ปัญหาเมล Gmail และ Outlook แบบ +alias (เช่น ชื่อ+ต่อท้าย@outlook.com) กู้คืนกล่องจดหมายไม่ติดเนื่องจากเลือกประเภทและเซิร์ฟเวอร์ไม่ตรง ให้รองรับครบทั้ง 3 เซิร์ฟเวอร์และทั้งแบบปกติ/Alias'
+      ]
+    },
+    {
       version: 'v2.3.73',
       date: '2026-12-01 16:10',
       type: 'major',

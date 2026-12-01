@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "64010b7cceade4fe9f6e81fed216e1a2679be674",
+  "sourceCommit": "6f1ab95aa3409dc476bcf4dcb4c005117027f4ab",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "39bc0080821a765976abe3f9184f9cd5db0411a9",
-      "sha256": "246ee99bd8dc0ec198c454434586adcb65a8c09c23f2c9c1c3730cb2be5adb84"
+      "sha": "cc04acc2be7e55aee4c18bb7b7aa29f77a49aaf8",
+      "sha256": "8ac7c03972ddce6a9b4c26ab06fb821550fc6aa7b28ae2f50d5d24a00619744a"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "f6fadd0bbe2fb18e44595afd38cd4eb528da327b",
-      "sha256": "11a21ac99757eea0fff94c6df4732a0e5f0f30edeeaf397e027b9ac4630e6629"
+      "sha": "1afbb4a64d64a04ea78d3d525292f0c54fa92b43",
+      "sha256": "af4386919fce79b3313f4f6f4c8574fe6ac71fdfa2d955c27025bad9b65ee8f4"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -298,6 +298,11 @@
       "sha256": "64077a9f609d7d52b4ae55b2b61b20843fc3a26ebce0e7ef1af9d20bcb62f4d1"
     },
     {
+      "path": "manager/public/assets/updates/ui_v2374_email_verify_respect_and_cloud_restore.svg",
+      "sha": "a49cace808efd5a8a4882f655ad6a0bbfaf4d330",
+      "sha256": "9c94b6834c33c5236a5f5b5e7069986a1026f8ae9ee1c0fb29c8dc62b604709f"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -404,8 +409,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "cace4d8bbf4fcdc0f3b01e259a311b8df9562bc8",
-      "sha256": "b9bb527248a23288ccd161c00d508f10ffc792fbc86c7dfc07e3f3c9e7172a90"
+      "sha": "acb0a6b15be0edd6d0706898591e5273342d4f2e",
+      "sha256": "6d6d8cbd835573a66d0463628e98166cad6a3aa94488bf57507a084569fb1afd"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -529,8 +534,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "2276d3133bbf4cc93e6645c57df1cd69398dcfd2",
-      "sha256": "51e2fb08eed90efdb2c98f6c7bc2d640b46cae7804be2aef8c120bfbc81cfee9"
+      "sha": "0a0e1400197d9673a49788f17aa37d877d2563fe",
+      "sha256": "d6ea2915b282152a062547af4050bec84b2b041938f0f82b3f2b97428b84d50c"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -624,8 +629,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "279113bce126f9c57302d5af03385811c4e535b0",
-      "sha256": "e7b6a144eda5bbd2fb07d82138cefa97aa8a8a20cf9ab843e77d5b5269289c9a"
+      "sha": "2f1d182555c6aacff72c60806df2722c3f2d101c",
+      "sha256": "bbb65eadb5e1c63a7ae23ee60af39ab6193ff7a18c70e94cab1f1f61c2f820f9"
     },
     {
       "path": "manager/slip_ocr.js",

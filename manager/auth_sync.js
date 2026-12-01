@@ -333,6 +333,7 @@ const READ_JS = `(() => {
       (Date.now() - (window.__ncLastAutoOpenVerifyAt || 0) > 15000)
     ) {
       window.__ncLastAutoOpenVerifyAt = Date.now();
+      window.__ncAutoOpenedVerifyModal = true;
       try { window.NC?.OnlineVerify?.open?.(); } catch (_) {}
     }
 
@@ -359,10 +360,12 @@ const READ_JS = `(() => {
           }
         }
         window.__ncForceEmailChangeFromSmailPro = false;
-        try { window.NC?.OnlineVerify?.close?.(); } catch (_) {}
+        if (emailVerifyEnabledInGame || window.__ncAutoOpenedVerifyModal) {
+          window.__ncAutoOpenedVerifyModal = false;
+          try { window.NC?.OnlineVerify?.close?.(); } catch (_) {}
+        }
       } else if (!emailVerifyEnabledInGame && inWorld) {
         inWorldVerifyOpen = false;
-        try { window.NC?.OnlineVerify?.close?.(); } catch (_) {}
       } else if (emailVerifyEnabledInGame) {
         if (vfSt.bad && (vfSt.kind === 'wrong_code' || /รหัสไม่ถูกต้อง/i.test(vfSt.note || '')) && window.__lastSubmittedNightcampOtpCode) {
           window.__ncLastRejectedOtpCode = window.__lastSubmittedNightcampOtpCode;
@@ -830,7 +833,10 @@ const pushJs = cfg => `(() => {
       delete patch.forceEmailChangeFromSmailPro;
     }
     if (patch.emailVerifySystemEnabled === false && !window.__ncForceEmailChangeFromSmailPro) {
-      try { window.NC?.OnlineVerify?.close?.(); } catch (_) {}
+      if (window.__ncAutoOpenedVerifyModal) {
+        window.__ncAutoOpenedVerifyModal = false;
+        try { window.NC?.OnlineVerify?.close?.(); } catch (_) {}
+      }
     }
     if (patch.triggerEmailChangeNow) {
       delete patch.triggerEmailChangeNow;
@@ -840,6 +846,7 @@ const pushJs = cfg => `(() => {
         setTimeout(() => {
           try {
             if (window.NC?.OnlineLobby?.entered && !window.NC?.OnlineVerify?.state?.()) {
+              window.__ncAutoOpenedVerifyModal = true;
               window.NC?.OnlineVerify?.open?.();
             }
             setTimeout(() => {
@@ -2398,6 +2405,11 @@ function createAuthSync({
       ? smailproService.loadSettings()
       : { enabled: false };
     const isEmailVerificationEnabled = Boolean(emailSettings && emailSettings.enabled);
+    const wantsVerifyAutomation = Boolean(
+      isEmailVerificationEnabled ||
+      profile.forceEmailChangeFromSmailPro ||
+      profile.pendingAccountSyncEmail
+    );
     const isSmailProVerifyMode = Boolean(smailproService && smailproService.getMode() === 'smailpro');
     const hasConfiguredSmailProSession = Boolean(
       !isSmailProVerifyMode ||
@@ -2406,6 +2418,7 @@ function createAuthSync({
       emailSettings.smailproApiKey
     );
     const activelyNeedsSmailProSessionNow = Boolean(
+      wantsVerifyAutomation &&
       isSmailProVerifyMode &&
       !cur.verifyConfirmed &&
       (
@@ -2431,7 +2444,7 @@ function createAuthSync({
       }));
     }
     const shouldRunVerifyAutomation = Boolean(
-      (isEmailVerificationEnabled || profile.forceEmailChangeFromSmailPro || profile.pendingAccountSyncEmail) &&
+      wantsVerifyAutomation &&
       (!isSmailProVerifyMode || smailproSessionLive.ok)
     );
     if (!shouldRunVerifyAutomation) {
@@ -2445,9 +2458,9 @@ function createAuthSync({
     if (cur.emailVerifySystemEnabled !== shouldRunVerifyAutomation) {
       await evalProfilePort(profile.debugPort, pushJs({
         emailVerifySystemEnabled: shouldRunVerifyAutomation,
-        ...(!smailproSessionLive.ok && smailproSessionLive.error ? { outlookStatusMsg: smailproSessionLive.error, triggerEmailChangeNow: false } : {})
+        ...(wantsVerifyAutomation && !smailproSessionLive.ok && smailproSessionLive.error ? { outlookStatusMsg: smailproSessionLive.error, triggerEmailChangeNow: false } : {})
       }), 2000).catch(() => {});
-    } else if (!smailproSessionLive.ok && smailproSessionLive.error && (isEmailVerificationEnabled || profile.forceEmailChangeFromSmailPro || cur.awaitingEmailOtp || cur.inWorldVerifyOpen || cur.lobbyVerifyModalOpen)) {
+    } else if (wantsVerifyAutomation && !smailproSessionLive.ok && smailproSessionLive.error) {
       await evalProfilePort(profile.debugPort, pushJs({
         emailVerifySystemEnabled: false,
         triggerEmailChangeNow: false,
@@ -2508,22 +2521,92 @@ function createAuthSync({
 
     // 2. Determine whether the account can still change its verification email (1-time change before/after OTP)
     // vs. already verified / no changes left, and check SmailPro Cloud History / Registry.
-    const profileEmailNow = String(profile.email || '').trim().toLowerCase();
-    const canStillChangeEmail = Boolean(
-      !cur.verifyConfirmed &&
-      (cur.inWorldVerifyChangeLeft > 0 || cur.lobbyVerifyModalOpen)
-    );
-    const checkManagedFn = (addr) => Boolean(
-      addr &&
-      addr.includes('@') &&
-      smailproService &&
-      typeof smailproService.isKnownManagedEmail === 'function' &&
-      smailproService.isKnownManagedEmail(addr)
-    );
-    let isProfileEmailManaged = checkManagedFn(profileEmailNow);
-    let isServerEmailManaged = checkManagedFn(serverEmailNow);
+    // When our Email Verification automation is OFF (and no manual SmailPro email change is pending),
+    // NEVER touch the user's in-game OnlineVerify dialog, allocate emails, or mutate verification flags.
+    if (wantsVerifyAutomation) {
+      let profileEmailNow = String(profile.email || '').trim().toLowerCase();
+      const canStillChangeEmail = Boolean(
+        !cur.verifyConfirmed &&
+        (cur.inWorldVerifyChangeLeft > 0 || cur.lobbyVerifyModalOpen)
+      );
+      const checkManagedFn = (addr) => Boolean(
+        addr &&
+        addr.includes('@') &&
+        smailproService &&
+        typeof smailproService.isKnownManagedEmail === 'function' &&
+        smailproService.isKnownManagedEmail(addr)
+      );
+      let isProfileEmailManaged = checkManagedFn(profileEmailNow);
+      let isServerEmailManaged = checkManagedFn(serverEmailNow);
 
-    if (!cur.verifyStatusReady && !cur.inWorldVerifyOpen && !cur.lobbyVerifyModalOpen && (profile.forceEmailChangeFromSmailPro || !profileEmailNow)) {
+      // Before treating an unverified email (e.g. from another PC or evicted to History Cloud) as unmanaged,
+      // sync SmailPro Cloud History and self-heal its binding so we restore & poll OTP for the bound address.
+      if (
+        isSmailProVerifyMode &&
+        smailproSessionLive.ok &&
+        !cur.verifyConfirmed &&
+        smailproService &&
+        typeof smailproService.findEmailByMaskOrHistory === 'function'
+      ) {
+        const preLookupTarget = String(
+          serverEmailNow ||
+          profileEmailNow ||
+          maskedEmailNow ||
+          (String(profile.account || '').includes('@') ? profile.account : '') ||
+          ''
+        ).trim();
+        if (preLookupTarget && ((!isProfileEmailManaged && !isServerEmailManaged) || profile.userOwnEmail)) {
+          const prevPreCheck = cloudHistoryCheckedByProfile.get(profile.id);
+          const shouldForceCloudSync = Boolean(
+            profile.userOwnEmail ||
+            !prevPreCheck ||
+            prevPreCheck.key !== preLookupTarget.toLowerCase() ||
+            (Date.now() - prevPreCheck.checkedAt > 90 * 1000)
+          );
+          if (shouldForceCloudSync) {
+            cloudHistoryCheckedByProfile.set(profile.id, { key: preLookupTarget.toLowerCase(), checkedAt: Date.now() });
+          }
+          const cloudMatch = await smailproService.findEmailByMaskOrHistory(
+            preLookupTarget,
+            profile.id,
+            { forceSync: shouldForceCloudSync, requireManaged: true }
+          ).catch(() => '');
+          if (cloudMatch && cloudMatch.includes('@')) {
+            const needsHeal = (
+              Boolean(profile.userOwnEmail) ||
+              Boolean(profile.userOtpRequired) ||
+              String(profile.email || '').trim().toLowerCase() !== cloudMatch ||
+              profile.emailVerifySource !== 'smailpro'
+            );
+            if (needsHeal) {
+              updateProfile(profile.id, {
+                email: cloudMatch,
+                emailVerifySource: 'smailpro',
+                userOwnEmail: false,
+                userOtpRequired: false,
+                userOtpEmail: '',
+                forceEmailChangeFromSmailPro: false
+              });
+              profile.email = cloudMatch;
+              profile.emailVerifySource = 'smailpro';
+              profile.userOwnEmail = false;
+              profile.userOtpRequired = false;
+              profile.userOtpEmail = '';
+              profile.forceEmailChangeFromSmailPro = false;
+              await evalProfilePort(profile.debugPort, pushJs({
+                email: cloudMatch,
+                forceEmailChangeFromSmailPro: false
+              }), 2000).catch(() => {});
+              console.log(`[AuthSync] ☁️🔄 ${profile.name}: พบอีเมล "${cloudMatch}" ใน SmailPro Cloud History -> ผูกคืนโปรไฟล์เพื่อ Restore รับ OTP อัตโนมัติ`);
+            }
+            profileEmailNow = String(profile.email || cloudMatch || '').trim().toLowerCase();
+            isProfileEmailManaged = checkManagedFn(profileEmailNow);
+            isServerEmailManaged = checkManagedFn(serverEmailNow);
+          }
+        }
+      }
+
+      if (!cur.verifyStatusReady && !cur.inWorldVerifyOpen && !cur.lobbyVerifyModalOpen && (profile.forceEmailChangeFromSmailPro || !profileEmailNow)) {
       scheduleReadyWakeup(profile.id, nowFn() + 900);
     } else if (canStillChangeEmail && smailproService) {
       // Unverified account that STILL has its 1-time email change (`changeLeft > 0`):
@@ -2819,6 +2902,7 @@ function createAuthSync({
           }), 2000).catch(() => {});
         }
       }
+    }
     }
 
     // Handle 6-digit Email OTP verification across ALL 3 places:

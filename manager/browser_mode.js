@@ -7695,17 +7695,22 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   historyHttpStatus = Number(cRes.status) || 0;
                   if (cRes.ok) {
                     const cJson = await cRes.json().catch(() => null);
-                    if (cJson && (cJson.code === 200 || Array.isArray(cJson.items))) {
+                    const rawHistory = Array.isArray(cJson?.items)
+                      ? cJson.items
+                      : (Array.isArray(cJson?.data) ? cJson.data : (Array.isArray(cJson?.emails) ? cJson.emails : null));
+                    if (cJson && (cJson.code === 200 || Array.isArray(rawHistory))) {
                       isLoggedIn = true;
                       isPremium = true;
-                      if (Array.isArray(cJson.items)) {
-                        for (const item of cJson.items) {
+                      if (Array.isArray(rawHistory)) {
+                        for (const item of rawHistory) {
                           const addr = String(item?.address || item?.email || item || '').trim().toLowerCase();
                           if (addr && addr.includes('@')) {
                             historyItems.push({
                               address: addr,
-                              timestamp: Number(item?.timestamp) || 0,
+                              timestamp: Number(item?.timestamp || item?.created_at) || 0,
                               key: String(item?.key || ''),
+                              type: String(item?.type || item?.addressType || ''),
+                              server: String(item?.server || ''),
                               source: 'cloud_history'
                             });
                           }
@@ -8356,7 +8361,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const { snapshot } = await ensureSmailProWebTab({
         openVisibleWindow: false,
         allowCreateTab: true,
-        requireSmailProOrigin: false,
+        requireSmailProOrigin: true,
+        skipHarvestIfFresh: false,
         cookieHeaderToInject: ''
       });
       return {
@@ -8688,6 +8694,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const address = String(payload?.address || '').trim().toLowerCase();
       const timestamp = Number(payload?.timestamp) || Math.floor(Date.now() / 1000);
       const key = String(payload?.key || '');
+      const forceRestoreKey = Boolean(payload?.forceRestoreKey);
+      const restorePlanPayload = Array.isArray(payload?.restorePlan) ? payload.restorePlan : [];
+      const preferCaptchaFirst = Boolean(smailproWebState.createNeedsCaptchaUntil > Date.now());
       if (!address) throw new Error('Missing email address for web-inbox');
 
       const { sessionId } = await ensureSmailProWebTab({
@@ -8698,6 +8707,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         skipHarvestIfFresh: true
       });
 
+      const evalTimeoutMs = (forceRestoreKey || !key) ? 28000 : 20000;
       let evalRes = null;
       try {
         evalRes = await send('Runtime.evaluate', {
@@ -8721,6 +8731,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             };
             try {
               const addr = ${JSON.stringify(address)};
+              const forceRestore = ${forceRestoreKey};
+              const preferCaptchaFirst = ${preferCaptchaFirst};
               const protectedSet = new Set(${JSON.stringify(protectedList)});
               protectedSet.add(addr);
               const domain = addr.split('@')[1] || '';
@@ -8729,17 +8741,32 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
               if (csrf) headers['X-CSRF-TOKEN'] = csrf;
 
-              let curKey = ${JSON.stringify(key)};
+              const payloadPlan = ${JSON.stringify(restorePlanPayload)};
+              const defaultPlan = (() => {
+                if (!localPart || !domain) return [];
+                const isG = domain === 'gmail.com' || domain === 'googlemail.com';
+                const isMs = /^(outlook\\.|hotmail\\.com|live\\.com)/i.test(domain);
+                const aliasFirst = localPart.includes('+') || (isG && localPart.includes('.')) || (!isG && !isMs);
+                const tps = aliasFirst ? ['alias', 'real'] : ['real', 'alias'];
+                const srvs = (isG || isMs) ? ['2', '1', '3'] : ['1', '2'];
+                const out = [];
+                for (const s of srvs) out.push({ tp: tps[0], srv: s });
+                out.push({ tp: tps[1], srv: srvs[0] });
+                return out;
+              })();
+              const restorePlan = (Array.isArray(payloadPlan) && payloadPlan.length > 0 ? payloadPlan : defaultPlan).slice(0, 4);
+
+              let curKey = forceRestore ? '' : ${JSON.stringify(key)};
               let curTs = ${Number(timestamp) || Math.floor(Date.now() / 1000)};
 
               const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
               const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
               let cachedUiMessages = [];
-              // First check SmailPro's own IndexedDB & live Alpine state to recover key/messages WITHOUT calling /app/create!
+              // Check SmailPro's own IndexedDB & live Alpine state to recover key/messages WITHOUT calling /app/create (unless forceRestore is true)!
               if (app && app.emailManager && typeof app.emailManager.getEmail === 'function') {
                 const stored = await withTimeout(app.emailManager.getEmail(addr, true), 1200, null);
                 if (stored) {
-                  if (!curKey && stored.key) curKey = String(stored.key);
+                  if (!forceRestore && !curKey && stored.key) curKey = String(stored.key);
                   if (stored.timestamp && (!curTs || Number(stored.timestamp) < curTs)) curTs = Number(stored.timestamp);
                   if (Array.isArray(stored.messages) && stored.messages.length > 0) {
                     cachedUiMessages = stored.messages;
@@ -8747,7 +8774,15 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 }
               }
 
+              let restoredDuringCall = false;
+              let restoredType = '';
+              let restoredServer = '';
+              let usedCaptchaRetry = false;
+              let restoreRateLimited = false;
+              let restoreRetryAfterSec = 0;
+
               const restoreKey = async () => {
+                if (!localPart || !domain) return false;
                 if (app && app.emailManager) {
                   const activeList = await withTimeout(app.emailManager.getAllEmails(), 1200, []);
                   const maxLim = Number(app.limitActive) || 20;
@@ -8769,97 +8804,81 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                     }
                   }
                 }
-                // Gentle spaced restore (max 2 attempts, never burst 6x /app/create into 429!)
-                const restorePlan = [
-                  { tp: 'real', srv: '2' },
-                  { tp: 'real', srv: '1' }
-                ];
+                const createHeaders = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+                if (csrf) createHeaders['X-CSRF-TOKEN'] = csrf;
+                if ((preferCaptchaFirst || (app && !app.isLoggedIn)) && app && typeof app.captcha === 'function') {
+                  const capToken = await withTimeout(app.captcha('create'), 5500, '');
+                  if (capToken) createHeaders['x-captcha'] = capToken;
+                }
                 for (let ri = 0; ri < restorePlan.length; ri++) {
-                  if (ri > 0) await new Promise(r => setTimeout(r, 1200));
+                  if (ri > 0) await new Promise(r => setTimeout(r, 900));
                   const { tp, srv } = restorePlan[ri];
                   const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
-                  const rRes = await fetchWithTimeout('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }, 6500).catch(() => null);
-                  if (rRes && rRes.status === 429) return false;
-                  if (rRes) {
-                    const rData = await rRes.json().catch(() => null);
-                    if (!rRes.ok && rData && /slow\s*down|try\s*again/i.test(String(rData.msg || rData.message || ''))) {
-                      return false;
-                    }
-                    if (rRes.ok && rData && rData.key) {
-                      curKey = String(rData.key);
-                      const rTs = Number(rData.timestamp) || 0;
-                      if (!curTs || (rTs > 0 && rTs < curTs)) {
-                        curTs = rTs;
+                  let rRes = await fetchWithTimeout('/app/create?' + rq, { method: 'GET', headers: createHeaders, credentials: 'same-origin' }, 7000).catch(() => null);
+                  if (!rRes) continue;
+                  if (rRes.status === 429) {
+                    restoreRateLimited = true;
+                    restoreRetryAfterSec = Number(rRes.headers?.get?.('retry-after') || 0) || 0;
+                    return false;
+                  }
+                  let rData = await rRes.json().catch(() => null);
+                  if (!rRes.ok && rRes.status === 403 && /captcha/i.test(String(rData?.msg || rData?.message || '')) && app && typeof app.captcha === 'function') {
+                    const capToken = await withTimeout(app.captcha('create'), 5500, '');
+                    if (capToken) {
+                      createHeaders['x-captcha'] = capToken;
+                      usedCaptchaRetry = true;
+                      rRes = await fetchWithTimeout('/app/create?' + rq, { method: 'GET', headers: createHeaders, credentials: 'same-origin' }, 7000).catch(() => null);
+                      if (!rRes) continue;
+                      if (rRes.status === 429) {
+                        restoreRateLimited = true;
+                        restoreRetryAfterSec = Number(rRes.headers?.get?.('retry-after') || 0) || 0;
+                        return false;
                       }
-                      if (app && app.emailManager) {
-                        const savedKey = curKey;
-                        const savedTs = curTs;
-                        setTimeout(() => {
-                          (async () => {
-                            try {
-                              const activeNow = await withTimeout(app.emailManager.getAllEmails(), 1200, []);
-                              const alreadyInActive = Array.isArray(activeNow) && activeNow.some(e => e && String(e.address || '').trim().toLowerCase() === addr);
-                              if (!alreadyInActive) {
-                                const dup = await withTimeout(app.emailManager.getEmail(addr, true), 1200, null);
-                                if (dup && typeof app.emailManager.permanentlyDeleteEmail === 'function') {
-                                  await withTimeout(app.emailManager.permanentlyDeleteEmail(addr), 1200, null);
-                                }
-                                await withTimeout(app.emailManager.addEmail({ address: addr, timestamp: savedTs, key: savedKey, messages: dup?.messages || [] }), 1200, null);
-                                if (typeof app.limit === 'function') await withTimeout(app.limit(addr), 1200, null);
-                              }
-                            } catch (_) {}
-                          })();
-                        }, 0);
-                      }
-                      return true;
+                      rData = await rRes.json().catch(() => null);
                     }
+                  }
+                  if (!rRes.ok && rData && /slow\\s*down|too\\s*many|try\\s*again/i.test(String(rData.msg || rData.message || ''))) {
+                    restoreRateLimited = true;
+                    restoreRetryAfterSec = Number(rRes.headers?.get?.('retry-after') || 0) || 0;
+                    return false;
+                  }
+                  if (rRes.ok && rData && rData.key) {
+                    const gotAddr = String(rData.address || '').trim().toLowerCase();
+                    if (gotAddr && gotAddr !== addr) continue;
+                    curKey = String(rData.key);
+                    restoredDuringCall = true;
+                    restoredType = tp;
+                    restoredServer = srv;
+                    const rTs = Number(rData.timestamp) || 0;
+                    if (!curTs || (rTs > 0 && rTs < curTs)) {
+                      curTs = rTs;
+                    }
+                    if (app && app.emailManager) {
+                      const savedKey = curKey;
+                      const savedTs = curTs;
+                      await (async () => {
+                        try {
+                          const activeNow = await withTimeout(app.emailManager.getAllEmails(), 1200, []);
+                          const alreadyInActive = Array.isArray(activeNow) && activeNow.some(e => e && String(e.address || '').trim().toLowerCase() === addr);
+                          if (!alreadyInActive) {
+                            const dup = await withTimeout(app.emailManager.getEmail(addr, true), 1200, null);
+                            if (dup && typeof app.emailManager.permanentlyDeleteEmail === 'function') {
+                              await withTimeout(app.emailManager.permanentlyDeleteEmail(addr), 1200, null);
+                            }
+                            await withTimeout(app.emailManager.addEmail({ address: addr, timestamp: savedTs, key: savedKey, messages: dup?.messages || [] }), 1200, null);
+                            if (typeof app.limit === 'function') await withTimeout(app.limit(addr), 1200, null);
+                          }
+                        } catch (_) {}
+                      })();
+                    }
+                    return true;
                   }
                 }
                 return false;
               };
 
-              if (!curKey) {
+              if (forceRestore || !curKey) {
                 await restoreKey();
-              }
-
-              let payloadToken = '';
-              // Single 2-hour lookback window (avoid double subtraction!)
-              const nowSec = Math.floor(Date.now() / 1000);
-              const safeBaseTs = Math.min(Number(curTs) || nowSec, nowSec);
-              const queryTs = Math.max(0, safeBaseTs - 7200);
-              for (let attempt = 0; attempt < 2; attempt++) {
-                const pRes = await fetchWithTimeout('/app/inbox', {
-                  method: 'POST',
-                  headers,
-                  credentials: 'same-origin',
-                  body: JSON.stringify([{ address: addr, timestamp: queryTs, key: curKey }])
-                }, 6500).catch(() => null);
-                if (pRes && pRes.ok) {
-                  const pArr = await pRes.json().catch(() => null);
-                  if (Array.isArray(pArr) && pArr[0] && pArr[0].payload) {
-                    if (pArr[0].key) curKey = String(pArr[0].key);
-                    payloadToken = String(pArr[0].payload);
-                    break;
-                  }
-                }
-                if (attempt === 0 && !curKey) {
-                  const ok = await restoreKey();
-                  if (!ok) break;
-                } else {
-                  break;
-                }
-              }
-
-              if (!payloadToken) {
-                if (cachedUiMessages.length > 0) {
-                  return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
-                }
-                return {
-                  success: false,
-                  key: curKey,
-                  timestamp: curTs,
-                  error: 'ไม่สามารถขอ payload เปิดกล่องจดหมายจาก SmailPro Web ได้ (กรุณาเช็กว่าล็อกอิน SmailPro Premium แล้ว)'
-                };
               }
 
               const isGoogle = domain === 'gmail.com' || domain === 'googlemail.com';
@@ -8868,31 +8887,99 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 ? 'https://api.sonjj.com/v1/temp_gmail/inbox'
                 : (isMicrosoft ? 'https://api.sonjj.com/v1/temp_outlook/inbox' : 'https://api.sonjj.com/v1/temp_email/inbox');
 
-              const mRes = await fetchWithTimeout(inboxUrl + '?payload=' + encodeURIComponent(payloadToken), {}, 6500).catch(() => null);
-              if (!mRes) {
-                if (cachedUiMessages.length > 0) {
-                  return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
+              const fetchPayloadAndMessages = async () => {
+                // Single 2-hour lookback window (avoid double subtraction!)
+                const nowSec = Math.floor(Date.now() / 1000);
+                const safeBaseTs = Math.min(Number(curTs) || nowSec, nowSec);
+                const queryTs = Math.max(0, safeBaseTs - 7200);
+                const pRes = await fetchWithTimeout('/app/inbox', {
+                  method: 'POST',
+                  headers,
+                  credentials: 'same-origin',
+                  body: JSON.stringify([{ address: addr, timestamp: queryTs, key: curKey }])
+                }, 6500).catch(() => null);
+                if (!pRes) {
+                  return { ok: false, status: 408, error: 'ไม่สามารถติดต่อ SmailPro /app/inbox ได้' };
                 }
-                return { success: false, key: curKey, timestamp: curTs, error: 'SmailPro inbox fetch timeout' };
+                if (!pRes.ok) {
+                  const errBody = await pRes.json().catch(() => null);
+                  return {
+                    ok: false,
+                    status: pRes.status,
+                    retryAfterSec: Number(pRes.headers?.get?.('retry-after') || 0) || 0,
+                    error: (errBody && (errBody.msg || errBody.message)) || ('Inbox payload HTTP ' + pRes.status)
+                  };
+                }
+                const pArr = await pRes.json().catch(() => null);
+                const firstItem = Array.isArray(pArr) ? pArr[0] : null;
+                const payloadToken = (firstItem && firstItem.payload) ? String(firstItem.payload) : '';
+                if (firstItem && firstItem.key) curKey = String(firstItem.key);
+                if (!payloadToken) {
+                  return { ok: false, status: 0, error: 'ไม่สามารถขอ payload เปิดกล่องจดหมายจาก SmailPro Web ได้ (กรุณาเช็กว่าล็อกอิน SmailPro Premium แล้ว)' };
+                }
+                const mRes = await fetchWithTimeout(inboxUrl + '?payload=' + encodeURIComponent(payloadToken), {}, 6500).catch(() => null);
+                if (!mRes) {
+                  return { ok: false, status: 408, error: 'SmailPro inbox fetch timeout' };
+                }
+                const mData = await mRes.json().catch(() => ({}));
+                if (!mRes.ok) {
+                  return {
+                    ok: false,
+                    status: mRes.status,
+                    retryAfterSec: Number(mRes.headers?.get?.('retry-after') || 0) || 0,
+                    error: mData?.detail?.error?.message || mData?.msg || mData?.message || ('Inbox HTTP ' + mRes.status)
+                  };
+                }
+                return {
+                  ok: true,
+                  liveMsgs: Array.isArray(mData?.messages) ? mData.messages : []
+                };
+              };
+
+              let resultTry = await fetchPayloadAndMessages();
+              if (!resultTry.ok && !restoredDuringCall && !restoreRateLimited && resultTry.status !== 429) {
+                const ok = await restoreKey();
+                if (ok) {
+                  resultTry = await fetchPayloadAndMessages();
+                }
               }
-              const mData = await mRes.json().catch(() => ({}));
-              if (!mRes.ok) {
-                if (cachedUiMessages.length > 0) {
-                  return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
+
+              if (!resultTry.ok) {
+                if (cachedUiMessages.length > 0 && !restoreRateLimited) {
+                  return {
+                    success: true,
+                    key: curKey,
+                    timestamp: curTs,
+                    messages: cachedUiMessages,
+                    fromUiCache: true,
+                    restoredFromCloud: restoredDuringCall,
+                    addressType: restoredType,
+                    server: restoredServer,
+                    usedCaptchaRetry
+                  };
                 }
                 return {
                   success: false,
                   key: curKey,
                   timestamp: curTs,
-                  error: mData?.detail?.error?.message || mData?.msg || mData?.message || ('Inbox HTTP ' + mRes.status)
+                  status: restoreRateLimited ? 429 : (resultTry.status || 0),
+                  retryAfterSec: restoreRateLimited ? restoreRetryAfterSec : (resultTry.retryAfterSec || 0),
+                  restoreRateLimited,
+                  usedCaptchaRetry,
+                  error: restoreRateLimited
+                    ? 'SmailPro rate limited while restoring inbox (Slow down)'
+                    : (resultTry.error || 'ไม่สามารถขอ payload เปิดกล่องจดหมายจาก SmailPro Web ได้ (กรุณาเช็กว่าล็อกอิน SmailPro Premium แล้ว)')
                 };
               }
-              const liveMsgs = Array.isArray(mData?.messages) ? mData.messages : [];
               return {
                 success: true,
                 key: curKey,
                 timestamp: curTs,
-                messages: liveMsgs.length > 0 ? liveMsgs : cachedUiMessages
+                messages: resultTry.liveMsgs.length > 0 ? resultTry.liveMsgs : cachedUiMessages,
+                restoredFromCloud: restoredDuringCall,
+                addressType: restoredType,
+                server: restoredServer,
+                usedCaptchaRetry
               };
             } catch (e) {
               return { success: false, error: e.message || String(e) };
@@ -8900,8 +8987,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           })()`,
           returnByValue: true,
           awaitPromise: true,
-          timeout: 20000
-        }, sessionId, 22000);
+          timeout: evalTimeoutMs
+        }, sessionId, evalTimeoutMs + 2000);
       } catch (evalErr) {
         smailproWebState.consecutiveEvalTimeouts = (smailproWebState.consecutiveEvalTimeouts || 0) + 1;
         await recoverSmailProWebTab('web_inbox_eval_err').catch(() => {});
@@ -8912,6 +8999,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         };
       }
 
+      if (evalRes?.result?.value?.usedCaptchaRetry) {
+        smailproWebState.createNeedsCaptchaUntil = Date.now() + 20 * 60 * 1000;
+      }
       if (evalRes?.result?.value?.success) {
         smailproWebState.consecutiveEvalTimeouts = 0;
       }
@@ -8922,6 +9012,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const address = String(payload?.address || '').trim().toLowerCase();
       const mid = String(payload?.mid || '').trim();
       const key = String(payload?.key || '').trim();
+      const restorePlanPayload = Array.isArray(payload?.restorePlan) ? payload.restorePlan : [];
+      const preferCaptchaFirst = Boolean(smailproWebState.createNeedsCaptchaUntil > Date.now());
       if (!address || !mid) throw new Error('Missing address or mid for web-message');
 
       const { sessionId } = await ensureSmailProWebTab({
@@ -8957,11 +9049,27 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               const addr = ${JSON.stringify(address)};
               const mid = ${JSON.stringify(mid)};
               let curKey = ${JSON.stringify(key)};
+              const preferCaptchaFirst = ${preferCaptchaFirst};
               const localPart = addr.split('@')[0] || '';
               const domain = addr.split('@')[1] || '';
               const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-              const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+              const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
               if (csrf) headers['X-CSRF-TOKEN'] = csrf;
+
+              const payloadPlan = ${JSON.stringify(restorePlanPayload)};
+              const defaultPlan = (() => {
+                if (!localPart || !domain) return [];
+                const isG = domain === 'gmail.com' || domain === 'googlemail.com';
+                const isMs = /^(outlook\\.|hotmail\\.com|live\\.com)/i.test(domain);
+                const aliasFirst = localPart.includes('+') || (isG && localPart.includes('.')) || (!isG && !isMs);
+                const tps = aliasFirst ? ['alias', 'real'] : ['real', 'alias'];
+                const srvs = (isG || isMs) ? ['2', '1', '3'] : ['1', '2'];
+                const out = [];
+                for (const s of srvs) out.push({ tp: tps[0], srv: s });
+                out.push({ tp: tps[1], srv: srvs[0] });
+                return out;
+              })();
+              const restorePlan = (Array.isArray(payloadPlan) && payloadPlan.length > 0 ? payloadPlan : defaultPlan).slice(0, 4);
 
               const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
               const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
@@ -8969,20 +9077,59 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 const stored = await withTimeout(app.emailManager.getEmail(addr, true), 1200, null);
                 if (stored && stored.key) curKey = String(stored.key);
               }
+
+              let usedCaptchaRetry = false;
+              let restoreRateLimited = false;
+              let restoreRetryAfterSec = 0;
+              let restoredType = '';
+              let restoredServer = '';
               const restoreMsgKey = async () => {
                 if (!localPart || !domain) return false;
-                for (const tp of ['real']) {
-                  for (const srv of ['2', '1']) {
-                    const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
-                    const rRes = await fetchWithTimeout('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }, 6500).catch(() => null);
-                    if (rRes && (rRes.status === 429 || rRes.status === 403)) return false;
-                    if (rRes && rRes.ok) {
-                      const rData = await rRes.json().catch(() => null);
-                      if (rData && rData.key) {
-                        curKey = String(rData.key);
-                        return true;
+                const createHeaders = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+                if (csrf) createHeaders['X-CSRF-TOKEN'] = csrf;
+                if ((preferCaptchaFirst || (app && !app.isLoggedIn)) && app && typeof app.captcha === 'function') {
+                  const capToken = await withTimeout(app.captcha('create'), 5500, '');
+                  if (capToken) createHeaders['x-captcha'] = capToken;
+                }
+                for (let ri = 0; ri < restorePlan.length; ri++) {
+                  if (ri > 0) await new Promise(r => setTimeout(r, 900));
+                  const { tp, srv } = restorePlan[ri];
+                  const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
+                  let rRes = await fetchWithTimeout('/app/create?' + rq, { method: 'GET', headers: createHeaders, credentials: 'same-origin' }, 7000).catch(() => null);
+                  if (!rRes) continue;
+                  if (rRes.status === 429) {
+                    restoreRateLimited = true;
+                    restoreRetryAfterSec = Number(rRes.headers?.get?.('retry-after') || 0) || 0;
+                    return false;
+                  }
+                  let rData = await rRes.json().catch(() => null);
+                  if (!rRes.ok && rRes.status === 403 && /captcha/i.test(String(rData?.msg || rData?.message || '')) && app && typeof app.captcha === 'function') {
+                    const capToken = await withTimeout(app.captcha('create'), 5500, '');
+                    if (capToken) {
+                      createHeaders['x-captcha'] = capToken;
+                      usedCaptchaRetry = true;
+                      rRes = await fetchWithTimeout('/app/create?' + rq, { method: 'GET', headers: createHeaders, credentials: 'same-origin' }, 7000).catch(() => null);
+                      if (!rRes) continue;
+                      if (rRes.status === 429) {
+                        restoreRateLimited = true;
+                        restoreRetryAfterSec = Number(rRes.headers?.get?.('retry-after') || 0) || 0;
+                        return false;
                       }
+                      rData = await rRes.json().catch(() => null);
                     }
+                  }
+                  if (!rRes.ok && rData && /slow\\s*down|too\\s*many|try\\s*again/i.test(String(rData.msg || rData.message || ''))) {
+                    restoreRateLimited = true;
+                    restoreRetryAfterSec = Number(rRes.headers?.get?.('retry-after') || 0) || 0;
+                    return false;
+                  }
+                  if (rRes.ok && rData && rData.key) {
+                    const gotAddr = String(rData.address || '').trim().toLowerCase();
+                    if (gotAddr && gotAddr !== addr) continue;
+                    curKey = String(rData.key);
+                    restoredType = tp;
+                    restoredServer = srv;
+                    return true;
                   }
                 }
                 return false;
@@ -9029,10 +9176,10 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   }
                   break;
                 }
-                if (pRes.status === 429 || /slow\s*down|try\s*again/i.test(lastErrMsg)) {
+                if (pRes.status === 429 || /slow\\s*down|try\\s*again/i.test(lastErrMsg)) {
                   break;
                 }
-                if (attempt === 0 && (!curKey || pRes.status === 401)) {
+                if (attempt === 0) {
                   const ok = await restoreMsgKey();
                   if (!ok) break;
                 } else {
@@ -9040,7 +9187,14 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 }
               }
               if (!payloadToken) {
-                return { success: false, error: lastErrMsg || ('HTTP ' + lastStatus + ' cannot fetch message payload') };
+                return {
+                  success: false,
+                  status: restoreRateLimited ? 429 : lastStatus,
+                  retryAfterSec: restoreRetryAfterSec,
+                  restoreRateLimited,
+                  usedCaptchaRetry,
+                  error: lastErrMsg || ('HTTP ' + lastStatus + ' cannot fetch message payload')
+                };
               }
 
               const isGoogle = domain === 'gmail.com' || domain === 'googlemail.com';
@@ -9051,17 +9205,22 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
 
               const mRes = await fetchWithTimeout(msgUrl + '?payload=' + encodeURIComponent(payloadToken), {}, 6500).catch(() => null);
               if (!mRes) {
-                return { success: false, error: 'SmailPro message body fetch timeout' };
+                return { success: false, usedCaptchaRetry, error: 'SmailPro message body fetch timeout' };
               }
               const mData = await mRes.json().catch(() => ({}));
               if (!mRes.ok) {
                 return {
                   success: false,
+                  usedCaptchaRetry,
                   error: mData?.detail?.error?.message || mData?.msg || mData?.message || ('Message HTTP ' + mRes.status)
                 };
               }
               return {
                 success: true,
+                key: curKey,
+                addressType: restoredType,
+                server: restoredServer,
+                usedCaptchaRetry,
                 body: String(mData?.body || '')
               };
             } catch (e) {
@@ -9070,8 +9229,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           })()`,
           returnByValue: true,
           awaitPromise: true,
-          timeout: 20000
-        }, sessionId, 22000);
+          timeout: 26000
+        }, sessionId, 28000);
       } catch (evalErr) {
         smailproWebState.consecutiveEvalTimeouts = (smailproWebState.consecutiveEvalTimeouts || 0) + 1;
         await recoverSmailProWebTab('web_message_eval_err').catch(() => {});
@@ -9082,6 +9241,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         };
       }
 
+      if (evalRes?.result?.value?.usedCaptchaRetry) {
+        smailproWebState.createNeedsCaptchaUntil = Date.now() + 20 * 60 * 1000;
+      }
       if (evalRes?.result?.value?.success) {
         smailproWebState.consecutiveEvalTimeouts = 0;
       }
