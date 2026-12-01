@@ -113,6 +113,9 @@
     activeTradeId: '',
     activeTrade: null,
     tradePollTimer: null,
+    tradeTrackerSeq: 0,
+    tradeTrackerOpen: false,
+    tradeTrackerTradeId: '',
     badgePollTimer: null,
     badgePollInFlight: false,
     toastTimer: null,
@@ -778,6 +781,15 @@
     STATE.badge.unreadSlipCount = Array.isArray(STATE.pendingSlips) ? STATE.pendingSlips.length : 0;
     STATE.badge.unreadBroadcastCount = Number(data.stats?.unreadBroadcastCount || STATE.activeBroadcasts.length || 0);
     STATE.badge.activeTradeCount = Array.isArray(data.activeTrades) ? data.activeTrades.filter(t => t.status === 'running').length : 0;
+    if (Array.isArray(data.activeTrades) && STATE.activeTrade) {
+      const freshMatch = data.activeTrades.find(t => t.tradeId === STATE.activeTrade.tradeId);
+      if (freshMatch) {
+        STATE.activeTrade = freshMatch;
+      } else if (STATE.activeTrade.status === 'running') {
+        STATE.activeTrade = null;
+        STATE.activeTradeId = '';
+      }
+    }
     STATE.lastBadgeCount = STATE.badge.unreadNotifyCount;
     if (!STATE.qrDraftDataUrl && data.bankQr?.qrImageDataUrl) {
       STATE.qrDraftDataUrl = data.bankQr.qrImageDataUrl;
@@ -831,7 +843,7 @@
           await loadMarketServerDetail(STATE.selectedServerKey);
           renderMarketServerDetailTab(body);
         } else {
-          STATE.marketServers = await apiFetch('/api/stock-money/market/servers');
+          await loadMarketServers();
           renderMarketServersTab(body);
         }
       } else if (tabId === 'settle') {
@@ -1691,6 +1703,11 @@
     });
   }
 
+  async function loadMarketServers() {
+    STATE.marketServers = await apiFetch('/api/stock-money/market/servers');
+    return STATE.marketServers;
+  }
+
   async function loadMarketServerDetail(serverKey) {
     STATE.marketServerDetail = await apiFetch('/api/stock-money/market/server?server=' + encodeURIComponent(serverKey));
   }
@@ -2144,14 +2161,57 @@
             ? `🚫 นำรายการฝากขายของ ${targetUser} ออกแล้ว ${rmCnt} จอ${skipCnt > 0 ? ` (ข้าม ${skipCnt} จอที่กำลังเทรดอยู่)` : ''}`
             : `🚫 นำจอ ${listing?.charName || ''} ออกจาก List ฝากขายแล้ว`
         );
+
+        // Immediately remove kicked entries from local state and re-render so UI updates instantaneously
         const bodyEl = document.getElementById('sm-modal-body');
-        await Promise.all([
-          loadMarketServerDetail(srvKey).catch(() => {}),
-          loadMarketServers().catch(() => {})
-        ]);
-        if (bodyEl && STATE.activeTab === 'market') {
-          renderMarketServerDetailTab(bodyEl);
+        if (STATE.marketServerDetail && Array.isArray(STATE.marketServerDetail.users)) {
+          let nextTotalZeny = 0;
+          let nextOnlineZeny = 0;
+          STATE.marketServerDetail.users = STATE.marketServerDetail.users
+            .map(u => {
+              const uNorm = String(u.usernameNorm || u.username || '').trim().toLowerCase();
+              let nextListings = Array.isArray(u.listings) ? u.listings : [];
+              if (isUserMode && uNorm === targetNorm) {
+                nextListings = nextListings.filter(l => skipCnt > 0 && l.inTrade);
+              } else if (!isUserMode) {
+                nextListings = nextListings.filter(l => l.listingId !== listing?.listingId);
+              }
+              let uTotal = 0;
+              let uOnline = 0;
+              let uOnlineCnt = 0;
+              for (const l of nextListings) {
+                const av = Number(l.availableZeny || 0);
+                uTotal += av;
+                if (l.isOnline && l.canTrade) {
+                  uOnline += av;
+                  uOnlineCnt++;
+                }
+              }
+              nextTotalZeny += uTotal;
+              nextOnlineZeny += uOnline;
+              return { ...u, listings: nextListings, totalZeny: uTotal, onlineZeny: uOnline, onlineCharCount: uOnlineCnt };
+            })
+            .filter(u => u.listings.length > 0);
+          STATE.marketServerDetail.serverTotalZeny = nextTotalZeny;
+          STATE.marketServerDetail.serverOnlineZeny = nextOnlineZeny;
+          if (bodyEl && STATE.activeTab === 'market' && STATE.selectedServerKey === srvKey) {
+            renderMarketServerDetailTab(bodyEl);
+          }
         }
+
+        try {
+          await Promise.all([
+            srvKey ? loadMarketServerDetail(srvKey).catch(() => {}) : Promise.resolve(),
+            loadMarketServers().catch(() => {})
+          ]);
+          if (bodyEl && STATE.activeTab === 'market') {
+            if (STATE.selectedServerKey === srvKey && STATE.marketServerDetail) {
+              renderMarketServerDetailTab(bodyEl);
+            } else if (!STATE.selectedServerKey) {
+              renderMarketServersTab(bodyEl);
+            }
+          }
+        } catch (_) {}
       } catch (e) {
         notifyToast('⚠️ เตะออกจาก List ไม่สำเร็จ: ' + e.message);
         confirmBtn.disabled = false;
@@ -2161,20 +2221,38 @@
   }
 
   // ==================== CROSS-MACHINE PULL SUB-MODAL & LIVE TRACKER ====================
-  function openSubModal(innerHtml) {
+  function openSubModal(innerHtml, opts = {}) {
     const sub = document.getElementById('sm-submodal');
     if (!sub) return;
+    if (!opts || !opts.fromTradeTracker) {
+      STATE.tradeTrackerSeq = (STATE.tradeTrackerSeq || 0) + 1;
+      STATE.tradeTrackerOpen = false;
+      STATE.tradeTrackerTradeId = '';
+      if (STATE.tradePollTimer) {
+        try { clearTimeout(STATE.tradePollTimer); } catch (_) {}
+        try { clearInterval(STATE.tradePollTimer); } catch (_) {}
+        STATE.tradePollTimer = null;
+      }
+    }
     sub.querySelector('.sm-subdialog').innerHTML = innerHtml;
     sub.classList.add('is-open');
   }
 
   function closeSubModal() {
-    const sub = document.getElementById('sm-submodal');
-    if (sub) sub.classList.remove('is-open');
+    STATE.tradeTrackerSeq = (STATE.tradeTrackerSeq || 0) + 1;
+    STATE.tradeTrackerOpen = false;
+    STATE.tradeTrackerTradeId = '';
     if (STATE.tradePollTimer) {
-      clearInterval(STATE.tradePollTimer);
+      try { clearTimeout(STATE.tradePollTimer); } catch (_) {}
+      try { clearInterval(STATE.tradePollTimer); } catch (_) {}
       STATE.tradePollTimer = null;
     }
+    if (STATE.activeTrade && STATE.activeTrade.status !== 'running') {
+      STATE.activeTrade = null;
+      STATE.activeTradeId = '';
+    }
+    const sub = document.getElementById('sm-submodal');
+    if (sub) sub.classList.remove('is-open');
   }
 
   function openPullConfirmModal(consignorUser, listing, localProfiles, initialMode = 'merchant_pull') {
@@ -2634,14 +2712,46 @@
   }
 
   function openLiveTradeTracker(tradeId) {
+    const mySeq = (STATE.tradeTrackerSeq = (STATE.tradeTrackerSeq || 0) + 1);
+    STATE.tradeTrackerOpen = true;
+    STATE.tradeTrackerTradeId = tradeId;
     STATE.activeTradeId = tradeId;
+    if (STATE.tradePollTimer) {
+      try { clearTimeout(STATE.tradePollTimer); } catch (_) {}
+      try { clearInterval(STATE.tradePollTimer); } catch (_) {}
+      STATE.tradePollTimer = null;
+    }
+
+    let trackerDone = false;
+    const isTrackerActive = () => Boolean(
+      !trackerDone &&
+      STATE.tradeTrackerOpen &&
+      STATE.tradeTrackerSeq === mySeq &&
+      STATE.tradeTrackerTradeId === tradeId
+    );
+    const isTrackerStillShown = () => Boolean(
+      STATE.tradeTrackerOpen &&
+      STATE.tradeTrackerSeq === mySeq &&
+      STATE.tradeTrackerTradeId === tradeId
+    );
+
+    let tickInFlight = false;
+    const scheduleNext = (delayMs = 1250) => {
+      if (!isTrackerActive()) return;
+      if (STATE.tradePollTimer) {
+        try { clearTimeout(STATE.tradePollTimer); } catch (_) {}
+      }
+      STATE.tradePollTimer = setTimeout(tick, delayMs);
+    };
+
     const renderNow = (trade) => {
+      if (!isTrackerStillShown()) return;
       // Preserve live CH input value if merchant is actively typing into it
       const existingChInput = document.querySelector('#sm-submodal #sm-direct-live-ch-input');
       const isEditingLiveCh = Boolean(existingChInput && document.activeElement === existingChInput);
       const draftChVal = isEditingLiveCh ? existingChInput.value : null;
 
-      openSubModal(renderLiveTradeContent(trade));
+      openSubModal(renderLiveTradeContent(trade), { fromTradeTracker: true });
       const sub = document.getElementById('sm-submodal');
       if (isEditingLiveCh) {
         const nextChInput = sub.querySelector('#sm-direct-live-ch-input');
@@ -2659,12 +2769,19 @@
         if (!btn) return;
         btn.onclick = async () => {
           btn.disabled = true;
+          btn.textContent = '⏳ กำลังยกเลิก...';
           try {
             await apiFetch('/api/stock-money/trade/cancel', { method: 'POST', body: { tradeId } });
             notifyToast('🛑 ส่งคำสั่งยกเลิกเทรดแล้ว กำลังปิดหน้าต่างเทรดและคืนสถานะ...');
+            if (isTrackerActive()) {
+              scheduleNext(500);
+            }
           } catch (e) {
             notifyToast('⚠️ ยกเลิกไม่สำเร็จ: ' + e.message);
-            btn.disabled = false;
+            if (isTrackerStillShown()) {
+              btn.disabled = false;
+              btn.textContent = '🛑 ยกเลิกเทรด';
+            }
           }
         };
       };
@@ -2742,15 +2859,17 @@
           confirmBtn.textContent = '⏳ กำลังส่งคำสั่งกดยืนยันในหน้าต่างเทรด...';
           try {
             const res = await apiFetch('/api/stock-money/trade/confirm', { method: 'POST', body: { tradeId } });
-            if (res?.trade) {
+            if (res?.trade && isTrackerStillShown()) {
               STATE.activeTrade = res.trade;
               renderNow(res.trade);
             }
             notifyToast('✅ ยืนยันแล้ว! ตัวถือเงินกำลังกดยืนยันในเกมให้ลูกค้า...');
           } catch (e) {
             notifyToast('⚠️ กดยืนยันไม่สำเร็จ: ' + e.message);
-            confirmBtn.disabled = false;
-            confirmBtn.textContent = '✅ ยืนยันกดเทรดจริง';
+            if (isTrackerStillShown()) {
+              confirmBtn.disabled = false;
+              confirmBtn.textContent = '✅ ยืนยันกดเทรดจริง';
+            }
           }
         };
       }
@@ -2774,19 +2893,26 @@
     if (STATE.activeTrade && STATE.activeTrade.tradeId === tradeId) {
       renderNow(STATE.activeTrade);
     } else {
-      openSubModal('<div class="sm-empty">⏳ กำลังโหลดสถานะการเทรด...</div>');
+      openSubModal('<div class="sm-empty">⏳ กำลังโหลดสถานะการเทรด...</div>', { fromTradeTracker: true });
     }
 
-    if (STATE.tradePollTimer) clearInterval(STATE.tradePollTimer);
-    const tick = async () => {
+    async function tick() {
+      if (!isTrackerActive() || tickInFlight) return;
+      tickInFlight = true;
       try {
         const res = await apiFetch('/api/stock-money/trade/status?tradeId=' + encodeURIComponent(tradeId));
+        if (!isTrackerActive()) return;
         if (res.trade) {
           STATE.activeTrade = res.trade;
-          renderNow(res.trade);
           if (res.trade.status !== 'running') {
-            clearInterval(STATE.tradePollTimer);
-            STATE.tradePollTimer = null;
+            trackerDone = true;
+            if (STATE.tradePollTimer) {
+              try { clearTimeout(STATE.tradePollTimer); } catch (_) {}
+              STATE.tradePollTimer = null;
+            }
+            if (isTrackerStillShown()) {
+              renderNow(res.trade);
+            }
             loadMeData().catch(() => {});
             if (STATE.activeTab === 'market' && STATE.selectedServerKey) {
               loadMarketServerDetail(STATE.selectedServerKey).then(() => {
@@ -2794,12 +2920,21 @@
                 if (body && STATE.activeTab === 'market') renderMarketServerDetailTab(body);
               }).catch(() => {});
             }
+            return;
           }
+          renderNow(res.trade);
         }
-      } catch (_) {}
-    };
+      } catch (_) {
+        // Keep silent and retry on next poll tick if still open
+      } finally {
+        tickInFlight = false;
+        if (isTrackerActive()) {
+          scheduleNext(1250);
+        }
+      }
+    }
+
     tick();
-    STATE.tradePollTimer = setInterval(tick, 1250);
   }
 
   // ==================== TAB 5: MERCHANT SETTLEMENT & SLIP CLEARANCE ====================

@@ -137,9 +137,9 @@ function createStockMoneyClient(deps = {}) {
         activeJobs.delete(jid);
       }
     }
-    // Auto-expire stale local locks > 8 min so a crashed server can never leave a local char wedged
+    // Auto-expire stale local locks > 3.5 min so a crashed server can never leave a local char wedged (active jobs refresh lockedAt)
     for (const [pid, lock] of lockedProfiles.entries()) {
-      if (now - Number(lock.lockedAt || 0) > 480000) {
+      if (now - Number(lock.lockedAt || 0) > 210000) {
         lockedProfiles.delete(pid);
       }
     }
@@ -215,18 +215,36 @@ function createStockMoneyClient(deps = {}) {
     return { ok: true, profile: p };
   }
 
-  async function evalPreflightOnProfile(profile) {
+  async function evalPreflightOnProfile(profile, opts = {}) {
+    const canAutoClearStaleConsolidating = Boolean(opts && opts.canAutoClearStaleConsolidating);
     const raw = await evalProfilePort(
       profile.debugPort,
       `(() => {
         try {
-          const G = window.NC?.game;
+          const NC = window.NC;
+          const G = NC?.game;
           const p = G?.player;
-          if (!G || !p || window.NC?.OnlineLobby?.entered === false) {
+          if (!G || !p || NC?.OnlineLobby?.entered === false) {
             return { ok: false, error: 'ตัวละครยังไม่ได้เข้าโลกเกม (อยู่หน้าล็อกอินหรือหน้าเลือกตัวละคร)' };
           }
+          let healedStaleLock = false;
           if (window.__isConsolidating) {
-            return { ok: false, error: 'ตัวละครนี้กำลังอยู่ในระบบรวมเงินอยู่' };
+            const hasLiveOpenXTrade = Boolean(
+              window.__ncBotXTrade?.latest?.state === 'open' &&
+              (Date.now() - Number(window.__ncBotXTrade.latest.updatedAt || 0) < 15000)
+            );
+            if (${JSON.stringify(canAutoClearStaleConsolidating)} && !hasLiveOpenXTrade) {
+              window.__isConsolidating = false;
+              window.__consolidationPending = false;
+              window.__consolidationReceiverMode = false;
+              window.__consolidatingStartedAt = 0;
+              window.__consolidatingHeartbeatAt = 0;
+              window.__consolidationSavedBotRunning = undefined;
+              try { NC?.SQ?.close?.('xtrade'); } catch (_) {}
+              healedStaleLock = true;
+            } else {
+              return { ok: false, error: 'ตัวละครนี้กำลังอยู่ในระบบรวมเงินอยู่' };
+            }
           }
           if (p.dead || (Number(p.hp) <= 0 && Number(p.maxHp) > 0)) {
             return { ok: false, error: 'ตัวละครกำลังตายอยู่ (กรุณารอเกิดใหม่ก่อน)' };
@@ -235,21 +253,35 @@ function createStockMoneyClient(deps = {}) {
           if (/prison|jail/i.test(mapId)) {
             return { ok: false, error: 'ตัวละครอยู่ในคุก ไม่สามารถเทรดได้' };
           }
-          const liveVault = window.NC?.PremiumOnline?.state?.()?.vault;
+          const liveVault = NC?.PremiumOnline?.state?.()?.vault;
           const freeGold = Math.max(0, Math.floor(Number(p.coins ?? p.gold ?? 0) || 0));
           const vaultCoins = Math.max(0, Math.floor(Number(liveVault?.coins ?? window.__lastKnownVaultCoins ?? 0) || 0));
           const totalCoins = freeGold + vaultCoins;
           const lv = Math.max(1, Math.floor(Number(p.lv || 1)));
-          const rawReq = Number(window.NC?.OnlineTrade?.minLevel || window.NC?.Online?.tradeLevel || 31);
+          const rawReq = Number(NC?.OnlineTrade?.minLevel || NC?.Online?.tradeLevel || 31);
           const tradeLevel = rawReq === 45 ? 31 : rawReq;
           if (lv < tradeLevel) {
             return { ok: false, error: 'เลเวล ' + lv + ' ต่ำกว่าเกณฑ์เทรด Lv.' + tradeLevel };
           }
-          const ch = Number(window.NC?.OnlineChannels?.current?.() || window.NC?.Online?.snap?.channelId || 0) || null;
-          const chCd = (typeof window.getChannelSwitchCooldownLeftMs === 'function')
+          const ch = Number(NC?.OnlineChannels?.current?.() || NC?.Online?.snap?.channelId || 0) || null;
+          const nowMs = Date.now();
+          const chCdFn = (typeof window.getChannelSwitchCooldownLeftMs === 'function')
             ? Math.max(0, Number(window.getChannelSwitchCooldownLeftMs() || 0))
             : 0;
-          const srv = String(window.NC?.Online?.server?.name || window.NC?.Online?.server?.id || window.__authConfig?.serverName || '').trim();
+          const selfSnapMoveAt = Number(NC?.Online?.snap?.self?.channelMoveAt || 0);
+          const chCdSnap = selfSnapMoveAt > 0 ? Math.max(0, (selfSnapMoveAt + 300000) - nowMs) : 0;
+          const chCdRefused = Math.max(0, Number(window.__ncLastServerChCoolUntil || 0) - nowMs);
+          let chCdWhy = 0;
+          try {
+            const probeTarget = String((ch || 1) === 1 ? 2 : 1);
+            const whyStr = (typeof NC?.OnlineChannels?.why === 'function') ? String(NC.OnlineChannels.why(probeTarget) || '') : '';
+            const mThai = /รออีก\\s*(?:(\\d+)\\s*นาที)?\\s*(?:(\\d+)\\s*วินาที)?/.exec(whyStr);
+            if (mThai && (mThai[1] || mThai[2])) {
+              chCdWhy = ((Number(mThai[1] || 0) * 60) + Number(mThai[2] || 0)) * 1000;
+            }
+          } catch (_) {}
+          const chCd = Math.max(chCdFn, chCdSnap, chCdRefused, chCdWhy);
+          const srv = String(NC?.Online?.server?.name || NC?.Online?.server?.id || window.__authConfig?.serverName || '').trim();
           const hasHelpers = Boolean(window.__ncConsolidationPrepare && window.__ncConsolidationTradeReceive && window.__ncConsolidationTradeSend);
           if (!hasHelpers) {
             return { ok: false, error: 'จอเกมใช้สคริปต์เวอร์ชันเก่า กรุณารีโหลดหน้าเกมก่อน' };
@@ -263,6 +295,8 @@ function createStockMoneyClient(deps = {}) {
             mapId,
             channel: ch,
             chCooldownLeftMs: chCd,
+            chBusy: Boolean(NC?.OnlineChannels?.busy),
+            healedStaleLock,
             freeGold,
             vaultCoins,
             totalCoins,
@@ -795,6 +829,10 @@ function createStockMoneyClient(deps = {}) {
   }
 
   async function executeActorJob(jobAction, params, job) {
+    const checkCancelled = () => {
+      if (job.cancelled) throw new Error('JOB_CANCELLED');
+    };
+    checkCancelled();
     const found = findOnlineProfile(params?.profileId);
     if (!found.ok) throw new Error(found.error);
     const prof = found.profile;
@@ -804,10 +842,13 @@ function createStockMoneyClient(deps = {}) {
       lockedProfiles.set(pid, { tradeId: job.tradeId, role: 'receiver', lockedAt: Date.now() });
       const meetX = Number(params?.meetX) || 1616;
       const meetY = Number(params?.meetY) || 2627;
+      job.subStep = 'warp_camp';
+      job.progressText = 'วาร์ปตัวรับเข้าค่ายกลางป่า...';
+      checkCancelled();
       const raw = await evalProfilePort(
         prof.debugPort,
-        `window.__ncConsolidationPrepare ? window.__ncConsolidationPrepare(${JSON.stringify({ isReceiver: true, claimMail: true, meetX, meetY, warpTimeoutMs: 42000 })}) : { ok: false, error: 'bot-too-old-reload-required' }`,
-        48000
+        `window.__ncConsolidationPrepare ? window.__ncConsolidationPrepare(${JSON.stringify({ isReceiver: true, claimMail: true, meetX, meetY, warpTimeoutMs: 28000 })}) : { ok: false, error: 'bot-too-old-reload-required' }`,
+        38000
       );
       const prep = unpackEvalResult(raw);
       if (!prep || !prep.ok) throw new Error(prep?.error || 'prepare-receiver-failed');
@@ -816,23 +857,32 @@ function createStockMoneyClient(deps = {}) {
       let movedChannel = false;
       const wantCh = Number(params?.targetChannel) || 0;
       if (wantCh > 0 && curCh !== wantCh) {
+        job.subStep = 'move_channel';
+        job.progressText = `กำลังย้ายตัวรับจาก CH ${curCh} ➜ CH ${wantCh}...`;
         let mv = null;
         for (let a = 0; a < 2; a++) {
+          checkCancelled();
           const rawMv = await evalProfilePort(
             prof.debugPort,
-            `window.__ncConsolidationMoveChannel ? window.__ncConsolidationMoveChannel(${wantCh}, 30000) : { ok: false, error: 'no-ch-helper' }`,
-            36000
+            `window.__ncConsolidationMoveChannel ? window.__ncConsolidationMoveChannel(${wantCh}, 26000) : { ok: false, error: 'no-ch-helper' }`,
+            34000
           ).catch(e => ({ ok: false, error: e.message }));
           mv = unpackEvalResult(rawMv);
           if (mv && mv.ok) break;
-          if (a === 0 && !/คูลดาวน์|cooldown|cooling/i.test(String(mv?.error || ''))) await sleep(1500);
-          else break;
+          const mvErrStr = String(mv?.error || '');
+          if (mv?.blockedCooldown || mv?.blockedFull || /รออีก|คูลดาวน์|cooldown|cooling|เต็ม|full|ไม่มีแชนแนล/i.test(mvErrStr)) {
+            break;
+          }
+          if (a === 0) await sleep(1200);
         }
         if (!mv || !mv.ok) throw new Error(`ย้ายตัวรับไป CH ${wantCh} ไม่สำเร็จ: ${mv?.error || 'unknown'}`);
         curCh = Number(mv.channel) || wantCh;
         movedChannel = true;
       }
 
+      checkCancelled();
+      job.subStep = 'verify_balance';
+      job.progressText = 'ตรวจสอบยอดเงินตั้งต้นตัวรับ...';
       const bal = await evalVerifyBalance(prof).catch(() => null);
       return {
         ok: true,
@@ -849,10 +899,13 @@ function createStockMoneyClient(deps = {}) {
       lockedProfiles.set(pid, { tradeId: job.tradeId, role: 'sender', lockedAt: Date.now() });
       const meetX = Number(params?.meetX) || 1598;
       const meetY = Number(params?.meetY) || 2627;
+      job.subStep = 'warp_camp';
+      job.progressText = 'วาร์ปผู้ฝากขายเข้าค่ายกลางป่า...';
+      checkCancelled();
       const raw = await evalProfilePort(
         prof.debugPort,
-        `window.__ncConsolidationPrepare ? window.__ncConsolidationPrepare(${JSON.stringify({ isReceiver: false, claimMail: true, meetX, meetY, warpTimeoutMs: 42000 })}) : { ok: false, error: 'bot-too-old-reload-required' }`,
-        48000
+        `window.__ncConsolidationPrepare ? window.__ncConsolidationPrepare(${JSON.stringify({ isReceiver: false, claimMail: true, meetX, meetY, warpTimeoutMs: 28000 })}) : { ok: false, error: 'bot-too-old-reload-required' }`,
+        38000
       );
       const prep = unpackEvalResult(raw);
       if (!prep || !prep.ok) throw new Error(prep?.error || 'prepare-sender-failed');
@@ -867,10 +920,13 @@ function createStockMoneyClient(deps = {}) {
       }
 
       // Withdraw shortfall from Shared Vault if needed
+      checkCancelled();
+      job.subStep = 'withdraw_vault';
+      job.progressText = 'ตรวจสอบ & เบิกเงินจากคลังร่วม...';
       const rawW = await evalProfilePort(
         prof.debugPort,
         `window.__ncConsolidationWithdrawForTrade ? window.__ncConsolidationWithdrawForTrade(${wantTransfer}, ${keepZeny}, []) : { ok: false, error: 'no-withdraw-helper' }`,
-        26000
+        24000
       );
       const wRes = unpackEvalResult(rawW);
       if (!wRes || !wRes.ok) throw new Error(`เบิกเงินจากคลังร่วมไม่สำเร็จ: ${wRes?.error || 'unknown'}`);
@@ -879,28 +935,54 @@ function createStockMoneyClient(deps = {}) {
         throw new Error('เงินไม่ผูกตัวพร้อมโอนเป็น 0 g');
       }
 
-      // Move to Receiver's CH (with 1 automatic retry for lag!)
+      // Move to Receiver's CH (do NOT retry on cooldown / full — fail fast so server can swap Receiver's CH!)
       let curCh = Number(prep.channel) || 1;
       let movedChannel = false;
       const targetCh = Number(params?.targetChannel) || 0;
       if (targetCh > 0 && curCh !== targetCh) {
+        job.subStep = 'move_channel';
+        job.progressText = `กำลังย้ายผู้ฝากขายจาก CH ${curCh} ➜ CH ${targetCh}...`;
         let mv = null;
         for (let a = 0; a < 2; a++) {
+          checkCancelled();
           const rawMv = await evalProfilePort(
             prof.debugPort,
-            `window.__ncConsolidationMoveChannel ? window.__ncConsolidationMoveChannel(${targetCh}, 30000) : { ok: false, error: 'no-ch-helper' }`,
-            36000
+            `window.__ncConsolidationMoveChannel ? window.__ncConsolidationMoveChannel(${targetCh}, 26000) : { ok: false, error: 'no-ch-helper' }`,
+            34000
           ).catch(e => ({ ok: false, error: e.message }));
           mv = unpackEvalResult(rawMv);
           if (mv && mv.ok) break;
-          if (a === 0 && !/คูลดาวน์|cooldown|cooling/i.test(String(mv?.error || ''))) await sleep(1500);
-          else break;
+          const mvErrStr = String(mv?.error || '');
+          if (mv?.blockedCooldown || mv?.blockedFull || /รออีก|คูลดาวน์|cooldown|cooling|เต็ม|full|ไม่มีแชนแนล/i.test(mvErrStr)) {
+            break;
+          }
+          if (a === 0) await sleep(1200);
         }
-        if (!mv || !mv.ok) throw new Error(`ย้ายผู้ฝากขายมา CH ${targetCh} ไม่สำเร็จ: ${mv?.error || 'unknown'}`);
+        if (!mv || !mv.ok) {
+          const mvErrStr = String(mv?.error || 'unknown');
+          return {
+            ok: false,
+            channelMoveFailed: true,
+            blockedCooldown: Boolean(mv?.blockedCooldown || /รออีก|คูลดาวน์|cooldown|cooling/i.test(mvErrStr)),
+            blockedFull: Boolean(mv?.blockedFull || /เต็ม|full/i.test(mvErrStr)),
+            cooldownLeftSec: Number(mv?.cooldownLeftSec || 0),
+            senderInCamp: true,
+            senderChannel: Number(mv?.channel || curCh) || curCh,
+            charName: prep.name || prof.lastCharName || prof.name,
+            transferCoins: finalTransferCoins,
+            freeGold: Number(wRes.freeGold || 0),
+            vaultCoins: Number(prep.vaultCoins || 0),
+            totalCoins: totalAvail,
+            error: `ย้ายผู้ฝากขายมา CH ${targetCh} ไม่สำเร็จ: ${mvErrStr}`
+          };
+        }
         curCh = Number(mv.channel) || targetCh;
         movedChannel = true;
       }
 
+      checkCancelled();
+      job.subStep = 'verify_balance';
+      job.progressText = 'ตรวจสอบยอดพร้อมโอนล่าสุด...';
       const bal = await evalVerifyBalance(prof).catch(() => null);
       return {
         ok: true,
@@ -915,7 +997,10 @@ function createStockMoneyClient(deps = {}) {
     }
 
     if (jobAction === 'trade_receive') {
+      checkCancelled();
       lockedProfiles.set(pid, { tradeId: job.tradeId, role: lockedProfiles.get(pid)?.role || 'receiver', lockedAt: Date.now() });
+      job.subStep = 'trade_receive';
+      job.progressText = 'รอรับคำขอเทรด P2P ในค่าย...';
       const senderCharName = String(params?.senderCharName || '').trim();
       const timeoutMs = Math.min(48000, Math.max(15000, Number(params?.timeoutMs) || 42000));
       const raw = await evalProfilePort(
@@ -927,7 +1012,10 @@ function createStockMoneyClient(deps = {}) {
     }
 
     if (jobAction === 'trade_send') {
+      checkCancelled();
       lockedProfiles.set(pid, { tradeId: job.tradeId, role: lockedProfiles.get(pid)?.role || 'sender', lockedAt: Date.now() });
+      job.subStep = 'trade_send';
+      job.progressText = 'กำลังเดินไปหาและส่งคำขอเทรด P2P...';
       const receiverCharName = String(params?.receiverCharName || '').trim();
       const transferCoins = Math.max(0, Math.floor(Number(params?.transferCoins || 0)));
       const timeoutMs = Math.min(48000, Math.max(15000, Number(params?.timeoutMs) || 42000));
@@ -940,7 +1028,10 @@ function createStockMoneyClient(deps = {}) {
     }
 
     if (jobAction === 'direct_confirm_xtrade') {
+      checkCancelled();
       lockedProfiles.set(pid, { tradeId: job.tradeId, role: 'sender', lockedAt: Date.now() });
+      job.subStep = 'direct_confirm_xtrade';
+      job.progressText = 'กำลังกดยืนยันเทรดตรงให้ลูกค้า...';
       return await evalDirectConfirmXTrade(prof, {
         xtradeId: String(params?.xtradeId || ''),
         expectedPartnerName: String(params?.expectedPartnerName || ''),
@@ -968,7 +1059,8 @@ function createStockMoneyClient(deps = {}) {
       if (curLock && curLock.tradeId !== tradeId) {
         return { ok: false, error: 'ตัวละครนี้กำลังอยู่ในคิวเทรดฝากขายอื่นอยู่' };
       }
-      return await evalPreflightOnProfile(found.profile);
+      const canAutoClearStaleConsolidating = Boolean(!curLock && !(typeof isLocalConsolidating === 'function' && isLocalConsolidating()));
+      return await evalPreflightOnProfile(found.profile, { canAutoClearStaleConsolidating });
     }
 
     if (action === 'start_job') {
@@ -981,6 +1073,8 @@ function createStockMoneyClient(deps = {}) {
         action: jobAction,
         profileId: String(params.profileId || ''),
         status: 'running',
+        subStep: '',
+        progressText: '',
         result: null,
         error: '',
         cancelled: false,
@@ -1013,9 +1107,17 @@ function createStockMoneyClient(deps = {}) {
     if (action === 'poll_job') {
       const j = activeJobs.get(String(payload?.jobId || '').trim());
       if (!j) return { ok: false, status: 'error', error: 'JOB_NOT_FOUND' };
+      if (j.status === 'running' && j.profileId) {
+        const curLock = lockedProfiles.get(j.profileId);
+        if (curLock && (!j.tradeId || curLock.tradeId === j.tradeId)) {
+          curLock.lockedAt = Date.now();
+        }
+      }
       return {
         ok: true,
         status: j.status,
+        subStep: j.subStep || '',
+        progressText: j.progressText || '',
         result: j.result,
         error: j.error
       };
@@ -1023,7 +1125,17 @@ function createStockMoneyClient(deps = {}) {
 
     if (action === 'cancel_job') {
       const j = activeJobs.get(String(payload?.jobId || '').trim());
-      if (j) j.cancelled = true;
+      if (j) {
+        j.cancelled = true;
+        const found = j.profileId ? findOnlineProfile(j.profileId) : null;
+        if (found && found.ok) {
+          evalProfilePort(
+            found.profile.debugPort,
+            `(() => { try { window.__ncConsolidationAbortRunId = (window.__ncConsolidationRunSeq || 0) + 1; window.NC?.Travel?.stop?.(''); } catch (_) {} return true; })()`,
+            3000
+          ).catch(() => {});
+        }
+      }
       return { ok: true };
     }
 
@@ -1064,7 +1176,15 @@ function createStockMoneyClient(deps = {}) {
 
     if (action === 'finish') {
       const pid = String(payload?.profileId || '').trim();
+      // Cancel any running local actor jobs for this trade/profile immediately so CDP lock drains fast
+      for (const j of activeJobs.values()) {
+        if (j && j.status === 'running' && ((tradeId && j.tradeId === tradeId) || (pid && j.profileId === pid))) {
+          j.cancelled = true;
+        }
+      }
       const found = findOnlineProfile(pid);
+      let finishConfirmed = false;
+      let finishOptsSaved = null;
       try {
         if (found.ok) {
           const prof = found.profile;
@@ -1084,11 +1204,28 @@ function createStockMoneyClient(deps = {}) {
             waitReturnToFarm: !payload?.lobbyWaitAfterTrade && Boolean(payload?.resumeBot),
             returnTimeoutMs: 12000
           };
-          await evalProfilePort(
-            prof.debugPort,
-            `window.__ncConsolidationFinish ? window.__ncConsolidationFinish(${JSON.stringify(finishOpts)}) : { ok: true }`,
-            15000
-          ).catch(() => {});
+          finishOptsSaved = finishOpts;
+          // Best-effort instant signal to abort pending in-game loops before finish eval
+          try {
+            await evalProfilePort(
+              prof.debugPort,
+              `(() => { try { window.__ncConsolidationAbortRunId = (window.__ncConsolidationRunSeq || 0) + 1; } catch (_) {} return true; })()`,
+              2500
+            ).catch(() => {});
+          } catch (_) {}
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const rawFin = await evalProfilePort(
+              prof.debugPort,
+              `window.__ncConsolidationFinish ? window.__ncConsolidationFinish(${JSON.stringify(finishOpts)}) : { ok: true }`,
+              12000
+            ).catch(e => ({ success: false, error: e?.message || 'finish-eval-failed' }));
+            const fin = unpackEvalResult(rawFin);
+            if (fin && fin.ok !== false && rawFin?.success !== false) {
+              finishConfirmed = true;
+              break;
+            }
+            if (attempt < 2) await sleep(1200);
+          }
         }
       } finally {
         const curLock = lockedProfiles.get(pid);
@@ -1096,9 +1233,23 @@ function createStockMoneyClient(deps = {}) {
           lockedProfiles.delete(pid);
         }
       }
+      if (!finishConfirmed && found.ok && finishOptsSaved) {
+        const healCode = `window.__ncConsolidationFinish ? window.__ncConsolidationFinish(${JSON.stringify({ ...finishOptsSaved, waitReturnToFarm: false })}) : (window.__isConsolidating = false, window.__consolidationPending = false, window.__consolidationReceiverMode = false, window.__consolidatingStartedAt = 0, window.__consolidatingHeartbeatAt = 0, { ok: true })`;
+        const scheduleSelfHeal = (delayMs) => {
+          const t = setTimeout(() => {
+            if (lockedProfiles.has(pid)) return;
+            const live = findOnlineProfile(pid);
+            if (!live.ok) return;
+            evalProfilePort(live.profile.debugPort, healCode, 9000).catch(() => {});
+          }, delayMs);
+          if (typeof t.unref === 'function') t.unref();
+        };
+        scheduleSelfHeal(3000);
+        scheduleSelfHeal(8000);
+      }
       // Trigger immediate background stock balance sync after trade finishes
       setTimeout(() => syncListingsNow().catch(() => {}), 1500);
-      return { ok: true };
+      return { ok: true, finishConfirmed };
     }
 
     return { ok: false, error: 'Unknown action: ' + action };
