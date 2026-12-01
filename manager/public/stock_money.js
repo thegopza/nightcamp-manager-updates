@@ -34,6 +34,8 @@
     badgePollTimer: null,
     toastTimer: null,
     listingSearch: '',
+    listingDrafts: {}, // profileId -> { keepZeny?: string, note?: string }
+    expandedMarketUsers: new Set(), // `${serverKey}::${usernameNorm}` (default collapsed)
     pasteTarget: null // { type: 'qr' } | { type: 'slip', consignorKey }
   };
 
@@ -451,6 +453,7 @@
 
   // ==================== TAB 1: MY LISTINGS (CONSIGNOR) ====================
   function renderMyListingsTab(container) {
+    const prevScrollTop = container ? (container.scrollTop || 0) : 0;
     const me = STATE.me || {};
     const stats = me.stats || {};
     const myListings = Array.isArray(me.myListings) ? me.myListings : [];
@@ -466,6 +469,33 @@
         otherMachineListings.push(l);
       }
     }
+
+    const computeRowDraftState = (p) => {
+      const listed = listingByProfileId.get(p.profileId);
+      const savedKeep = listed ? Number(listed.keepZeny || 0) : 0;
+      const savedNote = listed ? String(listed.note || '') : '';
+      const draft = STATE.listingDrafts[p.profileId] || null;
+      const keepStr = (draft && draft.keepZeny !== undefined) ? String(draft.keepZeny) : String(savedKeep);
+      const keepVal = Math.max(0, Math.floor(Number(keepStr || 0) || 0));
+      const noteVal = (draft && draft.note !== undefined) ? String(draft.note) : savedNote;
+      const keepDirty = Boolean(draft && draft.keepZeny !== undefined && keepVal !== savedKeep);
+      const noteDirty = Boolean(draft && draft.note !== undefined && noteVal.trim() !== savedNote.trim());
+      return {
+        listed,
+        savedKeep,
+        savedNote,
+        keepStr,
+        keepVal,
+        noteVal,
+        keepDirty,
+        noteDirty,
+        isDirty: keepDirty || noteDirty,
+        avail: Math.max(0, Number(p.totalCoins || 0) - keepVal)
+      };
+    };
+
+    const getAllDirtyProfiles = () => localProfiles.filter(p => computeRowDraftState(p).isDirty);
+    const dirtyAll = getAllDirtyProfiles();
 
     const q = STATE.listingSearch.trim().toLowerCase();
     const sortedLocal = localProfiles
@@ -549,7 +579,10 @@
             <div class="sm-card-title">📦 เลือกตัวละครบนเครื่องนี้วางฝากขาย (${localProfiles.length} โปรไฟล์)</div>
             <div class="sm-muted">เมื่อวางฝากขายแล้ว พ่อค้าแม่ค้าจะเห็นตัวละครของคุณจัดกลุ่มตามเซิร์ฟเวอร์ และสามารถสั่งดึงเอมข้ามเครื่องได้เมื่อจอออนไลน์อยู่</div>
           </div>
-          <input type="text" class="sm-input" id="sm-listing-search" placeholder="🔍 ค้นหาชื่อตัวละคร / เซิร์ฟ..." value="${esc(STATE.listingSearch)}" style="width:230px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="sm-btn gold sm" id="sm-save-all-dirty-btn" ${dirtyAll.length > 0 ? '' : 'hidden'}>💾 บันทึกทั้งหมดที่แก้ (${dirtyAll.length} ตัว)</button>
+            <input type="text" class="sm-input" id="sm-listing-search" placeholder="🔍 ค้นหาชื่อตัวละคร / เซิร์ฟ..." value="${esc(STATE.listingSearch)}" style="width:230px;">
+          </div>
         </div>
         ${sortedLocal.length === 0 ? '<div class="sm-empty">ไม่พบโปรไฟล์ที่ตรงเงื่อนไข</div>' : `
           <div class="sm-table-wrap">
@@ -567,12 +600,10 @@
               </thead>
               <tbody>
                 ${sortedLocal.map(p => {
-                  const listed = listingByProfileId.get(p.profileId);
-                  const keepVal = listed ? Number(listed.keepZeny || 0) : 0;
-                  const noteVal = listed ? String(listed.note || '') : '';
-                  const avail = Math.max(0, Number(p.totalCoins || 0) - keepVal);
+                  const st = computeRowDraftState(p);
+                  const listed = st.listed;
                   return `
-                    <tr style="${listed ? 'background:rgba(16,185,129,0.07);' : ''}">
+                    <tr data-sm-row-pid="${esc(p.profileId)}" style="${listed ? 'background:rgba(16,185,129,0.07);' : ''}">
                       <td>
                         ${listed ? '<span class="sm-pill online" style="margin-bottom:4px;">📌 กำลังฝากขาย</span><br>' : ''}
                         ${p.isOnline ? '<span class="sm-pill online">🟢 ออนไลน์</span>' : (p.isRunning ? '<span class="sm-pill warn">🟡 หน้าล็อบบี้</span>' : '<span class="sm-pill offline">⚫ ออฟไลน์</span>')}
@@ -585,18 +616,18 @@
                       <td><span class="sm-pill sky">${esc(p.serverName)}</span></td>
                       <td>
                         <div class="sm-zeny">${fmtNum(p.totalCoins)} Z</div>
-                        <div class="sm-muted" style="font-size:11px;">ตัว ${fmtShortZ(p.freeGold)} · คลัง ${fmtShortZ(p.vaultCoins)} ${listed ? `· ขายได้ <b style="color:#6ee7b7;">${fmtShortZ(avail)}</b>` : ''}</div>
+                        <div class="sm-muted" style="font-size:11px;">ตัว ${fmtShortZ(p.freeGold)} · คลัง ${fmtShortZ(p.vaultCoins)} <span data-sm-avail-wrap-for="${esc(p.profileId)}" ${(listed || st.isDirty) ? '' : 'hidden'}>· ขายได้ <b style="color:#6ee7b7;" data-sm-avail-for="${esc(p.profileId)}">${fmtShortZ(st.avail)}</b></span></div>
                       </td>
                       <td>
-                        <input type="number" class="sm-input" min="0" step="10000" value="${keepVal}" data-sm-keep-for="${esc(p.profileId)}" style="width:110px;padding:5px 8px;font-size:12px;">
+                        <input type="number" class="sm-input ${st.keepDirty ? 'is-dirty' : ''}" min="0" step="10000" value="${esc(st.keepStr)}" data-sm-keep-for="${esc(p.profileId)}" style="width:110px;padding:5px 8px;font-size:12px;">
                       </td>
                       <td>
-                        <input type="text" class="sm-input" maxlength="80" placeholder="หมายเหตุ (ไม่บังคับ)" value="${esc(noteVal)}" data-sm-note-for="${esc(p.profileId)}" style="width:140px;padding:5px 8px;font-size:12px;">
+                        <input type="text" class="sm-input ${st.noteDirty ? 'is-dirty' : ''}" maxlength="80" placeholder="หมายเหตุ (ไม่บังคับ)" value="${esc(st.noteVal)}" data-sm-note-for="${esc(p.profileId)}" style="width:140px;padding:5px 8px;font-size:12px;">
                       </td>
                       <td style="text-align:right;white-space:nowrap;">
                         ${listed ? `
                           <button type="button" class="sm-btn sky sm" data-sm-upsert-profile="${esc(p.profileId)}">💾 อัปเดต</button>
-                          <button type="button" class="sm-btn danger sm" data-sm-remove-listing="${esc(listed.listingId)}">🛑 ถอน</button>
+                          <button type="button" class="sm-btn danger sm" data-sm-remove-listing="${esc(listed.listingId)}" data-sm-remove-pid="${esc(p.profileId)}">🛑 ถอน</button>
                         ` : `
                           <button type="button" class="sm-btn green sm" data-sm-upsert-profile="${esc(p.profileId)}">💰 วางฝากขาย</button>
                         `}
@@ -612,6 +643,92 @@
     `;
 
     container.innerHTML = html;
+    container.scrollTop = prevScrollTop;
+
+    const refreshDirtyHeaderBtn = () => {
+      const saveAllBtn = container.querySelector('#sm-save-all-dirty-btn');
+      if (!saveAllBtn) return;
+      const dirtyList = getAllDirtyProfiles();
+      if (dirtyList.length > 0) {
+        saveAllBtn.hidden = false;
+        saveAllBtn.textContent = `💾 บันทึกทั้งหมดที่แก้ (${dirtyList.length} ตัว)`;
+      } else {
+        saveAllBtn.hidden = true;
+      }
+    };
+
+    const profileById = new Map(localProfiles.map(x => [String(x.profileId), x]));
+    container.querySelectorAll('[data-sm-keep-for]').forEach(inp => {
+      inp.oninput = () => {
+        const pid = inp.getAttribute('data-sm-keep-for');
+        if (!STATE.listingDrafts[pid]) STATE.listingDrafts[pid] = {};
+        STATE.listingDrafts[pid].keepZeny = inp.value;
+        const prof = profileById.get(pid);
+        if (prof) {
+          const st = computeRowDraftState(prof);
+          inp.classList.toggle('is-dirty', st.keepDirty);
+          const avEl = container.querySelector(`[data-sm-avail-for="${CSS.escape(pid)}"]`);
+          const avWrap = container.querySelector(`[data-sm-avail-wrap-for="${CSS.escape(pid)}"]`);
+          if (avEl) avEl.textContent = fmtShortZ(st.avail);
+          if (avWrap) avWrap.hidden = !(st.listed || st.isDirty);
+          if (!st.keepDirty && !st.noteDirty) delete STATE.listingDrafts[pid];
+        }
+        refreshDirtyHeaderBtn();
+      };
+    });
+
+    container.querySelectorAll('[data-sm-note-for]').forEach(inp => {
+      inp.oninput = () => {
+        const pid = inp.getAttribute('data-sm-note-for');
+        if (!STATE.listingDrafts[pid]) STATE.listingDrafts[pid] = {};
+        STATE.listingDrafts[pid].note = inp.value;
+        const prof = profileById.get(pid);
+        if (prof) {
+          const st = computeRowDraftState(prof);
+          inp.classList.toggle('is-dirty', st.noteDirty);
+          if (!st.keepDirty && !st.noteDirty) delete STATE.listingDrafts[pid];
+        }
+        refreshDirtyHeaderBtn();
+      };
+    });
+
+    const saveAllBtn = container.querySelector('#sm-save-all-dirty-btn');
+    if (saveAllBtn) {
+      saveAllBtn.onclick = async () => {
+        const list = getAllDirtyProfiles();
+        if (list.length === 0) return;
+        saveAllBtn.disabled = true;
+        saveAllBtn.textContent = `⏳ กำลังบันทึก ${list.length} รายการ...`;
+        let okCount = 0;
+        let lastErr = '';
+        for (const p of list) {
+          const keepEl = container.querySelector(`[data-sm-keep-for="${CSS.escape(p.profileId)}"]`);
+          const noteEl = container.querySelector(`[data-sm-note-for="${CSS.escape(p.profileId)}"]`);
+          const st = computeRowDraftState(p);
+          const keepZeny = keepEl ? Math.max(0, Math.floor(Number(keepEl.value || 0) || 0)) : st.keepVal;
+          const note = noteEl ? String(noteEl.value || '').trim() : st.noteVal.trim();
+          try {
+            await apiFetch('/api/stock-money/listing/upsert', {
+              method: 'POST',
+              body: { profileId: p.profileId, keepZeny, note }
+            });
+            delete STATE.listingDrafts[p.profileId];
+            okCount++;
+          } catch (e) {
+            lastErr = e.message;
+          }
+        }
+        if (okCount > 0) {
+          notifyToast(`✅ บันทึกข้อมูลฝากขายสำเร็จ ${okCount}/${list.length} ตัว` + (lastErr ? ` (บางรายการผิดพลาด: ${lastErr})` : '!'));
+          await loadMeData();
+          renderMyListingsTab(container);
+        } else {
+          notifyToast('⚠️ บันทึกไม่สำเร็จ: ' + (lastErr || 'unknown'));
+          saveAllBtn.disabled = false;
+          refreshDirtyHeaderBtn();
+        }
+      };
+    }
 
     const goQr = container.querySelector('#sm-go-qr-btn');
     if (goQr) goQr.onclick = () => activateTab('bank_qr');
@@ -642,6 +759,8 @@
             method: 'POST',
             body: { profileId: pid, keepZeny, note }
           });
+          // Only clear draft for the row that was just saved — preserve unsaved edits on ALL other rows!
+          delete STATE.listingDrafts[pid];
           notifyToast('✅ บันทึกตัวละครเข้าสู่ระบบฝากขายเอมเรียบร้อย!');
           await loadMeData();
           renderMyListingsTab(container);
@@ -655,12 +774,14 @@
     container.querySelectorAll('[data-sm-remove-listing]').forEach(btn => {
       btn.onclick = async () => {
         const lid = btn.getAttribute('data-sm-remove-listing');
+        const pid = btn.getAttribute('data-sm-remove-pid');
         btn.disabled = true;
         try {
           await apiFetch('/api/stock-money/listing/remove', {
             method: 'POST',
             body: { listingId: lid }
           });
+          if (pid) delete STATE.listingDrafts[pid];
           notifyToast('🛑 ถอนตัวละครออกจากการฝากขายแล้ว');
           await loadMeData();
           renderMyListingsTab(container);
@@ -996,9 +1117,11 @@
   }
 
   function renderMarketServerDetailTab(container) {
+    const prevScrollTop = container ? (container.scrollTop || 0) : 0;
     const d = STATE.marketServerDetail || {};
     const users = Array.isArray(d.users) ? d.users : [];
     const q = STATE.marketSearch.trim().toLowerCase();
+    const srvKey = String(d.serverKey || STATE.selectedServerKey || 'srv');
 
     const filteredUsers = users.map(u => {
       const filteredListings = (u.listings || []).filter(l => {
@@ -1008,6 +1131,15 @@
       });
       return { ...u, listings: filteredListings };
     }).filter(u => u.listings.length > 0);
+
+    const getUserExpandKey = (u) => `${srvKey}::${String(u.usernameNorm || u.username || '').trim().toLowerCase()}`;
+    const isUserExpanded = (u) => {
+      if (q && u.listings.some(l => `${l.charName} ${l.profileName} ${l.machineName}`.toLowerCase().includes(q))) {
+        return true;
+      }
+      return STATE.expandedMarketUsers.has(getUserExpandKey(u));
+    };
+    const anyCollapsed = filteredUsers.some(u => !isUserExpanded(u));
 
     let html = `
       <div class="sm-card" style="padding:12px 16px;">
@@ -1019,6 +1151,9 @@
             <span class="sm-pill online">🟢 พร้อมดึง ${fmtNum(d.serverOnlineZeny)} Z</span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="sm-btn ghost sm" id="sm-toggle-expand-all-btn" ${filteredUsers.length === 0 ? 'hidden' : ''}>
+              ${anyCollapsed ? '📂 ขยายทั้งหมด' : '📁 ย่อทั้งหมด'}
+            </button>
             <input type="text" class="sm-input" id="sm-market-search" placeholder="🔍 ค้นหา User / ตัวละคร..." value="${esc(STATE.marketSearch)}" style="width:190px;padding:6px 10px;">
             <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;color:#cbd5e1;">
               <input type="checkbox" id="sm-market-only-ready" ${STATE.marketOnlyReady ? 'checked' : ''}> เฉพาะพร้อมดึง
@@ -1032,10 +1167,19 @@
     if (filteredUsers.length === 0) {
       html += '<div class="sm-empty">ไม่พบผู้ฝากขายหรือตัวละครที่ตรงเงื่อนไขในเซิร์ฟเวอร์นี้</div>';
     } else {
-      html += filteredUsers.map(u => `
+      html += filteredUsers.map(u => {
+        const uKey = getUserExpandKey(u);
+        const expanded = isUserExpanded(u);
+        const onlineTradable = (u.listings || []).filter(l => l.isOnline && l.canTrade && !l.tradeLockMsg && !l.inTrade);
+        const sendableCount = onlineTradable.filter(l => Number(l.availableZeny || 0) > 0).length;
+        const canConsolidate = onlineTradable.length >= 2 && sendableCount >= 1;
+        const activeCon = u.activeConsolidation && u.activeConsolidation.status === 'running' ? u.activeConsolidation : null;
+
+        return `
         <div class="sm-consignor-card">
-          <div class="sm-consignor-head">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="sm-consignor-head is-collapsible ${expanded ? 'is-expanded' : 'is-collapsed'}" data-sm-toggle-user="${esc(uKey)}" title="คลิกเพื่อ${expanded ? 'ย่อ' : 'ขยาย'}รายชื่อตัวละครของ ${esc(u.username)}">
+            <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;">
+              <span class="sm-consignor-chevron">▸</span>
               <span style="font-size:15px;font-weight:900;color:#f8fafc;">👤 ${esc(u.username)}</span>
               ${u.hasBankQr
                 ? `<span class="sm-pill online">🏦 มี QR พร้อมโอน ${u.bankName ? '(' + esc(u.bankName) + ')' : ''}</span>`
@@ -1043,13 +1187,18 @@
               ${u.unsettledZeny > 0
                 ? `<button type="button" class="sm-btn sm" style="background:rgba(245,158,11,0.18);border-color:rgba(251,191,36,0.5);color:#fde68a;" data-sm-goto-settle="1">⏳ ค้างเคลียร์ ${fmtNum(u.unsettledZeny)} Z (${u.unsettledCount})</button>`
                 : ''}
+              ${activeCon
+                ? `<button type="button" class="sm-btn green sm" data-sm-open-con-tracker="${esc(activeCon.tradeId)}" title="${esc(activeCon.stepText || '')}">🔄 กำลังรวมเงิน (${activeCon.completedCount}/${activeCon.totalSenders} ตัว) · กดดูสด</button>`
+                : (u.listings.length >= 2
+                  ? `<button type="button" class="sm-btn sky sm" data-sm-consolidate-user="${esc(u.usernameNorm || u.username)}" ${canConsolidate ? '' : 'disabled title="ต้องมีตัวละครออนไลน์พร้อมเทรดอย่างน้อย 2 ตัว และมียอดเกินเก็บติดตัว (Keep)"'}>💰 รวมเงิน User นี้ก่อน (${onlineTradable.length} ตัว)</button>`
+                  : '')}
             </div>
             <div style="text-align:right;">
               <span class="sm-zeny" style="font-size:15px;">${fmtNum(u.totalZeny)} Z</span>
               <span class="sm-muted" style="margin-left:8px;">(🟢 พร้อมดึง ${fmtNum(u.onlineZeny)} Z · ${u.onlineCharCount}/${u.listings.length} ตัว)</span>
             </div>
           </div>
-          <div class="sm-table-wrap">
+          <div class="sm-table-wrap sm-consignor-body" ${expanded ? '' : 'hidden'}>
             <table class="sm-table">
               <thead>
                 <tr>
@@ -1096,16 +1245,29 @@
             </table>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     container.innerHTML = html;
+    container.scrollTop = prevScrollTop;
 
     container.querySelector('#sm-back-servers-btn').onclick = () => {
       STATE.selectedServerKey = '';
       activateTab('market');
     };
     container.querySelector('#sm-refresh-server-detail-btn').onclick = () => activateTab('market');
+    const toggleAllBtn = container.querySelector('#sm-toggle-expand-all-btn');
+    if (toggleAllBtn) {
+      toggleAllBtn.onclick = () => {
+        if (anyCollapsed) {
+          for (const u of filteredUsers) STATE.expandedMarketUsers.add(getUserExpandKey(u));
+        } else {
+          for (const u of filteredUsers) STATE.expandedMarketUsers.delete(getUserExpandKey(u));
+        }
+        renderMarketServerDetailTab(container);
+      };
+    }
     container.querySelector('#sm-market-only-ready').onchange = (e) => {
       STATE.marketOnlyReady = Boolean(e.target.checked);
       renderMarketServerDetailTab(container);
@@ -1117,8 +1279,33 @@
       const re = container.querySelector('#sm-market-search');
       if (re) { re.focus(); re.setSelectionRange(re.value.length, re.value.length); }
     };
+    container.querySelectorAll('[data-sm-toggle-user]').forEach(head => {
+      head.onclick = (e) => {
+        if (e.target && e.target.closest('button, a, input, select')) return;
+        const key = head.getAttribute('data-sm-toggle-user');
+        if (!key) return;
+        if (STATE.expandedMarketUsers.has(key)) STATE.expandedMarketUsers.delete(key);
+        else STATE.expandedMarketUsers.add(key);
+        renderMarketServerDetailTab(container);
+      };
+    });
     container.querySelectorAll('[data-sm-goto-settle]').forEach(btn => {
-      btn.onclick = () => activateTab('settle');
+      btn.onclick = (e) => { e.stopPropagation(); activateTab('settle'); };
+    });
+    container.querySelectorAll('[data-sm-open-con-tracker]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const tid = btn.getAttribute('data-sm-open-con-tracker');
+        if (tid) openLiveTradeTracker(tid);
+      };
+    });
+    container.querySelectorAll('[data-sm-consolidate-user]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const uNorm = String(btn.getAttribute('data-sm-consolidate-user') || '').trim().toLowerCase();
+        const foundUser = users.find(x => String(x.usernameNorm || x.username || '').trim().toLowerCase() === uNorm);
+        if (foundUser) openConsolidateUserModal(foundUser, d);
+      };
     });
     container.querySelectorAll('[data-sm-open-pull]').forEach(btn => {
       btn.onclick = () => {
@@ -1132,6 +1319,130 @@
         if (foundListing) openPullConfirmModal(foundUser, foundListing, d.localProfiles || []);
       };
     });
+  }
+
+  function openConsolidateUserModal(consignorUser, serverDetail) {
+    const srvKey = String(serverDetail?.serverKey || STATE.selectedServerKey || '');
+    const srvName = String(serverDetail?.serverName || srvKey);
+    const candidates = (consignorUser.listings || [])
+      .filter(l => l.isOnline && l.canTrade && !l.tradeLockMsg && !l.inTrade)
+      .sort((a, b) => (Number(b.totalCoins || 0) - Number(a.totalCoins || 0)) || (Number(b.availableZeny || 0) - Number(a.availableZeny || 0)));
+
+    if (candidates.length < 2) {
+      notifyToast('⚠️ ต้องมีตัวละครออนไลน์ที่พร้อมเทรดอย่างน้อย 2 ตัวจึงจะรวมเงินได้');
+      return;
+    }
+
+    openSubModal(`
+      <div class="sm-header" style="padding:13px 16px;">
+        <div class="sm-title" style="font-size:15.5px;">💰 รวมเงินในบัญชีผู้ฝากขายให้เหลือตัวถือเงินตัวเดียว</div>
+        <button type="button" class="sm-btn ghost sm" id="sm-con-close">✕</button>
+      </div>
+      <div style="padding:15px 16px 17px;display:flex;flex-direction:column;gap:12px;">
+        <div class="sm-banner info" style="display:block;">
+          <div><b>ผู้ฝากขาย:</b> 👤 ${esc(consignorUser.username)} · <b>เซิร์ฟเวอร์:</b> ${esc(srvName)}</div>
+          <div style="margin-top:4px;"><b>ยอดฝากขายพร้อมดึงรวม:</b> <span style="color:#fde68a;font-weight:900;">${fmtNum(consignorUser.onlineZeny)} Z</span> (ออนไลน์พร้อมเทรด ${candidates.length} ตัว)</div>
+        </div>
+
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">เลือกตัวถือเงินหลัก (ตัวที่เปิดจอรอรับเงินจากตัวอื่น)</label>
+          <select class="sm-select" id="sm-con-holder" style="width:100%;">
+            ${candidates.map((c, idx) => `
+              <option value="${esc(c.listingId)}" ${idx === 0 ? 'selected' : ''}>
+                ${esc(`${c.charName} (Lv.${c.baseLv}) · 🖥️ ${c.machineName}${c.channel ? ' · CH ' + c.channel : ''} · มีรวม ${fmtNum(c.totalCoins)} Z`)}
+              </option>
+            `).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">กรองขั้นต่ำยอดส่งต่อตัว (เฉพาะตัวที่มียอดเกิน "เก็บติดตัว" ถึงเกณฑ์นี้ · 0 = รวมทั้งหมด)</label>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <input type="number" class="sm-input" id="sm-con-min-zeny" min="0" step="10000" value="0" style="flex:1;min-width:140px;font-weight:800;color:#fde68a;">
+            <button type="button" class="sm-btn ghost sm" data-sm-con-min="0">ทั้งหมด</button>
+            <button type="button" class="sm-btn ghost sm" data-sm-con-min="50000">≥ 50K</button>
+            <button type="button" class="sm-btn ghost sm" data-sm-con-min="100000">≥ 100K</button>
+            <button type="button" class="sm-btn ghost sm" data-sm-con-min="500000">≥ 500K</button>
+          </div>
+        </div>
+
+        <div id="sm-con-preview-box" style="background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.34);border-radius:11px;padding:11px 13px;font-size:12.5px;line-height:1.55;"></div>
+
+        <div style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 11px;line-height:1.5;">
+          🛡️ <b>ปลอดภัย 100% ตามเงื่อนไขผู้ฝากขาย:</b>
+          <br>• ระบบจะหัก <b>"เก็บติดตัว (Keep)"</b> ของแต่ละตัวละครตามที่ผู้ฝากขายตั้งไว้ก่อนโอนทุกตัว (หากตัวไหนตั้ง Keep ไว้จะเหลือเงินติดตัวไว้ให้ครบ)
+          <br>• เงินถูกโอนรวมเข้าหา <b>ตัวถือเงินหลักของ ${esc(consignorUser.username)} เองเท่านั้น</b> ยังไม่มีการดึงเข้าตัวพ่อค้าและไม่สร้างหนี้ค้างเคลียร์
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px;">
+          <button type="button" class="sm-btn ghost" id="sm-con-cancel">ยกเลิก</button>
+          <button type="button" class="sm-btn gold" id="sm-con-start">🚀 เริ่มสั่งรวมเงินเหลือตัวถือเงินตัวเดียว</button>
+        </div>
+      </div>
+    `);
+
+    const sub = document.getElementById('sm-submodal');
+    const holderSel = sub.querySelector('#sm-con-holder');
+    const minInp = sub.querySelector('#sm-con-min-zeny');
+    const previewBox = sub.querySelector('#sm-con-preview-box');
+    const startBtn = sub.querySelector('#sm-con-start');
+
+    const updatePreview = () => {
+      const holderLid = String(holderSel?.value || '');
+      const minZ = Math.max(0, Math.floor(Number(minInp?.value || 0) || 0));
+      const holder = candidates.find(x => String(x.listingId) === holderLid) || candidates[0];
+      const senders = candidates.filter(x => String(x.listingId) !== String(holder.listingId) && x.profileId !== holder.profileId && Number(x.availableZeny || 0) > 0 && Number(x.availableZeny || 0) >= minZ);
+      const estMove = senders.reduce((s, x) => s + Number(x.availableZeny || 0), 0);
+      const machines = Array.from(new Set([holder, ...senders].map(x => x.machineName).filter(Boolean)));
+      startBtn.disabled = senders.length === 0;
+      if (senders.length === 0) {
+        previewBox.innerHTML = `<span style="color:#fca5a5;">⚠️ ไม่มีตัวละครส่งที่มียอดเกินเก็บติดตัว (Keep) และถึงขั้นต่ำ ${fmtNum(minZ)} Z สำหรับรวมเข้า <b>${esc(holder.charName)}</b></span>`;
+        return;
+      }
+      previewBox.innerHTML = `
+        <div>🎯 <b>ตัวถือเงินหลัก:</b> <span style="color:#7dd3fc;font-weight:800;">${esc(holder.charName)}</span> (🖥️ ${esc(holder.machineName)}${holder.channel ? ' · CH ' + holder.channel : ''})</div>
+        <div style="margin-top:3px;">📦 <b>ตัวละครที่จะส่งเงินมารวม:</b> <b style="color:#6ee7b7;">${senders.length} ตัว</b> (ครอบคลุม ${machines.length} เครื่อง: ${esc(machines.join(', '))})</div>
+        <div style="margin-top:3px;">💵 <b>ยอดเอมที่คาดว่าจะรวมได้เพิ่ม:</b> <b style="color:#fde68a;">+${fmtNum(estMove)} Z</b> ➔ รวมเป็น ~<b style="color:#6ee7b7;">${fmtNum(Number(holder.totalCoins || 0) + estMove)} Z</b></div>
+      `;
+    };
+
+    sub.querySelector('#sm-con-close').onclick = closeSubModal;
+    sub.querySelector('#sm-con-cancel').onclick = closeSubModal;
+    holderSel.onchange = updatePreview;
+    minInp.oninput = updatePreview;
+    sub.querySelectorAll('[data-sm-con-min]').forEach(b => {
+      b.onclick = () => {
+        minInp.value = String(b.getAttribute('data-sm-con-min') || 0);
+        updatePreview();
+      };
+    });
+    updatePreview();
+
+    startBtn.onclick = async () => {
+      const holderListingId = String(holderSel?.value || '');
+      const minTransferZeny = Math.max(0, Math.floor(Number(minInp?.value || 0) || 0));
+      startBtn.disabled = true;
+      startBtn.textContent = '⏳ กำลังส่งคำสั่งรวมเงินไปยังเครื่องผู้ฝากขาย...';
+      try {
+        const res = await apiFetch('/api/stock-money/consolidate/start', {
+          method: 'POST',
+          body: {
+            serverKey: srvKey,
+            serverName: srvName,
+            consignorUsernameNorm: consignorUser.usernameNorm || consignorUser.username,
+            holderListingId,
+            minTransferZeny
+          }
+        });
+        STATE.activeTradeId = res.tradeId;
+        STATE.activeTrade = res.trade;
+        openLiveTradeTracker(res.tradeId);
+      } catch (e) {
+        notifyToast('⚠️ สั่งรวมเงินไม่สำเร็จ: ' + e.message);
+        startBtn.disabled = false;
+        startBtn.textContent = '🚀 เริ่มสั่งรวมเงินเหลือตัวถือเงินตัวเดียว';
+      }
+    };
   }
 
   // ==================== CROSS-MACHINE PULL SUB-MODAL & LIVE TRACKER ====================
@@ -1395,9 +1706,12 @@
 
   function renderLiveTradeContent(trade) {
     const isDirect = trade?.mode === 'direct_customer';
-    const stepLabels = isDirect
-      ? ['1. ตรวจตัวถือเงิน', '2. ค่าย & เบิกคลัง', '3. สแกน & โชว์เงิน', '4. พ่อค้ายืนยัน', '5. บันทึก & คืนบอท']
-      : ['1. ตรวจ 2 เครื่อง', '2. เตรียมพ่อค้า', '3. เตรียมผู้ฝาก', '4. เทรด P2P', '5. บันทึก & คืนบอท'];
+    const isConsolidate = trade?.mode === 'consignor_consolidate';
+    const stepLabels = isConsolidate
+      ? ['1. ตรวจตัวถือเงิน', '2. ค่ายกลางป่า', '3. วางคิวตัวส่ง', '4. ทยอยรวมเงิน', '5. อัปเดตยอด & คืนบอท']
+      : (isDirect
+        ? ['1. ตรวจตัวถือเงิน', '2. ค่าย & เบิกคลัง', '3. สแกน & โชว์เงิน', '4. พ่อค้ายืนยัน', '5. บันทึก & คืนบอท']
+        : ['1. ตรวจ 2 เครื่อง', '2. เตรียมพ่อค้า', '3. เตรียมผู้ฝาก', '4. เทรด P2P', '5. บันทึก & คืนบอท']);
     const curStep = Number(trade?.stepIndex || 1);
     const isDone = trade?.status === 'completed';
     const isFail = trade?.status === 'failed' || trade?.status === 'cancelled';
@@ -1414,6 +1728,32 @@
     const logsHtml = (trade?.logs || []).map(l =>
       `<div class="sm-log-line ${esc(l.level || 'info')}">[${fmtClock(l.time)}] ${esc(l.text)}</div>`
     ).join('') || '<div class="sm-muted">กำลังรอข้อความสถานะจากเซิร์ฟเวอร์กลาง...</div>';
+
+    let consolidateProgressHtml = '';
+    if (isConsolidate && trade?.consolidateStats) {
+      const cs = trade.consolidateStats;
+      const total = Math.max(1, Number(cs.totalSenders || 1));
+      const processed = Number(cs.completedCount || 0) + Number(cs.skippedCount || 0) + Number(cs.failedCount || 0);
+      const pct = Math.min(100, Math.round(((isDone || isFail ? total : processed) / total) * 100));
+      const chips = (cs.senderResults || []).map(sr => {
+        const icon = sr.status === 'done' ? '✅' : (sr.status === 'skipped' ? '⏭️' : '❌');
+        const detail = sr.status === 'done'
+          ? `+${fmtShortZ(sr.transferredZeny)}`
+          : esc(sr.reason || sr.status);
+        return `<span class="sm-con-chip ${esc(sr.status)}" title="Keep: ${fmtNum(sr.keepZeny || 0)} Z">${icon} ${esc(sr.charName)} (${detail})</span>`;
+      }).join('');
+      consolidateProgressHtml = `
+        <div class="sm-con-progress-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;">
+            <div><b>ความคืบหน้า:</b> สำเร็จ <span style="color:#6ee7b7;font-weight:900;">${cs.completedCount}/${cs.totalSenders} ตัว</span>${cs.skippedCount > 0 ? ` · ข้าม <span style="color:#fde68a;">${cs.skippedCount}</span>` : ''}${cs.failedCount > 0 ? ` · พลาด <span style="color:#fca5a5;">${cs.failedCount}</span>` : ''}</div>
+            <div style="color:#fde68a;font-weight:900;">ยอดรวมเข้าตัวถือเงิน: +${fmtNum(trade.verifiedZeny)} Z</div>
+          </div>
+          <div class="sm-con-progress-track"><div class="sm-con-progress-fill" style="width:${pct}%;"></div></div>
+          ${cs.currentSenderCharName && !isDone && !isFail ? `<div class="sm-muted" style="font-size:11.5px;">🔄 กำลังดำเนินการตัวที่ ${cs.currentSenderIndex}/${cs.totalSenders}: <b style="color:#7dd3fc;">${esc(cs.currentSenderCharName)}</b></div>` : ''}
+          ${chips ? `<div class="sm-con-results-list">${chips}</div>` : ''}
+        </div>
+      `;
+    }
 
     // Direct Mode: Live Holder Radar Card (so merchant can tell customer exact holder name & CH!)
     let holderCardHtml = '';
@@ -1514,37 +1854,47 @@
     return `
       <div class="sm-header" style="padding:13px 16px;">
         <div class="sm-title" style="font-size:15.5px;">
-          ${isDone
-            ? (isDirect ? '✅ เทรดตรงให้ลูกค้าสำเร็จ!' : '✅ เทรดข้ามเครื่องสำเร็จ!')
-            : (isFail
-              ? '❌ การเทรดสิ้นสุดลง'
-              : (awaitingConfirm ? '💰 โชว์เงินแล้ว — รอพ่อค้ากดยืนยันเทรด!' : (isDirect ? '🎯 กำลังดำเนินการเทรดตรงให้ลูกค้า...' : '🔄 กำลังเทรดข้ามเครื่องอัตโนมัติ...')))}
+          ${isConsolidate
+            ? (isDone ? '✅ รวมเงินเข้าตัวถือเงินหลักสำเร็จ!' : (isFail ? '🛑 การรวมเงินสิ้นสุดลง' : `🔄 กำลังรวมเงินให้ ${esc(trade?.consignorUsername || '')} เหลือตัวถือเงินตัวเดียว...`))
+            : (isDone
+              ? (isDirect ? '✅ เทรดตรงให้ลูกค้าสำเร็จ!' : '✅ เทรดข้ามเครื่องสำเร็จ!')
+              : (isFail
+                ? '❌ การเทรดสิ้นสุดลง'
+                : (awaitingConfirm ? '💰 โชว์เงินแล้ว — รอพ่อค้ากดยืนยันเทรด!' : (isDirect ? '🎯 กำลังดำเนินการเทรดตรงให้ลูกค้า...' : '🔄 กำลังเทรดข้ามเครื่องอัตโนมัติ...'))))}
         </div>
         <button type="button" class="sm-btn ghost sm" id="sm-trade-close-btn">✕ ปิดหน้าต่าง</button>
       </div>
       <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:rgba(15,23,42,0.82);border:1px solid rgba(148,163,184,0.18);border-radius:11px;padding:10px 12px;font-size:12.5px;">
           <div>
-            <div><b>ผู้ส่ง (ตัวถือเงินฝากขาย):</b> 👤 ${esc(trade?.consignorUsername || '-')} · <b>${esc(trade?.consignorCharName || '-')}</b></div>
-            <div style="margin-top:3px;">
-              ${isDirect
-                ? `<b>ปลายทาง (ลูกค้าเทรดตรง):</b> 🎯 <b style="color:#6ee7b7;">${esc(trade?.customerCharName || '-')}</b> · พ่อค้าสั่งการ: 🏪 ${esc(trade?.merchantUsername || '-')}`
-                : `<b>ผู้รับ (พ่อค้า):</b> 🏪 ${esc(trade?.merchantUsername || '-')} · <b>${esc(trade?.merchantCharName || '-')}</b>`}
-            </div>
+            ${isConsolidate ? `
+              <div><b>ผู้ฝากขาย:</b> 👤 ${esc(trade?.consignorUsername || '-')} · <b>ตัวถือเงินหลัก:</b> <b style="color:#7dd3fc;">${esc(trade?.consolidateStats?.holderCharName || trade?.consignorCharName || '-')}</b></div>
+              <div style="margin-top:3px;"><b>พ่อค้าผู้สั่งการ:</b> 🏪 ${esc(trade?.merchantUsername || '-')} · รวมเฉพาะยอดเกิน "เก็บติดตัว (Keep)" ของผู้ฝาก</div>
+            ` : `
+              <div><b>ผู้ส่ง (ตัวถือเงินฝากขาย):</b> 👤 ${esc(trade?.consignorUsername || '-')} · <b>${esc(trade?.consignorCharName || '-')}</b></div>
+              <div style="margin-top:3px;">
+                ${isDirect
+                  ? `<b>ปลายทาง (ลูกค้าเทรดตรง):</b> 🎯 <b style="color:#6ee7b7;">${esc(trade?.customerCharName || '-')}</b> · พ่อค้าสั่งการ: 🏪 ${esc(trade?.merchantUsername || '-')}`
+                  : `<b>ผู้รับ (พ่อค้า):</b> 🏪 ${esc(trade?.merchantUsername || '-')} · <b>${esc(trade?.merchantCharName || '-')}</b>`}
+              </div>
+            `}
           </div>
           <div style="text-align:right;">
             <div>
               <span class="sm-pill sky">${esc(trade?.serverName || '-')}</span>
-              ${trade?.targetChannel ? `<span class="sm-pill warn">เป้าหมาย CH ${trade.targetChannel}</span>` : ''}
+              ${trade?.targetChannel ? `<span class="sm-pill warn">${isConsolidate ? 'จอดรับ CH' : 'เป้าหมาย CH'} ${trade.targetChannel}</span>` : ''}
             </div>
             <div class="sm-zeny" style="margin-top:4px;font-size:15px;">
-              ${isDone ? `ส่งจริง ${fmtNum(trade.verifiedZeny)} Z` : `ยอดเทรด ${fmtNum(trade?.plannedZeny || trade?.requestedZeny || 0)} Z`}
+              ${isConsolidate
+                ? `รวมได้แล้ว +${fmtNum(trade?.verifiedZeny || 0)} Z`
+                : (isDone ? `ส่งจริง ${fmtNum(trade.verifiedZeny)} Z` : `ยอดเทรด ${fmtNum(trade?.plannedZeny || trade?.requestedZeny || 0)} Z`)}
             </div>
           </div>
         </div>
 
         <div class="sm-stepper">${stepperHtml}</div>
 
+        ${consolidateProgressHtml}
         ${holderCardHtml}
         ${confirmPanelHtml}
 
@@ -1558,8 +1908,9 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="sm-muted">Trade ID: <code>${esc(trade?.tradeId || '')}</code></span>
           <div style="display:flex;gap:8px;">
-            ${(!isDone && !isFail && !awaitingConfirm) ? '<button type="button" class="sm-btn danger sm" id="sm-trade-abort-btn">🛑 ยกเลิกเทรด</button>' : ''}
-            ${isDone ? '<button type="button" class="sm-btn gold sm" id="sm-trade-goto-settle-btn">💳 ไปหน้าเคลียร์ยอด &amp; สลิป</button>' : ''}
+            ${(!isDone && !isFail && !awaitingConfirm) ? `<button type="button" class="sm-btn danger sm" id="sm-trade-abort-btn">${isConsolidate ? '🛑 หยุดรวมเงิน' : '🛑 ยกเลิกเทรด'}</button>` : ''}
+            ${(isDone && !isConsolidate) ? '<button type="button" class="sm-btn gold sm" id="sm-trade-goto-settle-btn">💳 ไปหน้าเคลียร์ยอด &amp; สลิป</button>' : ''}
+            ${(isDone && isConsolidate) ? '<button type="button" class="sm-btn gold sm" id="sm-trade-back-market-btn">🏪 กลับตลาดฝากขาย (อัปเดตยอดแล้ว)</button>' : ''}
             <button type="button" class="sm-btn ghost sm" id="sm-trade-done-btn">${isDone || isFail ? 'ปิด' : 'ซ่อนไว้เบื้องหลัง'}</button>
           </div>
         </div>
@@ -1694,6 +2045,13 @@
         goSettle.onclick = () => {
           closeSubModal();
           activateTab('settle');
+        };
+      }
+      const backMarket = sub.querySelector('#sm-trade-back-market-btn');
+      if (backMarket) {
+        backMarket.onclick = () => {
+          closeSubModal();
+          activateTab('market');
         };
       }
     };

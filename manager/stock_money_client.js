@@ -865,6 +865,7 @@ function createStockMoneyClient(deps = {}) {
     }
 
     if (jobAction === 'trade_receive') {
+      lockedProfiles.set(pid, { tradeId: job.tradeId, role: lockedProfiles.get(pid)?.role || 'receiver', lockedAt: Date.now() });
       const senderCharName = String(params?.senderCharName || '').trim();
       const timeoutMs = Math.min(48000, Math.max(15000, Number(params?.timeoutMs) || 42000));
       const raw = await evalProfilePort(
@@ -876,6 +877,7 @@ function createStockMoneyClient(deps = {}) {
     }
 
     if (jobAction === 'trade_send') {
+      lockedProfiles.set(pid, { tradeId: job.tradeId, role: lockedProfiles.get(pid)?.role || 'sender', lockedAt: Date.now() });
       const receiverCharName = String(params?.receiverCharName || '').trim();
       const transferCoins = Math.max(0, Math.floor(Number(params?.transferCoins || 0)));
       const timeoutMs = Math.min(48000, Math.max(15000, Number(params?.timeoutMs) || 42000));
@@ -1240,6 +1242,13 @@ function createStockMoneyClient(deps = {}) {
       if (sub === '/trade/update-channel' && req.method === 'POST') {
         const body = await readJsonBody(req, 16384);
         const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/trade/update-channel', body, { timeoutMs: 12000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/consolidate/start' && req.method === 'POST') {
+        const body = await readJsonBody(req, 32768);
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/consolidate/start', body, { timeoutMs: 20000 });
         sendJSON(data);
         return true;
       }

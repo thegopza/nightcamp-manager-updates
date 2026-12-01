@@ -342,20 +342,35 @@ body.sm-modal-open #sm-dock-root {
 
 /* Body Scroll Container */
 .sm-body {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
   padding: 18px 20px 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
+.sm-body > * {
+  flex-shrink: 0;
+}
+
 .sm-body::-webkit-scrollbar {
-  width: 7px;
+  width: 9px;
+}
+.sm-body::-webkit-scrollbar-track {
+  background: rgba(9, 14, 26, 0.72);
+  border-radius: 999px;
 }
 .sm-body::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(148, 163, 184, 0.45);
   border-radius: 999px;
+  border: 2px solid rgba(9, 14, 26, 0.72);
+}
+.sm-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(251, 191, 36, 0.65);
 }
 
 /* Reusable Cards, Stats, Buttons, Badges */
@@ -505,6 +520,12 @@ body.sm-modal-open #sm-dock-root {
   outline: none;
 }
 
+.sm-input.is-dirty {
+  border-color: rgba(251, 191, 36, 0.85);
+  background: rgba(245, 158, 11, 0.1);
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.14);
+}
+
 .sm-input:focus, .sm-select:focus {
   border-color: rgba(251, 191, 36, 0.72);
   box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.16);
@@ -651,6 +672,46 @@ body.sm-modal-open #sm-dock-root {
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
 }
 
+.sm-consignor-head.is-collapsible {
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease;
+}
+
+.sm-consignor-head.is-collapsible:hover {
+  background: rgba(30, 41, 59, 0.82);
+}
+
+.sm-consignor-head.is-collapsed {
+  border-bottom: 0;
+}
+
+.sm-consignor-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 900;
+  transition: transform 0.16s ease, color 0.15s ease, border-color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.sm-consignor-head.is-expanded .sm-consignor-chevron {
+  transform: rotate(90deg);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.sm-consignor-body[hidden] {
+  display: none !important;
+}
+
 /* QR & Slip Upload Zones */
 .sm-qr-grid {
   display: grid;
@@ -781,6 +842,7 @@ body.sm-modal-open #sm-dock-root {
   width: min(680px, 95vw);
   max-height: 92vh;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   border-radius: 16px;
   background: #0d1628;
   border: 1.5px solid rgba(251, 191, 36, 0.45);
@@ -788,6 +850,22 @@ body.sm-modal-open #sm-dock-root {
   color: #e2e8f0;
   display: flex;
   flex-direction: column;
+}
+
+.sm-subdialog > * {
+  flex-shrink: 0;
+}
+
+.sm-subdialog::-webkit-scrollbar {
+  width: 8px;
+}
+.sm-subdialog::-webkit-scrollbar-track {
+  background: rgba(9, 14, 26, 0.72);
+  border-radius: 999px;
+}
+.sm-subdialog::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.42);
+  border-radius: 999px;
 }
 
 /* 5-Step Trade Progress Tracker */
@@ -1087,4 +1165,68 @@ body.sm-modal-open #sm-dock-root {
   .sm-direct-inputs-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ==================== REMOTE CONSIGNOR CONSOLIDATION UI ==================== */
+.sm-con-progress-box {
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sm-con-progress-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.sm-con-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, #10b981);
+  transition: width 0.3s ease;
+}
+
+.sm-con-results-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.sm-con-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+}
+
+.sm-con-chip.done {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #a7f3d0;
+}
+
+.sm-con-chip.skipped {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+}
+
+.sm-con-chip.failed {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.48);
+  color: #fecaca;
 }
