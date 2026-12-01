@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "0f6af39e50960b15da25347a46f4f986be4ae7ee",
+  "sourceCommit": "e259c5fc24c85394f9a800db2e88ceb77e93c4db",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -184,8 +184,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "7819b7486d56f46933c405fc0909a5b682be84c3",
-      "sha256": "977593bd033770d3cd9c35d7834d58518998094bfa476fe5d5a30fc7ba71b256"
+      "sha": "c00ba464414fec03824d104f6342a18d2e72d739",
+      "sha256": "ca69e1c3ef153ae92eefe06d50e038c61af99fdf2a322572d03656cb38a1df51"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -323,6 +323,11 @@
       "sha256": "7930b6380fc1abac702adccc6e33d2dc8604bdcc06e3ba80912e0b234c6de3a2"
     },
     {
+      "path": "manager/public/assets/updates/ui_v2379_zeny_row_click_select.svg",
+      "sha": "1c012bbc689d1bb38b0e32190b26699003aa7aaa",
+      "sha256": "354d3d8ef826b210fe1d75156164ac85383451335d49ee94126ff3119fd24798"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -429,8 +434,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "f99576b3d5fabd7635f43cb0a32d2db835e1a2b3",
-      "sha256": "7d2b55065de89b9c27eda233b82b6c6c29188471e02cd19413a729d6ed881e96"
+      "sha": "726945567a81bddb2884670671788cf56887a106",
+      "sha256": "73a489b1484325493c0cba5260e3d575bfcf04b12284bd16b2fffbb4c7bbd4a4"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -514,8 +519,8 @@
     },
     {
       "path": "manager/public/style.css",
-      "sha": "a2baacc73640be7afbecd5506055e49327d7c44f",
-      "sha256": "b6b0dd2f7e70c5bc772dfbcb00710d77307bab3268bcbaaf23ee3ec37ef3e746"
+      "sha": "73c8059e9ad2aa12ba9868ae0667f805c0091db5",
+      "sha256": "9669fc229a5cfc8e97e0871465b2da7137316593b51db3d8d34b7a2d35026c6c"
     },
     {
       "path": "manager/public/stealth_consolidate.css",
@@ -554,8 +559,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "566d83d8c1eb20158712bf83f791d68d3e17a159",
-      "sha256": "370dae4b8794d9ec1551eafcdc26d625a33f7ee67e47f9a170ab1b9783d824c8"
+      "sha": "b6133e0a36e6a177f7966956ddb3e7e3bc79b3a8",
+      "sha256": "d1657770554f4e888a91b5f84f3f9118a27f88cd776b839fe0de492a27531279"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

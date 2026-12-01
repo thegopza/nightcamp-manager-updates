@@ -8318,7 +8318,7 @@ function updateZenyConsolidationView() {
       } else if (isConsolidationRunning && activeProfileIdsSet.has(p.id)) {
         statusBadge = `<span class="zeny-badge-status transferring">⏳ รอคิวโอนเงิน (${escapeHTML(profileIp)})...</span>`;
       } else if (sameIpOnly && !isSameIpAsReceiver) {
-        statusBadge = `<span class="zeny-badge-status offline" style="color: #c4b5fd; border-color: rgba(168, 85, 247, 0.35); background: rgba(168, 85, 247, 0.12);" title="คลิกติ๊กที่ช่องด้านซ้ายเพื่อปลดล็อกและเลือกโอนข้ามวง IP ได้ทันที">🛡️ คนละวง IP (${escapeHTML(profileIp)})</span>`;
+        statusBadge = `<span class="zeny-badge-status offline" style="color: #c4b5fd; border-color: rgba(168, 85, 247, 0.35); background: rgba(168, 85, 247, 0.12);" title="คลิกที่แถวนี้หรือติ๊กช่องด้านซ้ายเพื่อปลดล็อกและเลือกโอนข้ามวง IP ได้ทันที">🛡️ คนละวง IP (${escapeHTML(profileIp)})</span>`;
       } else {
         statusBadge = `<span class="zeny-badge-status ready">🟢 พร้อมโอนเงิน (${hasPrem ? '👑 ' : ''}Lv.${baseLv})</span>`;
       }
@@ -8342,8 +8342,15 @@ function updateZenyConsolidationView() {
         `<span style="color: #facc15; font-size: 14px;" title="ตัวรับเงิน (ยกเว้นจากการส่งเงิน)">👑</span>` :
         `<input type="checkbox" class="zeny-sender-cb" data-profile-id="${p.id}" ${isChecked ? 'checked' : ''} ${!canSelectSender ? 'disabled' : ''} title="${escapeHTML(cbTitle)}" style="accent-color: #0ea5e9; cursor: ${canSelectSender ? 'pointer' : 'not-allowed'};">`;
 
+      const rowClasses = [
+        'zeny-sender-row',
+        isReceiver ? 'receiver-row' : '',
+        canSelectSender ? 'is-selectable' : '',
+        isChecked ? 'is-selected' : ''
+      ].filter(Boolean).join(' ');
+
       return `
-        <tr class="${isReceiver ? 'receiver-row' : ''}" style="${(!canTrade || !isSameServerAsReceiver) ? 'opacity: 0.55;' : (sameIpOnly && !isSameIpAsReceiver && !isReceiver ? 'opacity: 0.8;' : '')}">
+        <tr class="${rowClasses}" data-profile-id="${p.id}" data-selectable="${canSelectSender ? '1' : '0'}" ${!isReceiver ? `title="${escapeHTML(cbTitle)}"` : ''} style="${(!canTrade || !isSameServerAsReceiver) ? 'opacity: 0.55;' : (sameIpOnly && !isSameIpAsReceiver && !isReceiver ? 'opacity: 0.8;' : '')}">
           <td style="text-align: center;">${checkboxHtml}</td>
           <td>
             <div style="font-weight: 700; color: #f8fafc; display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
@@ -9489,47 +9496,81 @@ function initZenyConsolidationEvents() {
 
   const tbody = document.getElementById("zeny-senders-tbody");
   if (tbody) {
+    const notifyIneligibleZenySenderRow = (pid) => {
+      const prof = currentProfiles.find(p => p.id === pid);
+      const rec = currentProfiles.find(p => p.id === selectedReceiverProfileId);
+      if (prof && rec && !isSameServerForConsolidation(prof, rec)) {
+        const profSrv = getProfileEffectiveServerMeta(prof);
+        const recSrv = getProfileEffectiveServerMeta(rec);
+        showToast(`🚫 เลือกไม่ได้: ${prof.name} อยู่เซิร์ฟ ${profSrv.shortLabel} (คนละเซิร์ฟกับตัวรับเงิน ${recSrv.shortLabel})`, "warning");
+        return;
+      }
+      if (!prof || !isProfileTradeEligible(prof)) {
+        const reqLv = prof ? getProfileTradeMinLevel(prof) : 31;
+        const msg = isProfileAutoFarmActive(prof)
+          ? "💎 จอนี้กำลังรันระบบฟาร์มเพชรอยู่ — ระบบรวมเงินข้ามให้อัตโนมัติเพื่อไม่ให้กระทบ"
+          : (!prof || getProfileBaseLevel(prof) < reqLv
+            ? `⚠️ ตัวละครนี้ Lv.${prof ? getProfileBaseLevel(prof) : 0} ต่ำกว่าเกณฑ์เทรดของเกม (ต้องเลเวล Lv.${reqLv}+)`
+            : `⚠️ ${getProfileTradeLockMsg(prof) || 'ตัวละครนี้ติดล็อกการเทรด'}`);
+        showToast(msg, "warning");
+        return;
+      }
+      if (!prof.isRunning) {
+        showToast(`⚪ เลือกไม่ได้: ${prof.name} ยังไม่ออนไลน์`, "warning");
+      }
+    };
+
+    const handleZenySenderCheckboxChange = (cb) => {
+      if (!cb) return;
+      const pid = cb.dataset.profileId;
+      const prof = currentProfiles.find(p => p.id === pid);
+      const rec = currentProfiles.find(p => p.id === selectedReceiverProfileId);
+      if (prof && rec && !isSameServerForConsolidation(prof, rec)) {
+        cb.checked = false;
+        selectedSenderIds.delete(pid);
+        unselectedSenderIds.add(pid);
+        notifyIneligibleZenySenderRow(pid);
+        return;
+      }
+      if (!prof || !isProfileTradeEligible(prof)) {
+        cb.checked = false;
+        selectedSenderIds.delete(pid);
+        notifyIneligibleZenySenderRow(pid);
+        return;
+      }
+      if (cb.checked) {
+        const recIp = rec ? getProfileIpGroupKey(rec) : null;
+        if (isConsolidateSameIpOnly() && recIp && getProfileIpGroupKey(prof) !== recIp) {
+          setConsolidateSameIpOnly(false);
+          showToast("🌐 ปลดล็อกโหมดจำกัดวง IP เพื่อให้เลือกโอนข้ามวง IP (ในเซิร์ฟเดียวกัน) ได้แล้ว", "info");
+        }
+        selectedSenderIds.add(pid);
+        unselectedSenderIds.delete(pid);
+      } else {
+        selectedSenderIds.delete(pid);
+        unselectedSenderIds.add(pid);
+      }
+      updateZenyConsolidationView();
+    };
+
     tbody.onchange = (e) => {
       const cb = e.target.closest(".zeny-sender-cb");
-      if (cb) {
-        const pid = cb.dataset.profileId;
-        const prof = currentProfiles.find(p => p.id === pid);
-        const rec = currentProfiles.find(p => p.id === selectedReceiverProfileId);
-        if (prof && rec && !isSameServerForConsolidation(prof, rec)) {
-          cb.checked = false;
-          selectedSenderIds.delete(pid);
-          unselectedSenderIds.add(pid);
-          const profSrv = getProfileEffectiveServerMeta(prof);
-          const recSrv = getProfileEffectiveServerMeta(rec);
-          showToast(`🚫 เลือกไม่ได้: ${prof.name} อยู่เซิร์ฟ ${profSrv.shortLabel} (คนละเซิร์ฟกับตัวรับเงิน ${recSrv.shortLabel})`, "warning");
-          return;
-        }
-        if (!prof || !isProfileTradeEligible(prof)) {
-          cb.checked = false;
-          selectedSenderIds.delete(pid);
-          const reqLv = prof ? getProfileTradeMinLevel(prof) : 31;
-          const msg = isProfileAutoFarmActive(prof)
-            ? "💎 จอนี้กำลังรันระบบฟาร์มเพชรอยู่ — ระบบรวมเงินข้ามให้อัตโนมัติเพื่อไม่ให้กระทบ"
-            : (!prof || getProfileBaseLevel(prof) < reqLv
-              ? `⚠️ ตัวละครนี้ Lv.${prof ? getProfileBaseLevel(prof) : 0} ต่ำกว่าเกณฑ์เทรดของเกม (ต้องเลเวล Lv.${reqLv}+)`
-              : `⚠️ ${getProfileTradeLockMsg(prof) || 'ตัวละครนี้ติดล็อกการเทรด'}`);
-          showToast(msg, "warning");
-          return;
-        }
-        if (cb.checked) {
-          const recIp = rec ? getProfileIpGroupKey(rec) : null;
-          if (isConsolidateSameIpOnly() && recIp && getProfileIpGroupKey(prof) !== recIp) {
-            setConsolidateSameIpOnly(false);
-            showToast("🌐 ปลดล็อกโหมดจำกัดวง IP เพื่อให้เลือกโอนข้ามวง IP (ในเซิร์ฟเดียวกัน) ได้แล้ว", "info");
-          }
-          selectedSenderIds.add(pid);
-          unselectedSenderIds.delete(pid);
-        } else {
-          selectedSenderIds.delete(pid);
-          unselectedSenderIds.add(pid);
-        }
-        updateZenyConsolidationView();
+      if (cb) handleZenySenderCheckboxChange(cb);
+    };
+
+    tbody.onclick = (e) => {
+      if (e.target.closest("input, button, a, select, label")) return;
+      if (typeof window.getSelection === "function" && String(window.getSelection().toString() || "").trim()) return;
+      const row = e.target.closest("tr.zeny-sender-row[data-profile-id]");
+      if (!row || row.classList.contains("receiver-row")) return;
+      const cb = row.querySelector(".zeny-sender-cb");
+      if (!cb) return;
+      if (cb.disabled) {
+        notifyIneligibleZenySenderRow(cb.dataset.profileId || row.dataset.profileId);
+        return;
       }
+      cb.checked = !cb.checked;
+      handleZenySenderCheckboxChange(cb);
     };
   }
 

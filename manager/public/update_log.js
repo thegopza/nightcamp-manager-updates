@@ -9,6 +9,40 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.79',
+      date: '2026-12-01 21:40',
+      type: 'improvement',
+      title: 'หน้าระบบรวมเงิน: คลิกตรงไหนก็ได้ในแถวรายชื่อเพื่อเลือกหรือยกเลิกตัวส่งเงิน ไม่ต้องเล็งเฉพาะช่องติ๊กด้านหน้า',
+      badge: 'CLICK ANYWHERE ROW SELECT · HOVER & SELECTED HIGHLIGHT',
+      uiPreviews: [
+        {
+          label: 'คลิกได้ทั้งแถวในรายชื่อจอรวมเงิน พร้อมแถบสีแสดงแถวที่ถูกเลือกชัดเจน',
+          title: 'เลือก/ยกเลิกตัวส่งเงินได้สะดวกขึ้นด้วยการคลิกทั้งแถว',
+          desc: 'ปรับปรุงตารางรายชื่อจอเกมในหน้าระบบรวมเงินให้สามารถคลิกตรงส่วนใดก็ได้ของแถว (ชื่อจอ ตัวละคร แมพ ยอดเงิน หรือสถานะ) เพื่อติ๊กเลือกหรือเอาออกได้ทันที พร้อมไฮไลต์แถวที่เลือกและแจ้งเตือนสาเหตุทันทีหากคลิกแถวที่ยังไม่พร้อมโอน',
+          img: 'assets/updates/ui_v2379_zeny_row_click_select.svg',
+          mockupHtml: `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="background:rgba(14,165,233,0.16);border:1px solid rgba(56,189,248,0.55);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#7dd3fc;">🖱️ คลิกตรงไหนในแถวก็ได้</div>
+                <div style="font-size:10px;color:#e0f2fe;margin-top:3px;">คลิกบนชื่อจอ ตัวละคร แมพ ยอดเงิน หรือสถานะ เพื่อสลับเลือก/ยกเลิกได้ทันที</div>
+              </div>
+              <div style="background:rgba(6,78,59,0.34);border:1px solid rgba(52,211,153,0.5);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#6ee7b7;">✨ ไฮไลต์ &amp; แจ้งเหตุผลชัดเจน</div>
+                <div style="font-size:10px;color:#d1fae5;margin-top:3px;">แถวที่เลือกมีแสงไฮไลต์ชัดเจน และถ้าคลิกแถวที่ยังเทรดไม่ได้จะขึ้นบอกสาเหตุทันที</div>
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        'คลิกตรงตำแหน่งใดก็ได้บนแถวรายชื่อจอเกมในหน้าระบบรวมเงินเพื่อสลับติ๊กเลือก/ยกเลิกได้ทันที',
+        'เพิ่มสีไฮไลต์เมื่อวางเมาส์และเมื่อแถวถูกเลือก เพื่อให้เห็นรายการที่พร้อมโอนได้ชัดเจนขึ้น'
+      ],
+      fixes: [
+        'แจ้งสาเหตุทันทีเมื่อคลิกแถวที่ยังไม่เข้าเงื่อนไขการโอน (เช่น คนละเซิร์ฟเวอร์ ออฟไลน์ เลเวลไม่ถึง หรือกำลังฟาร์มเพชร)'
+      ]
+    },
+    {
       version: 'v2.3.78',
       date: '2026-12-01 21:30',
       type: 'fix',

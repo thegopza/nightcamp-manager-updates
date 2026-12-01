@@ -3606,6 +3606,22 @@ label {
   background: rgba(234, 179, 8, 0.08);
   border-color: rgba(234, 179, 8, 0.25);
 }
+.zeny-table tr.zeny-sender-row.is-selectable {
+  cursor: pointer;
+  user-select: none;
+}
+.zeny-table tr.zeny-sender-row.is-selectable:hover td {
+  background: rgba(56, 189, 248, 0.09);
+}
+.zeny-table tr.zeny-sender-row.is-selected td {
+  background: rgba(14, 165, 233, 0.11);
+}
+.zeny-table tr.zeny-sender-row.is-selected:hover td {
+  background: rgba(14, 165, 233, 0.17);
+}
+.zeny-table tr.zeny-sender-row:not(.is-selectable):not(.receiver-row) {
+  cursor: not-allowed;
+}
 
 .zeny-badge-receiver {
   display: inline-flex;
