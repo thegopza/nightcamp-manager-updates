@@ -8638,7 +8638,12 @@ const DEFAULT_AUTO_RENEW_SETTINGS = {
   deathCountThreshold: 5,
   deathWindowMinutes: 5,
   planIds: [],
-  rotationIndex: 0
+  rotationIndex: 0,
+  vaultSaveEnabled: true,
+  vaultMinPrice: 10000,
+  vaultSaveAllCardsAndRareRunes: true,
+  vaultSaveCoins: true,
+  vaultProtectFreeValuables: true
 };
 let cachedAutoRenewSettings = null;
 const deathTrackerByProfile = new Map();
@@ -8654,12 +8659,21 @@ function sanitizeAutoRenewSettings(raw) {
     : [];
   const rawRot = Math.floor(Number(src.rotationIndex) || 0);
   const rotationIndex = planIds.length > 0 ? ((rawRot % planIds.length) + planIds.length) % planIds.length : 0;
+  const rawMinPrice = Number(src.vaultMinPrice);
+  const vaultMinPrice = Number.isFinite(rawMinPrice)
+    ? Math.max(0, Math.min(10000000, Math.round(rawMinPrice)))
+    : DEFAULT_AUTO_RENEW_SETTINGS.vaultMinPrice;
   return {
     enabled: Boolean(src.enabled),
     deathCountThreshold,
     deathWindowMinutes,
     planIds,
-    rotationIndex
+    rotationIndex,
+    vaultSaveEnabled: src.vaultSaveEnabled !== undefined ? Boolean(src.vaultSaveEnabled) : DEFAULT_AUTO_RENEW_SETTINGS.vaultSaveEnabled,
+    vaultMinPrice,
+    vaultSaveAllCardsAndRareRunes: src.vaultSaveAllCardsAndRareRunes !== undefined ? Boolean(src.vaultSaveAllCardsAndRareRunes) : DEFAULT_AUTO_RENEW_SETTINGS.vaultSaveAllCardsAndRareRunes,
+    vaultSaveCoins: src.vaultSaveCoins !== undefined ? Boolean(src.vaultSaveCoins) : DEFAULT_AUTO_RENEW_SETTINGS.vaultSaveCoins,
+    vaultProtectFreeValuables: src.vaultProtectFreeValuables !== undefined ? Boolean(src.vaultProtectFreeValuables) : DEFAULT_AUTO_RENEW_SETTINGS.vaultProtectFreeValuables
   };
 }
 
@@ -8726,11 +8740,11 @@ function getRenewStateSnapshot(profileId) {
     };
   }
   const now = Date.now();
-  if (rs.active && rs.startedAt > 0 && (now - rs.startedAt > 180000)) {
+  if (rs.active && rs.startedAt > 0 && (now - rs.startedAt > 240000)) {
     rs.active = false;
     rs.phase = "error";
-    rs.error = "หมดเวลารอ Renew (3 นาที)";
-    rs.statusText = "⚠️ หมดเวลารอ Renew (3 นาที)";
+    rs.error = "หมดเวลารอ Renew (4 นาที)";
+    rs.statusText = "⚠️ หมดเวลารอ Renew (4 นาที)";
   }
   return {
     active: Boolean(rs.active),
@@ -8805,6 +8819,104 @@ function syncRenewedCharNameToProfile(profileId, newCharName, oldCharNameToClear
   } catch (_) {
     return false;
   }
+}
+
+function buildRenewValuablesScanExpr(optsObj) {
+  return `(async () => {
+    const o = ${JSON.stringify(optsObj || {})};
+    if (typeof window.__scanRenewValuables === 'function') {
+      return await window.__scanRenewValuables(o);
+    }
+    const NC = window.NC, game = NC?.game, p = game?.player;
+    if (!NC || !game || !p) return { ok: false, error: 'ตัวละครยังไม่เข้าสู่โลกเกม', valuables: [], totalEstValue: 0, freeGold: 0, hasPremium: false };
+    const minPrice = Math.max(0, Math.floor(Number(o.vaultMinPrice ?? o.minPrice ?? 10000) || 0));
+    const saveAllCR = o.vaultSaveAllCardsAndRareRunes !== false;
+    const hasPremium = Boolean(NC.PremiumOnline?.has?.() || NC.FreeTrade?.premium?.());
+    const freeGold = (typeof NC.Bound?.free === 'function') ? Math.max(0, NC.Bound.free(p, 'gold') | 0) : Math.max(0, p.coins | 0);
+    const BD = NC.Bound || null, F = NC.FreeTrade || {}, G = NC.GEAR || {}, RP = NC.RunePouch || null;
+    const cands = [];
+    try {
+      for (const r of ((RP && typeof RP.list === 'function') ? (RP.list() || []) : [])) {
+        if (!r || !r.id || !r.kind) continue;
+        const tier = Math.max(1, Number(r.tier) || 1);
+        const rid = 'bl_rune_' + r.kind + '_' + tier;
+        const rDef = NC.BL?.RUNES?.[r.kind] || {};
+        const rarity = String(rDef.rarity || rDef.r || (tier >= 3 ? 'legend' : (tier >= 2 ? 'rare' : 'common'))).toLowerCase();
+        const name = (RP?.name ? RP.name(r) : '') || rDef.n || rDef.name || rid;
+        const refPrice = (typeof F.refOf === 'function') ? (Number(F.refOf('rune', rid)) || 0) : 0;
+        cands.push({ k: 'rune', id: rid, u: r.id, n: 1, st: '', own: Boolean(r.lk), priceKey: 'rune:' + rid, name: String(name), catLabel: 'รูน', rarity, tier, isRareRune: Boolean(tier >= 2 || ['legend','mythic','epic','rare'].includes(rarity)), isCard: false, refPrice });
+      }
+    } catch (_) {}
+    try {
+      const hasRP = Boolean(RP && typeof RP.list === 'function');
+      for (const [mid, rawQ] of Object.entries(p.mats || {})) {
+        const total = Math.max(0, rawQ | 0);
+        if (total <= 0 || (NC.matLocked && NC.matLocked(p, mid))) continue;
+        const isRM = Boolean(NC.BL?.isRune && NC.BL.isRune(mid));
+        if (isRM && hasRP) continue;
+        const M = NC.MATERIALS?.[mid] || NC.ITEMS?.[mid] || {};
+        const name = String(M.name || mid);
+        const isCard = Boolean(/^(bl_card_|card_|mc_)/i.test(mid) || M.cat === 'card' || M.kind === 'card' || /การ์ด/.test(name));
+        const rarity = String(M.rarity || (M.rare ? 'rare' : 'common')).toLowerCase();
+        const refPrice = (typeof F.refOf === 'function') ? (Number(F.refOf(isRM ? 'rune' : 'mat', mid)) || 0) : 0;
+        const unit = 'mat:' + mid;
+        const freeN = BD?.free ? Math.max(0, BD.free(p, unit) | 0) : total;
+        const boundN = Math.max(0, total - freeN);
+        const stks = [];
+        if (freeN > 0) stks.push({ n: freeN, own: false, st: boundN > 0 ? 'o' : '' });
+        if (boundN > 0) stks.push({ n: boundN, own: true, st: (BD?.st ? BD.st(p, unit, undefined, true) : 'b') || 'b' });
+        for (const s of stks) cands.push({ k: 'mat', id: mid, u: 0, n: s.n, st: s.st, own: s.own, priceKey: (isRM ? 'rune:' : 'mat:') + mid, name, catLabel: isCard ? 'การ์ด' : 'วัสดุ', rarity, tier: 1, isRareRune: false, isCard, refPrice });
+      }
+    } catch (_) {}
+    try {
+      const bag = (typeof G.bag === 'function' ? G.bag(p) : p.bag) || [];
+      const wornSlotByUid = new Map();
+      for (const [sk, uv] of Object.entries(p.wu || {})) if (uv) wornSlotByUid.set(Number(uv), sk);
+      for (const c of bag) {
+        if (!c || !c.id || !c.u) continue;
+        if ((NC.isKitPiece && NC.isKitPiece(c.id)) || (NC.isHeroBound && NC.isHeroBound(c.id))) continue;
+        const it = NC.ITEMS?.[c.id] || {};
+        const wornSlot = wornSlotByUid.get(Number(c.u)) || '';
+        const name = (typeof NC.copyName === 'function') ? NC.copyName(c) : String(it.name || c.id);
+        const rarity = String(it.rarity || 'common').toLowerCase();
+        const ref = Math.max(0, Number(c.ref || 0));
+        const hasRunes = Array.isArray(c.runes) && c.runes.some(Boolean);
+        const refPrice = (typeof F.refOf === 'function') ? (Number(F.refOf('item', c.id, c)) || 0) : 0;
+        cands.push({ k: 'item', id: c.id, u: Number(c.u), n: 1, st: '', own: Boolean(c.bd || c.lk), isWorn: Boolean(wornSlot), wornSlot, priceKey: 'item:' + c.id, name, catLabel: wornSlot ? 'สวมใส่อยู่' : 'อุปกรณ์', rarity, ref, hasRunes, isRareRune: false, isCard: false, refPrice });
+      }
+    } catch (_) {}
+    const pMap = new Map();
+    const cmMed = (typeof NC.CMarket?.state === 'function' ? NC.CMarket.state()?.med : null) || {};
+    const uKeys = Array.from(new Set(cands.map(c => c.priceKey).filter(Boolean)));
+    for (const k of uKeys) if (cmMed[k]) pMap.set(k, cmMed[k]);
+    if (NC.Online?.rpc && uKeys.length > 0) {
+      for (let i = 0; i < uKeys.length; i += 40) {
+        try {
+          const res = await Promise.race([NC.Online.rpc('nc_market', { op: 'prices', keys: uKeys.slice(i, i + 40) }), new Promise(r => setTimeout(() => r(null), 4000))]);
+          for (const rec of (Array.isArray(res?.prices) ? res.prices : [])) if (rec && rec.key) pMap.set(rec.key, rec);
+        } catch (_) {}
+      }
+    }
+    const valuables = [];
+    for (const c of cands) {
+      const rec = pMap.get(c.priceKey) || null;
+      const med = Number(rec?.median || rec?.med7d || 0) || 0;
+      const last = Number(rec?.last || 0) || 0;
+      const mktU = Math.max(med, last);
+      const unitPrice = mktU > 0 ? mktU : Math.max(0, Number(c.refPrice || 0));
+      const totalPrice = unitPrice * Math.max(1, Number(c.n || 1));
+      let reason = '';
+      if (totalPrice >= minPrice && minPrice > 0) reason = mktU > 0 ? ('ราคาตลาด ~' + totalPrice.toLocaleString() + 'g') : ('มูลค่าอ้างอิง ~' + totalPrice.toLocaleString() + 'g');
+      else if (saveAllCR) {
+        if (c.isCard) reason = 'การ์ดหายาก';
+        else if (c.isRareRune) reason = 'รูนระดับหายาก/ตำนาน';
+        else if (c.k === 'item' && (c.ref >= 5 || c.hasRunes || ['legend','mythic'].includes(c.rarity))) reason = c.hasRunes ? 'อุปกรณ์ใส่รูน' : (c.ref >= 5 ? ('ตีบวก +' + c.ref) : 'อุปกรณ์ตำนาน');
+      }
+      if (reason) valuables.push({ k: c.k, id: c.id, u: c.u || 0, n: c.n, st: c.st || '', own: c.own, isWorn: !!c.isWorn, wornSlot: c.wornSlot || '', name: c.name, catLabel: c.catLabel, rarity: c.rarity, unitPrice, totalPrice, marketMedian: med, marketLast: last, reason });
+    }
+    valuables.sort((a, b) => (b.totalPrice - a.totalPrice));
+    return { ok: true, charName: String(p.name || ''), lv: Number(p.lv || 1), hasPremium, freeGold, saveCoins: o.vaultSaveCoins !== false, minPrice, totalItemsCount: valuables.length, totalEstValue: valuables.reduce((s, x) => s + x.totalPrice, 0), valuables };
+  })()`;
 }
 
 async function triggerProfileRenew(profileId, opts = {}) {
@@ -8892,19 +9004,35 @@ async function triggerProfileRenew(profileId, opts = {}) {
       syncedNewCharName: ""
     });
 
+    const arSettings = loadAutoRenewSettings();
+    const vaultSaveEnabled = opts.vaultSaveEnabled !== undefined ? Boolean(opts.vaultSaveEnabled) : (arSettings.vaultSaveEnabled !== false);
+    const vaultMinPrice = opts.vaultMinPrice !== undefined ? Math.max(0, Math.floor(Number(opts.vaultMinPrice) || 0)) : arSettings.vaultMinPrice;
+    const vaultSaveAllCardsAndRareRunes = opts.vaultSaveAllCardsAndRareRunes !== undefined ? Boolean(opts.vaultSaveAllCardsAndRareRunes) : (arSettings.vaultSaveAllCardsAndRareRunes !== false);
+    const vaultSaveCoins = opts.vaultSaveCoins !== undefined ? Boolean(opts.vaultSaveCoins) : (arSettings.vaultSaveCoins !== false);
+    const vaultProtectFreeValuables = opts.vaultProtectFreeValuables !== undefined ? Boolean(opts.vaultProtectFreeValuables) : (arSettings.vaultProtectFreeValuables !== false);
+
     const evalPayload = JSON.stringify({
       source,
       targetPlanId: planId,
       targetPlanName: planName,
-      customName
+      customName,
+      vaultSaveEnabled,
+      vaultMinPrice,
+      vaultSaveAllCardsAndRareRunes,
+      vaultSaveCoins,
+      vaultProtectFreeValuables
+    });
+    const scanFnExpr = buildRenewValuablesScanExpr({
+      vaultMinPrice,
+      vaultSaveAllCardsAndRareRunes,
+      vaultSaveCoins
     });
     const evalCode = `(() => {
       const opts = ${evalPayload};
-      if (Number(window.__charRenewEngineVer) >= 2 && typeof window.__startCharRenew === 'function') {
+      if (Number(window.__charRenewEngineVer) >= 3 && typeof window.__startCharRenew === 'function') {
         return window.__startCharRenew(opts);
       }
-      // Self-contained v2 atomic Renew runner for tabs still running older bot.js (before hot-reload):
-      // Executes leaveMatch -> stop -> wait -> createHero -> deleteSlot -> pickSlot BEFORE reloading, so Click #1 always succeeds!
+      // Self-contained v3 atomic Renew runner (with Pre-Renew Valuable Scan & Shared Vault Deposit!) for tabs still running older bot.js:
       try {
         const KEY = 'pelican_char_renew_state_v1';
         const liveName = String(window.NC?.game?.player?.name || window.__authConfig?.charName || '').trim();
@@ -8921,12 +9049,21 @@ async function triggerProfileRenew(profileId, opts = {}) {
           customName: String(opts.customName || '').trim(),
           targetPlanId: String(opts.targetPlanId || '').trim(),
           targetPlanName: String(opts.targetPlanName || '').trim(),
+          vaultSaveEnabled: opts.vaultSaveEnabled !== false,
+          vaultMinPrice: Number(opts.vaultMinPrice ?? 10000) || 0,
+          vaultSaveAllCardsAndRareRunes: opts.vaultSaveAllCardsAndRareRunes !== false,
+          vaultSaveCoins: opts.vaultSaveCoins !== false,
+          vaultProtectFreeValuables: opts.vaultProtectFreeValuables !== false,
+          skipDeleteOldChar: false,
+          vaultDepositSummary: '',
           deletedOldChar: false,
           deleteNote: '',
           startedAt: Date.now(),
           completedAt: 0,
           updatedAt: Date.now(),
-          statusText: '🕊️ กำลังเตรียมออกจากแมพเพื่อสร้างตัวใหม่ + ลบตัวเก่า...',
+          statusText: opts.vaultSaveEnabled !== false
+            ? '🔍 กำลังเตรียมเช็กของราคาแพงฝากเข้าคลังร่วมก่อน Renew...'
+            : '🕊️ กำลังเตรียมออกจากแมพเพื่อสร้างตัวใหม่ + ลบตัวเก่า...',
           error: ''
         };
         const saveSt = (patch) => {
@@ -8990,6 +9127,105 @@ async function triggerProfileRenew(profileId, opts = {}) {
                 break;
               }
               try { if (NC?.Travel?.on) NC.Travel.stop?.(''); } catch (_) {}
+
+              // Pre-Renew Valuable Scan & Shared Account Vault Deposit BEFORE leaving world!
+              if (st.vaultSaveEnabled && NC?.OnlineWorld?.ready) {
+                try {
+                  saveSt({ statusText: '🔍 กำลังเช็กราคาตลาดของราคาแพงในตัวก่อน Renew...' });
+                  const scan = await ${scanFnExpr};
+                  const wantCoins = Boolean(st.vaultSaveCoins && scan && scan.freeGold >= 500);
+                  if (scan && scan.ok && ((scan.valuables && scan.valuables.length > 0) || wantCoins)) {
+                    if (!scan.hasPremium) {
+                      if (scan.valuables.length > 0 && st.vaultProtectFreeValuables) {
+                        const topP = scan.valuables.slice(0, 3).map(x => x.name + (x.totalPrice > 0 ? ' (~' + x.totalPrice.toLocaleString() + 'g)' : '')).join(', ');
+                        saveSt({
+                          skipDeleteOldChar: true,
+                          vaultDepositSummary: 'ไม่มี Premium ฝากคลังไม่ได้ · เก็บตัวเก่าไว้ไม่ลบ (มีของแพง ' + scan.valuables.length + ' ชิ้น: ' + topP + ')',
+                          statusText: '🛡️ พบของแพง ' + scan.valuables.length + ' ชิ้น (~' + scan.totalEstValue.toLocaleString() + 'g) แต่ไม่มี Premium ➔ จะเก็บตัวเก่าไว้ไม่ลบ!'
+                        });
+                        await sleep(800);
+                      }
+                    } else {
+                      saveSt({ statusText: '🏃 กำลังกลับค่ายหาลุงโกโก้เพื่อฝากของแพง ' + scan.valuables.length + ' ชิ้นเข้าคลังร่วม...' });
+                      const W = NC.OnlineWorld;
+                      if (game.mapId !== 'camp') {
+                        const wDl = Date.now() + 26000; let wSent = 0, wTry = 0;
+                        while (game.mapId !== 'camp' && Date.now() < wDl) {
+                          if ((p.dead || 0) > 0) { try { W.send({ action: 'respawn' }); } catch (_) {} await sleep(1200); continue; }
+                          if (wTry < 3 && Date.now() - wSent > 2000 && typeof NC.Econ?.warp === 'function') { wSent = Date.now(); wTry++; try { NC.Econ.warp(game, 'camp', { auto: true }); } catch (_) {} }
+                          else if (wTry >= 3 && (!NC.Travel?.on || NC.Travel?.target?.map !== 'camp')) { const cc = NC.Shop?.npc || { x: 1604, y: 2562 }; try { NC.Travel?.go?.(game, { map: 'camp', x: cc.x + 50, y: cc.y + 40, r: 40, name: 'ลุงโกโก้' }); } catch (_) {} }
+                          await sleep(400);
+                        }
+                        try { NC.Travel?.stop?.(''); } catch (_) {}
+                      }
+                      if (game.mapId === 'camp') {
+                        const coco = NC.Shop?.npc || { x: 1604, y: 2562 };
+                        if (Math.hypot((p.x || 0) - coco.x, (p.y || 0) - coco.y) > 155) {
+                          const walkDl = Date.now() + 13000;
+                          try { NC.Travel?.go?.(game, { map: 'camp', x: coco.x + 55, y: coco.y + 35, r: 35, name: 'ลุงโกโก้' }); } catch (_) {}
+                          while (Date.now() < walkDl && Math.hypot((p.x || 0) - coco.x, (p.y || 0) - coco.y) > 150) await sleep(240);
+                          try { NC.Travel?.stop?.(''); NC.Travel?.cancel?.(game); } catch (_) {}
+                        }
+                        for (const it of scan.valuables) {
+                          if (it.k === 'item' && it.isWorn && it.id && typeof NC.equip === 'function') {
+                            try { NC.equip(game, it.id); await sleep(300); } catch (_) {}
+                          }
+                        }
+                        try { W.send({ action: 'vault', kind: 'open' }); } catch (_) {}
+                        await sleep(950);
+                        const vault = NC.PremiumOnline?.state?.()?.vault || null;
+                        if (vault && vault.premium !== false) {
+                          let freeSlots = Math.max(0, (Number(vault.slots) || 50) - (Number(vault.used) || 0));
+                          const exMats = new Set((Array.isArray(vault.items) ? vault.items : []).filter(x => x && x.k === 'mat').map(x => x.id + '|' + ((x.b | 0) > 0 ? 'b' : 'o')));
+                          let depCnt = 0, depVal = 0, unsaved = 0;
+                          for (const it of scan.valuables) {
+                            const isSingle = (it.k === 'item' || it.k === 'rune' || it.u > 0);
+                            const sk = it.id + '|' + (it.own ? 'b' : 'o');
+                            const needSlot = isSingle || !exMats.has(sk);
+                            if (needSlot && freeSlots <= 0) { unsaved++; continue; }
+                            try {
+                              const thing = isSingle ? { k: it.k, id: it.id, u: it.u } : Object.assign({ k: it.k, id: it.id, n: it.n }, it.st ? { st: it.st } : {});
+                              W.send({ action: 'vault', kind: 'put', thing });
+                              depCnt++; depVal += Number(it.totalPrice || 0);
+                              if (needSlot) { freeSlots = Math.max(0, freeSlots - 1); if (!isSingle) exMats.add(sk); }
+                              await sleep(280);
+                            } catch (_) { unsaved++; }
+                          }
+                          let depCoins = 0;
+                          if (st.vaultSaveCoins) {
+                            const fg = NC.Bound?.free ? Math.max(0, NC.Bound.free(p, 'gold') | 0) : Math.max(0, p.coins | 0);
+                            if (fg > 0) {
+                              const bc = Number(p.coins || 0);
+                              try { W.send({ action: 'vault', kind: 'coinsIn', coins: fg }); } catch (_) {}
+                              const t0 = Date.now();
+                              while (Date.now() - t0 < 2500 && Number(p.coins || 0) >= bc) await sleep(200);
+                              depCoins = Math.max(0, bc - Number(p.coins || 0)) || fg;
+                            }
+                          }
+                          await sleep(450);
+                          try { W.send({ action: 'vault', kind: 'close' }); } catch (_) {}
+                          await sleep(400);
+                          const pts = [];
+                          if (depCnt > 0) pts.push('ฝากของแพง ' + depCnt + ' ชิ้น (~' + depVal.toLocaleString() + 'g)');
+                          if (depCoins > 0) pts.push('เหรียญ ' + depCoins.toLocaleString() + 'g');
+                          if (unsaved > 0) pts.push('คลังเต็มค้าง ' + unsaved + ' ชิ้น');
+                          const sumTxt = pts.length ? ('🏦 ' + pts.join(' · ') + ' เข้าคลังร่วมแล้ว') : '';
+                          saveSt({
+                            vaultDepositSummary: unsaved > 0 && st.vaultProtectFreeValuables ? (sumTxt + ' (เก็บตัวเก่าไว้ไม่ลบ)') : sumTxt,
+                            skipDeleteOldChar: Boolean(unsaved > 0 && st.vaultProtectFreeValuables),
+                            statusText: (sumTxt || '🏦 ฝากคลังร่วมแล้ว') + ' ➔ กำลังออกจากแมพเพื่อ Renew...'
+                          });
+                        } else if (scan.valuables.length > 0 && st.vaultProtectFreeValuables) {
+                          saveSt({ skipDeleteOldChar: true, vaultDepositSummary: 'เปิดคลังร่วมไม่ได้ — เก็บตัวเก่าไว้ไม่ลบ (มีของแพง ' + scan.valuables.length + ' ชิ้น)' });
+                        }
+                      } else if (scan.valuables.length > 0 && st.vaultProtectFreeValuables) {
+                        saveSt({ skipDeleteOldChar: true, vaultDepositSummary: 'กลับค่ายฝากคลังไม่สำเร็จ — เก็บตัวเก่าไว้ไม่ลบ (มีของแพง ' + scan.valuables.length + ' ชิ้น)' });
+                      }
+                    }
+                  }
+                } catch (_) {}
+              }
+
               saveSt({ phase: 'lobby_renew', statusText: '🕊️ กำลังออกจากแมพเพื่อสร้างตัวใหม่...' });
               try { if (O?.socket?.open && O?.matchId) await O.socket.leaveMatch(O.matchId); } catch (_) {}
               try { O?.forgetMachine?.(); } catch (_) {}
@@ -9044,6 +9280,12 @@ async function triggerProfileRenew(profileId, opts = {}) {
 
             let delEarly = false, delNote = '';
             if (empty.length === 0) {
+              if (st.skipDeleteOldChar) {
+                const pMsg = '🛡️ หยุด Renew: ช่องตัวละครเต็ม (3/3) และตัวเก่ามีของราคาแพงที่ยังไม่ได้ฝากคลัง — ' + (st.vaultDepositSummary || 'เก็บตัวเก่าไว้ปลอดภัยแล้ว');
+                saveSt({ active: false, phase: 'error', error: pMsg, deleteNote: st.vaultDepositSummary || '', statusText: pMsg });
+                setTimeout(() => { window.location.reload(); }, 500);
+                return;
+              }
               saveSt({ statusText: '🗑️ ช่องเต็ม (3/3) — กำลังพยายามลบตัวเก่า...' });
               const cands = [];
               if (oldObj) cands.push(oldObj);
@@ -9106,7 +9348,10 @@ async function triggerProfileRenew(profileId, opts = {}) {
             }
 
             let deletedOld = delEarly;
-            if (!delEarly && oldObj && Number(oldObj.slot) !== targetSlot && oldObj.name) {
+            if (!delEarly && st.skipDeleteOldChar) {
+              deletedOld = false;
+              delNote = st.vaultDepositSummary || 'เก็บตัวเก่าไว้ไม่ลบเพราะมีของแพง';
+            } else if (!delEarly && oldObj && Number(oldObj.slot) !== targetSlot && oldObj.name) {
               saveSt({ newSlot: targetSlot, newCharName: createdName, statusText: '✨ สร้างตัว "' + createdName + '" แล้ว — กำลังลบตัวเก่า "' + oldObj.name + '"...' });
               const dr = await tryDel(oldObj, 3);
               deletedOld = dr.deleted;
@@ -9136,7 +9381,7 @@ async function triggerProfileRenew(profileId, opts = {}) {
               deletedOldChar: deletedOld,
               deleteNote: delNote,
               error: '',
-              statusText: '🚀 สร้างตัว "' + createdName + '" สำเร็จ' + (deletedOld ? ' (ลบตัวเก่าแล้ว)' : '') + ' — กำลังเข้าเกม...'
+              statusText: '🚀 สร้างตัว "' + createdName + '" สำเร็จ' + (st.vaultDepositSummary ? ' (' + st.vaultDepositSummary + (deletedOld ? ' · ลบตัวเก่าแล้ว' : '') + ')' : (deletedOld ? ' (ลบตัวเก่าแล้ว)' : '')) + ' — กำลังเข้าเกม...'
             });
             await sleep(400);
             try {
@@ -14893,6 +15138,35 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // GET /api/profiles/:id/renew-valuables-preview — Live scan of expensive items in current char before Renew
+  if (req.method === "GET" && pathname.match(/^\/api\/profiles\/[^/]+\/renew-valuables-preview$/)) {
+    const id = pathname.split("/")[3];
+    const profiles = loadProfiles();
+    const profile = profiles.find(p => p && String(p.id) === String(id));
+    if (!profile || !profile.debugPort) {
+      return sendJSON({ success: false, error: "ไม่พบโปรไฟล์หรือจอยังไม่เปิด" }, 404);
+    }
+    const ar = loadAutoRenewSettings();
+    const minPriceParam = parsedUrl.searchParams.get("minPrice");
+    const saveCardsParam = parsedUrl.searchParams.get("saveCards");
+    const saveCoinsParam = parsedUrl.searchParams.get("saveCoins");
+    const scanOpts = {
+      vaultMinPrice: minPriceParam !== null ? Math.max(0, Math.floor(Number(minPriceParam) || 0)) : ar.vaultMinPrice,
+      vaultSaveAllCardsAndRareRunes: saveCardsParam !== null ? (saveCardsParam !== "0" && saveCardsParam !== "false") : (ar.vaultSaveAllCardsAndRareRunes !== false),
+      vaultSaveCoins: saveCoinsParam !== null ? (saveCoinsParam !== "0" && saveCoinsParam !== "false") : (ar.vaultSaveCoins !== false)
+    };
+    try {
+      const evalRes = await evalProfilePort(profile.debugPort, buildRenewValuablesScanExpr(scanOpts), 14000);
+      const preview = evalRes && evalRes.result ? evalRes.result : evalRes;
+      if (!preview || preview.ok === false) {
+        return sendJSON({ success: false, error: preview?.error || "สแกนของในกระเป๋าไม่สำเร็จ" }, 400);
+      }
+      return sendJSON({ success: true, settings: ar, preview });
+    } catch (e) {
+      return sendJSON({ success: false, error: e.message || String(e) }, 500);
+    }
+  }
+
   // POST /api/profiles/:id/renew
   if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/renew$/)) {
     const id = pathname.split("/")[3];
@@ -14904,11 +15178,17 @@ const server = http.createServer(async (req, res) => {
     req.on("end", async () => {
       try {
         const payload = body ? JSON.parse(body) : {};
-        const result = await triggerProfileRenew(id, {
+        const renewOpts = {
           planId: payload.planId || "",
           customName: payload.customName || "",
           source: payload.source === "auto_renew" ? "auto_renew" : "manual"
-        });
+        };
+        if (payload.vaultSaveEnabled !== undefined) renewOpts.vaultSaveEnabled = Boolean(payload.vaultSaveEnabled);
+        if (payload.vaultMinPrice !== undefined) renewOpts.vaultMinPrice = Number(payload.vaultMinPrice);
+        if (payload.vaultSaveAllCardsAndRareRunes !== undefined) renewOpts.vaultSaveAllCardsAndRareRunes = Boolean(payload.vaultSaveAllCardsAndRareRunes);
+        if (payload.vaultSaveCoins !== undefined) renewOpts.vaultSaveCoins = Boolean(payload.vaultSaveCoins);
+        if (payload.vaultProtectFreeValuables !== undefined) renewOpts.vaultProtectFreeValuables = Boolean(payload.vaultProtectFreeValuables);
+        const result = await triggerProfileRenew(id, renewOpts);
         return sendJSON(result, result.success ? 200 : 400);
       } catch (e) {
         return sendJSON({ success: false, error: e.message }, 400);

@@ -26958,6 +26958,93 @@ async function openProfileRenewModal(profileId, ev) {
   if (nameInput) nameInput.value = '';
   if (searchInput) searchInput.value = '';
 
+  // Load saved Auto Renew vault defaults & bind live pre-renew valuables scanner!
+  const chkVaultSave = document.getElementById('renew-vault-save-chk');
+  const inpVaultMin = document.getElementById('renew-vault-min-price');
+  const chkVaultCards = document.getElementById('renew-vault-cards-chk');
+  const chkVaultCoins = document.getElementById('renew-vault-coins-chk');
+  const chkVaultProtect = document.getElementById('renew-vault-protect-chk');
+  const vaultOptsWrap = document.getElementById('renew-vault-opts-wrap');
+  const previewBox = document.getElementById('renew-valuables-preview-box');
+  const btnRescan = document.getElementById('btn-renew-rescan-valuables');
+
+  const curArDef = window.__autoRenewSummary || {};
+  if (chkVaultSave) chkVaultSave.checked = curArDef.vaultSaveEnabled !== false;
+  if (inpVaultMin) inpVaultMin.value = String(curArDef.vaultMinPrice ?? 10000);
+  if (chkVaultCards) chkVaultCards.checked = curArDef.vaultSaveAllCardsAndRareRunes !== false;
+  if (chkVaultCoins) chkVaultCoins.checked = curArDef.vaultSaveCoins !== false;
+  if (chkVaultProtect) chkVaultProtect.checked = curArDef.vaultProtectFreeValuables !== false;
+
+  const syncVaultOptsVis = () => {
+    if (vaultOptsWrap) vaultOptsWrap.style.display = (chkVaultSave && !chkVaultSave.checked) ? 'none' : 'flex';
+  };
+  syncVaultOptsVis();
+
+  const runLiveValuablesScan = async () => {
+    if (!previewBox || !activeRenewModalProfileId) return;
+    if (chkVaultSave && !chkVaultSave.checked) return;
+    previewBox.innerHTML = '⏳ กำลังสแกนเช็กราคาตลาดของราคาแพงในตัวละครปัจจุบัน...';
+    try {
+      const mp = Math.max(0, Math.floor(Number(inpVaultMin?.value ?? 10000) || 0));
+      const sc = chkVaultCards && chkVaultCards.checked ? '1' : '0';
+      const co = chkVaultCoins && chkVaultCoins.checked ? '1' : '0';
+      const r = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(activeRenewModalProfileId)}/renew-valuables-preview?minPrice=${mp}&saveCards=${sc}&saveCoins=${co}`);
+      const d = await r.json();
+      if (!r.ok || !d.success || !d.preview) {
+        previewBox.innerHTML = `<span style="color:#fca5a5;">⚠️ ${escapeHTML(d.error || 'ไม่สามารถสแกนกระเป๋าได้ (อาจยังไม่อยู่ในแมพเกม)')}</span>`;
+        return;
+      }
+      const pv = d.preview;
+      const premBadge = pv.hasPremium
+        ? `<span style="color:#6ee7b7;font-weight:800;">👑 มี Premium · พร้อมฝากเข้าคลังร่วมอัตโนมัติ</span>`
+        : `<span style="color:#fcd34d;font-weight:800;">⚠️ ไม่มี Premium (ฝากคลังไม่ได้ · จะเก็บตัวเก่าไว้ไม่ลบหากมีของแพง)</span>`;
+      const items = Array.isArray(pv.valuables) ? pv.valuables : [];
+      const coinsLine = (pv.saveCoins && pv.freeGold >= 500)
+        ? `<div style="margin-top:4px;color:#fde68a;">💰 เหรียญไม่ผูกตัวที่จะฝากคลัง: <b>${Math.floor(pv.freeGold).toLocaleString()} g</b></div>`
+        : '';
+      if (items.length === 0) {
+        previewBox.innerHTML = `
+          <div>${premBadge}</div>
+          <div style="margin-top:4px;color:#94a3b8;">✅ ไม่พบของราคาแพง (≥ ${mp.toLocaleString()}g) ในตัวละครปัจจุบัน${coinsLine ? '' : ' — พร้อม Renew ทันที'}</div>
+          ${coinsLine}
+        `;
+        return;
+      }
+      const chips = items.slice(0, 8).map(it => {
+        const icon = it.k === 'rune' ? '💠' : (it.catLabel === 'การ์ด' ? '🃏' : (it.isWorn ? '🛡️' : '📦'));
+        const valTxt = it.totalPrice > 0 ? `~${Math.floor(it.totalPrice).toLocaleString()}g` : it.reason;
+        return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.38);color:#ecfdf5;font-size:10.5px;font-weight:700;">${icon} ${escapeHTML(it.name)}${it.n > 1 ? ` ×${it.n}` : ''} <b style="color:#fde68a;">(${escapeHTML(valTxt)})</b></span>`;
+      }).join('');
+      const moreTxt = items.length > 8 ? `<span style="color:#94a3b8;font-size:10.5px;">และอีก ${items.length - 8} รายการ...</span>` : '';
+      previewBox.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          ${premBadge}
+          <span style="color:#fde68a;font-weight:800;">💎 พบ ${items.length} รายการ (มูลค่ารวม ~${Math.floor(pv.totalEstValue || 0).toLocaleString()} g)</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;">${chips}${moreTxt}</div>
+        ${coinsLine}
+      `;
+    } catch (err) {
+      previewBox.innerHTML = `<span style="color:#fca5a5;">⚠️ สแกนไม่สำเร็จ: ${escapeHTML(err.message)}</span>`;
+    }
+  };
+
+  if (chkVaultSave) chkVaultSave.onchange = () => { syncVaultOptsVis(); if (chkVaultSave.checked) runLiveValuablesScan(); };
+  if (btnRescan) btnRescan.onclick = runLiveValuablesScan;
+  if (chkVaultCards) chkVaultCards.onchange = runLiveValuablesScan;
+  if (chkVaultCoins) chkVaultCoins.onchange = runLiveValuablesScan;
+  if (inpVaultMin) {
+    let scanTm = null;
+    inpVaultMin.oninput = () => { clearTimeout(scanTm); scanTm = setTimeout(runLiveValuablesScan, 450); };
+  }
+  modal.querySelectorAll('.renew-vmin-chip').forEach(btn => {
+    btn.onclick = () => {
+      if (inpVaultMin) inpVaultMin.value = btn.getAttribute('data-minprice') || '10000';
+      runLiveValuablesScan();
+    };
+  });
+  runLiveValuablesScan();
+
   const updateSelectedChip = () => {
     const chip = document.getElementById('renew-selected-plan-chip');
     if (!chip) return;
@@ -27054,7 +27141,12 @@ async function openProfileRenewModal(profileId, ev) {
           body: JSON.stringify({
             planId: selectedRenewPlanId === '__keep__' ? '' : selectedRenewPlanId,
             customName,
-            source: 'manual'
+            source: 'manual',
+            vaultSaveEnabled: chkVaultSave ? chkVaultSave.checked : true,
+            vaultMinPrice: Math.max(0, Math.floor(Number(inpVaultMin?.value ?? 10000) || 0)),
+            vaultSaveAllCardsAndRareRunes: chkVaultCards ? chkVaultCards.checked : true,
+            vaultSaveCoins: chkVaultCoins ? chkVaultCoins.checked : true,
+            vaultProtectFreeValuables: chkVaultProtect ? chkVaultProtect.checked : true
           })
         });
         const data = await res.json();
@@ -27129,7 +27221,12 @@ async function openAutoRenewSettingsModal() {
         deathCountThreshold: Number(data.settings.deathCountThreshold) || 5,
         deathWindowMinutes: Number(data.settings.deathWindowMinutes) || 5,
         planIds: Array.isArray(data.settings.planIds) ? data.settings.planIds.slice() : [],
-        rotationIndex: Number(data.settings.rotationIndex) || 0
+        rotationIndex: Number(data.settings.rotationIndex) || 0,
+        vaultSaveEnabled: data.settings.vaultSaveEnabled !== false,
+        vaultMinPrice: Number(data.settings.vaultMinPrice ?? 10000),
+        vaultSaveAllCardsAndRareRunes: data.settings.vaultSaveAllCardsAndRareRunes !== false,
+        vaultSaveCoins: data.settings.vaultSaveCoins !== false,
+        vaultProtectFreeValuables: data.settings.vaultProtectFreeValuables !== false
       };
     }
   } catch (_) {}
@@ -27139,6 +27236,21 @@ async function openAutoRenewSettingsModal() {
   const toggleCard = document.getElementById('ar-master-toggle-card');
   const inpWindow = document.getElementById('input-ar-death-window');
   const inpCount = document.getElementById('input-ar-death-count');
+  const chkArVaultSave = document.getElementById('chk-ar-vault-save');
+  const inpArVaultMin = document.getElementById('input-ar-vault-min-price');
+  const chkArVaultCards = document.getElementById('chk-ar-vault-cards');
+  const chkArVaultCoins = document.getElementById('chk-ar-vault-coins');
+  const chkArVaultProtect = document.getElementById('chk-ar-vault-protect');
+  if (chkArVaultSave) chkArVaultSave.checked = arDraftSettings.vaultSaveEnabled !== false;
+  if (inpArVaultMin) inpArVaultMin.value = String(arDraftSettings.vaultMinPrice ?? 10000);
+  if (chkArVaultCards) chkArVaultCards.checked = arDraftSettings.vaultSaveAllCardsAndRareRunes !== false;
+  if (chkArVaultCoins) chkArVaultCoins.checked = arDraftSettings.vaultSaveCoins !== false;
+  if (chkArVaultProtect) chkArVaultProtect.checked = arDraftSettings.vaultProtectFreeValuables !== false;
+  modal.querySelectorAll('.ar-vmin-preset').forEach(btn => {
+    btn.onclick = () => {
+      if (inpArVaultMin) inpArVaultMin.value = btn.getAttribute('data-minprice') || '10000';
+    };
+  });
   const selAddPlan = document.getElementById('select-ar-add-plan');
   const btnAddPlan = document.getElementById('btn-ar-add-plan');
   const queueListEl = document.getElementById('ar-plan-queue-list');
@@ -27316,7 +27428,12 @@ async function openAutoRenewSettingsModal() {
             deathCountThreshold,
             deathWindowMinutes,
             planIds: arDraftSettings.planIds,
-            rotationIndex: arDraftSettings.rotationIndex
+            rotationIndex: arDraftSettings.rotationIndex,
+            vaultSaveEnabled: chkArVaultSave ? chkArVaultSave.checked : true,
+            vaultMinPrice: Math.max(0, Math.floor(Number(inpArVaultMin?.value ?? 10000) || 0)),
+            vaultSaveAllCardsAndRareRunes: chkArVaultCards ? chkArVaultCards.checked : true,
+            vaultSaveCoins: chkArVaultCoins ? chkArVaultCoins.checked : true,
+            vaultProtectFreeValuables: chkArVaultProtect ? chkArVaultProtect.checked : true
           })
         });
         const data = await res.json();

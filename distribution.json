@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "cc341bb6c8e963f2503b0633f986a63e3dedc6d7",
+  "sourceCommit": "effdde36fc0a7c75f141e9712245d103a871fb24",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -184,8 +184,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "2ae51855d0641dadca9fe9170c21f6f7b6d1c832",
-      "sha256": "783dcfd72537d6c967f4ee8320c745ebbf3af8da17e57ba1a812d6d30cea309b"
+      "sha": "7358841d5ef90bcbecec9d3fa0534a3264815e25",
+      "sha256": "7fd925f857895853d5dd313a7492839a746566cba71734ed22c8d751dbb3f9f3"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -256,6 +256,11 @@
       "path": "manager/public/assets/updates/ui_v2365_stealth_overview_and_fixes.svg",
       "sha": "716e359da2b7414d7e4d17262e658fd405d37f75",
       "sha256": "8631e371aef79f3799cb9255894b94c0184f93c7ed6af1701355f2b0578b8a36"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2366_renew_vault_saver.svg",
+      "sha": "cd1062e5e5754e659fd355f752ebd63d4750c072",
+      "sha256": "7b5974e6600f0e67f1ce6e3ae4957eef16a6da074a9f5967bb7cdb95852429b6"
     },
     {
       "path": "manager/public/bot_update.css",
@@ -364,8 +369,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "5bcdec5ba2ebc8599f3eb8b73c69eaa5be586b48",
-      "sha256": "5d158a9d17896d64f58002a1d52a563f729724549ee522024d495a4a8f3256fd"
+      "sha": "2b17656419e60a0fa994abf17006b426b80d0971",
+      "sha256": "5b1374be428912e4573b21cd215f5484ba538268574af2435bb695eefabf84bd"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -489,8 +494,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "ac379ec57eea0102d40aa04e914a2da5ba23e2e2",
-      "sha256": "fa481f8e3c0700fff9dc07c88621aa5fde655d2caaa817e8628f913ce7a17d74"
+      "sha": "c26b2d58645ef9d56c30968daf653398aa4fcb70",
+      "sha256": "906aecae06731909188a54e3ab36a929985b982b0b1d824cde0c1c5792bbbe76"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -574,8 +579,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "1c6b0bd4a7c2d91bea35405acb79810711077ab8",
-      "sha256": "c1e322a078f6e40d55435e857e62be7155b0ba528b796fadab57aa7467721373"
+      "sha": "5be74286c7c7d029bf49512a2a54a7980082197f",
+      "sha256": "40c95ea8eecedf4504b737eff146acce311858bd7a6c7f49be0b747efaadc6f5"
     },
     {
       "path": "manager/sim_api.js",
