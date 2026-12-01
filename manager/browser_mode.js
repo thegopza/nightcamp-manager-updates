@@ -3457,7 +3457,15 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   let storedCur = {};
                   try { storedCur = JSON.parse(window.localStorage ? (window.localStorage.getItem('pelican_auth_cfg') || '{}') : '{}') || {}; } catch (_) {}
                   const cur = (window.__authConfig && typeof window.__authConfig === 'object') ? window.__authConfig : storedCur;
-                  const isSameGen = Boolean(cur.generatedUser && cur.username === loginCreds.username);
+                  const normU = u => String(u || '').trim().toLowerCase();
+                  const isSameGen = Boolean(
+                    cur.generatedUser && (
+                      !cur.username ||
+                      !loginCreds.username ||
+                      normU(cur.username) === normU(loginCreds.username) ||
+                      (cur.email && normU(cur.email) === normU(loginCreds.username))
+                    )
+                  );
                   const keepDisabled = Boolean(cur.enabled === false || cur.userDisabledAutoLogin || storedCur.enabled === false || storedCur.userDisabledAutoLogin);
                   const patchLogin = {
                     username: loginCreds.username,
@@ -8594,6 +8602,29 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 };
               }
               const candAddr = String(data.address || '').trim().toLowerCase();
+              const wantedDomain = String(query && query.domain || '').trim().toLowerCase();
+              if (wantedDomain === 'outlook.com' && !/@(outlook|hotmail|live|msn)\\./i.test(candAddr)) {
+                return {
+                  success: false,
+                  status: 422,
+                  wrongProviderDomain: true,
+                  returnedAddress: candAddr,
+                  fetchCount,
+                  usedCaptchaRetry,
+                  error: 'WRONG_PROVIDER_DOMAIN'
+                };
+              }
+              if (wantedDomain === 'gmail.com' && !/@(gmail|googlemail)\\.com$/i.test(candAddr)) {
+                return {
+                  success: false,
+                  status: 422,
+                  wrongProviderDomain: true,
+                  returnedAddress: candAddr,
+                  fetchCount,
+                  usedCaptchaRetry,
+                  error: 'WRONG_PROVIDER_DOMAIN'
+                };
+              }
               if (excludeSet.has(candAddr)) {
                 // CRITICAL FIX: NEVER call requestServerDelete / deleteEmail on a collided pool email!
                 // Another screen on this PC may currently be using candAddr and waiting for its 6-digit OTP!

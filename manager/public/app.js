@@ -19723,6 +19723,9 @@ function updateFormEmailOwnershipBadge(profile) {
   if (profile.userOtpRequired) {
     badgeEl.textContent = `🔔 รอผู้ใช้กรอก OTP (เมลส่วนตัว: ${profile.userOtpEmail || profile.email || profile.account || "-"})`;
     badgeEl.style.color = "#fbbf24";
+  } else if (profile.emailChangeBlockedReason) {
+    badgeEl.textContent = profile.emailChangeBlockedReason;
+    badgeEl.style.color = "#fbbf24";
   } else if (profile.userOwnEmail) {
     badgeEl.textContent = "👤 เมลส่วนตัวของผู้ใช้ (ยืนยันแล้ว / ไม่พบใน SmailPro Cloud History)";
     badgeEl.style.color = "#fbbf24";
@@ -19802,13 +19805,35 @@ document.getElementById("btn-form-clear-smailpro")?.addEventListener("click", ()
     formEmail.value = "";
     formEmail.focus();
   }
+  const editPid = formId?.value || "";
+  const editingProfile = editPid ? currentProfiles.find(p => p.id === editPid) : null;
+  const liveState = editPid && typeof latestBotStates === "object" ? latestBotStates?.[editPid] : null;
+  const verifiedNow = Boolean(
+    (liveState && liveState.emailVerifyReady && liveState.emailVerified) ||
+    editingProfile?.emailVerified
+  );
+  const chgLeftZero = Boolean(
+    (liveState && liveState.emailVerifyReady && typeof liveState.emailChangeLeft === "number" && liveState.emailChangeLeft <= 0) ||
+    (typeof editingProfile?.emailChangeLeft === "number" && editingProfile.emailChangeLeft <= 0)
+  );
   const badgeEl = document.getElementById("form-email-ownership-badge");
   if (badgeEl) {
-    badgeEl.textContent = "🔄 พร้อมดึงเมลใหม่จาก SmailPro มาเปลี่ยนเมล & ซิงก์ ID เมื่อกดบันทึก";
-    badgeEl.style.color = "#38bdf8";
+    if (verifiedNow || chgLeftZero) {
+      badgeEl.textContent = verifiedNow
+        ? "⚠️ หมายเหตุ: บัญชีนี้ยืนยันอีเมลแล้ว — เกม Nightcamp ไม่อนุญาตให้เปลี่ยนเมลหลังยืนยัน (กดบันทึกเพื่อตรวจสอบซ้ำได้)"
+        : "⚠️ หมายเหตุ: บัญชีนี้ใช้สิทธิ์เปลี่ยนเมล 1 ครั้งไปแล้ว — เกมอาจไม่อนุญาตให้เปลี่ยนซ้ำ";
+      badgeEl.style.color = "#fbbf24";
+    } else {
+      badgeEl.textContent = "🔄 พร้อมดึงเมลใหม่จาก SmailPro มาเปลี่ยนเมล & ซิงก์ ID เมื่อกดบันทึก";
+      badgeEl.style.color = "#38bdf8";
+    }
   }
   if (typeof showToast === "function") {
-    showToast("🔄 ล้างเมลเดิมแล้ว — กด 'บันทึกโปรไฟล์' เพื่อให้ระบบดึงเมลใหม่จาก SmailPro มาเปลี่ยนและซิงก์ ID ทันที", "info");
+    if (verifiedNow || chgLeftZero) {
+      showToast("⚠️ เกม Nightcamp อนุญาตให้เปลี่ยนอีเมลได้เฉพาะบัญชียังไม่ยืนยันและเหลือสิทธิ์ 1 ครั้ง (กด 'บันทึกโปรไฟล์' เพื่อเช็กกับเซิร์ฟเวอร์อีกครั้งได้)", "warning");
+    } else {
+      showToast("🔄 ล้างเมลเดิมแล้ว — กด 'บันทึกโปรไฟล์' เพื่อให้ระบบดึงเมลใหม่จาก SmailPro มาเปลี่ยนและซิงก์ ID ทันที", "info");
+    }
   }
 });
 

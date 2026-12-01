@@ -16207,6 +16207,9 @@ const server = http.createServer(async (req, res) => {
         const hasExplicitManualCreds = Boolean(!wantsNewAutoRegister && nextAccount && nextPassword);
         const authFlagsChanged = Boolean(serverChanged || charChanged || enabledChanged || resumeChanged || emailChanged || userClearedEmailForSmailProRebind);
 
+        const prevRebindEmail = userClearedEmailForSmailProRebind
+          ? String(profiles[idx].email || profiles[idx].account || "").trim().toLowerCase()
+          : "";
         profiles[idx] = {
           ...profiles[idx],
           name: data.name !== undefined ? data.name.trim() : profiles[idx].name,
@@ -16215,6 +16218,8 @@ const server = http.createServer(async (req, res) => {
           ...(userClearedEmailForSmailProRebind
             ? {
                 forceEmailChangeFromSmailPro: true,
+                previousEmailBeforeRebind: prevRebindEmail,
+                emailChangeBlockedReason: "",
                 userOwnEmail: false,
                 userOtpRequired: false,
                 userOtpEmail: ""
@@ -16222,17 +16227,20 @@ const server = http.createServer(async (req, res) => {
             : (emailChanged && nextEmail
                 ? {
                     forceEmailChangeFromSmailPro: false,
+                    previousEmailBeforeRebind: "",
+                    emailChangeBlockedReason: "",
                     userOtpRequired: false
                   }
                 : {})),
           serverName: data.serverName !== undefined ? String(data.serverName || "").trim() : (profiles[idx].serverName || ""),
           charName: data.charName !== undefined ? String(data.charName || "").trim() : (profiles[idx].charName || ""),
+          ...(charChanged ? { charNameManuallySet: Boolean(String(data.charName || "").trim()) } : {}),
           autoLoginEnabled: data.autoLoginEnabled !== undefined ? Boolean(data.autoLoginEnabled) : (profiles[idx].autoLoginEnabled !== false),
           autoResumeBot: data.autoResumeBot !== undefined ? Boolean(data.autoResumeBot) : Boolean(profiles[idx].autoResumeBot),
           autoRegister: nextAutoRegister,
           ...(wantsNewAutoRegister
             ? { generatedAccount: false, outlookCreated: false, registerError: "", loginSyncPending: false, proxyFallbackBrowser: undefined, proxyRegistrationState: undefined, ...(authFlagsChanged ? { lastAuthSyncPushAt: Date.now() } : {}) }
-            : ((hasExplicitManualCreds && !userClearedEmailForSmailProRebind) || accountChanged || passwordChanged
+            : ((accountChanged || passwordChanged)
                 ? { generatedAccount: false, outlookCreated: false, registerError: "", loginSyncPending: true, lastAuthSyncPushAt: Date.now() }
                 : (authFlagsChanged ? { lastAuthSyncPushAt: Date.now() } : {}))),
           charClass: data.charClass || profiles[idx].charClass,

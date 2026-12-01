@@ -1215,6 +1215,17 @@ function createSmailProService({
     });
   }
 
+  function isEmailMatchingProviderFamily(email, wantedFamily) {
+    const low = String(email || '').trim().toLowerCase();
+    if (!low.includes('@')) return false;
+    if (wantedFamily === 'outlook') return /@(outlook|hotmail|live|msn)\./i.test(low);
+    if (wantedFamily === 'gmail') return /@(gmail|googlemail)\.com$/i.test(low);
+    if (wantedFamily === 'temp_email') {
+      return !/@(gmail|googlemail)\.com$/i.test(low) && !/@(outlook|hotmail|live|msn)\./i.test(low);
+    }
+    return true;
+  }
+
   function detectProviderFamilyFromEmail(email, configuredProvider) {
     const low = String(email || '').trim().toLowerCase();
     if (low.endsWith('@gmail.com') || low.endsWith('@googlemail.com')) return 'gmail';
@@ -1607,6 +1618,12 @@ function createSmailProService({
         const data = await nodeSmailProWebRequest(`/app/create?${qs}`, { method: 'GET' });
         if (data && data.address) {
           const cand = String(data.address).trim().toLowerCase();
+          if ((providerFamily === 'outlook' || providerFamily === 'gmail') && !isEmailMatchingProviderFamily(cand, providerFamily)) {
+            const mismatchErr = new Error(`WRONG_PROVIDER_DOMAIN:${cand}`);
+            mismatchErr.wrongProviderDomain = true;
+            mismatchErr.returnedAddress = cand;
+            throw mismatchErr;
+          }
           if (!excludeSet.has(cand)) {
             createdAddr = cand;
             createdTs = Number(data.timestamp) || Math.floor(Date.now() / 1000);
@@ -1616,6 +1633,7 @@ function createSmailProService({
           }
         }
       } catch (hErr) {
+        if (hErr?.wrongProviderDomain) throw hErr;
         const rlErr = hErr?.rateLimited ? hErr : recordSmailProRateLimit(hErr, { scope: 'create' });
         if (rlErr) throw rlErr;
         // Headless Node TLS often receives 403/captcha/419; skip it for 15m so we don't fire 2x /app/create hits!
@@ -1656,10 +1674,22 @@ function createSmailProService({
         throw cdpErr;
       }
       if (res && res.success && res.address) {
-        createdAddr = String(res.address).trim().toLowerCase();
+        const candAddr = String(res.address).trim().toLowerCase();
+        if ((providerFamily === 'outlook' || providerFamily === 'gmail') && !isEmailMatchingProviderFamily(candAddr, providerFamily)) {
+          const mismatchErr = new Error(`WRONG_PROVIDER_DOMAIN:${candAddr}`);
+          mismatchErr.wrongProviderDomain = true;
+          mismatchErr.returnedAddress = candAddr;
+          throw mismatchErr;
+        }
+        createdAddr = candAddr;
         createdTs = Number(res.timestamp) || Math.floor(Date.now() / 1000);
         createdKey = String(res.key || '');
         via = 'web_premium';
+      } else if (res && (res.wrongProviderDomain || res.error === 'WRONG_PROVIDER_DOMAIN')) {
+        const mismatchErr = new Error(`WRONG_PROVIDER_DOMAIN:${res.returnedAddress || ''}`);
+        mismatchErr.wrongProviderDomain = true;
+        mismatchErr.returnedAddress = res.returnedAddress || '';
+        throw mismatchErr;
       } else if (res && res.error) {
         if (res.error === 'DUPLICATE_POOL_EMAIL') {
           const dupErr = new Error('DUPLICATE_POOL_EMAIL');
@@ -1715,16 +1745,30 @@ function createSmailProService({
   async function requestOneSmailProEmail({ providerFamily, addressType, apiKey }) {
     if (providerFamily === 'gmail') {
       const res = await smailProGet('/v1/temp_gmail/random', { type: addressType || 'real' }, apiKey);
+      const email = String(res?.email || '').trim().toLowerCase();
+      if (email && !isEmailMatchingProviderFamily(email, 'gmail')) {
+        const err = new Error(`WRONG_PROVIDER_DOMAIN:${email}`);
+        err.wrongProviderDomain = true;
+        err.returnedAddress = email;
+        throw err;
+      }
       return {
-        email: String(res?.email || '').trim().toLowerCase(),
+        email,
         providerFamily: 'gmail',
         timestamp: Number(res?.timestamp) || Math.floor(Date.now() / 1000)
       };
     }
     if (providerFamily === 'outlook') {
       const res = await smailProGet('/v1/temp_outlook/random', { type: addressType || 'real' }, apiKey);
+      const email = String(res?.email || '').trim().toLowerCase();
+      if (email && !isEmailMatchingProviderFamily(email, 'outlook')) {
+        const err = new Error(`WRONG_PROVIDER_DOMAIN:${email}`);
+        err.wrongProviderDomain = true;
+        err.returnedAddress = email;
+        throw err;
+      }
       return {
-        email: String(res?.email || '').trim().toLowerCase(),
+        email,
         providerFamily: 'outlook',
         timestamp: Number(res?.timestamp) || Math.floor(Date.now() / 1000)
       };
@@ -1769,7 +1813,8 @@ function createSmailProService({
     password = '',
     charName = '',
     serverName = '',
-    existingSet = null
+    existingSet = null,
+    excludeEmails = null
   }) {
     if (smailproCreateRateLimitUntil > Date.now()) {
       throw buildCreateCooldownError(smailproCreateRateLimitUntil, false);
@@ -1783,7 +1828,7 @@ function createSmailProService({
     const outlookServers = srvPref === 'auto' ? ['2', '1'] : [srvPref === '3' ? '2' : srvPref, '2', '1'];
     const gmailServers = srvPref === 'auto' ? ['2', '3', '1'] : [srvPref, '2', '3', '1'];
 
-    // Build ordered candidate sequence across up to 12 tries so we always rotate past any duplicate email in SmailPro's pool
+    // Build ordered candidate sequence: honor strict Outlook-only / Gmail-only preference without cross-provider fallback
     const sequence = [];
     if (pref === 'auto') {
       sequence.push(
@@ -1801,19 +1846,14 @@ function createSmailProService({
         { providerFamily: 'gmail', addressType: baseType, server: '2' }
       );
     } else if (pref === 'gmail' || pref === 'outlook') {
-      const srvs = pref === 'gmail' ? gmailServers : outlookServers;
-      const alt = pref === 'gmail' ? 'outlook' : 'gmail';
-      sequence.push(
-        { providerFamily: pref, addressType: baseType, server: srvs[0] },
-        { providerFamily: pref, addressType: baseType, server: srvs[1] || srvs[0] },
-        { providerFamily: pref, addressType: baseType, server: srvs[2] || '1' },
-        { providerFamily: pref, addressType: 'alias', server: srvs[0] },
-        { providerFamily: pref, addressType: 'alias', server: srvs[1] || '1' },
-        { providerFamily: pref, addressType: 'alias', server: '1' },
-        { providerFamily: alt, addressType: baseType, server: '2' },
-        { providerFamily: alt, addressType: baseType, server: '1' },
-        { providerFamily: alt, addressType: 'alias', server: '2' }
-      );
+      const srvs = [...new Set(pref === 'gmail' ? gmailServers : outlookServers)];
+      const otherType = baseType === 'alias' ? 'real' : 'alias';
+      for (const srv of srvs) {
+        sequence.push({ providerFamily: pref, addressType: baseType, server: srv });
+      }
+      for (const srv of srvs) {
+        sequence.push({ providerFamily: pref, addressType: otherType, server: srv });
+      }
     } else {
       sequence.push(
         { providerFamily: 'temp_email', addressType: 'alias', server: '1' },
@@ -1840,11 +1880,24 @@ function createSmailProService({
     ]);
 
     // Snapshot all emails used BEFORE this allocation starts (so web-create saving inboxKeys doesn't self-reject its own newly created email)
-    const preExistingUsedSet = buildPreExistingUsedEmailSet(existingSet);
+    const mergedExcludeSet = new Set();
+    if (existingSet) {
+      for (const e of existingSet) {
+        const cl = String(e || '').trim().toLowerCase();
+        if (cl) mergedExcludeSet.add(cl);
+      }
+    }
+    if (Array.isArray(excludeEmails)) {
+      for (const e of excludeEmails) {
+        const cl = String(e || '').trim().toLowerCase();
+        if (cl) mergedExcludeSet.add(cl);
+      }
+    }
+    const preExistingUsedSet = buildPreExistingUsedEmailSet(mergedExcludeSet);
 
     const offset = sequence.length > 1 ? ((createSequenceCursor++) % Math.min(sequence.length, 4)) : 0;
     const rotatedSequence = offset > 0 ? [...sequence.slice(offset), ...sequence.slice(0, offset)] : sequence;
-    const maxStepsPerRun = Math.min(rotatedSequence.length, 2);
+    const maxStepsPerRun = Math.min(rotatedSequence.length, (pref === 'outlook' || pref === 'gmail') ? 4 : 2);
     for (let i = 0; i < maxStepsPerRun; i++) {
       if (smailproCreateRateLimitUntil > Date.now()) {
         throw buildCreateCooldownError(smailproCreateRateLimitUntil, false);
@@ -1863,7 +1916,7 @@ function createSmailProService({
             });
           } catch (webErr) {
             lastErr = webErr;
-            if (webErr?.duplicatePoolEmail) {
+            if (webErr?.duplicatePoolEmail || webErr?.wrongProviderDomain) {
               continue;
             }
             const rlErr = webErr?.rateLimited ? webErr : recordSmailProRateLimit(webErr, { scope: 'create' });
@@ -1879,6 +1932,10 @@ function createSmailProService({
                   apiKey: settings.smailproApiKey
                 });
               } catch (apiErr) {
+                if (apiErr?.wrongProviderDomain) {
+                  lastErr = apiErr;
+                  continue;
+                }
                 if (/402|Insufficient credit/i.test(String(apiErr?.message || ''))) {
                   apiKeyExhausted = true;
                   throw webErr;
@@ -1897,6 +1954,10 @@ function createSmailProService({
               apiKey: settings.smailproApiKey
             });
           } catch (apiErr) {
+            if (apiErr?.wrongProviderDomain) {
+              lastErr = apiErr;
+              continue;
+            }
             if (/402|Insufficient credit/i.test(String(apiErr.message || ''))) {
               apiKeyExhausted = true;
               created = await requestOneSmailProWebEmail({
@@ -1912,6 +1973,14 @@ function createSmailProService({
         }
         const email = String(created?.email || '').trim().toLowerCase();
         if (!email || !email.includes('@')) continue;
+        if ((pref === 'outlook' || pref === 'gmail') && !isEmailMatchingProviderFamily(email, pref)) {
+          const mismatchErr = new Error(`WRONG_PROVIDER_DOMAIN:${email}`);
+          mismatchErr.wrongProviderDomain = true;
+          mismatchErr.returnedAddress = email;
+          lastErr = mismatchErr;
+          console.warn(`[SmailPro] 🛡️ ข้ามอีเมล "${email}" เพราะตั้งค่าเป็น "${pref === 'outlook' ? 'Outlook ล้วน' : 'Gmail ล้วน'}"`);
+          continue;
+        }
 
         // 1. Check against pre-existing used emails & existing registered accounts
         // CRITICAL FIX: NEVER call `web-delete-email` on a collided email! Another screen on this PC may currently
@@ -1975,6 +2044,10 @@ function createSmailProService({
           providerFamily: created.providerFamily
         };
       } catch (err) {
+        if (err?.wrongProviderDomain) {
+          lastErr = err;
+          continue;
+        }
         if (err?.transientCdpTimeout) {
           throw err;
         }
@@ -1989,6 +2062,11 @@ function createSmailProService({
       }
     }
 
+    if (lastErr?.wrongProviderDomain) {
+      const wantedLabel = pref === 'outlook' ? 'Outlook ล้วน (@outlook.com)' : (pref === 'gmail' ? 'Gmail ล้วน (@gmail.com)' : pref);
+      const gotAddr = lastErr.returnedAddress ? ` (${lastErr.returnedAddress})` : '';
+      throw new Error(`⚠️ เว็บ SmailPro ส่งอีเมลไม่ตรงกับที่ตั้งค่า "${wantedLabel}"${gotAddr} — ระบบไม่สลับไป Gmail/ผู้ให้บริการอื่นให้ รอสร้างใหม่อัตโนมัติหรือลองสลับ Server ในตั้งค่า SmailPro`);
+    }
     throw lastErr || new Error('ไม่สามารถขออีเมลใหม่ที่ไม่ซ้ำจาก SmailPro ได้');
   }
 

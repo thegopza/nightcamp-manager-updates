@@ -245,7 +245,7 @@ const READ_JS = `(() => {
     c.register = false;
     try { localStorage.setItem('pelican_auth_cfg', JSON.stringify(c)); } catch (_) {}
   }
-  if (domChar && !c.charName) {
+  if (domChar && !c.charName && Number(c.charEditedAt) > 0) {
     c.charName = domChar;
     try { localStorage.setItem('pelican_auth_cfg', JSON.stringify(c)); } catch (_) {}
   }
@@ -255,7 +255,10 @@ const READ_JS = `(() => {
   }
   const isSignedInEmail = Boolean(window.NC?.Online?.account?.kind && window.NC.Online.account.kind !== 'device');
   const inWorld = Boolean(isSignedInEmail && window.NC?.OnlineLobby?.entered === true);
-  const hasFilledSlot = Boolean(isSignedInEmail && Array.isArray(window.NC?.OnlineLobby?.slots?.slots) && window.NC.OnlineLobby.slots.slots.some(s => s && !s.empty));
+  const filledSlotCount = (isSignedInEmail && Array.isArray(window.NC?.OnlineLobby?.slots?.slots))
+    ? window.NC.OnlineLobby.slots.slots.filter(s => s && !s.empty).length
+    : 0;
+  const hasFilledSlot = Boolean(filledSlotCount > 0);
   const inGame = Boolean(inWorld || hasFilledSlot);
   const isPlaceholderChar = v => {
     const s = String(v || '').trim();
@@ -560,7 +563,9 @@ const READ_JS = `(() => {
     userToggledAt: Number(c.userToggledAt) || 0,
     inGame,
     inWorld,
+    filledSlotCount,
     charName,
+    autoClearedStaleCharName: String(window.__ncAutoClearedStaleCharName || ''),
     isEditingAuth,
     registerQueueWaiting: Boolean(window.__pmRegisterQueueState && window.__pmRegisterQueueState.waiting),
     registerQueueDismissed: Boolean(window.__pmRegisterQueueDismissedUntil && Date.now() < window.__pmRegisterQueueDismissedUntil),
@@ -819,6 +824,14 @@ const pushJs = cfg => `(() => {
     window.__ncUserDisabledAutoLogin = true;
   }
   try {
+    if (patch.clearAutoClearedStaleCharName) {
+      delete patch.clearAutoClearedStaleCharName;
+      window.__ncAutoClearedStaleCharName = '';
+    }
+    if (typeof patch.suggestedCharName === 'string') {
+      c.suggestedCharName = patch.suggestedCharName.trim();
+      delete patch.suggestedCharName;
+    }
     if (typeof patch.email === 'string') {
       c.email = patch.email.trim().toLowerCase();
       delete patch.email;
@@ -1797,10 +1810,7 @@ function createAuthSync({
         (!profile.serverName || (Number(cur.serverEditedAt) > lastManagerPushAt))
       );
       const userEditedCharNewer = Boolean(Number(cur.charEditedAt) > lastManagerPushAt);
-      const shouldAdoptChar = Boolean(
-        (userEditedCharNewer && cur.charNameCfg !== (profile.charName || '')) ||
-        (!profile.charName && cur.charNameCfg && !isPlaceholderCharName(cur.charNameCfg))
-      );
+      const shouldAdoptChar = Boolean(userEditedCharNewer && cur.charNameCfg !== (profile.charName || ''));
       const clientToggledNewer = Boolean(Number(cur.userToggledAt) > lastManagerPushAt);
       const toggleChanged = Boolean(
         clientToggledNewer && (
@@ -1814,7 +1824,7 @@ function createAuthSync({
         updateProfile(profile.id, {
           account: cur.username,
           ...(shouldAdoptServer ? { serverName: cur.serverName } : {}),
-          ...(shouldAdoptChar ? { charName: nextCharVal } : {}),
+          ...(shouldAdoptChar ? { charName: nextCharVal, charNameManuallySet: Boolean(nextCharVal) } : {}),
           ...(clientToggledNewer ? { autoLoginEnabled: Boolean(cur.enabled), autoResumeBot: Boolean(cur.autoResumeBot) } : {}),
           autoRegister: false,
           generatedAccount: !!cur.generatedUser,
@@ -2334,7 +2344,8 @@ function createAuthSync({
               username: cred.username,
               password: cred.password,
               serverName: profile.serverName || '',
-              charName: profile.charName || cred.charName || '',
+              charName: profile.charName || '',
+              suggestedCharName: profile.charName ? '' : (cred.charName || ''),
               register: true,
               registerDone: false,
               outlookReady: false,
@@ -2362,7 +2373,7 @@ function createAuthSync({
       const pushRes = await evalProfilePort(profile.debugPort, pushJs({
         enabled: true, autoResumeBot: Boolean(profile.autoResumeBot), emailVerifySystemEnabled: isEmailSysEnabled,
         username: cred.username, email: cred.username, password: cred.password,
-        serverName: profile.serverName || '', charName: profile.charName || cred.charName || '',
+        serverName: profile.serverName || '', charName: profile.charName || '', suggestedCharName: profile.charName ? '' : (cred.charName || ''),
         register: true, registerDone: false, outlookReady: true, outlookStatusMsg: '', autoCreateChar: true, generatedUser: !!cred.generatedUser,
         ...(identityChangedAt > 0 ? { forceResetAuth: true } : {})
       }), 4500);
@@ -2471,6 +2482,11 @@ function createAuthSync({
     const serverEmailNow = String(cur.serverAccountEmail || '').trim().toLowerCase();
     const maskedEmailNow = String(cur.verifyMaskedEmail || '').trim();
 
+    if (cur.verifyStatusReady && typeof cur.inWorldVerifyChangeLeft === 'number' && profile.emailChangeLeft !== cur.inWorldVerifyChangeLeft) {
+      updateProfile(profile.id, { emailChangeLeft: cur.inWorldVerifyChangeLeft });
+      profile.emailChangeLeft = cur.inWorldVerifyChangeLeft;
+    }
+
     // 1. Sync Verified Server Email (`cur.serverAccountEmail`) into both `ไอดีเกม (ID)` (`profile.account`) and `📧 อีเมลยืนยัน` (`profile.email`)
     // Once `change_check` / `email_check` confirms an email in Nightcamp, the account's actual login ID on the server becomes that confirmed email.
     if (cur.verifyConfirmed) {
@@ -2482,24 +2498,33 @@ function createAuthSync({
       if (typeof smailproService?.markProfileEmailVerified === 'function') {
         smailproService.markProfileEmailVerified(profile.id, confirmedMail);
       }
+      const wasForcingConfirmedChange = Boolean(profile.forceEmailChangeFromSmailPro);
+      const blockedConfirmedMsg = wasForcingConfirmedChange
+        ? `⚠️ บัญชีนี้ยืนยันอีเมลไปแล้ว (${confirmedMail || maskedEmailNow || profile.account || '-'}) — เกม Nightcamp ไม่อนุญาตให้เปลี่ยนเมลหลังยืนยัน`
+        : '';
       if (confirmedMail && confirmedMail.includes('@')) {
         const accountNeedsSync = String(profile.account || '').trim().toLowerCase() !== confirmedMail;
         const emailNeedsSync = !profile.forceEmailChangeFromSmailPro && String(profile.email || '').trim().toLowerCase() !== confirmedMail;
-        if (accountNeedsSync || emailNeedsSync || profile.pendingAccountSyncEmail) {
+        if (accountNeedsSync || emailNeedsSync || profile.pendingAccountSyncEmail || wasForcingConfirmedChange) {
           updateProfile(profile.id, {
             account: confirmedMail,
             email: confirmedMail,
             pendingAccountSyncEmail: '',
-            forceEmailChangeFromSmailPro: false
+            forceEmailChangeFromSmailPro: false,
+            previousEmailBeforeRebind: '',
+            ...(blockedConfirmedMsg ? { emailChangeBlockedReason: blockedConfirmedMsg } : {})
           });
           profile.account = confirmedMail;
           profile.email = confirmedMail;
           profile.pendingAccountSyncEmail = '';
           profile.forceEmailChangeFromSmailPro = false;
+          profile.previousEmailBeforeRebind = '';
+          if (blockedConfirmedMsg) profile.emailChangeBlockedReason = blockedConfirmedMsg;
           await evalProfilePort(profile.debugPort, pushJs({
             username: confirmedMail,
             email: confirmedMail,
-            forceEmailChangeFromSmailPro: false
+            forceEmailChangeFromSmailPro: false,
+            ...(blockedConfirmedMsg ? { outlookStatusMsg: blockedConfirmedMsg } : {})
           }), 2000).catch(() => {});
           if (smailproService && typeof smailproService.isKnownManagedEmail === 'function' && smailproService.isKnownManagedEmail(confirmedMail)) {
             if (typeof smailproService.recordRegisteredAccount === 'function') {
@@ -2516,6 +2541,19 @@ function createAuthSync({
           }
           console.log(`[AuthSync] 🔄📧 ${profile.name}: ซิงก์ไอดีเกม (ID) และอีเมลยืนยันเป็น "${confirmedMail}" ตามข้อมูลบัญชีที่ยืนยันในเซิร์ฟเวอร์`);
         }
+      } else if (wasForcingConfirmedChange) {
+        updateProfile(profile.id, {
+          forceEmailChangeFromSmailPro: false,
+          previousEmailBeforeRebind: '',
+          emailChangeBlockedReason: blockedConfirmedMsg
+        });
+        profile.forceEmailChangeFromSmailPro = false;
+        profile.previousEmailBeforeRebind = '';
+        profile.emailChangeBlockedReason = blockedConfirmedMsg;
+        await evalProfilePort(profile.debugPort, pushJs({
+          forceEmailChangeFromSmailPro: false,
+          outlookStatusMsg: blockedConfirmedMsg
+        }), 2000).catch(() => {});
       }
     }
 
@@ -2541,7 +2579,9 @@ function createAuthSync({
 
       // Before treating an unverified email (e.g. from another PC or evicted to History Cloud) as unmanaged,
       // sync SmailPro Cloud History and self-heal its binding so we restore & poll OTP for the bound address.
+      // CRITICAL: Skip Cloud History restore when user explicitly requested `forceEmailChangeFromSmailPro`!
       if (
+        !profile.forceEmailChangeFromSmailPro &&
         isSmailProVerifyMode &&
         smailproSessionLive.ok &&
         !cur.verifyConfirmed &&
@@ -2675,13 +2715,21 @@ function createAuthSync({
                 password: pw(profile) || cur.password || '',
                 charName: cur.charName || profile.charName || '',
                 serverName: cur.serverName || profile.serverName || '',
-                existingSet: existingAccounts()
+                existingSet: existingAccounts(),
+                excludeEmails: [
+                  profile.email,
+                  profile.account,
+                  profile.previousEmailBeforeRebind,
+                  serverEmailNow
+                ].filter(Boolean)
               });
               if (alloc && alloc.email) {
                 smailproRetryNotBefore.delete(profile.id);
                 updateProfile(profile.id, {
                   email: alloc.email,
                   forceEmailChangeFromSmailPro: false,
+                  previousEmailBeforeRebind: '',
+                  emailChangeBlockedReason: '',
                   userOwnEmail: false,
                   userOtpRequired: false,
                   userOtpEmail: '',
@@ -2689,6 +2737,8 @@ function createAuthSync({
                 });
                 profile.email = alloc.email;
                 profile.forceEmailChangeFromSmailPro = false;
+                profile.previousEmailBeforeRebind = '';
+                profile.emailChangeBlockedReason = '';
                 profile.userOwnEmail = false;
                 profile.userOtpRequired = false;
                 profile.userOtpEmail = '';
@@ -2771,7 +2821,7 @@ function createAuthSync({
             scheduleReadyWakeup(profile.id, nowFn() + 2500);
           }
         }
-      } else if (!profileEmailNow && isServerEmailManaged) {
+      } else if (!profileEmailNow && isServerEmailManaged && !profile.forceEmailChangeFromSmailPro) {
         updateProfile(profile.id, { email: serverEmailNow, userOwnEmail: false, forceEmailChangeFromSmailPro: false });
         profile.email = serverEmailNow;
         profile.userOwnEmail = false;
@@ -2781,7 +2831,15 @@ function createAuthSync({
     } else if (cur.verifyStatusReady && (cur.verifyConfirmed || cur.inWorldVerifyChangeLeft <= 0)) {
       // Account is ALREADY verified (`cur.verifyConfirmed === true`) OR cannot change email (`changeLeft <= 0`):
       // Search SmailPro Cloud History / Registry to see if this email belongs to our SmailPro system or the user's own personal email.
+      const wasForcingChange = Boolean(profile.forceEmailChangeFromSmailPro);
       const lookupTarget = String(serverEmailNow || maskedEmailNow || profileEmailNow || profile.account || '').trim();
+      const buildChangeBlockedMsg = (resolvedMail) => {
+        if (!wasForcingChange) return '';
+        const disp = resolvedMail || lookupTarget || '-';
+        return cur.verifyConfirmed
+          ? `⚠️ บัญชีนี้ยืนยันอีเมลไปแล้ว (${disp}) — เกม Nightcamp ไม่อนุญาตให้เปลี่ยนเมลหลังยืนยัน`
+          : `⚠️ บัญชีนี้ใช้สิทธิ์เปลี่ยนอีเมลครบ 1 ครั้งแล้ว (${disp}) — เกมไม่อนุญาตให้เปลี่ยนเมลเพิ่ม (ระบบจะรอรับ OTP จากเมลเดิมให้)`;
+      };
       let matchedSmailProMail = '';
       if (isServerEmailManaged) {
         matchedSmailProMail = serverEmailNow;
@@ -2808,6 +2866,7 @@ function createAuthSync({
 
       if (matchedSmailProMail && matchedSmailProMail.includes('@')) {
         // Found in SmailPro Cloud History / Registry -> Normal SmailPro-managed account!
+        const blockedMsg = buildChangeBlockedMsg(matchedSmailProMail);
         const nextAcc = (cur.verifyConfirmed && serverEmailNow && serverEmailNow.includes('@'))
           ? serverEmailNow
           : (cur.verifyConfirmed ? matchedSmailProMail : (profile.account || matchedSmailProMail));
@@ -2818,7 +2877,8 @@ function createAuthSync({
           Boolean(profile.emailVerified) !== Boolean(cur.verifyConfirmed) ||
           profile.emailVerifySource !== 'smailpro' ||
           Boolean(profile.userOtpRequired) !== false ||
-          Boolean(profile.forceEmailChangeFromSmailPro) !== false
+          Boolean(profile.forceEmailChangeFromSmailPro) !== false ||
+          Boolean(blockedMsg && profile.emailChangeBlockedReason !== blockedMsg)
         );
         if (needsProfileSave) {
           updateProfile(profile.id, {
@@ -2829,7 +2889,9 @@ function createAuthSync({
             userOwnEmail: false,
             userOtpRequired: false,
             userOtpEmail: '',
-            forceEmailChangeFromSmailPro: false
+            forceEmailChangeFromSmailPro: false,
+            previousEmailBeforeRebind: '',
+            ...(blockedMsg ? { emailChangeBlockedReason: blockedMsg } : {})
           });
           profile.account = nextAcc;
           profile.email = matchedSmailProMail;
@@ -2839,17 +2901,20 @@ function createAuthSync({
           profile.userOtpRequired = false;
           profile.userOtpEmail = '';
           profile.forceEmailChangeFromSmailPro = false;
+          profile.previousEmailBeforeRebind = '';
+          if (blockedMsg) profile.emailChangeBlockedReason = blockedMsg;
           await evalProfilePort(profile.debugPort, pushJs({
             ...(cur.verifyConfirmed ? { username: nextAcc } : {}),
             email: matchedSmailProMail,
-            forceEmailChangeFromSmailPro: false
+            forceEmailChangeFromSmailPro: false,
+            ...(blockedMsg ? { outlookStatusMsg: blockedMsg } : {})
           }), 2000).catch(() => {});
-          console.log(`[AuthSync] ☁️✅ ${profile.name}: พบอีเมล "${matchedSmailProMail}" ใน SmailPro Cloud History -> ซิงก์ข้อมูล ID & ดูแล OTP อัตโนมัติตามปกติ`);
+          console.log(`[AuthSync] ☁️✅ ${profile.name}: ${blockedMsg || `พบอีเมล "${matchedSmailProMail}" ใน SmailPro Cloud History -> ซิงก์ข้อมูล ID & ดูแล OTP อัตโนมัติตามปกติ`}`);
         }
       } else if (isSmailProVerifyMode && !smailproSessionLive.ok) {
         // SmailPro Web Session is currently disconnected/logged out!
         // NEVER mark the account as `userOwnEmail: true` just because `/app/history` couldn't be synced while logged out!
-        if (cur.awaitingEmailOtp) {
+        if (cur.awaitingEmailOtp || wasForcingChange) {
           await evalProfilePort(profile.debugPort, pushJs({
             outlookStatusMsg: smailproSessionLive.error || '⚠️ บัญชี SmailPro หลุด / เซสชันหมดอายุ — กรุณา Login SmailPro ใหม่บน Manager เพื่อรับรหัส OTP'
           }), 2000).catch(() => {});
@@ -2859,6 +2924,7 @@ function createAuthSync({
         // -> Mark as User's Own Personal Email (`userOwnEmail: true`) and alert user whenever stuck on OTP!
         const ownFullEmail = String(serverEmailNow || profileEmailNow || (String(profile.account || '').includes('@') ? profile.account : '') || '').trim().toLowerCase();
         const ownDisplayEmail = ownFullEmail || maskedEmailNow || String(profile.account || '').trim();
+        const blockedMsg = buildChangeBlockedMsg(ownDisplayEmail);
         const stuckOnOtpNow = Boolean(cur.awaitingEmailOtp);
         const needsOwnMarkSave = (
           Boolean(profile.userOwnEmail) !== true ||
@@ -2866,7 +2932,8 @@ function createAuthSync({
           profile.emailVerifySource !== 'user_own' ||
           Boolean(profile.userOtpRequired) !== stuckOnOtpNow ||
           (ownFullEmail && String(profile.email || '').trim().toLowerCase() !== ownFullEmail) ||
-          Boolean(profile.forceEmailChangeFromSmailPro) !== false
+          Boolean(profile.forceEmailChangeFromSmailPro) !== false ||
+          Boolean(blockedMsg && profile.emailChangeBlockedReason !== blockedMsg)
         );
         if (needsOwnMarkSave) {
           updateProfile(profile.id, {
@@ -2877,7 +2944,9 @@ function createAuthSync({
             userOwnEmail: true,
             userOtpRequired: stuckOnOtpNow,
             userOtpEmail: stuckOnOtpNow ? ownDisplayEmail : '',
-            forceEmailChangeFromSmailPro: false
+            forceEmailChangeFromSmailPro: false,
+            previousEmailBeforeRebind: '',
+            ...(blockedMsg ? { emailChangeBlockedReason: blockedMsg } : {})
           });
           if (ownFullEmail) profile.email = ownFullEmail;
           if (cur.verifyConfirmed && serverEmailNow) profile.account = serverEmailNow;
@@ -2887,18 +2956,21 @@ function createAuthSync({
           profile.userOtpRequired = stuckOnOtpNow;
           profile.userOtpEmail = stuckOnOtpNow ? ownDisplayEmail : '';
           profile.forceEmailChangeFromSmailPro = false;
-          console.log(`[AuthSync] 👤📧 ${profile.name}: อีเมล "${ownDisplayEmail}" ยืนยันแล้ว/เปลี่ยนไม่ได้ และไม่พบใน SmailPro Cloud History -> มาร์คเป็นเมลส่วนตัวของผู้ใช้${stuckOnOtpNow ? ' (แจ้งเตือนให้ผู้ใช้ยืนยัน OTP เอง)' : ''}`);
+          profile.previousEmailBeforeRebind = '';
+          if (blockedMsg) profile.emailChangeBlockedReason = blockedMsg;
+          console.log(`[AuthSync] 👤📧 ${profile.name}: ${blockedMsg || `อีเมล "${ownDisplayEmail}" ยืนยันแล้ว/เปลี่ยนไม่ได้ และไม่พบใน SmailPro Cloud History -> มาร์คเป็นเมลส่วนตัวของผู้ใช้${stuckOnOtpNow ? ' (แจ้งเตือนให้ผู้ใช้ยืนยัน OTP เอง)' : ''}`}`);
         }
         if (stuckOnOtpNow) {
           await evalProfilePort(profile.debugPort, pushJs({
             ...(ownFullEmail ? { email: ownFullEmail } : {}),
             forceEmailChangeFromSmailPro: false,
-            outlookStatusMsg: `👤 เมลส่วนตัวของผู้ใช้ (${ownDisplayEmail}) ไม่พบใน SmailPro — กรุณากรอกรหัส OTP 6 หลักจากอีเมลของคุณ`
+            outlookStatusMsg: blockedMsg || `👤 เมลส่วนตัวของผู้ใช้ (${ownDisplayEmail}) ไม่พบใน SmailPro — กรุณากรอกรหัส OTP 6 หลักจากอีเมลของคุณ`
           }), 2000).catch(() => {});
-        } else if (profile.forceEmailChangeFromSmailPro && ownFullEmail) {
+        } else if (wasForcingChange && (ownFullEmail || blockedMsg)) {
           await evalProfilePort(profile.debugPort, pushJs({
-            email: ownFullEmail,
-            forceEmailChangeFromSmailPro: false
+            ...(ownFullEmail ? { email: ownFullEmail } : {}),
+            forceEmailChangeFromSmailPro: false,
+            ...(blockedMsg ? { outlookStatusMsg: blockedMsg } : {})
           }), 2000).catch(() => {});
         }
       }
@@ -3000,9 +3072,25 @@ function createAuthSync({
     if (profile.account && isSameAccountId(cur.username, profile.account)) {
       if (clientCharEditedNewer && cur.charNameCfg !== (profile.charName || '')) {
         const cleanCfgChar = (!cur.charNameCfg || !isPlaceholderCharName(cur.charNameCfg)) ? cur.charNameCfg : '';
-        updateProfile(profile.id, { charName: cleanCfgChar, lastAuthSyncPushAt: Date.now() });
+        updateProfile(profile.id, { charName: cleanCfgChar, charNameManuallySet: Boolean(cleanCfgChar), lastAuthSyncPushAt: Date.now() });
         profile.charName = cleanCfgChar;
+        profile.charNameManuallySet = Boolean(cleanCfgChar);
         profile.lastAuthSyncPushAt = Date.now();
+      } else if (profile.charName && !clientCharEditedNewer) {
+        const oldStaleChar = String(profile.charName).trim();
+        const shouldHealSingleChar = Boolean(
+          (cur.autoClearedStaleCharName && cur.autoClearedStaleCharName.toLowerCase() === oldStaleChar.toLowerCase()) ||
+          (cur.filledSlotCount === 1 && cur.charName && !isPlaceholderCharName(cur.charName) && cur.charName.toLowerCase() !== oldStaleChar.toLowerCase() && profile.charNameManuallySet !== true)
+        );
+        if (shouldHealSingleChar) {
+          const tsClear = Date.now();
+          updateProfile(profile.id, { charName: '', charNameManuallySet: false, lastAuthSyncPushAt: tsClear });
+          profile.charName = '';
+          profile.charNameManuallySet = false;
+          profile.lastAuthSyncPushAt = tsClear;
+          await evalProfilePort(profile.debugPort, pushJs({ charName: '', charEditedAt: 0, clearAutoClearedStaleCharName: true }), 2000).catch(() => {});
+          console.log(`[AuthSync] 🔧 ${profile.name}: ล้างชื่อตัวละครค้าง "${oldStaleChar}" (บัญชีมีตัวละครเดียว "${cur.charName || profile.lastCharName || ''}") -> เข้าตัวละครอัตโนมัติ`);
+        }
       }
       if (cur.inWorld && cur.charName && !isPlaceholderCharName(cur.charName) && profile.lastCharName !== cur.charName) {
         updateProfile(profile.id, { lastCharName: cur.charName });
