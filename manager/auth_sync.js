@@ -1039,8 +1039,39 @@ function createAuthSync({
   const scheduledReadyTimers = new Map(); // profileId -> Timeout
   const forceBypassQueueIds = new Set(); // profileIds forced via "สมัครเลย" button
   const forceRetryCounts = new Map(); // profileId -> retry count when client eval briefly busy
+  const smailproRetryNotBefore = new Map(); // profileId -> timestamp preventing 40-screen retry storms
   const cloudHistoryCheckedByProfile = new Map(); // profileId -> { key, checkedAt }
   const lastChangeEmailAllocAt = new Map(); // profileId -> timestamp
+
+  function getSmailProWaitState(profileId) {
+    const now = nowFn();
+    const retryAt = smailproRetryNotBefore.get(profileId) || 0;
+    const cd = (smailproService && typeof smailproService.getCreateCooldownState === 'function')
+      ? smailproService.getCreateCooldownState()
+      : null;
+    const isForced = forceBypassQueueIds.has(profileId);
+    const blockedByServerCd = Boolean(cd && cd.coolingDown && cd.remainMs > 0 && (cd.isServerLimit || !isForced));
+    const blockedByProfileBackoff = !isForced && retryAt > now;
+    if (!blockedByServerCd && !blockedByProfileBackoff) return { blocked: false, waitMs: 0, msg: '' };
+    const waitMs = Math.max(blockedByProfileBackoff ? (retryAt - now) : 0, blockedByServerCd ? cd.remainMs : 0);
+    const remainSec = Math.max(1, Math.ceil(waitMs / 1000));
+    const msg = cd?.isServerLimit
+      ? `⏳ SmailPro จำกัดความถี่ชั่วคราว — พักรออัตโนมัติอีก ${remainSec} วินาที แล้วระบบจะทยอยสมัครต่อให้เอง...`
+      : `⏳ รอคิวดึงเมล SmailPro อีก ${remainSec} วินาที (ทยอยดึงทีละจอเพื่อกันติดคูลดาวน์)`;
+    return { blocked: true, waitMs, remainSec, msg };
+  }
+
+  function recordSmailProRetryBackoff(profileId, err) {
+    const now = nowFn();
+    const baseWaitMs = (err?.rateLimited && Number(err.retryAfterMs) > 0)
+      ? Math.max(4000, Math.min(95000, Number(err.retryAfterMs)))
+      : 6500;
+    const jitterMs = err?.rateLimited ? rInt(1500, 15000) : rInt(800, 3000);
+    const nextTryAt = now + baseWaitMs + jitterMs;
+    smailproRetryNotBefore.set(profileId, nextTryAt);
+    scheduleReadyWakeup(profileId, nextTryAt);
+    return nextTryAt;
+  }
 
   const waveState = {
     waveId: 0,
@@ -2094,6 +2125,23 @@ function createAuthSync({
         }
         cred.outlookReady = true;
       } else if (isSmailProMode && (!cred.isSmailPro || !cred.outlookReady)) {
+        const spWait = getSmailProWaitState(profile.id);
+        if (spWait.blocked) {
+          if (profile.registerError !== spWait.msg) {
+            updateProfile(profile.id, { registerError: spWait.msg });
+            profile.registerError = spWait.msg;
+          }
+          await evalProfilePort(profile.debugPort, pushJs({
+            enabled: true,
+            emailVerifySystemEnabled: true,
+            register: false,
+            registerDone: false,
+            outlookReady: false,
+            outlookStatusMsg: spWait.msg
+          }), 2500).catch(() => {});
+          scheduleReadyWakeup(profile.id, nowFn() + Math.min(95000, spWait.waitMs) + rInt(1200, 12000));
+          return;
+        }
         try {
           await callClientOutlookFlow(profile.debugPort, { action: 'close-tab' }, 2000).catch(() => {});
           const alloc = await smailproService.allocateUniqueSmailProEmail({
@@ -2105,6 +2153,7 @@ function createAuthSync({
             existingSet: existingAccounts()
           });
           if (alloc && alloc.email) {
+            smailproRetryNotBefore.delete(profile.id);
             cred.username = alloc.email;
             cred.isSmailPro = true;
             cred.smailproFamily = alloc.providerFamily || 'auto';
@@ -2137,8 +2186,7 @@ function createAuthSync({
             outlookReady: false,
             outlookStatusMsg: errMsg
           }), 3500).catch(() => {});
-          const waitMs = (err?.rateLimited && err?.retryAfterMs) ? Math.min(5000, Math.max(2500, Number(err.retryAfterMs))) : 4500;
-          scheduleReadyWakeup(profile.id, nowFn() + waitMs);
+          recordSmailProRetryBackoff(profile.id, err);
           return;
         }
       } else if (isEmailSysEnabled && !isSmailProMode && /@outlook\.com$/i.test(cred.username) && !cred.outlookReady && !cur.outlookReady) {
@@ -2429,6 +2477,12 @@ function createAuthSync({
             }), 2500).catch(() => {});
           } else {
             try {
+              const spWaitChg = getSmailProWaitState(profile.id);
+              if (spWaitChg.blocked) {
+                await evalProfilePort(profile.debugPort, pushJs({ outlookStatusMsg: spWaitChg.msg }), 2000).catch(() => {});
+                scheduleReadyWakeup(profile.id, nowFn() + Math.min(95000, spWaitChg.waitMs) + rInt(1200, 12000));
+                return;
+              }
               const alloc = await smailproService.allocateUniqueSmailProEmail({
                 profileId: profile.id,
                 profileName: profile.name || profile.id,
@@ -2438,6 +2492,7 @@ function createAuthSync({
                 existingSet: existingAccounts()
               });
               if (alloc && alloc.email) {
+                smailproRetryNotBefore.delete(profile.id);
                 updateProfile(profile.id, {
                   email: alloc.email,
                   forceEmailChangeFromSmailPro: false,
@@ -2470,7 +2525,7 @@ function createAuthSync({
                 outlookStatusMsg: errMsg
               }), 2500).catch(() => {});
               if (allocErr?.rateLimited && allocErr?.retryAfterMs) {
-                scheduleReadyWakeup(profile.id, nowFn() + Math.min(5000, Math.max(2500, Number(allocErr.retryAfterMs))));
+                recordSmailProRetryBackoff(profile.id, allocErr);
               }
             }
           }
@@ -2899,6 +2954,7 @@ function createAuthSync({
     lastPushedQueueDigest.delete(profileId);
     forceBypassQueueIds.delete(profileId);
     forceRetryCounts.delete(profileId);
+    smailproRetryNotBefore.delete(profileId);
     waveState.admitted.delete(profileId);
     const qIdx = waveState.queueOrder.indexOf(profileId);
     if (qIdx !== -1) waveState.queueOrder.splice(qIdx, 1);
@@ -2914,6 +2970,7 @@ function createAuthSync({
     if (!pid) return { success: false, error: 'Missing profileId' };
     forceBypassQueueIds.add(pid);
     forceRetryCounts.delete(pid);
+    smailproRetryNotBefore.delete(pid);
     lastPushedQueueDigest.delete(pid);
     const now = nowFn();
     const qIdx = waveState.queueOrder.indexOf(pid);
@@ -3050,6 +3107,7 @@ function createAuthSync({
     pendingCreds.clear();
     forceBypassQueueIds.clear();
     forceRetryCounts.clear();
+    smailproRetryNotBefore.clear();
   }
 
   return {

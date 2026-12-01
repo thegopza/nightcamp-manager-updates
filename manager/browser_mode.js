@@ -7511,7 +7511,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     monitorTimer: null,
     onSessionCallback: null,
     actionChain: Promise.resolve(),
-    queueDepth: 0
+    queueDepth: 0,
+    createNeedsCaptchaUntil: 0
   };
 
   function setSmailProSessionCallback(fn) {
@@ -8268,6 +8269,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const excludeList = Array.isArray(payload?.excludeEmails)
         ? payload.excludeEmails.map(e => String(e || '').trim().toLowerCase()).filter(Boolean)
         : [];
+      const preferCaptchaFirst = Boolean(smailproWebState.createNeedsCaptchaUntil > Date.now());
       const { sessionId, snapshot } = await ensureSmailProWebTab({
         openVisibleWindow: false,
         allowCreateTab: true,
@@ -8279,6 +8281,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           try {
             const excludeSet = new Set(${JSON.stringify(excludeList)});
             const protectedSet = new Set(${JSON.stringify(protectedList)});
+            const preferCaptchaFirst = ${preferCaptchaFirst};
             const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
             const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
             if (app && app.emailManager) {
@@ -8303,13 +8306,16 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
             const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
             if (csrf) headers['X-CSRF-TOKEN'] = csrf;
-            if (app && !app.isLoggedIn && typeof app.captcha === 'function') {
+            let fetchCount = 0;
+            let usedCaptchaRetry = false;
+            if ((preferCaptchaFirst || (app && !app.isLoggedIn)) && app && typeof app.captcha === 'function') {
               const capToken = await app.captcha('create').catch(() => '');
               if (capToken) headers['x-captcha'] = capToken;
             }
             let data = null;
             let lastStatus = 0;
             const q = new URLSearchParams({ ...query, _t: String(Date.now()) }).toString();
+            fetchCount++;
             let res = await fetch('/app/create?' + q, {
               method: 'GET',
               headers,
@@ -8321,6 +8327,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               const capToken = await app.captcha('create').catch(() => '');
               if (capToken) {
                 headers['x-captcha'] = capToken;
+                usedCaptchaRetry = true;
+                fetchCount++;
                 res = await fetch('/app/create?' + q, {
                   method: 'GET',
                   headers,
@@ -8331,9 +8339,13 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               }
             }
             if (!res.ok || !data || !data.address) {
+              const retryAfterSec = Number(res.headers?.get?.('retry-after') || 0) || 0;
               return {
                 success: false,
                 status: res.status,
+                retryAfterSec,
+                fetchCount,
+                usedCaptchaRetry,
                 error: (data && (data.msg || data.message)) || ('HTTP ' + res.status)
               };
             }
@@ -8344,6 +8356,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               return {
                 success: false,
                 status: 409,
+                fetchCount,
+                usedCaptchaRetry,
                 error: 'DUPLICATE_POOL_EMAIL'
               };
             }
@@ -8366,6 +8380,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             }
             return {
               success: true,
+              fetchCount,
+              usedCaptchaRetry,
               address: String(data.address || '').trim().toLowerCase(),
               timestamp: Number(data.timestamp) || Math.floor(Date.now() / 1000),
               key: String(data.key || '')
@@ -8379,11 +8395,22 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         timeout: 15000
       }, sessionId, 16000);
 
-      await inspectAndHarvestSmailProTab(sessionId).catch(() => {});
       const out = evalRes?.result?.value;
+      if (out?.usedCaptchaRetry || (out?.status === 403 && /captcha/i.test(String(out?.error || '')))) {
+        smailproWebState.createNeedsCaptchaUntil = Date.now() + 20 * 60 * 1000;
+      }
+      const isCreateRateLimited = Boolean(
+        out && (out.status === 429 || /slow\s*down|too\s*many|rate\s*limit/i.test(String(out.error || '')))
+      );
+      if (!out || !isCreateRateLimited) {
+        await inspectAndHarvestSmailProTab(sessionId).catch(() => {});
+      }
       if (!out || !out.success) {
         return {
           success: false,
+          status: out?.status || 0,
+          retryAfterSec: Number(out?.retryAfterSec || 0) || 0,
+          fetchCount: Number(out?.fetchCount || 1) || 1,
           isLoggedIn: snapshot?.isLoggedIn || smailproWebState.isLoggedIn || false,
           isPremium: snapshot?.isPremium || smailproWebState.isPremium || false,
           error: out?.error || 'สร้างอีเมลผ่าน SmailPro Web ไม่สำเร็จ'

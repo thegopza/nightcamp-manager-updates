@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "a3ace31bad075f954468a87689a2053ccc838b1a",
+  "sourceCommit": "7d41af8da352d8904b486f0fb83519df2810207e",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "93957db9650253584f585fc9aadf8ad6f98b5de9",
-      "sha256": "7a3a7f3fd35bf4ca8a09e649e8755841566d4e00d1a6df58d82dfdf62ac00a54"
+      "sha": "c384148d4ffe1defa20765abe2b6a4ef75019081",
+      "sha256": "3fe3832a5b513176d5db60018158b1d1b252b4b65220b73c0d8357138eefaf89"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "3893591e76cbec457edd0dbd9f5753299f8659ee",
-      "sha256": "a8b8f191d24ad6a662e3c9231c4728c8bc1d68bb782b712fa10dfce6ff179ecf"
+      "sha": "310b4406c22183257a24652a8b3577b4c1dd7ac4",
+      "sha256": "63e31f300aa9cdb782b64abe84c894e507c845c37fe67e409bdcd18f2d42f8c0"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -273,6 +273,11 @@
       "sha256": "c46acd54214c7c351e844f01ccc27b3c042ea9b99a364b26fc4f0033e46df30a"
     },
     {
+      "path": "manager/public/assets/updates/ui_v2369_smailpro_anti_cooldown_fix.svg",
+      "sha": "e682395a78fab087926500550b4ed94adfe100e5",
+      "sha256": "186e8928829313b0c2fdad8ad50cea35f80be9d5fc99f1ddc96393a8dd5a114d"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -379,8 +384,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "62740ff1a09ecafe3fb8dfc2dd7f200b05d902d7",
-      "sha256": "c7d2755e309a20f7efff61a92aa34e9fc1d786843d597cdf32c4e8c1d99b065f"
+      "sha": "c70e651273a68c28fd0e70804f2abdbead5b9804",
+      "sha256": "1e0f353374eaf30baf830732c2844d996f07095735923fff82dab9490b94b746"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -504,8 +509,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "d648eae1c18eb4ab1ee0d143f8eb55a8847fb2e0",
-      "sha256": "5571f54cc42549e9c71b20e5c36fa17b2b1cd735d1c86da1c62ee373b96c2d4c"
+      "sha": "dbac85be7900ba10daf5267aefa18afbd10266ef",
+      "sha256": "8bd99570c5c699fba382ff78e9affed4ee12fce627c8d5d45aad870849cb518e"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -599,8 +604,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "2195636edb997ca014441750ef73f712fb9d2bbf",
-      "sha256": "01d9063d1f9a8004a4b0d0ec0f7ba549545c536fda88d14f84914e76bbbd6fc7"
+      "sha": "f30edcdc5a76eb830227c7be9c7153edfa0e9a1e",
+      "sha256": "85cdf9c80abacb514efadf6bf56d3ed5a22224cc24350e949fb908a6db24619e"
     },
     {
       "path": "manager/stealth_market_consolidator.js",
