@@ -9,6 +9,46 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.83',
+      date: '2026-12-01 23:25',
+      type: 'improvement',
+      title: 'ยกระดับระบบ Cache เกม: ดึงไฟล์จากเครื่อง 100% แม้เปิดจอแยก IP ไม่แอบโหลดซ้ำจากเซิร์ฟเวอร์ และโหลดใหม่เฉพาะตอนเกมอัปเดต',
+      badge: 'LOCAL ASSET CACHE SW BYPASS · CROSS-PATCH DEDUP · 200MB RAM CACHE',
+      uiPreviews: [
+        {
+          label: 'แคชเกมอัปเกรดใหม่: กันตัวเว็บโหลดซ้ำผ่าน Proxy + แชร์ไฟล์ข้ามแพทช์',
+          title: 'เปิดกี่จอก็ดึงจาก SSD/RAM ในเครื่อง ไม่เสียเน็ตโหลดซ้ำทุกครั้ง',
+          desc: 'ปิดช่องโหว่ที่ตัวจัดการพื้นหลังของเว็บแอบโหลดภาพใหม่ทุกครั้งในจอแยก IP พร้อมเก็บสคริปต์ระบบเกมและเชื่อมไฟล์รูปภาพข้ามแพทช์ให้ใช้ไฟล์เดิมในเครื่องได้ทันที',
+          img: 'assets/updates/ui_v2383_asset_cache_sw_bypass.svg',
+          mockupHtml: `
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="background:rgba(6,95,70,0.34);border:1px solid rgba(52,211,153,0.55);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#6ee7b7;">⚡ ไม่แอบโหลดผ่าน Proxy</div>
+                <div style="font-size:10px;color:#d1fae5;margin-top:3px;">ข้ามตัวจัดการพื้นหลังของเว็บ ให้ทุกจอใช้แคชในเครื่อง 100%</div>
+              </div>
+              <div style="background:rgba(146,64,14,0.34);border:1px solid rgba(251,191,36,0.55);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#fde68a;">🔄 แชร์ไฟล์ข้ามแพทช์</div>
+                <div style="font-size:10px;color:#fef3c7;margin-top:3px;">ไฟล์ที่เหมือนเดิมใช้จากเครื่องทันที โหลดใหม่เฉพาะไฟล์ที่เปลี่ยน</div>
+              </div>
+              <div style="background:rgba(30,58,138,0.32);border:1px solid rgba(96,165,250,0.55);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#bfdbfe;">🖼️ แคชภาพเริ่มต้น 100%</div>
+                <div style="font-size:10px;color:#dbeafe;margin-top:3px;">เพิ่มแคชสคริปต์และขยายแคช RAM 200 MB เปิดหลายจอไวขึ้น</div>
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        'เมื่อเปิดใช้งานระบบแคชเกม ตัวเกมในทุกหน้าต่าง (รวมถึงจอแยก IP) จะดึงไฟล์จากแคชในเครื่อง 100% โดยไม่ปล่อยให้ตัวเว็บแอบโหลดภาพซ้ำจากเซิร์ฟเวอร์',
+        'เมื่อเกมอัปเดตแพทช์ใหม่ ระบบจะตรวจสอบไฟล์เทียบกับแคชเดิมบนเครื่องและใช้ไฟล์เดิมทันที โหลดใหม่เฉพาะไฟล์ที่มีการเปลี่ยนแปลงเท่านั้น',
+        'ขยายความจุแคชบนหน่วยความจำ (200 MB) พร้อมเพิ่มการแคชสคริปต์หน้าต่างระบบเกมและเตรียมไฟล์ภาพเริ่มต้นให้ครบตั้งแต่กดเตรียมแคช'
+      ],
+      fixes: [
+        'แก้ปัญหาสคริปต์เกมบางโฟลเดอร์และภาพที่อ้างอิงผ่านชื่อแพทช์ใหม่ถูกโหลดซ้ำจากเซิร์ฟเวอร์ทุกครั้งที่เปิดจอ',
+        'เพิ่มคำอธิบายในหน้าต่างแคชเกมให้ชัดเจนว่าแถบ "กำลังโหลดภาพ..." ตอนเปิดจอเป็นเพียงการถอดรหัสภาพจากแคชในเครื่องเข้าหน้าจอเบราว์เซอร์'
+      ]
+    },
+    {
       version: 'v2.3.82',
       date: '2026-12-01 23:10',
       type: 'feature',

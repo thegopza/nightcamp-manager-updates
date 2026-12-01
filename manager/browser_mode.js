@@ -3565,6 +3565,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       shouldEnable && patterns.length > 0
         ? send('Fetch.enable', { patterns }, sessionId, 4000).catch(() => {})
         : send('Fetch.disable', {}, sessionId, 3000).catch(() => {}),
+      send('Network.setBypassServiceWorker', { bypass: Boolean(shouldEnable) }, sessionId, 3000).catch(() => {}),
       send('Runtime.disable', {}, sessionId, 3000).catch(() => {})
     ]);
   }

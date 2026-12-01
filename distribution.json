@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "sourceCommit": "d6d7d9b8f3461a0e68a5fba3aeb55cba0095b335",
+  "sourceCommit": "d821bc67f6d8222c5c2717c2142e3a9f112cdca1",
   "files": [
     {
       "path": "manager/asset_cache.js",
-      "sha": "af330c03615a42bc040a836f6a56272fc8d26143",
-      "sha256": "2d571ef6c008856880eef545f3cce1673c5beb06afdd86c985a44295c9176a95"
+      "sha": "055d88b97977212b8d642dda914291b19269fd64",
+      "sha256": "39cde54ef29dd7e6f350cd2ac305ddde1f12dcb2c180d2f1cc77d2c24c25cb8c"
     },
     {
       "path": "manager/auth_sync.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "994dac8da1016e7917eff4dc54b48e3ad00eee58",
-      "sha256": "96f9ccb46f1ad6a332dd11516c3031b6c6f27672937068090bb781e6f08f5023"
+      "sha": "1a12a2ec75ba754e57c40be9bf5a95f6b7e2d0a0",
+      "sha256": "6d74c24e75af6342c0644051d9f7544fd610a4a56cb541a7b5e17eba878a8538"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -343,6 +343,11 @@
       "sha256": "38762928c73e74150df48acf53448f2c2cec04259c52de9a7c9cf791849d0e3e"
     },
     {
+      "path": "manager/public/assets/updates/ui_v2383_asset_cache_sw_bypass.svg",
+      "sha": "db8436e4afce0a4e8340039d47a3b08cdea8753a",
+      "sha256": "6be8b73715a140d96eb72854b8fbeac931f16c48c94c06d63fd73f4675d3226b"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -449,8 +454,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "b1dcdca50cf0cb6706405c5cd75c8bfd7e93ef73",
-      "sha256": "c73c26f1ac65d9afd6523668d2426ff1cda3f98dc458cd248e429a2ee2abd698"
+      "sha": "5b5381a00b6c53365b2a7a3502936df3bb5ce91c",
+      "sha256": "9ea1ee6d9acb62b3530fb9c0cdc316c8cb28eef1918cce65409e38ccd968ec8d"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -579,8 +584,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "65f7f8f16bef3b286793da3a7b238f411169246c",
-      "sha256": "3c2dd302d33d32961bd845d57b78c86f3fa002d146950d9331ab195076ed69f0"
+      "sha": "c46f8eed7016ce8c9cb751efe9230deff2a5daec",
+      "sha256": "f18732c6774adb3b55622455dc8e955ea67db9c223bb3a83cc50f6235ac8ef04"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

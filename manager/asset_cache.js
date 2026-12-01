@@ -69,8 +69,12 @@ const CDP_ASSET_FETCH_PATTERNS = [
   '*://nightcamp.app/cas/*',
   '*://*.nightcamp.app/game-*/css/*',
   '*://*.nightcamp.app/game-*/assets/*',
+  '*://*.nightcamp.app/game-*/js/*',
+  '*://*.nightcamp.app/game-*/tools/*',
   '*://*.nightcamp.app/stg-*/css/*',
   '*://*.nightcamp.app/stg-*/assets/*',
+  '*://*.nightcamp.app/stg-*/js/*',
+  '*://*.nightcamp.app/stg-*/tools/*',
   '*://*.nightcamp.app/assets/*',
   '*://nightcamp.app/assets/*',
   '*://fonts.gstatic.com/*.woff2*',
@@ -78,7 +82,7 @@ const CDP_ASSET_FETCH_PATTERNS = [
   '*://cdnjs.cloudflare.com/ajax/libs/*.js*'
 ].map(urlPattern => ({ urlPattern, requestStage: 'Request' }));
 
-const MAX_MEMORY_CACHE_BYTES = 120 * 1024 * 1024; // 120 MB hot RAM cache for instant <1ms hits across 40+ windows
+const MAX_MEMORY_CACHE_BYTES = 200 * 1024 * 1024; // 200 MB lean RAM cache (base64 only) for instant <1ms hits across 40+ windows
 const MAX_RAM_SINGLE_FILE_BYTES = 6 * 1024 * 1024;
 const MAX_SINGLE_ASSET_BYTES = 25 * 1024 * 1024;  // 25 MB max per single file
 const MAX_CONCURRENT_UPSTREAM = 16;
@@ -87,8 +91,12 @@ const keepAliveHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 24, k
 const keepAliveHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 16, keepAliveMsecs: 15000 });
 
 const CAS_FILE_RE = /^\/cas\/([a-f0-9]{10,}\.[a-z0-9]+)$/i;
-const BUILD_CSS_OR_ASSET_JS_RE = /^\/(?:game|stg)-[a-z0-9._-]+\/(?:css|assets|js)\/.+\.(?:js|css)$/i;
+const BUILD_CSS_OR_ASSET_JS_RE = /^\/(?:game|stg)-[a-z0-9._-]+\/(?:css|assets|js|tools)\/.+\.(?:js|css)$/i;
 const BUILD_ASSET_JSON_RE = /^\/(?:game|stg)-[a-z0-9._-]+\/assets\/[a-z0-9._/-]+\.json$/i;
+const BUILD_PATH_RE = /^\/((?:game|stg)-[a-z0-9._-]+)\/(.+)$/i;
+const BUILD_CAS_JSON_RE = /^\/((?:game|stg)-[a-z0-9._-]+)\/assets\/cas\.json$/i;
+const NIGHTCAMP_LATER_RE = /^assets\/(maps|monsters|wcat|wcat_area|wpn_hd|class2|class3|jobs3|gwar|village|root|life|dunfx|baph|baphspine|petspine|lost|samurai|outfits|lower|hats2|fashion|glasses|greatswords|swords|moonblade|studio_chars|puphall|flesh|dmgskin|floaters)\/|^assets\/shop\/mat_/i;
+const NIGHTCAMP_FIRST_TOO_RE = /^assets\/life\/(npc_|moon_tree|ore_|stump_)|^assets\/puphall\/ph_campdoor/i;
 
 function getExtensionFromPathname(pathname) {
   const ext = path.posix.extname(String(pathname || '').toLowerCase());
@@ -293,10 +301,117 @@ function createAssetCache({ dataDir, fetchDirect = fetchBufferDirect, now = Date
   const stateFile = path.join(cacheDir, 'state.json');
   try { fs.mkdirSync(filesDir, { recursive: true }); } catch (_) {}
 
-  // Hot in-memory LRU cache: fileName -> { buffer, base64, mimeType, size, group }
+  // Hot in-memory LRU cache: fileName -> { base64, mimeType, size, group }
   const memoryCache = new Map();
   let memoryCacheBytes = 0;
   const inFlight = new Map();
+  // Cross-build cas.json index: buildTag -> Map(relPath -> { casFile, ext })
+  const casMapByBuild = new Map();
+
+  function indexCasJson(buildTag, rawText) {
+    const cleanBuild = String(buildTag || '').trim();
+    if (!cleanBuild || !rawText) return 0;
+    try {
+      const parsed = (typeof rawText === 'string') ? JSON.parse(rawText) : rawText;
+      const dirs = parsed && parsed.dirs;
+      if (!dirs || typeof dirs !== 'object') return 0;
+      const map = new Map();
+      for (const [dirRaw, listStr] of Object.entries(dirs)) {
+        if (typeof listStr !== 'string' || !listStr) continue;
+        const dirPrefix = (!dirRaw || dirRaw.endsWith('/')) ? dirRaw : (dirRaw + '/');
+        for (const pair of listStr.split(',')) {
+          const sep = pair.lastIndexOf(':');
+          if (sep <= 0) continue;
+          const relFile = pair.slice(0, sep).trim();
+          const hashVal = pair.slice(sep + 1).trim().toLowerCase();
+          if (!relFile || !hashVal) continue;
+          const fullRel = dirPrefix + relFile;
+          const fileExt = getExtensionFromPathname(relFile) || path.posix.extname(relFile.toLowerCase());
+          const casFile = hashVal.includes('.') ? hashVal : `${hashVal}${fileExt}`;
+          map.set(fullRel, { casFile, ext: fileExt });
+        }
+      }
+      if (map.size > 0) {
+        if (casMapByBuild.has(cleanBuild)) casMapByBuild.delete(cleanBuild);
+        casMapByBuild.set(cleanBuild, map);
+        while (casMapByBuild.size > 4) {
+          const oldestBuild = casMapByBuild.keys().next().value;
+          casMapByBuild.delete(oldestBuild);
+        }
+      }
+      return map.size;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function maybeIndexCasFromBuffer(rawUrl, buffer) {
+    try {
+      const parsed = new URL(rawUrl);
+      const m = parsed.pathname.match(BUILD_CAS_JSON_RE);
+      if (m && buffer && buffer.length > 0) {
+        indexCasJson(m[1], Buffer.isBuffer(buffer) ? buffer.toString('utf8') : String(buffer));
+      }
+    } catch (_) {}
+  }
+
+  function resolveEffectiveAssetUrl(rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      const hostLow = parsed.hostname.toLowerCase();
+      if (hostLow !== 'nightcamp.app' && !hostLow.endsWith('.nightcamp.app')) {
+        return { effectiveUrl: rawUrl, casAliased: false, overrideMimeType: '' };
+      }
+      const m = parsed.pathname.match(BUILD_PATH_RE);
+      if (!m) return { effectiveUrl: rawUrl, casAliased: false, overrideMimeType: '' };
+      const buildTag = m[1];
+      const relPath = m[2];
+      const buildMap = casMapByBuild.get(buildTag);
+      if (!buildMap) return { effectiveUrl: rawUrl, casAliased: false, overrideMimeType: '' };
+      let hit = buildMap.get(relPath);
+      if (!hit && /\.png$/i.test(relPath)) {
+        hit = buildMap.get(relPath.slice(0, -4) + '.webp');
+      }
+      if (!hit || !hit.casFile) {
+        return { effectiveUrl: rawUrl, casAliased: false, overrideMimeType: '' };
+      }
+      return {
+        effectiveUrl: `https://play.nightcamp.app/cas/${hit.casFile}`,
+        casAliased: true,
+        overrideMimeType: MIME_BY_EXT[hit.ext] || ''
+      };
+    } catch (_) {
+      return { effectiveUrl: rawUrl, casAliased: false, overrideMimeType: '' };
+    }
+  }
+
+  function makeAssetResponse({ hit, fromCache, source, mimeType, base64, size, directBuffer = null }) {
+    let cachedBuf = directBuffer;
+    const out = {
+      ok: true,
+      hit: Boolean(hit),
+      fromCache: Boolean(fromCache),
+      source,
+      status: 200,
+      mimeType,
+      base64,
+      size
+    };
+    Object.defineProperty(out, 'buffer', {
+      enumerable: true,
+      get() {
+        if (!cachedBuf) cachedBuf = Buffer.from(base64, 'base64');
+        return cachedBuf;
+      }
+    });
+    Object.defineProperty(out, 'body', {
+      enumerable: true,
+      get() {
+        return out.buffer;
+      }
+    });
+    return out;
+  }
 
   // Upstream concurrency limiter so 30+ booting windows don't overload upstream sockets
   let activeUpstream = 0;
@@ -438,27 +553,28 @@ function createAssetCache({ dataDir, fetchDirect = fetchBufferDirect, now = Date
     if (!isCacheableAssetUrl(rawUrl)) {
       return { ok: false, reason: 'NOT_CACHEABLE' };
     }
-    const keyInfo = normalizeAssetCacheKey(rawUrl);
-    const { fileName, mimeType, group } = keyInfo;
+    const resolved = resolveEffectiveAssetUrl(rawUrl);
+    const keyInfo = normalizeAssetCacheKey(resolved.effectiveUrl);
+    const { fileName, mimeType: keyMime, group } = keyInfo;
+    const mimeType = resolved.overrideMimeType || keyMime;
 
     // 1. Check hot RAM cache first (<0.2ms, zero disk I/O)
     const mem = memoryCache.get(fileName);
     if (mem) {
       memoryCache.delete(fileName);
       memoryCache.set(fileName, mem);
+      if (BUILD_CAS_JSON_RE.test(new URL(rawUrl).pathname)) {
+        maybeIndexCasFromBuffer(rawUrl, Buffer.from(mem.base64, 'base64'));
+      }
       recordHit(group, mem.size, true, { silent: silentStats });
-      return {
-        ok: true,
+      return makeAssetResponse({
         hit: true,
         fromCache: true,
         source: 'memory',
-        status: 200,
-        mimeType: mem.mimeType,
-        buffer: mem.buffer,
-        body: mem.buffer,
+        mimeType: mem.mimeType || mimeType,
         base64: mem.base64,
         size: mem.size
-      };
+      });
     }
 
     // 2. Check local SSD/disk cache
@@ -467,9 +583,9 @@ function createAssetCache({ dataDir, fetchDirect = fetchBufferDirect, now = Date
       if (fs.existsSync(filePath)) {
         const buffer = await fs.promises.readFile(filePath);
         if (buffer && buffer.length > 0) {
+          maybeIndexCasFromBuffer(rawUrl, buffer);
           const base64 = buffer.toString('base64');
           const entry = {
-            buffer,
             base64,
             mimeType,
             size: buffer.length,
@@ -477,18 +593,15 @@ function createAssetCache({ dataDir, fetchDirect = fetchBufferDirect, now = Date
           };
           if (keepInRam) putMemoryCache(fileName, entry);
           recordHit(group, buffer.length, true, { silent: silentStats });
-          return {
-            ok: true,
+          return makeAssetResponse({
             hit: true,
             fromCache: true,
             source: 'disk',
-            status: 200,
             mimeType,
-            buffer,
-            body: buffer,
             base64,
-            size: buffer.length
-          };
+            size: buffer.length,
+            directBuffer: buffer
+          });
         }
       }
     } catch (_) {}
@@ -499,17 +612,34 @@ function createAssetCache({ dataDir, fetchDirect = fetchBufferDirect, now = Date
         const shared = await inFlight.get(fileName);
         if (shared && shared.ok) {
           recordHit(group, shared.size, true, { silent: silentStats });
-          return { ...shared, hit: true, fromCache: true, source: 'inflight-shared' };
+          return makeAssetResponse({
+            hit: true,
+            fromCache: true,
+            source: 'inflight-shared',
+            mimeType: shared.mimeType,
+            base64: shared.base64,
+            size: shared.size
+          });
         }
       } catch (_) {}
     }
 
     const fetchPromise = runWithUpstreamSlot(async () => {
-      const fetched = await fetchDirect(rawUrl, 15000);
+      let fetched;
+      try {
+        fetched = await fetchDirect(resolved.effectiveUrl, 15000);
+      } catch (primaryErr) {
+        if (resolved.casAliased && resolved.effectiveUrl !== rawUrl) {
+          fetched = await fetchDirect(rawUrl, 15000);
+        } else {
+          throw primaryErr;
+        }
+      }
       const buffer = fetched && (fetched.buffer || fetched.body);
       if (!buffer || buffer.length === 0) {
         throw new Error('EMPTY_ASSET_BUFFER');
       }
+      maybeIndexCasFromBuffer(rawUrl, buffer);
       const effectiveMime = (fetched.contentType && !fetched.contentType.includes('text/html'))
         ? fetched.contentType
         : mimeType;
@@ -526,25 +656,21 @@ function createAssetCache({ dataDir, fetchDirect = fetchBufferDirect, now = Date
 
       const base64 = buffer.toString('base64');
       const entry = {
-        buffer,
         base64,
         mimeType: effectiveMime,
         size: buffer.length,
         group
       };
       if (keepInRam) putMemoryCache(fileName, entry);
-      return {
-        ok: true,
+      return makeAssetResponse({
         hit: false,
         fromCache: false,
         source: 'direct-network',
-        status: 200,
         mimeType: effectiveMime,
-        buffer,
-        body: buffer,
         base64,
-        size: buffer.length
-      };
+        size: buffer.length,
+        directBuffer: buffer
+      });
     });
 
     inFlight.set(fileName, fetchPromise);
@@ -643,11 +769,25 @@ function createAssetCache({ dataDir, fetchDirect = fetchBufferDirect, now = Date
             if (isCacheableAssetUrl(full)) urlSet.add(full);
           } catch (_) {}
         }
-        // Also pre-warm the build's cas.json asset map so Nightcamp SW & asset resolver load instantly
+        // Also pre-warm the build's cas.json asset map & all boot/start-set sprites/css/js so every window boots from local cache
         if (buildMatch) {
           try {
             const casJsonUrl = new URL(`/${buildMatch[1]}/assets/cas.json`, indexUrl).toString();
-            if (isCacheableAssetUrl(casJsonUrl)) urlSet.add(casJsonUrl);
+            if (isCacheableAssetUrl(casJsonUrl)) {
+              urlSet.add(casJsonUrl);
+              await getOrFetch(casJsonUrl, { silentStats: true, keepInRam: true }).catch(() => null);
+              const buildMap = casMapByBuild.get(buildTag);
+              if (buildMap && buildMap.size > 0) {
+                const originBase = new URL(indexUrl).origin;
+                for (const [relPath, entry] of buildMap.entries()) {
+                  if (!entry || !entry.casFile) continue;
+                  const isStartAsset = !relPath.startsWith('assets/') || !NIGHTCAMP_LATER_RE.test(relPath) || NIGHTCAMP_FIRST_TOO_RE.test(relPath);
+                  if (!isStartAsset) continue;
+                  const casUrl = `${originBase}/cas/${entry.casFile}`;
+                  if (isCacheableAssetUrl(casUrl)) urlSet.add(casUrl);
+                }
+              }
+            }
           } catch (_) {}
         }
 
@@ -765,6 +905,7 @@ function createAssetCache({ dataDir, fetchDirect = fetchBufferDirect, now = Date
     const hitRatePct = totalServed > 0 ? Math.round((state.hits / totalServed) * 1000) / 10 : 0;
     return {
       enabled: state.enabled !== false,
+      swBypassActive: state.enabled !== false,
       startedAt: state.startedAt,
       hits: state.hits,
       misses: state.misses,
@@ -815,6 +956,8 @@ function createAssetCache({ dataDir, fetchDirect = fetchBufferDirect, now = Date
     setEnabled,
     isCacheableAssetUrl,
     normalizeAssetCacheKey,
+    resolveEffectiveAssetUrl,
+    indexCasJson,
     getOrFetch,
     checkLatestGameVersion,
     prewarmGameBootAssets,
