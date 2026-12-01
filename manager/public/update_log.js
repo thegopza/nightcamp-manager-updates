@@ -9,6 +9,48 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.68',
+      date: '2026-12-01 11:25',
+      type: 'patch',
+      title: 'จัดระเบียบหน้าต่าง "เทรดตรงให้ลูกค้า (ยืนยัน 2 ชั้น)" ใหม่ — แก้ไขช่องกรอกชื่อตัวละครและช่องกรอก Channel ไม่ให้เบียดซ้อนกับกล่องคำอธิบาย',
+      badge: 'UI FIX · DIRECT CUSTOMER TRADE MODAL · CLEAN LAYOUT',
+      uiPreviews: [
+        {
+          label: 'หน้าต่าง "ดึงเอมข้ามเครื่อง / เทรดตรงให้ลูกค้า" หลังจัดแถวใหม่ ช่องกรอก Channel กว้างชัดเจน ไม่ถูกกล่องสีเขียวทับ',
+          title: 'ช่องกรอกชื่อตัวละครลูกค้า + ช่องกรอก Channel แยกแถวชัดเจนด้านบน และกล่องคำอธิบาย 2 ชั้นเรียงเต็มความกว้างด้านล่าง',
+          desc: 'แก้ไขการจัดวางหน้าต่าง "เทรดตรงให้ลูกค้า (ยืนยัน 2 ชั้น)" ที่เดิมเมื่อกดสลับแท็บแล้วช่องกรอก Channel ถูกบีบแคบและข้อความถูกกล่องคำอธิบายสีเขียวซ้อนทับ ให้เรียงเป็นแนวตั้งอย่างเป็นระเบียบ ช่องกรอก Channel กว้างพอเห็นตัวเลขครบถ้วน คู่กับปุ่มเลือก CH ปัจจุบัน และกล่องคำอธิบายความปลอดภัยเรียงอยู่ด้านล่างอย่างสวยงามอ่านง่ายทุกขนาดหน้าจอ',
+          img: 'assets/updates/ui_v2368_direct_trade_modal_layout_fix.svg',
+          mockupHtml: `
+            <div style="display:flex;flex-direction:column;gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:8px;">
+                <div style="background:rgba(9,14,26,0.9);border:1px solid rgba(52,211,153,0.55);border-radius:8px;padding:6px 9px;">
+                  <div style="font-size:10px;color:#a7f3d0;font-weight:800;">🎯 ชื่อตัวละครลูกค้าในเกม *</div>
+                  <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">เช่น Nasuk</div>
+                </div>
+                <div style="background:rgba(9,14,26,0.9);border:1px solid rgba(251,191,36,0.65);border-radius:8px;padding:6px 9px;display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <div>
+                    <div style="font-size:10px;color:#7dd3fc;font-weight:800;">📡 Channel ที่ลูกค้ารอ</div>
+                    <div style="font-size:12px;color:#fff;font-weight:900;font-family:monospace;">37</div>
+                  </div>
+                  <span style="padding:2px 7px;border-radius:6px;background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;font-size:10px;font-weight:800;">CH 37</span>
+                </div>
+              </div>
+              <div style="background:rgba(6,78,59,0.3);border:1px solid rgba(52,211,153,0.48);border-radius:8px;padding:7px 9px;font-size:10px;color:#d1fae5;">
+                🛡️ <b>ระบบปลอดภัย 2 ชั้น (โชว์เงินก่อน ยังไม่กดยืนยัน):</b> แยกแถวเต็มความกว้างด้านล่าง ไม่ทับช่องกรอกข้อมูลแล้ว
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        '🎯 จัดสัดส่วนแถวกรอก "ชื่อตัวละครลูกค้าในเกม" และ "Channel ที่ลูกค้ารอ" ให้กว้างสมดุล มองเห็นเลข Channel เต็มตัวเลขพร้อมปุ่มเลือก CH ปัจจุบันขนาดพอดีมือ',
+        '📱 รองรับการย่อขนาดหน้าต่าง Manager แคบลง โดยจะปรับเรียงช่องกรอกให้พอดีโดยอัตโนมัติไม่ล้นขอบ'
+      ],
+      fixes: [
+        '🛠️ แก้ไขบั๊กเลย์เอาต์ในหน้าต่าง "ดึงเอมข้ามเครื่อง / เทรดตรงให้ลูกค้า" เมื่อกดสลับมาที่แท็บ "🎯 เทรดตรงให้ลูกค้า" แล้วกล่องคำอธิบายสีเขียวกระโดดขึ้นไปซ้อนทับข้อความ "Channel ที่ลูกค้ารอ" และบีบช่องกรอกเลข Channel จนอ่านไม่ชัด'
+      ]
+    },
+    {
       version: 'v2.3.67',
       date: '2026-12-01 11:05',
       type: 'major',

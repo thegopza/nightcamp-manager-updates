@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "32efe32f43597df4f4c94dda7f7eea4383147d19",
+  "sourceCommit": "a3ace31bad075f954468a87689a2053ccc838b1a",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -268,6 +268,11 @@
       "sha256": "04bbf6a624be07f93712a62e2bee14d1e1f4758a35c0d08de7c1d364ce400244"
     },
     {
+      "path": "manager/public/assets/updates/ui_v2368_direct_trade_modal_layout_fix.svg",
+      "sha": "6ab8350f14f4740aca0b26d4173ac3a965ed145d",
+      "sha256": "c46acd54214c7c351e844f01ccc27b3c042ea9b99a364b26fc4f0033e46df30a"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -374,8 +379,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "1c339b2763a1587dda568d358bdf2ce084682d0c",
-      "sha256": "b77f59ae297dcbf0e03ba60388810b404319168304c5e5c90c2097f595c3dd7a"
+      "sha": "62740ff1a09ecafe3fb8dfc2dd7f200b05d902d7",
+      "sha256": "c7d2755e309a20f7efff61a92aa34e9fc1d786843d597cdf32c4e8c1d99b065f"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -474,13 +479,13 @@
     },
     {
       "path": "manager/public/stock_money.css",
-      "sha": "0fc53d4ba68db6ee4654f2fc09846e5d97040f0b",
-      "sha256": "eec82427a84cd2fc14f924295528840040c473f54a912004fc9ee0741128f102"
+      "sha": "b21aec5c0b856a67057d165168bb9afa9492475c",
+      "sha256": "900dbe20bca8dc3485f4a49fd8463b51e215431d4a6501f254043d120a010e6d"
     },
     {
       "path": "manager/public/stock_money.js",
-      "sha": "6d27418971d743a45ff42fd8db3ec215a65cf871",
-      "sha256": "c7e2c37e5e472dcec8ff8d2b6121c51128066a072422affa3f27e792a35d4b57"
+      "sha": "51b05e3717beabe3ecc61dc664260a5d91650bdf",
+      "sha256": "bece6dd85667fd6a43983d958730ad0dc85b5e22a41459b451d579a4c9b71b96"
     },
     {
       "path": "manager/public/support_chat.css",
@@ -499,8 +504,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "729703dc9b43046b084a6ef27989ad0708acdb19",
-      "sha256": "f7481f1bc9c528b8d6145d4408e9c03c8ea479b64c6a9daa7e13e7d50ed22645"
+      "sha": "d648eae1c18eb4ab1ee0d143f8eb55a8847fb2e0",
+      "sha256": "5571f54cc42549e9c71b20e5c36fa17b2b1cd735d1c86da1c62ee373b96c2d4c"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

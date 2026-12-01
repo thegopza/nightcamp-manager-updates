@@ -1201,21 +1201,21 @@
         </div>
 
         <!-- MODE 2: DIRECT CUSTOMER TRADE (2-STAGE OFFER-FIRST CONFIRM) -->
-        <div id="sm-mode-panel-direct" style="${activeMode === 'direct_customer' ? 'display:flex;flex-direction:column;gap:10px;' : 'display:none;'}">
-          <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:10px;">
-            <div>
-              <label class="sm-muted" style="display:block;margin-bottom:4px;color:#a7f3d0;font-weight:700;">🎯 ชื่อตัวละครลูกค้าในเกม (พิมพ์ให้ตรงเป๊ะ) *</label>
+        <div id="sm-mode-panel-direct" class="sm-direct-panel" style="display:${activeMode === 'direct_customer' ? 'flex' : 'none'};flex-direction:column;gap:11px;">
+          <div class="sm-direct-inputs-grid">
+            <div class="sm-direct-field">
+              <label class="sm-muted" style="display:block;color:#a7f3d0;font-weight:700;">🎯 ชื่อตัวละครลูกค้าในเกม (พิมพ์ให้ตรงเป๊ะ) *</label>
               <input type="text" class="sm-input" id="sm-direct-char" placeholder="เช่น Nasuk" style="width:100%;font-weight:800;border-color:rgba(52,211,153,0.5);">
             </div>
-            <div>
-              <label class="sm-muted" style="display:block;margin-bottom:4px;color:#7dd3fc;font-weight:700;">📡 Channel ที่ลูกค้ารอ (เว้นว่าง = CH ตัวถือเงิน)</label>
-              <div style="display:flex;gap:5px;align-items:center;">
-                <input type="number" class="sm-input" id="sm-direct-ch" min="1" max="999" placeholder="${listing.channel ? 'เช่น ' + listing.channel : 'เช่น 1'}" style="width:100%;font-weight:800;">
+            <div class="sm-direct-field">
+              <label class="sm-muted" style="display:block;color:#7dd3fc;font-weight:700;">📡 Channel ที่ลูกค้ารอ (เว้นว่าง = CH ตัวถือเงิน)</label>
+              <div class="sm-direct-ch-row">
+                <input type="number" class="sm-input" id="sm-direct-ch" min="1" max="999" placeholder="${listing.channel ? 'เช่น ' + listing.channel : 'เช่น 1'}" style="font-weight:800;">
                 ${listing.channel ? `<button type="button" class="sm-btn ghost sm" id="sm-direct-use-holder-ch" title="ไม่ต้องย้าย CH ให้ลูกค้ามาหาตัวถือเงินที่ CH ${listing.channel}">CH ${listing.channel}</button>` : ''}
               </div>
             </div>
           </div>
-          <div style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(52,211,153,0.45);border-radius:10px;padding:9px 11px;line-height:1.5;">
+          <div class="sm-direct-safety-box">
             🛡️ <b>ระบบปลอดภัย 2 ชั้น (โชว์เงินก่อน ยังไม่กดยืนยัน):</b>
             <br>• ตัวถือเงิน (<b>${esc(listing.charName)}</b>) จะวาร์ปเข้าค่ายและ <b>สแกนเรดาร์หาลูกค้าตลอดเวลา</b> (แม้ระหว่างรอคูลดาวน์ย้าย CH หากลูกค้าเดินมา CH ของตัวถือเงินจะเทรดทันที!)
             <br>• เมื่อเปิดหน้าเทรด ระบบจะ <b>วางเงินโชว์บนโต๊ะอย่างเดียว ยังไม่กดยืนยัน</b> และส่ง <b>สถานะ + ภาพหน้าจอสด</b> กลับมาให้พ่อค้ากดปุ่ม <b>"✅ ยืนยันกดเทรดจริง"</b> บน Manager อีกรอบ!
@@ -1233,7 +1233,7 @@
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;">
           <div>
             <label class="sm-muted" style="display:block;margin-bottom:4px;">🏷️ ชื่อลูกค้าที่ซื้อ (สำหรับสรุปกราฟยอดขาย)</label>
             <input type="text" class="sm-input" id="sm-pull-buyer" placeholder="เช่น คุณต้น / เว้นว่าง = ใช้ชื่อตัวละครลูกค้า" style="width:100%;">
