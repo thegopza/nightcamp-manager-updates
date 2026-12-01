@@ -7508,6 +7508,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     cookies: [],
     userAgent: '',
     lastCheckedAt: 0,
+    lastInspectAt: 0,
+    consecutiveEvalTimeouts: 0,
     monitorTimer: null,
     onSessionCallback: null,
     actionChain: Promise.resolve(),
@@ -7591,6 +7593,33 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     }, sessionId, 3500).catch(() => {});
   }
 
+  async function recoverSmailProWebTab(reason = 'timeout') {
+    const oldTargetId = smailproWebState.targetId;
+    const oldSessionId = smailproWebState.sessionId;
+    let isAuthTab = false;
+    if (oldTargetId) {
+      try {
+        const tRes = await send('Target.getTargets', {}, undefined, 2000).catch(() => null);
+        const targets = Array.isArray(tRes?.targetInfos) ? tRes.targetInfos : [];
+        const curTab = targets.find(t => t && t.targetId === oldTargetId);
+        if (curTab && /accounts\.google\.com|my\.sonjj\.com/i.test(String(curTab.url || ''))) {
+          isAuthTab = true;
+        }
+      } catch (_) {}
+    }
+    smailproWebState.targetId = null;
+    smailproWebState.sessionId = null;
+    smailproWebState.lastInspectAt = 0;
+    smailproWebState.createNeedsCaptchaUntil = 0;
+    if (oldSessionId) {
+      await send('Target.detachFromTarget', { sessionId: oldSessionId }, undefined, 2000).catch(() => {});
+    }
+    if (oldTargetId && !isAuthTab) {
+      await send('Target.closeTarget', { targetId: oldTargetId }, undefined, 2500).catch(() => {});
+    }
+    console.warn(`[BrowserMode] 🔄 SmailPro tab reset (${reason}) -> จะเปิดแท็บใหม่สะอาดอัตโนมัติในรอบถัดไป`);
+  }
+
   async function inspectAndHarvestSmailProTab(sessionId) {
     if (!sessionId) return null;
     try {
@@ -7600,6 +7629,23 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         }, sessionId, 4500).catch(() => ({ cookies: [] })),
         send('Runtime.evaluate', {
           expression: `(async () => {
+            const withTimeout = (promise, ms, fallback) => {
+              let tid = null;
+              return Promise.race([
+                Promise.resolve(promise).catch(() => fallback),
+                new Promise(res => { tid = setTimeout(() => res(fallback), ms); })
+              ]).finally(() => { if (tid) clearTimeout(tid); });
+            };
+            const fetchWithTimeout = async (url, opts, ms) => {
+              const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+              let tid = null;
+              if (ctrl) tid = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, ms);
+              try {
+                return await fetch(url, { ...(opts || {}), ...(ctrl ? { signal: ctrl.signal } : {}) });
+              } finally {
+                if (tid) clearTimeout(tid);
+              }
+            };
             for (let w = 0; w < 4; w++) {
               const rSt = document.readyState;
               const aEl = document.querySelector('[x-data*="TemporaryEmail"]');
@@ -7617,19 +7663,19 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             const spans = Array.from(document.querySelectorAll('#menu span, header span, nav span'));
             for (const sp of spans) {
               const t = String(sp.textContent || '').trim();
-              if (t && /^Hi!\s+/i.test(t) && !/Guest/i.test(t)) {
+              if (t && /^Hi!\\s+/i.test(t) && !/Guest/i.test(t)) {
                 userText += (userText ? ' · ' : '') + t;
               }
             }
-            if (userText && /^Hi!\s+/i.test(userText) && !/Guest/i.test(userText)) {
+            if (userText && /^Hi!\\s+/i.test(userText) && !/Guest/i.test(userText)) {
               isLoggedIn = true;
             }
             const historyItems = [];
             let historyHttpStatus = 0;
             try {
               if (alpineData && alpineData.emailManager) {
-                const activeList = await alpineData.emailManager.getAllEmails().catch(() => []);
-                const storageHist = await alpineData.emailManager.getEmailHistory().catch(() => []);
+                const activeList = await withTimeout(alpineData.emailManager.getAllEmails(), 1200, []);
+                const storageHist = await withTimeout(alpineData.emailManager.getEmailHistory(), 1200, []);
                 for (const item of [...(Array.isArray(activeList) ? activeList : []), ...(Array.isArray(storageHist) ? storageHist : [])]) {
                   if (item && item.address) {
                     historyItems.push({
@@ -7644,7 +7690,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               if (String(location.hostname || '').toLowerCase() === 'smailpro.com') {
                 const headers = { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
                 if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
-                const cRes = await fetch('/app/history', { credentials: 'same-origin', headers }).catch(() => null);
+                const cRes = await fetchWithTimeout('/app/history', { credentials: 'same-origin', headers }, 3500).catch(() => null);
                 if (cRes) {
                   historyHttpStatus = Number(cRes.status) || 0;
                   if (cRes.ok) {
@@ -7693,8 +7739,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           })()`,
           returnByValue: true,
           awaitPromise: true,
-          timeout: 6500
-        }, sessionId, 7000).catch(() => null)
+          timeout: 8000
+        }, sessionId, 9000).catch(() => null)
       ]);
 
       const cookies = Array.isArray(cookieRes?.cookies) ? cookieRes.cookies : [];
@@ -7707,6 +7753,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       const page = evalRes?.result?.value || {};
 
       if (page.host === 'smailpro.com') {
+        smailproWebState.lastInspectAt = Date.now();
+        smailproWebState.consecutiveEvalTimeouts = 0;
         if (page.isLoggedIn) {
           smailproWebState.isLoggedIn = true;
           smailproWebState.isPremium = Boolean(page.isPremium || smailproWebState.isPremium);
@@ -7722,7 +7770,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       if (page.userAgent) smailproWebState.userAgent = String(page.userAgent);
       smailproWebState.lastCheckedAt = Date.now();
 
-      await injectSmailProHelperBanner(sessionId);
+      if (smailproWebState.queueDepth <= 1 || page.host !== 'smailpro.com') {
+        await injectSmailProHelperBanner(sessionId);
+      }
 
       const snapshot = {
         targetId: smailproWebState.targetId,
@@ -7759,6 +7809,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         smailproWebState.monitorTimer = null;
         return;
       }
+      if (smailproWebState.queueDepth > 0) {
+        return;
+      }
       try {
         const tRes = await send('Target.getTargets', {}, undefined, 4000).catch(() => null);
         const targets = Array.isArray(tRes?.targetInfos) ? tRes.targetInfos : [];
@@ -7778,7 +7831,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         }
       } catch (_) {}
       const snap = await inspectAndHarvestSmailProTab(smailproWebState.sessionId);
-      if (!snap) {
+      if (!snap || (snap.isLoggedIn && snap.host === 'smailpro.com')) {
         clearInterval(smailproWebState.monitorTimer);
         smailproWebState.monitorTimer = null;
       }
@@ -7786,9 +7839,44 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     smailproWebState.monitorTimer.unref?.();
   }
 
-  async function ensureSmailProWebTab({ openVisibleWindow = false, allowCreateTab = false, requireSmailProOrigin = false, cookieHeaderToInject = '' } = {}) {
+  async function ensureSmailProWebTab({ openVisibleWindow = false, allowCreateTab = false, requireSmailProOrigin = false, cookieHeaderToInject = '', skipHarvestIfFresh = false, _recreated = false } = {}) {
     await ensureBrowser();
     await connect();
+
+    if (
+      !openVisibleWindow &&
+      !cookieHeaderToInject &&
+      skipHarvestIfFresh &&
+      smailproWebState.targetId &&
+      smailproWebState.sessionId &&
+      smailproWebState.isLoggedIn &&
+      (Date.now() - smailproWebState.lastInspectAt < 120000)
+    ) {
+      const fastPing = await send('Runtime.evaluate', {
+        expression: `({ host: location.hostname, ready: document.readyState })`,
+        returnByValue: true,
+        timeout: 1800
+      }, smailproWebState.sessionId, 2200).catch(() => null);
+      const pingVal = fastPing?.result?.value;
+      if (pingVal && String(pingVal.host || '').toLowerCase() === 'smailpro.com' && pingVal.ready && pingVal.ready !== 'loading') {
+        smailproWebState.consecutiveEvalTimeouts = 0;
+        return {
+          sessionId: smailproWebState.sessionId,
+          targetId: smailproWebState.targetId,
+          snapshot: {
+            targetId: smailproWebState.targetId,
+            host: 'smailpro.com',
+            isLoggedIn: smailproWebState.isLoggedIn,
+            isPremium: smailproWebState.isPremium,
+            csrfToken: smailproWebState.csrfToken,
+            cookieHeader: smailproWebState.cookieHeader,
+            userText: smailproWebState.userText,
+            checkedAt: smailproWebState.lastInspectAt
+          }
+        };
+      }
+      await recoverSmailProWebTab('fast_ping_timeout');
+    }
 
     const tRes = await send('Target.getTargets', {}, undefined, 10000);
     const targets = Array.isArray(tRes?.targetInfos) ? tRes.targetInfos : [];
@@ -7914,6 +8002,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     }
 
     await send('Page.enable', {}, sessionId, 4000).catch(() => {});
+    await send('Page.setWebLifecycleState', { state: 'active' }, sessionId, 1500).catch(() => {});
     await send('Network.enable', {}, sessionId, 4000).catch(() => {});
 
     const effectiveCookieToInject = cookieHeaderToInject || (createdNew ? smailproWebState.cookieHeader : '');
@@ -7944,12 +8033,20 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
 
     // Wait for document ready — NEVER hijack/navigate away if user is currently on my.sonjj.com or Google logging in!
     let detectedAuthHost = false;
-    for (let i = 0; i < 20; i++) {
+    let consecutiveProbeFails = 0;
+    for (let i = 0; i < 12; i++) {
       const r = await send('Runtime.evaluate', {
         expression: `({ href: location.href, host: location.hostname, ready: document.readyState })`,
         returnByValue: true,
-        timeout: 2500
-      }, sessionId, 3000).catch(() => null);
+        timeout: 1800
+      }, sessionId, 2200).catch(() => null);
+      if (!r) {
+        consecutiveProbeFails++;
+        if (consecutiveProbeFails >= 2) break;
+        await new Promise(res => setTimeout(res, 350));
+        continue;
+      }
+      consecutiveProbeFails = 0;
       const val = r?.result?.value;
       if (val && val.ready && val.ready !== 'loading' && val.href !== 'about:blank') {
         const hostLow = String(val.host || '').toLowerCase();
@@ -7971,6 +8068,18 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       await new Promise(res => setTimeout(res, 350));
     }
 
+    if (consecutiveProbeFails >= 2 && !createdNew && allowCreateTab && !_recreated) {
+      await recoverSmailProWebTab('unresponsive_existing_tab');
+      return await ensureSmailProWebTab({
+        openVisibleWindow,
+        allowCreateTab,
+        requireSmailProOrigin,
+        cookieHeaderToInject,
+        skipHarvestIfFresh,
+        _recreated: true
+      });
+    }
+
     if (!detectedAuthHost && (createdNew || cookieHeaderToInject)) {
       if (effectiveCookieToInject && createdNew) {
         await send('Page.navigate', { url: 'https://smailpro.com/temporary-email' }, sessionId, 8000).catch(() => {});
@@ -7988,6 +8097,29 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           isLoggedIn: smailproWebState.isLoggedIn,
           isPremium: smailproWebState.isPremium,
           cookieHeader: smailproWebState.cookieHeader
+        }
+      };
+    }
+
+    if (
+      skipHarvestIfFresh &&
+      !createdNew &&
+      !cookieHeaderToInject &&
+      smailproWebState.isLoggedIn &&
+      (Date.now() - smailproWebState.lastInspectAt < 120000)
+    ) {
+      return {
+        sessionId,
+        targetId: target.targetId,
+        snapshot: {
+          targetId: target.targetId,
+          host: 'smailpro.com',
+          isLoggedIn: smailproWebState.isLoggedIn,
+          isPremium: smailproWebState.isPremium,
+          csrfToken: smailproWebState.csrfToken,
+          cookieHeader: smailproWebState.cookieHeader,
+          userText: smailproWebState.userText,
+          checkedAt: smailproWebState.lastInspectAt
         }
       };
     }
@@ -8016,10 +8148,22 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       return { success: true, skipped: true, reason: 'busy_queue' };
     }
     smailproWebState.queueDepth++;
+    const watchdogMs = action === 'open-login' ? 40000 : 28000;
     const runSerialized = async () => {
+      let wdTimer = null;
       try {
-        return await smailproWebActionInner(payload);
+        return await Promise.race([
+          smailproWebActionInner(payload),
+          new Promise((_, reject) => {
+            wdTimer = setTimeout(() => {
+              recoverSmailProWebTab('watchdog_' + action).catch(() => {});
+              reject(Object.assign(new Error('SmailPro tab watchdog timeout'), { cdpTimeout: true }));
+            }, watchdogMs);
+            if (typeof wdTimer.unref === 'function') wdTimer.unref();
+          })
+        ]);
       } finally {
+        if (wdTimer) clearTimeout(wdTimer);
         smailproWebState.queueDepth = Math.max(0, smailproWebState.queueDepth - 1);
       }
     };
@@ -8274,136 +8418,252 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         openVisibleWindow: false,
         allowCreateTab: true,
         requireSmailProOrigin: true,
-        cookieHeaderToInject: ''
+        cookieHeaderToInject: '',
+        skipHarvestIfFresh: true
       });
-      const evalRes = await send('Runtime.evaluate', {
-        expression: `(async () => {
-          try {
-            const excludeSet = new Set(${JSON.stringify(excludeList)});
-            const protectedSet = new Set(${JSON.stringify(protectedList)});
-            const preferCaptchaFirst = ${preferCaptchaFirst};
-            const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
-            const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
-            if (app && app.emailManager) {
-              const activeList = await app.emailManager.getAllEmails().catch(() => []);
-              const maxLim = Number(app.limitActive) || 20;
-              if (Array.isArray(activeList) && activeList.length >= maxLim) {
-                // Only archive OLDEST unprotected emails — NEVER delete any email actively waiting for OTP!
-                const archivable = activeList
-                  .filter(e => e && e.address && !protectedSet.has(String(e.address).trim().toLowerCase()))
-                  .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
-                const needFree = (activeList.length - maxLim) + 1;
-                const toArchive = archivable.slice(0, Math.max(0, needFree));
-                for (const oldItem of toArchive) {
-                  if (oldItem && oldItem.address) {
-                    if (typeof app.requestServerDelete === 'function') await app.requestServerDelete(oldItem.address).catch(() => {});
-                    await app.emailManager.deleteEmail(oldItem.address).catch(() => {});
+      let evalRes = null;
+      try {
+        evalRes = await send('Runtime.evaluate', {
+          expression: `(async () => {
+            const withTimeout = (promise, ms, fallback) => {
+              let tid = null;
+              return Promise.race([
+                Promise.resolve(promise).catch(() => fallback),
+                new Promise(res => { tid = setTimeout(() => res(fallback), ms); })
+              ]).finally(() => { if (tid) clearTimeout(tid); });
+            };
+            const fetchWithTimeout = async (url, opts, ms) => {
+              const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+              let tid = null;
+              if (ctrl) tid = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, ms);
+              try {
+                return await fetch(url, { ...(opts || {}), ...(ctrl ? { signal: ctrl.signal } : {}) });
+              } finally {
+                if (tid) clearTimeout(tid);
+              }
+            };
+            try {
+              const excludeSet = new Set(${JSON.stringify(excludeList)});
+              const protectedSet = new Set(${JSON.stringify(protectedList)});
+              const preferCaptchaFirst = ${preferCaptchaFirst};
+              const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
+              const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
+              if (app && app.emailManager) {
+                const activeList = await withTimeout(app.emailManager.getAllEmails(), 1200, []);
+                const maxLim = Number(app.limitActive) || 20;
+                if (Array.isArray(activeList) && activeList.length >= maxLim) {
+                  // Only archive oldest unprotected item (max 1) and run server delete async so /app/create is never blocked
+                  const archivable = activeList
+                    .filter(e => e && e.address && !protectedSet.has(String(e.address).trim().toLowerCase()))
+                    .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+                  const toArchive = archivable.slice(0, 1);
+                  for (const oldItem of toArchive) {
+                    if (oldItem && oldItem.address) {
+                      const oldAddr = oldItem.address;
+                      await withTimeout(app.emailManager.deleteEmail(oldAddr), 1200, null);
+                      if (typeof app.requestServerDelete === 'function') {
+                        setTimeout(() => { try { Promise.resolve(app.requestServerDelete(oldAddr)).catch(() => {}); } catch (_) {} }, 0);
+                      }
+                    }
                   }
                 }
               }
-            }
-            const query = ${JSON.stringify(query)};
-            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-            const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
-            if (csrf) headers['X-CSRF-TOKEN'] = csrf;
-            let fetchCount = 0;
-            let usedCaptchaRetry = false;
-            if ((preferCaptchaFirst || (app && !app.isLoggedIn)) && app && typeof app.captcha === 'function') {
-              const capToken = await app.captcha('create').catch(() => '');
-              if (capToken) headers['x-captcha'] = capToken;
-            }
-            let data = null;
-            let lastStatus = 0;
-            const q = new URLSearchParams({ ...query, _t: String(Date.now()) }).toString();
-            fetchCount++;
-            let res = await fetch('/app/create?' + q, {
-              method: 'GET',
-              headers,
-              credentials: 'same-origin'
-            });
-            lastStatus = res.status;
-            data = await res.json().catch(() => null);
-            if (!res.ok && res.status === 403 && /captcha/i.test(String(data?.msg || data?.message || '')) && app && typeof app.captcha === 'function' && !headers['x-captcha']) {
-              const capToken = await app.captcha('create').catch(() => '');
-              if (capToken) {
-                headers['x-captcha'] = capToken;
-                usedCaptchaRetry = true;
-                fetchCount++;
-                res = await fetch('/app/create?' + q, {
+              const query = ${JSON.stringify(query)};
+              const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+              const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+              if (csrf) headers['X-CSRF-TOKEN'] = csrf;
+              let fetchCount = 0;
+              let usedCaptchaRetry = false;
+              let captchaTimedOut = false;
+              if ((preferCaptchaFirst || (app && !app.isLoggedIn)) && app && typeof app.captcha === 'function') {
+                const capToken = await withTimeout(app.captcha('create'), 5500, '__CAPTCHA_TIMEOUT__');
+                if (capToken === '__CAPTCHA_TIMEOUT__') {
+                  captchaTimedOut = true;
+                } else if (capToken) {
+                  headers['x-captcha'] = capToken;
+                }
+              }
+              let data = null;
+              let res = null;
+              const q = new URLSearchParams({ ...query, _t: String(Date.now()) }).toString();
+              fetchCount++;
+              try {
+                res = await fetchWithTimeout('/app/create?' + q, {
                   method: 'GET',
                   headers,
                   credentials: 'same-origin'
-                });
-                lastStatus = res.status;
-                data = await res.json().catch(() => null);
+                }, 7000);
+              } catch (fetchErr) {
+                return {
+                  success: false,
+                  status: 408,
+                  fetchTimeout: true,
+                  fetchCount,
+                  error: 'SmailPro /app/create fetch timeout'
+                };
               }
-            }
-            if (!res.ok || !data || !data.address) {
-              const retryAfterSec = Number(res.headers?.get?.('retry-after') || 0) || 0;
+              data = await res.json().catch(() => null);
+              if (!res.ok && res.status === 403 && /captcha/i.test(String(data?.msg || data?.message || ''))) {
+                if (captchaTimedOut) {
+                  return {
+                    success: false,
+                    status: 403,
+                    captchaTimeout: true,
+                    fetchCount,
+                    error: 'SmailPro captcha timeout in background tab'
+                  };
+                }
+                if (!headers['x-captcha'] && app && typeof app.captcha === 'function') {
+                  const capToken = await withTimeout(app.captcha('create'), 5500, '__CAPTCHA_TIMEOUT__');
+                  if (capToken === '__CAPTCHA_TIMEOUT__') {
+                    return {
+                      success: false,
+                      status: 403,
+                      captchaTimeout: true,
+                      fetchCount,
+                      error: 'SmailPro captcha timeout in background tab'
+                    };
+                  }
+                  if (capToken) {
+                    headers['x-captcha'] = capToken;
+                    usedCaptchaRetry = true;
+                    fetchCount++;
+                    try {
+                      res = await fetchWithTimeout('/app/create?' + q, {
+                        method: 'GET',
+                        headers,
+                        credentials: 'same-origin'
+                      }, 7000);
+                    } catch (retryFetchErr) {
+                      return {
+                        success: false,
+                        status: 408,
+                        fetchTimeout: true,
+                        fetchCount,
+                        usedCaptchaRetry,
+                        error: 'SmailPro /app/create fetch timeout'
+                      };
+                    }
+                    data = await res.json().catch(() => null);
+                  }
+                }
+              }
+              if (!res.ok || !data || !data.address) {
+                const retryAfterSec = Number(res.headers?.get?.('retry-after') || 0) || 0;
+                return {
+                  success: false,
+                  status: res.status,
+                  retryAfterSec,
+                  fetchCount,
+                  usedCaptchaRetry,
+                  captchaTimeout: false,
+                  error: (data && (data.msg || data.message)) || ('HTTP ' + res.status)
+                };
+              }
+              const candAddr = String(data.address || '').trim().toLowerCase();
+              if (excludeSet.has(candAddr)) {
+                // CRITICAL FIX: NEVER call requestServerDelete / deleteEmail on a collided pool email!
+                // Another screen on this PC may currently be using candAddr and waiting for its 6-digit OTP!
+                return {
+                  success: false,
+                  status: 409,
+                  fetchCount,
+                  usedCaptchaRetry,
+                  error: 'DUPLICATE_POOL_EMAIL'
+                };
+              }
+              // Fire-and-forget UI/history persistence AFTER /app/create succeeds so IndexedDB/limit locks NEVER discard a created email!
+              const savedAddr = data.address;
+              const savedTs = Number(data.timestamp) || Math.floor(Date.now() / 1000);
+              const savedKey = String(data.key || '');
+              setTimeout(() => {
+                (async () => {
+                  try {
+                    fetch('/app/history', {
+                      method: 'POST',
+                      headers,
+                      credentials: 'same-origin',
+                      body: JSON.stringify({ email: savedAddr })
+                    }).catch(() => {});
+                    if (app && app.emailManager) {
+                      const activeNow = await withTimeout(app.emailManager.getAllEmails(), 1500, []);
+                      const alreadyInActive = Array.isArray(activeNow) && activeNow.some(e => e && String(e.address || '').trim().toLowerCase() === candAddr);
+                      if (!alreadyInActive) {
+                        const dup = await withTimeout(app.emailManager.getEmail(savedAddr, true), 1500, null);
+                        if (dup && typeof app.emailManager.permanentlyDeleteEmail === 'function') {
+                          await withTimeout(app.emailManager.permanentlyDeleteEmail(savedAddr), 1500, null);
+                        }
+                        await withTimeout(app.emailManager.addEmail({ address: savedAddr, timestamp: savedTs, key: savedKey, messages: dup?.messages || [] }), 1500, null);
+                        if (typeof app.limit === 'function') await withTimeout(app.limit(savedAddr), 1500, null);
+                      }
+                    }
+                  } catch (_) {}
+                })();
+              }, 0);
               return {
-                success: false,
-                status: res.status,
-                retryAfterSec,
+                success: true,
                 fetchCount,
                 usedCaptchaRetry,
-                error: (data && (data.msg || data.message)) || ('HTTP ' + res.status)
+                address: candAddr,
+                timestamp: savedTs,
+                key: savedKey
               };
+            } catch (e) {
+              return { success: false, error: e.message || String(e) };
             }
-            const candAddr = String(data.address || '').trim().toLowerCase();
-            if (excludeSet.has(candAddr)) {
-              // CRITICAL FIX: NEVER call requestServerDelete / deleteEmail on a collided pool email!
-              // Another screen on this PC may currently be using candAddr and waiting for its 6-digit OTP!
-              return {
-                success: false,
-                status: 409,
-                fetchCount,
-                usedCaptchaRetry,
-                error: 'DUPLICATE_POOL_EMAIL'
-              };
-            }
-            // Save to SmailPro Cloud History & update UI List (1/20)
-            fetch('/app/history', {
-              method: 'POST',
-              headers,
-              credentials: 'same-origin',
-              body: JSON.stringify({ email: data.address })
-            }).catch(() => {});
-            if (app && app.emailManager) {
-              const activeNow = await app.emailManager.getAllEmails().catch(() => []);
-              const alreadyInActive = Array.isArray(activeNow) && activeNow.some(e => e && String(e.address || '').trim().toLowerCase() === candAddr);
-              if (!alreadyInActive) {
-                const dup = await app.emailManager.getEmail(data.address, true).catch(() => null);
-                if (dup) await app.emailManager.permanentlyDeleteEmail(data.address).catch(() => {});
-                await app.emailManager.addEmail({ address: data.address, timestamp: data.timestamp, key: data.key, messages: dup?.messages || [] }).catch(() => {});
-                if (typeof app.limit === 'function') await app.limit(data.address).catch(() => {});
-              }
-            }
-            return {
-              success: true,
-              fetchCount,
-              usedCaptchaRetry,
-              address: String(data.address || '').trim().toLowerCase(),
-              timestamp: Number(data.timestamp) || Math.floor(Date.now() / 1000),
-              key: String(data.key || '')
-            };
-          } catch (e) {
-            return { success: false, error: e.message || String(e) };
-          }
-        })()`,
-        returnByValue: true,
-        awaitPromise: true,
-        timeout: 15000
-      }, sessionId, 16000);
+          })()`,
+          returnByValue: true,
+          awaitPromise: true,
+          timeout: 20000
+        }, sessionId, 22000);
+      } catch (evalErr) {
+        smailproWebState.consecutiveEvalTimeouts = (smailproWebState.consecutiveEvalTimeouts || 0) + 1;
+        await recoverSmailProWebTab('web_create_eval_err').catch(() => {});
+        return {
+          success: false,
+          cdpTimeout: true,
+          fetchCount: 0,
+          isLoggedIn: snapshot?.isLoggedIn || smailproWebState.isLoggedIn || false,
+          isPremium: snapshot?.isPremium || smailproWebState.isPremium || false,
+          error: 'แท็บ SmailPro ตอบสนองช้า (กำลังรีเฟรชแท็บอัตโนมัติ)'
+        };
+      }
 
       const out = evalRes?.result?.value;
+      if (out?.captchaTimeout) {
+        await recoverSmailProWebTab('web_create_captcha_timeout').catch(() => {});
+        return {
+          success: false,
+          status: 403,
+          captchaTimeout: true,
+          cdpTimeout: true,
+          fetchCount: Number(out?.fetchCount || 0) || 0,
+          isLoggedIn: snapshot?.isLoggedIn || smailproWebState.isLoggedIn || false,
+          isPremium: snapshot?.isPremium || smailproWebState.isPremium || false,
+          error: 'SmailPro captcha timeout (รีเฟรชแท็บอัตโนมัติแล้ว)'
+        };
+      }
+      if (out?.fetchTimeout) {
+        return {
+          success: false,
+          status: 408,
+          fetchTimeout: true,
+          fetchCount: Number(out?.fetchCount || 1) || 1,
+          isLoggedIn: snapshot?.isLoggedIn || smailproWebState.isLoggedIn || false,
+          isPremium: snapshot?.isPremium || smailproWebState.isPremium || false,
+          error: out?.error || 'SmailPro /app/create timeout'
+        };
+      }
       if (out?.usedCaptchaRetry || (out?.status === 403 && /captcha/i.test(String(out?.error || '')))) {
         smailproWebState.createNeedsCaptchaUntil = Date.now() + 20 * 60 * 1000;
+      } else if (out?.success && preferCaptchaFirst && !out?.usedCaptchaRetry) {
+        smailproWebState.createNeedsCaptchaUntil = 0;
       }
-      const isCreateRateLimited = Boolean(
-        out && (out.status === 429 || /slow\s*down|too\s*many|rate\s*limit/i.test(String(out.error || '')))
-      );
-      if (!out || !isCreateRateLimited) {
-        await inspectAndHarvestSmailProTab(sessionId).catch(() => {});
+      if (out?.success) {
+        smailproWebState.consecutiveEvalTimeouts = 0;
+        if (!smailproWebState.cookieHeader || (Date.now() - smailproWebState.lastInspectAt > 180000)) {
+          await inspectAndHarvestSmailProTab(sessionId).catch(() => {});
+        }
       }
       if (!out || !out.success) {
         return {
@@ -8434,177 +8694,227 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         openVisibleWindow: false,
         allowCreateTab: true,
         requireSmailProOrigin: true,
-        cookieHeaderToInject: ''
+        cookieHeaderToInject: '',
+        skipHarvestIfFresh: true
       });
 
-      const evalRes = await send('Runtime.evaluate', {
-        expression: `(async () => {
-          try {
-            const addr = ${JSON.stringify(address)};
-            const protectedSet = new Set(${JSON.stringify(protectedList)});
-            protectedSet.add(addr);
-            const domain = addr.split('@')[1] || '';
-            const localPart = addr.split('@')[0] || '';
-            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-            const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-            if (csrf) headers['X-CSRF-TOKEN'] = csrf;
-
-            let curKey = ${JSON.stringify(key)};
-            let curTs = ${Number(timestamp) || Math.floor(Date.now() / 1000)};
-
-            const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
-            const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
-            let cachedUiMessages = [];
-            // First check SmailPro's own IndexedDB & live Alpine state to recover key/messages WITHOUT calling /app/create!
-            if (app && app.emailManager && typeof app.emailManager.getEmail === 'function') {
-              const stored = await app.emailManager.getEmail(addr, true).catch(() => null);
-              if (stored) {
-                if (!curKey && stored.key) curKey = String(stored.key);
-                if (stored.timestamp && (!curTs || Number(stored.timestamp) < curTs)) curTs = Number(stored.timestamp);
-                if (Array.isArray(stored.messages) && stored.messages.length > 0) {
-                  cachedUiMessages = stored.messages;
-                }
+      let evalRes = null;
+      try {
+        evalRes = await send('Runtime.evaluate', {
+          expression: `(async () => {
+            const withTimeout = (promise, ms, fallback) => {
+              let tid = null;
+              return Promise.race([
+                Promise.resolve(promise).catch(() => fallback),
+                new Promise(res => { tid = setTimeout(() => res(fallback), ms); })
+              ]).finally(() => { if (tid) clearTimeout(tid); });
+            };
+            const fetchWithTimeout = async (url, opts, ms) => {
+              const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+              let tid = null;
+              if (ctrl) tid = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, ms);
+              try {
+                return await fetch(url, { ...(opts || {}), ...(ctrl ? { signal: ctrl.signal } : {}) });
+              } finally {
+                if (tid) clearTimeout(tid);
               }
-            }
+            };
+            try {
+              const addr = ${JSON.stringify(address)};
+              const protectedSet = new Set(${JSON.stringify(protectedList)});
+              protectedSet.add(addr);
+              const domain = addr.split('@')[1] || '';
+              const localPart = addr.split('@')[0] || '';
+              const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+              const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+              if (csrf) headers['X-CSRF-TOKEN'] = csrf;
 
-            const restoreKey = async () => {
-              if (app && app.emailManager) {
-                const activeList = await app.emailManager.getAllEmails().catch(() => []);
-                const maxLim = Number(app.limitActive) || 20;
-                const alreadyInList = Array.isArray(activeList) && activeList.some(e => e && String(e.address || '').toLowerCase() === addr);
-                if (!alreadyInList && Array.isArray(activeList) && activeList.length >= maxLim) {
-                  // Only archive oldest UNPROTECTED emails (never delete emails waiting for OTP!)
-                  const archivable = activeList
-                    .filter(e => e && e.address && !protectedSet.has(String(e.address).trim().toLowerCase()))
-                    .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
-                  const needFree = (activeList.length - maxLim) + 1;
-                  const toArchive = archivable.slice(0, Math.max(0, needFree));
-                  for (const oldItem of toArchive) {
-                    if (oldItem && oldItem.address) {
-                      if (typeof app.requestServerDelete === 'function') await app.requestServerDelete(oldItem.address).catch(() => {});
-                      await app.emailManager.deleteEmail(oldItem.address).catch(() => {});
-                    }
+              let curKey = ${JSON.stringify(key)};
+              let curTs = ${Number(timestamp) || Math.floor(Date.now() / 1000)};
+
+              const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
+              const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
+              let cachedUiMessages = [];
+              // First check SmailPro's own IndexedDB & live Alpine state to recover key/messages WITHOUT calling /app/create!
+              if (app && app.emailManager && typeof app.emailManager.getEmail === 'function') {
+                const stored = await withTimeout(app.emailManager.getEmail(addr, true), 1200, null);
+                if (stored) {
+                  if (!curKey && stored.key) curKey = String(stored.key);
+                  if (stored.timestamp && (!curTs || Number(stored.timestamp) < curTs)) curTs = Number(stored.timestamp);
+                  if (Array.isArray(stored.messages) && stored.messages.length > 0) {
+                    cachedUiMessages = stored.messages;
                   }
                 }
               }
-              // Gentle spaced restore (max 2 attempts, never burst 6x /app/create into 429!)
-              const restorePlan = [
-                { tp: 'real', srv: '2' },
-                { tp: 'real', srv: '1' }
-              ];
-              for (let ri = 0; ri < restorePlan.length; ri++) {
-                if (ri > 0) await new Promise(r => setTimeout(r, 1200));
-                const { tp, srv } = restorePlan[ri];
-                const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
-                const rRes = await fetch('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }).catch(() => null);
-                if (rRes && rRes.status === 429) return false;
-                if (rRes) {
-                  const rData = await rRes.json().catch(() => null);
-                  if (!rRes.ok && rData && /slow\s*down|try\s*again/i.test(String(rData.msg || rData.message || ''))) {
-                    return false;
-                  }
-                  if (rRes.ok && rData && rData.key) {
-                    curKey = String(rData.key);
-                    const rTs = Number(rData.timestamp) || 0;
-                    if (!curTs || (rTs > 0 && rTs < curTs)) {
-                      curTs = rTs;
-                    }
-                    if (app && app.emailManager) {
-                      const activeNow = await app.emailManager.getAllEmails().catch(() => []);
-                      const alreadyInActive = Array.isArray(activeNow) && activeNow.some(e => e && String(e.address || '').trim().toLowerCase() === addr);
-                      if (!alreadyInActive) {
-                        const dup = await app.emailManager.getEmail(addr, true).catch(() => null);
-                        if (dup) await app.emailManager.permanentlyDeleteEmail(addr).catch(() => {});
-                        await app.emailManager.addEmail({ address: addr, timestamp: curTs, key: curKey, messages: dup?.messages || [] }).catch(() => {});
-                        if (typeof app.limit === 'function') await app.limit(addr).catch(() => {});
+
+              const restoreKey = async () => {
+                if (app && app.emailManager) {
+                  const activeList = await withTimeout(app.emailManager.getAllEmails(), 1200, []);
+                  const maxLim = Number(app.limitActive) || 20;
+                  const alreadyInList = Array.isArray(activeList) && activeList.some(e => e && String(e.address || '').toLowerCase() === addr);
+                  if (!alreadyInList && Array.isArray(activeList) && activeList.length >= maxLim) {
+                    // Only archive oldest UNPROTECTED item (max 1) without blocking on server delete
+                    const archivable = activeList
+                      .filter(e => e && e.address && !protectedSet.has(String(e.address).trim().toLowerCase()))
+                      .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+                    const toArchive = archivable.slice(0, 1);
+                    for (const oldItem of toArchive) {
+                      if (oldItem && oldItem.address) {
+                        const oldAddr = oldItem.address;
+                        await withTimeout(app.emailManager.deleteEmail(oldAddr), 1200, null);
+                        if (typeof app.requestServerDelete === 'function') {
+                          setTimeout(() => { try { Promise.resolve(app.requestServerDelete(oldAddr)).catch(() => {}); } catch (_) {} }, 0);
+                        }
                       }
                     }
-                    return true;
                   }
                 }
+                // Gentle spaced restore (max 2 attempts, never burst 6x /app/create into 429!)
+                const restorePlan = [
+                  { tp: 'real', srv: '2' },
+                  { tp: 'real', srv: '1' }
+                ];
+                for (let ri = 0; ri < restorePlan.length; ri++) {
+                  if (ri > 0) await new Promise(r => setTimeout(r, 1200));
+                  const { tp, srv } = restorePlan[ri];
+                  const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
+                  const rRes = await fetchWithTimeout('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }, 6500).catch(() => null);
+                  if (rRes && rRes.status === 429) return false;
+                  if (rRes) {
+                    const rData = await rRes.json().catch(() => null);
+                    if (!rRes.ok && rData && /slow\s*down|try\s*again/i.test(String(rData.msg || rData.message || ''))) {
+                      return false;
+                    }
+                    if (rRes.ok && rData && rData.key) {
+                      curKey = String(rData.key);
+                      const rTs = Number(rData.timestamp) || 0;
+                      if (!curTs || (rTs > 0 && rTs < curTs)) {
+                        curTs = rTs;
+                      }
+                      if (app && app.emailManager) {
+                        const savedKey = curKey;
+                        const savedTs = curTs;
+                        setTimeout(() => {
+                          (async () => {
+                            try {
+                              const activeNow = await withTimeout(app.emailManager.getAllEmails(), 1200, []);
+                              const alreadyInActive = Array.isArray(activeNow) && activeNow.some(e => e && String(e.address || '').trim().toLowerCase() === addr);
+                              if (!alreadyInActive) {
+                                const dup = await withTimeout(app.emailManager.getEmail(addr, true), 1200, null);
+                                if (dup && typeof app.emailManager.permanentlyDeleteEmail === 'function') {
+                                  await withTimeout(app.emailManager.permanentlyDeleteEmail(addr), 1200, null);
+                                }
+                                await withTimeout(app.emailManager.addEmail({ address: addr, timestamp: savedTs, key: savedKey, messages: dup?.messages || [] }), 1200, null);
+                                if (typeof app.limit === 'function') await withTimeout(app.limit(addr), 1200, null);
+                              }
+                            } catch (_) {}
+                          })();
+                        }, 0);
+                      }
+                      return true;
+                    }
+                  }
+                }
+                return false;
+              };
+
+              if (!curKey) {
+                await restoreKey();
               }
-              return false;
-            };
 
-            if (!curKey) {
-              await restoreKey();
-            }
-
-            let payloadToken = '';
-            // Single 2-hour lookback window (avoid double subtraction!)
-            const nowSec = Math.floor(Date.now() / 1000);
-            const safeBaseTs = Math.min(Number(curTs) || nowSec, nowSec);
-            const queryTs = Math.max(0, safeBaseTs - 7200);
-            for (let attempt = 0; attempt < 2; attempt++) {
-              const pRes = await fetch('/app/inbox', {
-                method: 'POST',
-                headers,
-                credentials: 'same-origin',
-                body: JSON.stringify([{ address: addr, timestamp: queryTs, key: curKey }])
-              });
-              if (pRes.ok) {
-                const pArr = await pRes.json().catch(() => null);
-                if (Array.isArray(pArr) && pArr[0] && pArr[0].payload) {
-                  if (pArr[0].key) curKey = String(pArr[0].key);
-                  payloadToken = String(pArr[0].payload);
+              let payloadToken = '';
+              // Single 2-hour lookback window (avoid double subtraction!)
+              const nowSec = Math.floor(Date.now() / 1000);
+              const safeBaseTs = Math.min(Number(curTs) || nowSec, nowSec);
+              const queryTs = Math.max(0, safeBaseTs - 7200);
+              for (let attempt = 0; attempt < 2; attempt++) {
+                const pRes = await fetchWithTimeout('/app/inbox', {
+                  method: 'POST',
+                  headers,
+                  credentials: 'same-origin',
+                  body: JSON.stringify([{ address: addr, timestamp: queryTs, key: curKey }])
+                }, 6500).catch(() => null);
+                if (pRes && pRes.ok) {
+                  const pArr = await pRes.json().catch(() => null);
+                  if (Array.isArray(pArr) && pArr[0] && pArr[0].payload) {
+                    if (pArr[0].key) curKey = String(pArr[0].key);
+                    payloadToken = String(pArr[0].payload);
+                    break;
+                  }
+                }
+                if (attempt === 0 && !curKey) {
+                  const ok = await restoreKey();
+                  if (!ok) break;
+                } else {
                   break;
                 }
               }
-              if (attempt === 0 && !curKey) {
-                const ok = await restoreKey();
-                if (!ok) break;
-              } else {
-                break;
-              }
-            }
 
-            if (!payloadToken) {
-              if (cachedUiMessages.length > 0) {
-                return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
+              if (!payloadToken) {
+                if (cachedUiMessages.length > 0) {
+                  return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
+                }
+                return {
+                  success: false,
+                  key: curKey,
+                  timestamp: curTs,
+                  error: 'ไม่สามารถขอ payload เปิดกล่องจดหมายจาก SmailPro Web ได้ (กรุณาเช็กว่าล็อกอิน SmailPro Premium แล้ว)'
+                };
               }
+
+              const isGoogle = domain === 'gmail.com' || domain === 'googlemail.com';
+              const isMicrosoft = /^(outlook\\.|hotmail\\.com)/i.test(domain);
+              const inboxUrl = isGoogle
+                ? 'https://api.sonjj.com/v1/temp_gmail/inbox'
+                : (isMicrosoft ? 'https://api.sonjj.com/v1/temp_outlook/inbox' : 'https://api.sonjj.com/v1/temp_email/inbox');
+
+              const mRes = await fetchWithTimeout(inboxUrl + '?payload=' + encodeURIComponent(payloadToken), {}, 6500).catch(() => null);
+              if (!mRes) {
+                if (cachedUiMessages.length > 0) {
+                  return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
+                }
+                return { success: false, key: curKey, timestamp: curTs, error: 'SmailPro inbox fetch timeout' };
+              }
+              const mData = await mRes.json().catch(() => ({}));
+              if (!mRes.ok) {
+                if (cachedUiMessages.length > 0) {
+                  return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
+                }
+                return {
+                  success: false,
+                  key: curKey,
+                  timestamp: curTs,
+                  error: mData?.detail?.error?.message || mData?.msg || mData?.message || ('Inbox HTTP ' + mRes.status)
+                };
+              }
+              const liveMsgs = Array.isArray(mData?.messages) ? mData.messages : [];
               return {
-                success: false,
+                success: true,
                 key: curKey,
                 timestamp: curTs,
-                error: 'ไม่สามารถขอ payload เปิดกล่องจดหมายจาก SmailPro Web ได้ (กรุณาเช็กว่าล็อกอิน SmailPro Premium แล้ว)'
+                messages: liveMsgs.length > 0 ? liveMsgs : cachedUiMessages
               };
+            } catch (e) {
+              return { success: false, error: e.message || String(e) };
             }
+          })()`,
+          returnByValue: true,
+          awaitPromise: true,
+          timeout: 20000
+        }, sessionId, 22000);
+      } catch (evalErr) {
+        smailproWebState.consecutiveEvalTimeouts = (smailproWebState.consecutiveEvalTimeouts || 0) + 1;
+        await recoverSmailProWebTab('web_inbox_eval_err').catch(() => {});
+        return {
+          success: false,
+          cdpTimeout: true,
+          error: 'แท็บ SmailPro รีเฟรชอัตโนมัติ (กำลังลองเช็ก OTP ใหม่)'
+        };
+      }
 
-            const isGoogle = domain === 'gmail.com' || domain === 'googlemail.com';
-            const isMicrosoft = /^(outlook\\.|hotmail\\.com)/i.test(domain);
-            const inboxUrl = isGoogle
-              ? 'https://api.sonjj.com/v1/temp_gmail/inbox'
-              : (isMicrosoft ? 'https://api.sonjj.com/v1/temp_outlook/inbox' : 'https://api.sonjj.com/v1/temp_email/inbox');
-
-            const mRes = await fetch(inboxUrl + '?payload=' + encodeURIComponent(payloadToken));
-            const mData = await mRes.json().catch(() => ({}));
-            if (!mRes.ok) {
-              if (cachedUiMessages.length > 0) {
-                return { success: true, key: curKey, timestamp: curTs, messages: cachedUiMessages, fromUiCache: true };
-              }
-              return {
-                success: false,
-                key: curKey,
-                timestamp: curTs,
-                error: mData?.detail?.error?.message || mData?.msg || mData?.message || ('Inbox HTTP ' + mRes.status)
-              };
-            }
-            const liveMsgs = Array.isArray(mData?.messages) ? mData.messages : [];
-            return {
-              success: true,
-              key: curKey,
-              timestamp: curTs,
-              messages: liveMsgs.length > 0 ? liveMsgs : cachedUiMessages
-            };
-          } catch (e) {
-            return { success: false, error: e.message || String(e) };
-          }
-        })()`,
-        returnByValue: true,
-        awaitPromise: true,
-        timeout: 16000
-      }, sessionId, 18000);
-
+      if (evalRes?.result?.value?.success) {
+        smailproWebState.consecutiveEvalTimeouts = 0;
+      }
       return evalRes?.result?.value || { success: false, error: 'CDP web-inbox failed' };
     }
 
@@ -8618,124 +8928,163 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         openVisibleWindow: false,
         allowCreateTab: true,
         requireSmailProOrigin: true,
-        cookieHeaderToInject: ''
+        cookieHeaderToInject: '',
+        skipHarvestIfFresh: true
       });
 
-      const evalRes = await send('Runtime.evaluate', {
-        expression: `(async () => {
-          try {
-            const addr = ${JSON.stringify(address)};
-            const mid = ${JSON.stringify(mid)};
-            let curKey = ${JSON.stringify(key)};
-            const localPart = addr.split('@')[0] || '';
-            const domain = addr.split('@')[1] || '';
-            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-            const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
-            if (csrf) headers['X-CSRF-TOKEN'] = csrf;
+      let evalRes = null;
+      try {
+        evalRes = await send('Runtime.evaluate', {
+          expression: `(async () => {
+            const withTimeout = (promise, ms, fallback) => {
+              let tid = null;
+              return Promise.race([
+                Promise.resolve(promise).catch(() => fallback),
+                new Promise(res => { tid = setTimeout(() => res(fallback), ms); })
+              ]).finally(() => { if (tid) clearTimeout(tid); });
+            };
+            const fetchWithTimeout = async (url, opts, ms) => {
+              const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+              let tid = null;
+              if (ctrl) tid = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, ms);
+              try {
+                return await fetch(url, { ...(opts || {}), ...(ctrl ? { signal: ctrl.signal } : {}) });
+              } finally {
+                if (tid) clearTimeout(tid);
+              }
+            };
+            try {
+              const addr = ${JSON.stringify(address)};
+              const mid = ${JSON.stringify(mid)};
+              let curKey = ${JSON.stringify(key)};
+              const localPart = addr.split('@')[0] || '';
+              const domain = addr.split('@')[1] || '';
+              const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+              const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+              if (csrf) headers['X-CSRF-TOKEN'] = csrf;
 
-            const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
-            const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
-            if (!curKey && app && app.emailManager && typeof app.emailManager.getEmail === 'function') {
-              const stored = await app.emailManager.getEmail(addr, true).catch(() => null);
-              if (stored && stored.key) curKey = String(stored.key);
-            }
-            const restoreMsgKey = async () => {
-              if (!localPart || !domain) return false;
-              for (const tp of ['real']) {
-                for (const srv of ['2', '1']) {
-                  const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
-                  const rRes = await fetch('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }).catch(() => null);
-                  if (rRes && (rRes.status === 429 || rRes.status === 403)) return false;
-                  if (rRes && rRes.ok) {
-                    const rData = await rRes.json().catch(() => null);
-                    if (rData && rData.key) {
-                      curKey = String(rData.key);
-                      return true;
+              const alpineEl = document.querySelector('[x-data*="TemporaryEmail"]');
+              const app = alpineEl && alpineEl._x_dataStack && alpineEl._x_dataStack[0] ? alpineEl._x_dataStack[0] : null;
+              if (!curKey && app && app.emailManager && typeof app.emailManager.getEmail === 'function') {
+                const stored = await withTimeout(app.emailManager.getEmail(addr, true), 1200, null);
+                if (stored && stored.key) curKey = String(stored.key);
+              }
+              const restoreMsgKey = async () => {
+                if (!localPart || !domain) return false;
+                for (const tp of ['real']) {
+                  for (const srv of ['2', '1']) {
+                    const rq = new URLSearchParams({ username: localPart, domain, type: tp, server: srv }).toString();
+                    const rRes = await fetchWithTimeout('/app/create?' + rq, { method: 'GET', headers, credentials: 'same-origin' }, 6500).catch(() => null);
+                    if (rRes && (rRes.status === 429 || rRes.status === 403)) return false;
+                    if (rRes && rRes.ok) {
+                      const rData = await rRes.json().catch(() => null);
+                      if (rData && rData.key) {
+                        curKey = String(rData.key);
+                        return true;
+                      }
                     }
                   }
                 }
-              }
-              return false;
-            };
-            if (!curKey) {
-              await restoreMsgKey();
-            }
-
-            if (app && !app.isLoggedIn && typeof app.captcha === 'function') {
-              const capToken = await app.captcha('message').catch(() => '');
-              if (capToken) headers['x-captcha'] = capToken;
-            }
-
-            let payloadToken = '';
-            let lastStatus = 0;
-            let lastErrMsg = '';
-            for (let attempt = 0; attempt < 2; attempt++) {
-              const qObj = { email: addr, mid };
-              if (curKey) qObj.key = curKey;
-              const q = new URLSearchParams(qObj).toString();
-              const pRes = await fetch('/app/message?' + q, {
-                method: 'GET',
-                headers,
-                credentials: 'same-origin'
-              });
-              lastStatus = pRes.status;
-              const txt = (await pRes.text().catch(() => '')).trim();
-              if (pRes.ok && txt && !txt.startsWith('{')) {
-                payloadToken = txt;
-                break;
-              }
-              let errJson = null;
-              try { errJson = JSON.parse(txt || '{}'); } catch (_) {}
-              lastErrMsg = String(errJson?.msg || errJson?.message || '');
-              if (pRes.status === 403 && /captcha/i.test(lastErrMsg) && app && typeof app.captcha === 'function' && attempt === 0) {
-                const capToken = await app.captcha('message').catch(() => '');
-                if (capToken) {
-                  headers['x-captcha'] = capToken;
-                  continue;
-                }
-                break;
-              }
-              if (pRes.status === 429 || /slow\s*down|try\s*again/i.test(lastErrMsg)) {
-                break;
-              }
-              if (attempt === 0 && (!curKey || pRes.status === 401)) {
-                const ok = await restoreMsgKey();
-                if (!ok) break;
-              } else {
-                break;
-              }
-            }
-            if (!payloadToken) {
-              return { success: false, error: lastErrMsg || ('HTTP ' + lastStatus + ' cannot fetch message payload') };
-            }
-
-            const isGoogle = domain === 'gmail.com' || domain === 'googlemail.com';
-            const isMicrosoft = /^(outlook\\.|hotmail\\.com)/i.test(domain);
-            const msgUrl = isGoogle
-              ? 'https://api.sonjj.com/v1/temp_gmail/message'
-              : (isMicrosoft ? 'https://api.sonjj.com/v1/temp_outlook/message' : 'https://api.sonjj.com/v1/temp_email/message');
-
-            const mRes = await fetch(msgUrl + '?payload=' + encodeURIComponent(payloadToken));
-            const mData = await mRes.json().catch(() => ({}));
-            if (!mRes.ok) {
-              return {
-                success: false,
-                error: mData?.detail?.error?.message || mData?.msg || mData?.message || ('Message HTTP ' + mRes.status)
+                return false;
               };
-            }
-            return {
-              success: true,
-              body: String(mData?.body || '')
-            };
-          } catch (e) {
-            return { success: false, error: e.message || String(e) };
-          }
-        })()`,
-        returnByValue: true,
-        awaitPromise: true,
-        timeout: 15000
-      }, sessionId, 16000);
+              if (!curKey) {
+                await restoreMsgKey();
+              }
 
+              if (app && !app.isLoggedIn && typeof app.captcha === 'function') {
+                const capToken = await withTimeout(app.captcha('message'), 4500, '');
+                if (capToken) headers['x-captcha'] = capToken;
+              }
+
+              let payloadToken = '';
+              let lastStatus = 0;
+              let lastErrMsg = '';
+              for (let attempt = 0; attempt < 2; attempt++) {
+                const qObj = { email: addr, mid };
+                if (curKey) qObj.key = curKey;
+                const q = new URLSearchParams(qObj).toString();
+                const pRes = await fetchWithTimeout('/app/message?' + q, {
+                  method: 'GET',
+                  headers,
+                  credentials: 'same-origin'
+                }, 6500).catch(() => null);
+                if (!pRes) {
+                  lastErrMsg = 'SmailPro message fetch timeout';
+                  break;
+                }
+                lastStatus = pRes.status;
+                const txt = (await pRes.text().catch(() => '')).trim();
+                if (pRes.ok && txt && !txt.startsWith('{')) {
+                  payloadToken = txt;
+                  break;
+                }
+                let errJson = null;
+                try { errJson = JSON.parse(txt || '{}'); } catch (_) {}
+                lastErrMsg = String(errJson?.msg || errJson?.message || '');
+                if (pRes.status === 403 && /captcha/i.test(lastErrMsg) && app && typeof app.captcha === 'function' && attempt === 0) {
+                  const capToken = await withTimeout(app.captcha('message'), 4500, '');
+                  if (capToken) {
+                    headers['x-captcha'] = capToken;
+                    continue;
+                  }
+                  break;
+                }
+                if (pRes.status === 429 || /slow\s*down|try\s*again/i.test(lastErrMsg)) {
+                  break;
+                }
+                if (attempt === 0 && (!curKey || pRes.status === 401)) {
+                  const ok = await restoreMsgKey();
+                  if (!ok) break;
+                } else {
+                  break;
+                }
+              }
+              if (!payloadToken) {
+                return { success: false, error: lastErrMsg || ('HTTP ' + lastStatus + ' cannot fetch message payload') };
+              }
+
+              const isGoogle = domain === 'gmail.com' || domain === 'googlemail.com';
+              const isMicrosoft = /^(outlook\\.|hotmail\\.com)/i.test(domain);
+              const msgUrl = isGoogle
+                ? 'https://api.sonjj.com/v1/temp_gmail/message'
+                : (isMicrosoft ? 'https://api.sonjj.com/v1/temp_outlook/message' : 'https://api.sonjj.com/v1/temp_email/message');
+
+              const mRes = await fetchWithTimeout(msgUrl + '?payload=' + encodeURIComponent(payloadToken), {}, 6500).catch(() => null);
+              if (!mRes) {
+                return { success: false, error: 'SmailPro message body fetch timeout' };
+              }
+              const mData = await mRes.json().catch(() => ({}));
+              if (!mRes.ok) {
+                return {
+                  success: false,
+                  error: mData?.detail?.error?.message || mData?.msg || mData?.message || ('Message HTTP ' + mRes.status)
+                };
+              }
+              return {
+                success: true,
+                body: String(mData?.body || '')
+              };
+            } catch (e) {
+              return { success: false, error: e.message || String(e) };
+            }
+          })()`,
+          returnByValue: true,
+          awaitPromise: true,
+          timeout: 20000
+        }, sessionId, 22000);
+      } catch (evalErr) {
+        smailproWebState.consecutiveEvalTimeouts = (smailproWebState.consecutiveEvalTimeouts || 0) + 1;
+        await recoverSmailProWebTab('web_message_eval_err').catch(() => {});
+        return {
+          success: false,
+          cdpTimeout: true,
+          error: 'แท็บ SmailPro รีเฟรชอัตโนมัติ (กำลังลองอ่านข้อความ OTP ใหม่)'
+        };
+      }
+
+      if (evalRes?.result?.value?.success) {
+        smailproWebState.consecutiveEvalTimeouts = 0;
+      }
       return evalRes?.result?.value || { success: false, error: 'CDP web-message failed' };
     }
 

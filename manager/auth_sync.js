@@ -1042,6 +1042,48 @@ function createAuthSync({
   const smailproRetryNotBefore = new Map(); // profileId -> timestamp preventing 40-screen retry storms
   const cloudHistoryCheckedByProfile = new Map(); // profileId -> { key, checkedAt }
   const lastChangeEmailAllocAt = new Map(); // profileId -> timestamp
+  let activeSmailProCreateProfileId = null;
+  let activeSmailProCreateStartedAt = 0;
+  const waitingSmailProCreateIds = new Set();
+
+  function isOtherProfileCreatingSmailPro(profileId) {
+    const now = nowFn();
+    if (activeSmailProCreateProfileId && (now - activeSmailProCreateStartedAt > 45000)) {
+      activeSmailProCreateProfileId = null;
+      activeSmailProCreateStartedAt = 0;
+    }
+    const cd = (smailproService && typeof smailproService.getCreateCooldownState === 'function')
+      ? smailproService.getCreateCooldownState()
+      : null;
+    return Boolean(
+      (activeSmailProCreateProfileId && activeSmailProCreateProfileId !== profileId) ||
+      (cd && cd.busy && activeSmailProCreateProfileId !== profileId)
+    );
+  }
+
+  function kickNextWaitingSmailProCreate() {
+    if (waitingSmailProCreateIds.size === 0) return;
+    const now = nowFn();
+    const allProfs = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
+    const byId = new Map(allProfs.filter(Boolean).map(p => [p.id, p]));
+    let nextPid = null;
+    for (const candidatePid of Array.from(waitingSmailProCreateIds)) {
+      const p = byId.get(candidatePid);
+      if (!p || hasConfirmedProfileChar(p) || (typeof isProfileOpen === 'function' && !isProfileOpen(p))) {
+        waitingSmailProCreateIds.delete(candidatePid);
+        continue;
+      }
+      nextPid = candidatePid;
+      break;
+    }
+    if (!nextPid) return;
+    waitingSmailProCreateIds.delete(nextPid);
+    const cd = (smailproService && typeof smailproService.getCreateCooldownState === 'function')
+      ? smailproService.getCreateCooldownState()
+      : null;
+    const delay = Math.max(350, Number(cd?.remainMs || 0) || Number(cd?.nextSlotWaitMs || 0) || 350);
+    scheduleReadyWakeup(nextPid, now + delay);
+  }
 
   function getSmailProWaitState(profileId) {
     const now = nowFn();
@@ -1049,9 +1091,8 @@ function createAuthSync({
     const cd = (smailproService && typeof smailproService.getCreateCooldownState === 'function')
       ? smailproService.getCreateCooldownState()
       : null;
-    const isForced = forceBypassQueueIds.has(profileId);
-    const blockedByServerCd = Boolean(cd && cd.coolingDown && cd.remainMs > 0 && (cd.isServerLimit || !isForced));
-    const blockedByProfileBackoff = !isForced && retryAt > now;
+    const blockedByServerCd = Boolean(cd && cd.coolingDown && cd.remainMs > 0);
+    const blockedByProfileBackoff = retryAt > now;
     if (!blockedByServerCd && !blockedByProfileBackoff) return { blocked: false, waitMs: 0, msg: '' };
     const waitMs = Math.max(blockedByProfileBackoff ? (retryAt - now) : 0, blockedByServerCd ? cd.remainMs : 0);
     const remainSec = Math.max(1, Math.ceil(waitMs / 1000));
@@ -1063,10 +1104,16 @@ function createAuthSync({
 
   function recordSmailProRetryBackoff(profileId, err) {
     const now = nowFn();
+    const isTransientCdp = Boolean(
+      err?.transientCdpTimeout ||
+      /CDP timeout|รีเฟรชแท็บ|timeout/i.test(String(err?.message || ''))
+    );
     const baseWaitMs = (err?.rateLimited && Number(err.retryAfterMs) > 0)
       ? Math.max(4000, Math.min(95000, Number(err.retryAfterMs)))
-      : 6500;
-    const jitterMs = err?.rateLimited ? rInt(1500, 15000) : rInt(800, 3000);
+      : (isTransientCdp ? 4500 : 6500);
+    const jitterMs = err?.rateLimited
+      ? rInt(1500, 15000)
+      : (isTransientCdp ? rInt(600, 2000) : rInt(800, 3000));
     const nextTryAt = now + baseWaitMs + jitterMs;
     smailproRetryNotBefore.set(profileId, nextTryAt);
     scheduleReadyWakeup(profileId, nextTryAt);
@@ -1320,7 +1367,7 @@ function createAuthSync({
       waveState.nextWaveAt = 0;
       waveState.sealed = true;
       lastPushedQueueDigest.clear();
-      for (const t of scheduledReadyTimers.values()) clearTimeout(t);
+      for (const entry of scheduledReadyTimers.values()) clearTimeout(entry?.timer || entry);
       scheduledReadyTimers.clear();
       if (prevEnabled || releaseIds.size > 0) {
         try {
@@ -1338,8 +1385,15 @@ function createAuthSync({
   }
 
   function scheduleReadyWakeup(profileId, readyAt) {
-    if (!scheduleTimers || scheduledReadyTimers.has(profileId)) return;
-    const delay = Math.max(100, readyAt - nowFn() + 120);
+    if (!scheduleTimers) return;
+    const targetFireAt = Math.max(nowFn() + 100, (Number(readyAt) || nowFn()) + 120);
+    const existing = scheduledReadyTimers.get(profileId);
+    if (existing) {
+      if (targetFireAt >= (Number(existing.fireAt) || 0) - 400) return;
+      clearTimeout(existing.timer || existing);
+      scheduledReadyTimers.delete(profileId);
+    }
+    const delay = Math.max(100, targetFireAt - nowFn());
     const t = setTimeout(() => {
       scheduledReadyTimers.delete(profileId);
       try {
@@ -1348,7 +1402,7 @@ function createAuthSync({
       } catch (_) {}
     }, delay);
     if (typeof t.unref === 'function') t.unref();
-    scheduledReadyTimers.set(profileId, t);
+    scheduledReadyTimers.set(profileId, { timer: t, fireAt: targetFireAt });
   }
 
   function getRegisterQueueSnapshot() {
@@ -2000,11 +2054,22 @@ function createAuthSync({
         !cur.inGame &&
         (nowFn() - (Number(profile.lastAuthSyncPushAt) || 0) > 12000)
       );
+      const isStalledSubmittingSignup = Boolean(
+        cur.register &&
+        cur.username &&
+        cur.password &&
+        cur.outlookReady &&
+        !cur.awaitingEmailOtp &&
+        !cur.inGame &&
+        !cur.registerDone &&
+        (nowFn() - (Number(profile.lastAuthSyncPushAt) || 0) > 45000)
+      );
       if (
         !isEmailTakenOnServer &&
         !proxyAvailable &&
         !isStuckClientGenOutlook &&
         !isForcedNeedsRepush &&
+        !isStalledSubmittingSignup &&
         cur.register &&
         cur.username &&
         cur.password &&
@@ -2142,6 +2207,27 @@ function createAuthSync({
           scheduleReadyWakeup(profile.id, nowFn() + Math.min(95000, spWait.waitMs) + rInt(1200, 12000));
           return;
         }
+        if (isOtherProfileCreatingSmailPro(profile.id)) {
+          waitingSmailProCreateIds.add(profile.id);
+          const qMsg = '⏳ รอคิวสร้างเมล SmailPro (กำลังสร้างให้จออื่นอยู่ — จะสมัครต่อให้อัตโนมัติ)...';
+          if (!/คูลดาวน์|จำกัดความถี่/.test(String(profile.registerError || '')) && profile.registerError !== qMsg) {
+            updateProfile(profile.id, { registerError: qMsg });
+            profile.registerError = qMsg;
+          }
+          await evalProfilePort(profile.debugPort, pushJs({
+            enabled: true,
+            emailVerifySystemEnabled: true,
+            register: false,
+            registerDone: false,
+            outlookReady: false,
+            outlookStatusMsg: qMsg
+          }), 2000).catch(() => {});
+          scheduleReadyWakeup(profile.id, nowFn() + rInt(5000, 9000));
+          return;
+        }
+        waitingSmailProCreateIds.delete(profile.id);
+        activeSmailProCreateProfileId = profile.id;
+        activeSmailProCreateStartedAt = nowFn();
         try {
           await callClientOutlookFlow(profile.debugPort, { action: 'close-tab' }, 2000).catch(() => {});
           const alloc = await smailproService.allocateUniqueSmailProEmail({
@@ -2170,7 +2256,7 @@ function createAuthSync({
             });
           }
         } catch (err) {
-          const errMsg = /^[⚠️⏳]/.test(String(err.message || '').trim()) ? String(err.message) : `⚠️ SmailPro: ${err.message}`;
+          const errMsg = /^[⚠️⏳🔄🛡️]/.test(String(err.message || '').trim()) ? String(err.message) : `⚠️ SmailPro: ${err.message}`;
           if (profile.registerError !== errMsg) {
             updateProfile(profile.id, { registerError: errMsg });
             profile.registerError = errMsg;
@@ -2188,6 +2274,12 @@ function createAuthSync({
           }), 3500).catch(() => {});
           recordSmailProRetryBackoff(profile.id, err);
           return;
+        } finally {
+          if (activeSmailProCreateProfileId === profile.id) {
+            activeSmailProCreateProfileId = null;
+            activeSmailProCreateStartedAt = 0;
+          }
+          kickNextWaitingSmailProCreate();
         }
       } else if (isEmailSysEnabled && !isSmailProMode && /@outlook\.com$/i.test(cred.username) && !cred.outlookReady && !cur.outlookReady) {
         let olRes = await callClientOutlookFlow(profile.debugPort, {
@@ -2476,13 +2568,24 @@ function createAuthSync({
               outlookStatusMsg: smailproSessionLive.error || '⚠️ บัญชี SmailPro หลุด! กรุณากด Login SmailPro ใหม่บน Manager ก่อนเปลี่ยนอีเมล/ยืนยัน OTP'
             }), 2500).catch(() => {});
           } else {
+            const spWaitChg = getSmailProWaitState(profile.id);
+            if (spWaitChg.blocked) {
+              await evalProfilePort(profile.debugPort, pushJs({ outlookStatusMsg: spWaitChg.msg }), 2000).catch(() => {});
+              scheduleReadyWakeup(profile.id, nowFn() + Math.min(95000, spWaitChg.waitMs) + rInt(1200, 12000));
+              return;
+            }
+            if (isOtherProfileCreatingSmailPro(profile.id)) {
+              waitingSmailProCreateIds.add(profile.id);
+              await evalProfilePort(profile.debugPort, pushJs({
+                outlookStatusMsg: '⏳ รอคิวสร้างเมล SmailPro (กำลังสร้างให้จออื่นอยู่ — จะเปลี่ยนเมลต่อให้อัตโนมัติ)...'
+              }), 2000).catch(() => {});
+              scheduleReadyWakeup(profile.id, nowFn() + rInt(5000, 9000));
+              return;
+            }
+            waitingSmailProCreateIds.delete(profile.id);
+            activeSmailProCreateProfileId = profile.id;
+            activeSmailProCreateStartedAt = nowFn();
             try {
-              const spWaitChg = getSmailProWaitState(profile.id);
-              if (spWaitChg.blocked) {
-                await evalProfilePort(profile.debugPort, pushJs({ outlookStatusMsg: spWaitChg.msg }), 2000).catch(() => {});
-                scheduleReadyWakeup(profile.id, nowFn() + Math.min(95000, spWaitChg.waitMs) + rInt(1200, 12000));
-                return;
-              }
               const alloc = await smailproService.allocateUniqueSmailProEmail({
                 profileId: profile.id,
                 profileName: profile.name || profile.id,
@@ -2518,15 +2621,21 @@ function createAuthSync({
                 scheduleReadyWakeup(profile.id, nowFn() + 2500);
               }
             } catch (allocErr) {
-              const errMsg = /^[⚠️⏳]/.test(String(allocErr?.message || '').trim()) ? String(allocErr.message) : `⚠️ SmailPro: ${allocErr?.message || allocErr}`;
+              const errMsg = /^[⚠️⏳🔄🛡️]/.test(String(allocErr?.message || '').trim()) ? String(allocErr.message) : `⚠️ SmailPro: ${allocErr?.message || allocErr}`;
               await evalProfilePort(profile.debugPort, pushJs({
                 emailVerifySystemEnabled: false,
                 triggerEmailChangeNow: false,
                 outlookStatusMsg: errMsg
               }), 2500).catch(() => {});
-              if (allocErr?.rateLimited && allocErr?.retryAfterMs) {
+              if ((allocErr?.rateLimited && allocErr?.retryAfterMs) || allocErr?.transientCdpTimeout) {
                 recordSmailProRetryBackoff(profile.id, allocErr);
               }
+            } finally {
+              if (activeSmailProCreateProfileId === profile.id) {
+                activeSmailProCreateProfileId = null;
+                activeSmailProCreateStartedAt = 0;
+              }
+              kickNextWaitingSmailProCreate();
             }
           }
         } else {
@@ -2903,9 +3012,11 @@ function createAuthSync({
   }
 
   let running = false;
+  let tickStartedAt = 0;
   async function tick() {
-    if (running) return;
+    if (running && (Date.now() - tickStartedAt < 90000)) return;
     running = true;
+    tickStartedAt = Date.now();
     try {
       const all = (loadProfiles() || []).filter(Boolean);
       const profiles = all
@@ -2955,12 +3066,17 @@ function createAuthSync({
     forceBypassQueueIds.delete(profileId);
     forceRetryCounts.delete(profileId);
     smailproRetryNotBefore.delete(profileId);
+    waitingSmailProCreateIds.delete(profileId);
+    if (activeSmailProCreateProfileId === profileId) {
+      activeSmailProCreateProfileId = null;
+      activeSmailProCreateStartedAt = 0;
+    }
     waveState.admitted.delete(profileId);
     const qIdx = waveState.queueOrder.indexOf(profileId);
     if (qIdx !== -1) waveState.queueOrder.splice(qIdx, 1);
-    const timer = scheduledReadyTimers.get(profileId);
-    if (timer) {
-      clearTimeout(timer);
+    const entry = scheduledReadyTimers.get(profileId);
+    if (entry) {
+      clearTimeout(entry.timer || entry);
       scheduledReadyTimers.delete(profileId);
     }
   }
@@ -2983,9 +3099,9 @@ function createAuthSync({
       timedOut: false,
       forced: true
     });
-    const timer = scheduledReadyTimers.get(pid);
-    if (timer) {
-      clearTimeout(timer);
+    const entry = scheduledReadyTimers.get(pid);
+    if (entry) {
+      clearTimeout(entry.timer || entry);
       scheduledReadyTimers.delete(pid);
     }
     const profiles = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
@@ -3108,6 +3224,9 @@ function createAuthSync({
     forceBypassQueueIds.clear();
     forceRetryCounts.clear();
     smailproRetryNotBefore.clear();
+    waitingSmailProCreateIds.clear();
+    activeSmailProCreateProfileId = null;
+    activeSmailProCreateStartedAt = 0;
   }
 
   return {
