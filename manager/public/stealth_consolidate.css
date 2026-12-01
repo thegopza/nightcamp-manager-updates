@@ -117,9 +117,81 @@
 }
 
 .sz-kpi.green .sz-kpi-val { color: #6ee7b7; }
+.sz-kpi.red .sz-kpi-val { color: #fca5a5; }
 .sz-kpi.gold .sz-kpi-val { color: #fde68a; }
 .sz-kpi.sky .sz-kpi-val { color: #7dd3fc; }
 .sz-kpi.amber .sz-kpi-val { color: #fdba74; }
+
+.sz-kpi.red { border-color: rgba(248, 113, 113, 0.26); background: rgba(127, 29, 29, 0.14); }
+.sz-kpi.green { border-color: rgba(52, 211, 153, 0.28); background: rgba(6, 78, 59, 0.16); }
+
+/* Overview Summary Card */
+.sz-overview-card {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(10, 22, 38, 0.92));
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.sz-ov-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.sz-ov-summary-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sz-ov-bar {
+  width: 100%;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  overflow: hidden;
+  display: flex;
+}
+
+.sz-ov-seg { height: 100%; transition: width 0.35s ease; }
+.sz-ov-seg.is-net { background: linear-gradient(90deg, #10b981, #34d399); }
+.sz-ov-seg.is-tax { background: linear-gradient(90deg, #ef4444, #f87171); }
+.sz-ov-seg.is-decoy { background: linear-gradient(90deg, #f59e0b, #fde047); }
+.sz-ov-seg.is-other { background: linear-gradient(90deg, #8b5cf6, #c4b5fd); }
+.sz-ov-seg.is-empty { background: rgba(148, 163, 184, 0.2); }
+
+.sz-ov-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.sz-ov-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sz-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.sz-dot.is-net { background: #34d399; }
+.sz-dot.is-tax { background: #f87171; }
+.sz-dot.is-decoy { background: #fbbf24; }
+.sz-dot.is-other { background: #a78bfa; }
+
+.sz-total-row td {
+  border-top: 1.5px solid rgba(148, 163, 184, 0.28);
+  background: rgba(16, 185, 129, 0.08);
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
 
 /* Main 2-Column Workspace */
 .sz-main-grid {

@@ -32,6 +32,15 @@ function shuffleArray(arr) {
   return out;
 }
 
+function isDomainLikeServerString(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return true;
+  if (/^https?:\/\//i.test(s)) return true;
+  if (/cloudfront\.net|nightcamp\.online|amazonaws\.com|localhost|127\.0\.0\.1/i.test(s)) return true;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s)) return true;
+  return false;
+}
+
 function normalizeServerInfo(raw) {
   const s = String(raw || '').trim();
   const low = s.toLowerCase();
@@ -39,8 +48,16 @@ function normalizeServerInfo(raw) {
   if (low.includes('stardust') || /^s2\b/i.test(s)) return { key: 'stardust', label: 'S2 · Stardust' };
   if (low.includes('nightfall') || /^s3\b/i.test(s)) return { key: 'nightfall', label: 'S3 · Nightfall' };
   if (low.includes('sunflare') || /^s4\b/i.test(s)) return { key: 'sunflare', label: 'S4 · Sunflare' };
-  if (!s) return { key: 'unknown', label: 'ไม่ระบุเซิร์ฟ' };
+  if (!s || isDomainLikeServerString(s)) return { key: 'unknown', label: 'ไม่ระบุเซิร์ฟ' };
   return { key: low.replace(/[^a-z0-9_-]+/g, '_'), label: s };
+}
+
+function resolveBestServerInfo(candidates = []) {
+  for (const raw of candidates) {
+    const info = normalizeServerInfo(raw);
+    if (info.key !== 'unknown') return info;
+  }
+  return { key: 'unknown', label: 'ไม่ระบุเซิร์ฟ' };
 }
 
 // Convert a raw target transfer amount into a natural human-looking market price (e.g. 47,800 / 63,500 / 51,900)
@@ -241,13 +258,42 @@ function createStealthMarketConsolidator(deps = {}) {
       totalDecoySpent: 0,
       totalWeaponsAcquired: 0,
       totalWeaponCost: 0,
-      recentTransfers: []
+      totalCancelDepositLost: 0,
+      byReceiver: {},
+      recentTransfers: [],
+      recentDecoys: []
     };
     try {
       if (fs.existsSync(STATS_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'));
+        const recentTransfers = (Array.isArray(parsed?.recentTransfers) ? parsed.recentTransfers.slice(0, 120) : []).map(t => {
+          if (!t || typeof t !== 'object') return t;
+          if (isDomainLikeServerString(t.serverLabel)) {
+            return Object.assign({}, t, { serverLabel: 'ไม่ระบุเซิร์ฟ' });
+          }
+          return t;
+        });
+        const recentDecoys = Array.isArray(parsed?.recentDecoys) ? parsed.recentDecoys.slice(0, 120) : [];
+        let byReceiver = (parsed?.byReceiver && typeof parsed.byReceiver === 'object' && !Array.isArray(parsed.byReceiver))
+          ? parsed.byReceiver
+          : null;
+        if (!byReceiver) {
+          byReceiver = {};
+          for (const t of recentTransfers) {
+            const rn = String(t?.receiverCharName || '').trim();
+            if (!rn) continue;
+            if (!byReceiver[rn]) byReceiver[rn] = { receiverCharName: rn, count: 0, grossCoins: 0, taxCoins: 0, netCoins: 0, lastAt: 0 };
+            byReceiver[rn].count += 1;
+            byReceiver[rn].grossCoins += Number(t.grossCoins || 0);
+            byReceiver[rn].taxCoins += Number(t.taxCoins || 0);
+            byReceiver[rn].netCoins += Number(t.netCoins || 0);
+            byReceiver[rn].lastAt = Math.max(byReceiver[rn].lastAt || 0, Number(t.time || 0));
+          }
+        }
         return Object.assign(blank, parsed || {}, {
-          recentTransfers: Array.isArray(parsed?.recentTransfers) ? parsed.recentTransfers.slice(0, 120) : []
+          byReceiver,
+          recentTransfers,
+          recentDecoys
         });
       }
     } catch (_) {}
@@ -308,7 +354,7 @@ function createStealthMarketConsolidator(deps = {}) {
     const running = typeof isProfileRunning === 'function' ? Boolean(isProfileRunning(p)) : false;
     const st = typeof getClientLiveState === 'function' ? getClientLiveState(p) : null;
     const isOnline = Boolean(running && st && (!st.screenPhase || st.screenPhase === 'in_game'));
-    const srv = normalizeServerInfo(st?.serverName || st?.server || p.serverName || p.lastServerName || '');
+    const srv = resolveBestServerInfo([st?.serverName, st?.server, p.serverName, p.lastServerName]);
     const freeGold = Math.max(0, Math.floor(Number(st?.freeGold ?? st?.zeny ?? p.lastZeny ?? 0) || 0));
     const vaultCoins = Math.max(0, Math.floor(Number(st?.vaultCoins ?? p.lastVaultCoins ?? 0) || 0));
     const baseLv = Math.max(1, Math.floor(Number(st?.baseLv ?? p.lastBaseLv ?? 1) || 1));
@@ -643,6 +689,24 @@ function createStealthMarketConsolidator(deps = {}) {
         });
         const F = NC.FreeTrade || {};
         const CM = NC.CMarket || {};
+        const POT_FALLBACK = {
+          red: 'ยาแดงขวดเล็ก',
+          red_m: 'ยาแดงขวดกลาง',
+          red_l: 'ยาแดงขวดใหญ่',
+          blue: 'ยาฟ้าขวดเล็ก',
+          blue_m: 'ยาฟ้าขวดกลาง',
+          blue_l: 'ยาฟ้าขวดใหญ่'
+        };
+        const resolveItemName = (l, it) => {
+          if (l.copy && typeof NC.copyName === 'function') return NC.copyName(l.copy);
+          if (it && it.name) return String(it.name);
+          const id = String(l.itemId || '');
+          const potDef = (Array.isArray(NC.POT?.LIST) ? NC.POT.LIST.find(x => x && x.id === id) : null)
+            || (Array.isArray(NC.Shop?.POTIONS) ? NC.Shop.POTIONS.find(x => x && x.id === id) : null);
+          if (potDef && potDef.name) return String(potDef.name);
+          if (POT_FALLBACK[id]) return POT_FALLBACK[id];
+          return id;
+        };
         const enriched = (result.list || []).map(l => {
           if (!l || !l.id) return null;
           const it = NC.ITEMS?.[l.itemId] || NC.MATERIALS?.[l.itemId] || {};
@@ -652,7 +716,7 @@ function createStealthMarketConsolidator(deps = {}) {
             id: String(l.id),
             k: String(l.k || 'mat'),
             itemId: String(l.itemId || ''),
-            name: (l.copy && typeof NC.copyName === 'function') ? NC.copyName(l.copy) : String(it.name || l.itemId || ''),
+            name: resolveItemName(l, it),
             slot: String(it.slot || ''),
             lv: Number(it.lvReq || it.wc?.lv || 0),
             rarity: String(it.rarity || 'common'),
@@ -804,13 +868,16 @@ function createStealthMarketConsolidator(deps = {}) {
           return { ok: false, error: 'ช่องตลาดกลางเต็มด้วยรายการที่ระบบกำลังรอซื้ออยู่ตอนนี้ (' + open0.length + '/' + maxSlots + ')' };
         }
 
-        // Prioritize expired listings first, then oldest created / earliest expiring listings!
+        // Prioritize expired listings first (0 extra deposit loss), then CHEAPEST total value first (minimizes 2% deposit loss), tie-break by oldest!
         cancelable.sort((a, b) => {
           const expA = Number(a.expires || a.expiresAt) || 0;
           const expB = Number(b.expires || b.expiresAt) || 0;
           const isExpA = (expA > 0 && expA <= nowMs) ? 1 : 0;
           const isExpB = (expB > 0 && expB <= nowMs) ? 1 : 0;
           if (isExpA !== isExpB) return isExpB - isExpA;
+          const valA = (Number(a.price) || 0) * Math.max(1, Number(a.n) || 1);
+          const valB = (Number(b.price) || 0) * Math.max(1, Number(b.n) || 1);
+          if (valA !== valB) return valA - valB;
           const atA = Number(a.at || a.createdAt) || 0;
           const atB = Number(b.at || b.createdAt) || 0;
           if (atA > 0 && atB > 0 && atA !== atB) return atA - atB;
@@ -824,7 +891,10 @@ function createStealthMarketConsolidator(deps = {}) {
         for (const t of targets) {
           const it = NC.ITEMS?.[t.itemId] || NC.MATERIALS?.[t.itemId] || {};
           const label = (t.copy && typeof NC.copyName === 'function') ? NC.copyName(t.copy) : String(it.name || t.itemId || t.id);
-          canceledItems.push({ id: String(t.id), name: label, price: Number(t.price) || 0 });
+          const expT = Number(t.expires || t.expiresAt) || 0;
+          const wasExpired = Boolean(expT > 0 && expT <= nowMs);
+          const totalVal = (Number(t.price) || 0) * Math.max(1, Number(t.n) || 1);
+          canceledItems.push({ id: String(t.id), name: label, price: Number(t.price) || 0, totalVal, wasExpired });
           try { W.send({ action: 'cmarket', kind: 'unlist', listingId: t.id }); } catch (_) {}
           if (targets.length > 1) await new Promise(r => setTimeout(r, 260));
         }
@@ -930,6 +1000,9 @@ function createStealthMarketConsolidator(deps = {}) {
             const isExpA = (expA > 0 && expA <= nowMs) ? 1 : 0;
             const isExpB = (expB > 0 && expB <= nowMs) ? 1 : 0;
             if (isExpA !== isExpB) return isExpB - isExpA;
+            const valA = (Number(a.price) || 0) * Math.max(1, Number(a.n) || 1);
+            const valB = (Number(b.price) || 0) * Math.max(1, Number(b.n) || 1);
+            if (valA !== valB) return valA - valB;
             const atA = Number(a.at || a.createdAt) || 0;
             const atB = Number(b.at || b.createdAt) || 0;
             if (atA > 0 && atB > 0 && atA !== atB) return atA - atB;
@@ -1018,15 +1091,20 @@ function createStealthMarketConsolidator(deps = {}) {
         const p = NC?.game?.player;
         if (!NC || !p || typeof NC.Online?.rpc !== 'function') return { ok: false, error: 'offline' };
         const before = Number(p.coins || 0);
-        await NC.Online.rpc('nc_mail_claim_all', {});
-        await new Promise(r => setTimeout(r, 650));
-        const after = Number(p.coins || 0);
-        const delta = Math.max(0, after - before);
-        return { ok: true, coinsBefore: before, coinsAfter: after, deltaCoins: delta };
+        const rpcRes = await NC.Online.rpc('nc_mail_claim_all', {});
+        let after = before;
+        for (let i = 0; i < 6; i++) {
+          await new Promise(r => setTimeout(r, 240));
+          after = Number(p.coins || 0);
+          if (after > before) break;
+        }
+        const rpcCoins = Number(rpcRes?.gold || rpcRes?.coins || rpcRes?.claimedGold || rpcRes?.totalGold || 0) || 0;
+        const delta = Math.max(0, after - before, rpcCoins);
+        return { ok: true, coinsBefore: before, coinsAfter: after, deltaCoins: delta, claimedCount: Number(rpcRes?.claimed || rpcRes?.count || 0) || 0 };
       } catch (e) {
         return { ok: false, error: String(e?.message || e) };
       }
-    })()`, 10000);
+    })()`, 12000);
   }
 
   // Optional: auto-withdraw Sender vault coins at Uncle Coco if user enabled withdrawSenderVault
@@ -1351,31 +1429,44 @@ function createStealthMarketConsolidator(deps = {}) {
         return;
       }
 
-      // Rotate random market categories so decoy history looks genuinely varied
-      const searchPlans = shuffleArray([
-        { k: 'mat', sort: 'price', page: randInt(0, 2), p1: maxSpendNow },
-        { k: 'pot', sort: 'price', page: 0, p1: maxSpendNow },
+      // Rotate random market categories & realistic mid-price bands (300g–decoyMaxPrice) so decoys look genuinely natural instead of only 50g junk!
+      const preferMinPrice = maxSpendNow >= 600
+        ? randInt(250, Math.min(1100, Math.max(300, Math.floor(maxSpendNow * 0.48))))
+        : 20;
+      const primaryPlans = shuffleArray([
+        { k: 'mat', sort: 'new', page: randInt(0, 2), p0: preferMinPrice, p1: maxSpendNow },
+        { k: 'mat', sort: 'price', page: randInt(0, 3), p0: preferMinPrice, p1: maxSpendNow },
+        { k: 'pot', sort: 'new', page: 0, p0: Math.min(preferMinPrice, 400), p1: maxSpendNow },
+        { k: 'item', slot: 'armor', sort: 'new', page: 0, p0: preferMinPrice, p1: maxSpendNow },
+        { k: 'item', slot: 'hat', sort: 'new', page: 0, p0: preferMinPrice, p1: maxSpendNow },
+        { k: 'item', slot: 'shoes', sort: 'new', page: 0, p0: preferMinPrice, p1: maxSpendNow },
+        { k: 'item', slot: 'weapon', sort: 'new', page: 0, p0: preferMinPrice, p1: maxSpendNow }
+      ]);
+      const fallbackPlans = shuffleArray([
+        { k: 'mat', sort: 'new', page: 0, p1: maxSpendNow },
         { k: 'item', slot: 'armor', sort: 'price', page: 0, p1: maxSpendNow },
-        { k: 'item', slot: 'hat', sort: 'price', page: 0, p1: maxSpendNow },
-        { k: 'item', slot: 'shoes', sort: 'price', page: 0, p1: maxSpendNow },
-        { k: 'item', slot: 'weapon', sort: 'price', page: 0, p1: maxSpendNow }
+        { k: 'pot', sort: 'price', page: 0, p1: maxSpendNow }
       ]);
 
       let picked = null;
-      for (const plan of searchPlans.slice(0, 3)) {
+      const tryPlans = [...primaryPlans.slice(0, 3), ...fallbackPlans.slice(0, 2)];
+      for (const plan of tryPlans) {
         if (cycle.aborted) break;
         const sr = await searchClientMarket(senderProf, plan);
         if (!sr.ok || !Array.isArray(sr.list) || sr.list.length === 0) continue;
+        const minAllow = Number(plan.p0) > 0 ? Number(plan.p0) : 20;
         const candidates = sr.list.filter(l => {
           if (!l || !l.id || l.mine || !l.buyOk) return false;
           if (activeListings.has(String(l.id))) return false;
           if (ourNames.has(String(l.seller || '').trim().toLowerCase())) return false;
-          if (!(l.price >= 20 && l.price <= maxSpendNow)) return false;
+          if (!(l.price >= minAllow && l.price <= maxSpendNow)) return false;
           if (cycle.usedDecoyItemIds.has(l.itemId)) return false;
           return true;
         });
         if (candidates.length > 0) {
-          picked = candidates[Math.floor(Math.random() * Math.min(candidates.length, 14))];
+          // Prefer organic spread across the candidate list (not always cheapest index 0)
+          const pool = candidates.slice(0, 18);
+          picked = pool[Math.floor(Math.random() * pool.length)];
           break;
         }
         await sleep(randInt(450, 1100));
@@ -1389,9 +1480,14 @@ function createStealthMarketConsolidator(deps = {}) {
 
       // Small human browsing pause before buying
       await sleep(randInt(900, 2400));
-      const maxQty = (picked.k === 'mat' || picked.k === 'pot')
-        ? Math.max(1, Math.min(picked.maxBuyN || 1, picked.n || 1, Math.floor(maxSpendNow / Math.max(1, picked.price)), randInt(1, 3)))
-        : 1;
+      let maxQty = 1;
+      if (picked.k === 'mat' || picked.k === 'pot') {
+        const capByBudget = Math.max(1, Math.floor(maxSpendNow / Math.max(1, picked.price)));
+        const capAll = Math.max(1, Math.min(picked.maxBuyN || 1, picked.n || 1, capByBudget));
+        // If unit price is modest (< 600g), buy a realistic small bundle (2–6) so total decoy spend feels authentic (~500–2,000g)
+        const targetBundle = picked.price < 250 ? randInt(3, 8) : (picked.price < 700 ? randInt(2, 4) : randInt(1, 2));
+        maxQty = Math.max(1, Math.min(capAll, targetBundle));
+      }
 
       const buyRes = await buyClientMarketListing(senderProf, picked.id, maxQty, false);
       if (buyRes.ok && buyRes.spent > 0) {
@@ -1400,6 +1496,19 @@ function createStealthMarketConsolidator(deps = {}) {
         cycle.totalDecoySpent += buyRes.spent;
         stats.totalDecoysBought++;
         stats.totalDecoySpent += buyRes.spent;
+        if (!Array.isArray(stats.recentDecoys)) stats.recentDecoys = [];
+        stats.recentDecoys.unshift({
+          time: Date.now(),
+          serverLabel: cycle.serverLabel,
+          senderCharName: cycle.senderCharName,
+          sellerName: picked.seller || 'ผู้เล่นอื่น',
+          itemName: picked.name,
+          category: picked.k || 'mat',
+          qty: maxQty,
+          unitPrice: picked.price,
+          totalSpent: buyRes.spent
+        });
+        if (stats.recentDecoys.length > 120) stats.recentDecoys.length = 120;
         savePersistedStats();
         step.status = 'done';
         step.actualSpent = buyRes.spent;
@@ -1529,6 +1638,11 @@ function createStealthMarketConsolidator(deps = {}) {
           return;
         }
         const namesTxt = (freeRes.canceledItems || []).map(x => `${x.name}${x.price ? ' (' + x.price.toLocaleString() + 'g)' : ''}`).join(', ');
+        const estCancelDepLost = (freeRes.canceledItems || []).reduce((sum, x) => sum + (x.wasExpired ? 0 : Math.floor((Number(x.totalVal || x.price || 0) * 2) / 100)), 0);
+        if (estCancelDepLost > 0) {
+          stats.totalCancelDepositLost = Number(stats.totalCancelDepositLost || 0) + estCancelDepLost;
+          savePersistedStats();
+        }
         addLog(
           `🗑️ [${step.receiverCharName}] ช่องตลาดเต็ม (${recInfo.openSlotCount}/${recInfo.maxSlots}) — ยกเลิกของเก่า [${namesTxt || (freeRes.canceledCount + ' รายการ')}] ทิ้งอัตโนมัติแล้ว (ว่าง ${freeRes.freeSlots} ช่อง)`,
           'info'
@@ -1731,6 +1845,16 @@ function createStealthMarketConsolidator(deps = {}) {
         stats.totalGrossTransferred += actualGross;
         stats.totalEstimatedTax += actualTax;
         stats.totalNetReceived += actualNet;
+        if (!stats.byReceiver || typeof stats.byReceiver !== 'object') stats.byReceiver = {};
+        const rKey = String(step.receiverCharName || step.receiverProfileId || 'unknown');
+        if (!stats.byReceiver[rKey]) {
+          stats.byReceiver[rKey] = { receiverCharName: rKey, count: 0, grossCoins: 0, taxCoins: 0, netCoins: 0, lastAt: 0 };
+        }
+        stats.byReceiver[rKey].count += 1;
+        stats.byReceiver[rKey].grossCoins += actualGross;
+        stats.byReceiver[rKey].taxCoins += actualTax;
+        stats.byReceiver[rKey].netCoins += actualNet;
+        stats.byReceiver[rKey].lastAt = Date.now();
         stats.recentTransfers.unshift({
           time: Date.now(),
           serverLabel: cycle.serverLabel,
@@ -1769,7 +1893,8 @@ function createStealthMarketConsolidator(deps = {}) {
             receiverProfileId: step.receiverProfileId,
             charName: step.receiverCharName,
             cycleId: cycle.cycleId,
-            dueAt: Date.now() + randInt(18000, 55000)
+            dueAt: Date.now() + randInt(18000, 55000),
+            retries: 0
           });
         }
       } else {
@@ -1805,12 +1930,23 @@ function createStealthMarketConsolidator(deps = {}) {
     for (let i = pendingMailClaims.length - 1; i >= 0; i--) {
       const mc = pendingMailClaims[i];
       if (now < mc.dueAt) continue;
-      pendingMailClaims.splice(i, 1);
       const prof = findProfile(mc.receiverProfileId);
-      if (!prof || !isProfileAvailableForStealth(prof)) continue;
+      const isBusyNow = Boolean(!prof || !isProfileAvailableForStealth(prof) || activeBurstProfiles.has(String(mc.receiverProfileId)));
+      if (isBusyNow) {
+        mc.retries = Number(mc.retries || 0) + 1;
+        if (mc.retries <= 3) {
+          mc.dueAt = now + 15000;
+        } else {
+          pendingMailClaims.splice(i, 1);
+        }
+        continue;
+      }
+      pendingMailClaims.splice(i, 1);
       const res = await claimReceiverMail(prof, config.depositReceiverVault).catch(() => null);
       if (res && res.ok && res.deltaCoins > 0) {
         addLog(`📬 [${mc.charName}] กดรับเงินจากการขายตลาดในกล่องจดหมายอัตโนมัติ +${res.deltaCoins.toLocaleString()}g`, 'success');
+      } else if ((!res || !res.ok) && Number(mc.retries || 0) < 2) {
+        pendingMailClaims.push(Object.assign({}, mc, { retries: Number(mc.retries || 0) + 1, dueAt: now + 18000 }));
       }
     }
   }
@@ -1870,6 +2006,13 @@ function createStealthMarketConsolidator(deps = {}) {
         }
 
         if (now >= nextStep.scheduledAt) {
+          // Concurrent Receiver / Sender burst lock guard: defer cleanly 7-14s instead of colliding!
+          const senderLocked = activeBurstProfiles.has(cycle.senderProfileId);
+          const receiverLocked = nextStep.type === 'receiver_buy' && activeBurstProfiles.has(nextStep.receiverProfileId);
+          if (senderLocked || receiverLocked) {
+            nextStep.scheduledAt = now + randInt(7000, 14000);
+            continue;
+          }
           cycle.stepBusy = true;
           nextStep.status = 'running';
           const runner = nextStep.type === 'decoy'
@@ -2140,8 +2283,30 @@ function createStealthMarketConsolidator(deps = {}) {
 
       if (sub === '/clear-history' && req.method === 'POST') {
         stats.recentTransfers = [];
+        stats.recentDecoys = [];
         logs.length = 0;
         savePersistedStats();
+        sendJSON({ success: true, state: buildUiState() });
+        return true;
+      }
+
+      if (sub === '/reset-stats' && req.method === 'POST') {
+        stats = {
+          totalCyclesCompleted: 0,
+          totalGrossTransferred: 0,
+          totalEstimatedTax: 0,
+          totalNetReceived: 0,
+          totalDecoysBought: 0,
+          totalDecoySpent: 0,
+          totalWeaponsAcquired: 0,
+          totalWeaponCost: 0,
+          totalCancelDepositLost: 0,
+          byReceiver: {},
+          recentTransfers: [],
+          recentDecoys: []
+        };
+        savePersistedStats();
+        addLog('🧹 รีเซ็ตยอดสรุปภาพรวมสะสมทั้งหมดเป็น 0 เรียบร้อยแล้ว', 'info');
         sendJSON({ success: true, state: buildUiState() });
         return true;
       }

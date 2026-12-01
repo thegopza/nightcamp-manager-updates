@@ -12,7 +12,8 @@
     pickerQuery: '',
     pickerServer: 'all',
     pickerMode: 'all', // all | online | selected
-    senderQuery: ''
+    senderQuery: '',
+    overviewTab: 'receivers' // receivers | decoys | transfers
   };
 
   function esc(s) {
@@ -197,6 +198,26 @@
         <!-- KPI STRIP -->
         <div class="sz-kpi-grid" id="sz-kpi-grid"></div>
 
+        <!-- OVERVIEW SUMMARY CARD: NET RECEIVED · TOTAL TAX · RANDOM DECOY PURCHASES -->
+        <div class="sz-card sz-overview-card" id="sz-overview-card">
+          <div class="sz-card-head">
+            <div>
+              <div class="sz-card-title">📊 ภาพรวมสรุปยอด — เงินที่ได้สุทธิ · ภาษีที่เสียทั้งหมด · ของที่ซื้อแบบสุ่ม</div>
+              <div class="sz-muted">สรุปยอดจริงสะสมทั้งหมดแบบเรียลไทม์ พร้อมสัดส่วนภาษี ต้นทุนซื้อสุ่ม และยอดรับสุทธิแยกตามตัวรับเงิน</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <div class="sz-ov-tabs" id="sz-ov-tabs">
+                <button type="button" class="sz-filter-chip is-active" data-sz-ovtab="receivers">👑 สรุปแยกตัวรับ</button>
+                <button type="button" class="sz-filter-chip" data-sz-ovtab="decoys">🎭 ของที่ซื้อแบบสุ่ม <span id="sz-ov-decoy-cnt">(0)</span></button>
+                <button type="button" class="sz-filter-chip" data-sz-ovtab="transfers">⚔️ ประวัติโอนอาวุธ <span id="sz-ov-tr-cnt">(0)</span></button>
+              </div>
+              <button type="button" class="sz-btn ghost sm" id="sz-btn-reset-stats" title="รีเซ็ตตัวเลขยอดสะสมทั้งหมดกลับเป็น 0">🔄 รีเซ็ตยอดสะสม</button>
+            </div>
+          </div>
+          <div id="sz-overview-bar"></div>
+          <div id="sz-overview-body" style="margin-top:10px;"></div>
+        </div>
+
         <!-- 2-COLUMN WORKSPACE -->
         <div class="sz-main-grid">
           <!-- LEFT COLUMN: SENDERS TABLE -->
@@ -377,6 +398,15 @@
     document.getElementById('sz-btn-refresh').onclick = () => fetchState(true);
     document.getElementById('sz-btn-save-cfg').onclick = handleSaveConfig;
     document.getElementById('sz-btn-clear-logs').onclick = handleClearHistory;
+    document.getElementById('sz-btn-reset-stats').onclick = handleResetStats;
+
+    pane.querySelectorAll('[data-sz-ovtab]').forEach(btn => {
+      btn.onclick = () => {
+        UI.overviewTab = btn.getAttribute('data-sz-ovtab') || 'receivers';
+        pane.querySelectorAll('[data-sz-ovtab]').forEach(b => b.classList.toggle('is-active', b === btn));
+        renderOverviewPanel();
+      };
+    });
 
     // Sender search
     const senderSearch = document.getElementById('sz-sender-search');
@@ -812,32 +842,48 @@
       }
     }
 
-    // KPIs
+    // KPIs (Net Received · Total Tax Paid · Random Decoy Purchases · Total Cost & Live Queue)
     const kpiGrid = document.getElementById('sz-kpi-grid');
     if (kpiGrid) {
+      const gross = Math.max(0, Number(stats.totalGrossTransferred || 0));
+      const tax = Math.max(0, Number(stats.totalEstimatedTax || 0));
+      const net = Math.max(0, Number(stats.totalNetReceived || 0));
+      const decoyCnt = Math.max(0, Number(stats.totalDecoysBought || 0));
+      const decoySpent = Math.max(0, Number(stats.totalDecoySpent || 0));
+      const wpCost = Math.max(0, Number(stats.totalWeaponCost || 0));
+      const cancelLost = Math.max(0, Number(stats.totalCancelDepositLost || 0));
+      const totalOutflow = gross + decoySpent + wpCost + cancelLost;
+      const totalCost = tax + decoySpent + wpCost + cancelLost;
+      const netEffPct = totalOutflow > 0 ? ((net / totalOutflow) * 100).toFixed(1) : '0.0';
+      const avgTaxPct = gross > 0 ? ((tax / gross) * 100).toFixed(1) : '0.0';
+      const avgDecoyPrice = decoyCnt > 0 ? Math.round(decoySpent / decoyCnt) : 0;
+
       kpiGrid.innerHTML = `
         <div class="sz-kpi green">
-          <div class="sz-kpi-lbl">ยอดรับสุทธิสะสม (หลังหักภาษี)</div>
-          <div class="sz-kpi-val">${fmtNum(stats.totalNetReceived)} g</div>
-          <div class="sz-kpi-sub">Gross ${fmtNum(stats.totalGrossTransferred)}g · ภาษีรวม -${fmtNum(stats.totalEstimatedTax)}g</div>
+          <div class="sz-kpi-lbl">💰 เงินที่ได้สุทธิทั้งหมด (Net Received)</div>
+          <div class="sz-kpi-val">${fmtNum(net)} g</div>
+          <div class="sz-kpi-sub">สุทธิ ${netEffPct}% จากยอดจ่ายรวม ${fmtNum(totalOutflow)}g · สำเร็จ ${fmtNum(stats.totalCyclesCompleted)} รอบ</div>
+        </div>
+        <div class="sz-kpi red">
+          <div class="sz-kpi-lbl">🧾 ภาษีตลาดที่เสียทั้งหมด (Total Tax)</div>
+          <div class="sz-kpi-val">-${fmtNum(tax)} g</div>
+          <div class="sz-kpi-sub">เฉลี่ย ${avgTaxPct}% จากยอดตั้งขาย ${fmtNum(gross)}g${cancelLost > 0 ? ` · มัดจำยกเลิก -${fmtNum(cancelLost)}g` : ''}</div>
         </div>
         <div class="sz-kpi gold">
-          <div class="sz-kpi-lbl">จำนวนรอบสำเร็จ / ซื้อสุ่มเนียนๆ</div>
-          <div class="sz-kpi-val">${fmtNum(stats.totalCyclesCompleted)} รอบ · ${fmtNum(stats.totalDecoysBought)} ชิ้น</div>
-          <div class="sz-kpi-sub">ยอดซื้อสุ่มเนียนรวม ${fmtNum(stats.totalDecoySpent)}g · ซื้ออาวุธ ${fmtNum(stats.totalWeaponsAcquired)} ชิ้น</div>
+          <div class="sz-kpi-lbl">🎭 ของที่ซื้อแบบสุ่มทั้งหมด (Decoys)</div>
+          <div class="sz-kpi-val">${fmtNum(decoyCnt)} ชิ้น · ${fmtNum(decoySpent)} g</div>
+          <div class="sz-kpi-sub">เฉลี่ย ${fmtNum(avgDecoyPrice)}g/ชิ้น · ซื้ออาวุธสำรอง ${fmtNum(stats.totalWeaponsAcquired)} ชิ้น (${fmtNum(wpCost)}g)</div>
         </div>
         <div class="sz-kpi sky">
-          <div class="sz-kpi-lbl">คิวกำลังทยอยทำงาน / คิวรอ</div>
-          <div class="sz-kpi-val">${st.runningCyclesCount} / ${queue.length}</div>
-          <div class="sz-kpi-sub">รายการวางขายค้าง ${st.activeListingsCount} · รอรับจดหมาย ${st.pendingMailClaimsCount}</div>
-        </div>
-        <div class="sz-kpi amber">
-          <div class="sz-kpi-lbl">ตัวรับเงิน / ตัวเด็ก Start Bot พร้อมโยก</div>
-          <div class="sz-kpi-val">${selectedRecs.length} ตัวรับ · ${profiles.filter(p => p.meetsTrigger).length} พร้อม</div>
-          <div class="sz-kpi-sub">เริ่ม ${fmtNum(cfg.triggerCoins)}g · ติดตัว ${fmtNum(cfg.keepCoins)}g · บอทวิ่ง ${startedSenders} จอ</div>
+          <div class="sz-kpi-lbl">⚡ ต้นทุนรวมทั้งหมด / คิวทำงานสด</div>
+          <div class="sz-kpi-val">-${fmtNum(totalCost)} g</div>
+          <div class="sz-kpi-sub">กำลังทำ ${st.runningCyclesCount} · รอคิว ${queue.length} · ตัวรับ ${selectedRecs.length} · บอทวิ่ง ${startedSenders} จอ</div>
         </div>
       `;
     }
+
+    // Overview Summary Card (Proportion Bar + Per-Receiver / Decoy Purchases / Transfers tabs)
+    renderOverviewPanel();
 
     // Senders table
     renderSendersTable();
@@ -953,16 +999,16 @@
         : logArr.map(l => `<div class="sz-log-line ${esc(l.level || 'info')}">[${fmtClock(l.time)}] ${esc(l.text)}</div>`).join('');
     }
 
-    // Recent Transfers Table
+    // Recent Transfers Table (quick mirror inside logs card)
     const trBox = document.getElementById('sz-transfers-box');
     if (trBox) {
-      const trs = Array.isArray(stats.recentTransfers) ? stats.recentTransfers.slice(0, 25) : [];
+      const trs = Array.isArray(stats.recentTransfers) ? stats.recentTransfers.slice(0, 12) : [];
       if (trs.length === 0) {
         trBox.innerHTML = '';
       } else {
         trBox.innerHTML = `
           <div style="font-size:12px;font-weight:800;color:#fde68a;margin-bottom:6px;">📊 ประวัติการซื้ออาวุธโอนเงินล่าสุด (${trs.length} รายการ)</div>
-          <div class="sz-table-wrap" style="max-height:200px;">
+          <div class="sz-table-wrap" style="max-height:180px;">
             <table class="sz-table">
               <thead><tr><th>เวลา</th><th>ตัวเด็ก ➔ ตัวรับ</th><th>อาวุธ</th><th>ราคาตั้ง</th><th>ภาษี</th><th>รับสุทธิ</th></tr></thead>
               <tbody>
@@ -981,6 +1027,186 @@
           </div>
         `;
       }
+    }
+  }
+
+  function renderOverviewPanel() {
+    const st = UI.state;
+    const barEl = document.getElementById('sz-overview-bar');
+    const bodyEl = document.getElementById('sz-overview-body');
+    if (!st || !barEl || !bodyEl) return;
+
+    const stats = st.stats || {};
+    const gross = Math.max(0, Number(stats.totalGrossTransferred || 0));
+    const tax = Math.max(0, Number(stats.totalEstimatedTax || 0));
+    const net = Math.max(0, Number(stats.totalNetReceived || 0));
+    const decoyCnt = Math.max(0, Number(stats.totalDecoysBought || 0));
+    const decoySpent = Math.max(0, Number(stats.totalDecoySpent || 0));
+    const wpCost = Math.max(0, Number(stats.totalWeaponCost || 0));
+    const cancelLost = Math.max(0, Number(stats.totalCancelDepositLost || 0));
+    const otherCost = wpCost + cancelLost;
+    const totalOutflow = net + tax + decoySpent + otherCost;
+
+    const pct = (v) => totalOutflow > 0 ? Math.max(0, (v / totalOutflow) * 100) : 0;
+    const netPct = pct(net);
+    const taxPct = pct(tax);
+    const decPct = pct(decoySpent);
+    const othPct = pct(otherCost);
+
+    const recentDecoys = Array.isArray(stats.recentDecoys) ? stats.recentDecoys : [];
+    const recentTransfers = Array.isArray(stats.recentTransfers) ? stats.recentTransfers : [];
+    const decCntEl = document.getElementById('sz-ov-decoy-cnt');
+    const trCntEl = document.getElementById('sz-ov-tr-cnt');
+    if (decCntEl) decCntEl.textContent = `(${decoyCnt})`;
+    if (trCntEl) trCntEl.textContent = `(${recentTransfers.length})`;
+
+    barEl.innerHTML = `
+      <div class="sz-ov-summary-strip">
+        <div class="sz-ov-bar">
+          ${totalOutflow > 0 ? `
+            <div class="sz-ov-seg is-net" style="width:${netPct.toFixed(2)}%;" title="เงินที่ได้สุทธิ ${fmtNum(net)}g (${netPct.toFixed(1)}%)"></div>
+            <div class="sz-ov-seg is-tax" style="width:${taxPct.toFixed(2)}%;" title="ภาษีตลาดที่เสีย ${fmtNum(tax)}g (${taxPct.toFixed(1)}%)"></div>
+            <div class="sz-ov-seg is-decoy" style="width:${Math.max(decoySpent > 0 ? 0.6 : 0, decPct).toFixed(2)}%;" title="ซื้อของสุ่มพรางตัว ${fmtNum(decoySpent)}g (${decPct.toFixed(2)}%)"></div>
+            ${otherCost > 0 ? `<div class="sz-ov-seg is-other" style="width:${Math.max(0.5, othPct).toFixed(2)}%;" title="ต้นทุนอื่นๆ ${fmtNum(otherCost)}g"></div>` : ''}
+          ` : '<div class="sz-ov-seg is-empty" style="width:100%;"></div>'}
+        </div>
+        <div class="sz-ov-legend">
+          <span class="sz-ov-leg-item"><i class="sz-dot is-net"></i> เงินที่ได้สุทธิ: <b style="color:#6ee7b7;font-family:monospace;">+${fmtNum(net)} g</b> <span class="sz-muted">(${netPct.toFixed(1)}%)</span></span>
+          <span class="sz-ov-leg-item"><i class="sz-dot is-tax"></i> ภาษีตลาดที่เสียทั้งหมด: <b style="color:#fca5a5;font-family:monospace;">-${fmtNum(tax)} g</b> <span class="sz-muted">(${taxPct.toFixed(1)}%)</span></span>
+          <span class="sz-ov-leg-item"><i class="sz-dot is-decoy"></i> ของที่ซื้อแบบสุ่ม: <b style="color:#fde68a;font-family:monospace;">${fmtNum(decoyCnt)} ชิ้น · -${fmtNum(decoySpent)} g</b> <span class="sz-muted">(${decPct.toFixed(2)}%)</span></span>
+          ${otherCost > 0 ? `<span class="sz-ov-leg-item"><i class="sz-dot is-other"></i> อาวุธ/มัดจำยกเลิก: <b style="color:#c4b5fd;font-family:monospace;">-${fmtNum(otherCost)} g</b></span>` : ''}
+        </div>
+      </div>
+    `;
+
+    if (UI.overviewTab === 'receivers') {
+      const byRecObj = (stats.byReceiver && typeof stats.byReceiver === 'object') ? stats.byReceiver : {};
+      const rows = Object.values(byRecObj)
+        .filter(r => r && r.receiverCharName)
+        .sort((a, b) => (Number(b.netCoins || 0) - Number(a.netCoins || 0)));
+
+      if (rows.length === 0) {
+        bodyEl.innerHTML = '<div class="sz-muted" style="text-align:center;padding:14px;">ยังไม่มีประวัติการโอนเงินเข้าตัวรับ</div>';
+        return;
+      }
+
+      const totCount = rows.reduce((s, r) => s + Number(r.count || 0), 0);
+      const totGross = rows.reduce((s, r) => s + Number(r.grossCoins || 0), 0);
+      const totTax = rows.reduce((s, r) => s + Number(r.taxCoins || 0), 0);
+      const totNet = rows.reduce((s, r) => s + Number(r.netCoins || 0), 0);
+
+      bodyEl.innerHTML = `
+        <div class="sz-table-wrap" style="max-height:220px;">
+          <table class="sz-table">
+            <thead>
+              <tr>
+                <th>👑 ตัวรับเงิน</th>
+                <th style="text-align:right;">จำนวนครั้ง</th>
+                <th style="text-align:right;">ยอดตั้งขาย (Gross)</th>
+                <th style="text-align:right;">ภาษีตลาดที่เสีย</th>
+                <th style="text-align:right;">เงินที่ได้สุทธิ</th>
+                <th style="text-align:right;">สัดส่วน</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => {
+                const share = totNet > 0 ? ((Number(r.netCoins || 0) / totNet) * 100).toFixed(1) : '0.0';
+                return `
+                  <tr>
+                    <td><b style="color:#f8fafc;">👑 ${esc(r.receiverCharName)}</b></td>
+                    <td style="text-align:right;font-family:monospace;">${fmtNum(r.count)} ครั้ง</td>
+                    <td style="text-align:right;font-family:monospace;color:#fde68a;">${fmtNum(r.grossCoins)} g</td>
+                    <td style="text-align:right;font-family:monospace;color:#fca5a5;">-${fmtNum(r.taxCoins)} g</td>
+                    <td style="text-align:right;font-family:monospace;color:#6ee7b7;font-weight:900;">+${fmtNum(r.netCoins)} g</td>
+                    <td style="text-align:right;"><span class="sz-pill green">${share}%</span></td>
+                  </tr>
+                `;
+              }).join('')}
+              <tr class="sz-total-row">
+                <td><b>รวมทั้งหมด (${rows.length} ตัวรับ)</b></td>
+                <td style="text-align:right;font-family:monospace;"><b>${fmtNum(totCount)} ครั้ง</b></td>
+                <td style="text-align:right;font-family:monospace;color:#fde68a;"><b>${fmtNum(totGross)} g</b></td>
+                <td style="text-align:right;font-family:monospace;color:#fca5a5;"><b>-${fmtNum(totTax)} g</b></td>
+                <td style="text-align:right;font-family:monospace;color:#6ee7b7;"><b>+${fmtNum(totNet)} g</b></td>
+                <td style="text-align:right;"><b>100%</b></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else if (UI.overviewTab === 'decoys') {
+      const avgPrice = decoyCnt > 0 ? Math.round(decoySpent / decoyCnt) : 0;
+      bodyEl.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <span class="sz-pill gold">🎭 ซื้อสุ่มสะสมทั้งหมด ${fmtNum(decoyCnt)} ชิ้น</span>
+          <span class="sz-pill sky">💸 ยอดจ่ายซื้อสุ่มรวม ${fmtNum(decoySpent)} g</span>
+          <span class="sz-pill muted">⚖️ เฉลี่ย ${fmtNum(avgPrice)} g/ชิ้น</span>
+        </div>
+        ${recentDecoys.length === 0
+          ? '<div class="sz-muted" style="text-align:center;padding:14px;">ยังไม่มีรายละเอียดรายการซื้อสุ่มรอบใหม่ (รายการซื้อสุ่มถัดไปจะถูกบันทึกแสดงชื่อไอเทมและราคาที่นี่ครบถ้วน)</div>'
+          : `
+            <div class="sz-table-wrap" style="max-height:220px;">
+              <table class="sz-table">
+                <thead>
+                  <tr>
+                    <th>เวลา</th>
+                    <th>ตัวเด็กที่ซื้อ</th>
+                    <th>ของที่ซื้อแบบสุ่ม</th>
+                    <th style="text-align:right;">จำนวน</th>
+                    <th style="text-align:right;">ราคาที่จ่าย</th>
+                    <th>ซื้อจากผู้เล่น</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${recentDecoys.map(d => `
+                    <tr>
+                      <td style="white-space:nowrap;">${fmtClock(d.time)}</td>
+                      <td><b>${esc(d.senderCharName)}</b></td>
+                      <td style="color:#fef3c7;font-weight:700;">🎭 ${esc(d.itemName)}</td>
+                      <td style="text-align:right;font-family:monospace;">×${fmtNum(d.qty || 1)}</td>
+                      <td style="text-align:right;font-family:monospace;color:#fde68a;font-weight:800;">-${fmtNum(d.totalSpent)} g</td>
+                      <td class="sz-muted">${esc(d.sellerName || 'ผู้เล่นอื่น')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `
+        }
+      `;
+    } else {
+      if (recentTransfers.length === 0) {
+        bodyEl.innerHTML = '<div class="sz-muted" style="text-align:center;padding:14px;">ยังไม่มีประวัติการซื้ออาวุธโอนเงิน</div>';
+        return;
+      }
+      bodyEl.innerHTML = `
+        <div class="sz-table-wrap" style="max-height:220px;">
+          <table class="sz-table">
+            <thead>
+              <tr>
+                <th>เวลา</th>
+                <th>ตัวเด็ก ➔ ตัวรับ</th>
+                <th>อาวุธ</th>
+                <th style="text-align:right;">ราคาตั้ง</th>
+                <th style="text-align:right;">ภาษีที่เสีย</th>
+                <th style="text-align:right;">รับสุทธิ</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${recentTransfers.map(t => `
+                <tr>
+                  <td style="white-space:nowrap;">${fmtClock(t.time)}</td>
+                  <td><b>${esc(t.senderCharName)}</b> ➔ <b style="color:#6ee7b7;">${esc(t.receiverCharName)}</b></td>
+                  <td>${esc(t.itemName)} <span class="sz-muted">Lv.${t.weaponLv || 0}</span></td>
+                  <td style="text-align:right;font-family:monospace;color:#fde68a;">${fmtNum(t.grossCoins)} g</td>
+                  <td style="text-align:right;font-family:monospace;color:#fca5a5;">-${fmtNum(t.taxCoins)} g (${t.taxPct}%)</td>
+                  <td style="text-align:right;font-family:monospace;color:#6ee7b7;font-weight:800;">+${fmtNum(t.netCoins)} g</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
     }
   }
 
@@ -1058,6 +1284,18 @@
       UI.state = res.state;
       renderDynamicState();
       toast('🧹 ล้างบันทึกประวัติแล้ว');
+    } catch (e) {
+      toast('⚠️ ' + e.message);
+    }
+  }
+
+  async function handleResetStats() {
+    if (!window.confirm('ต้องการรีเซ็ตตัวเลขยอดสรุปสะสมทั้งหมด (เงินสุทธิ, ภาษี, ของที่ซื้อสุ่ม, แยกตัวรับ) กลับเป็น 0 ใช่หรือไม่?')) return;
+    try {
+      const res = await api('/reset-stats', {});
+      UI.state = res.state;
+      renderDynamicState();
+      toast('🔄 รีเซ็ตยอดสรุปสะสมทั้งหมดเป็น 0 เรียบร้อยแล้ว');
     } catch (e) {
       toast('⚠️ ' + e.message);
     }
