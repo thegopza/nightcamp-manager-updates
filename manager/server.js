@@ -1858,11 +1858,11 @@ function buildV2354PaladinShieldThrowGearPlan() {
     { id: "gp_pal_t1_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_lt_snake,acc_of_hv_iron", itemName: "กำไลงูพัน (ครบเซ็ตงูเขียว 3/3: ตีติดพิษ 8% & ตีมอนติดพิษ +15%)", minGrade: 2, targetRefine: 0, maxBuyPrice: 35000, minLevel: 32 },
     { id: "gp_pal_t1_acc2", type: "buy_equip", slot: "acc2", mode: "exact", itemId: "acc_of_hv_iron,acc_of_lt_wolf,acc_of_hv_boar", itemName: "แหวนตราเหล็ก / เขี้ยวหมาป่าเงิน", minGrade: 2, targetRefine: 0, maxBuyPrice: 30000, minLevel: 32 },
     { id: "gp_pal_t1_hat", type: "buy_equip", slot: "hat", mode: "exact", itemId: "hat_hc_boss_antcrown,hat_hc_boss_batcrown,hat_ironhelm", itemName: "มงกุฎราชินีมด / มงกุฎราชาค้างคาว", minGrade: 2, targetRefine: 3, maxBuyPrice: 40000, minLevel: 35 },
-    { id: "gp_pal_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้ช่วยชน)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
-    { id: "gp_pal_c2", type: "buy_card", monType: "mosquito", itemName: "การ์ดยุงยักษ์ (ดาเมจธาตุพิษ +9% & ดูดเลือด 1.7%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
-    { id: "gp_pal_c3", type: "buy_card", monType: "maneater", itemName: "การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุแรงขึ้น +9% & ตีโดนมอนทำดาเมจลด 15%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 35000, minLevel: 38 },
-    { id: "gp_pal_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
-    { id: "gp_pal_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
+    { id: "gp_pal_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้ช่วยชน)", equipMode: "pas", slotIndex: 0, targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
+    { id: "gp_pal_c2", type: "buy_card", monType: "mosquito", itemName: "การ์ดยุงยักษ์ (ดาเมจธาตุพิษ +9% & ดูดเลือด 1.7%)", equipMode: "pas", slotIndex: 1, targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+    { id: "gp_pal_c3", type: "buy_card", monType: "maneater", itemName: "การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุแรงขึ้น +9% & ตีโดนมอนทำดาเมจลด 15%)", equipMode: "pas", slotIndex: 2, targetLevel: 1, maxBuyPrice: 35000, minLevel: 38 },
+    { id: "gp_pal_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", slotIndex: 0, targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+    { id: "gp_pal_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", slotIndex: 1, targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
   ];
   const tier2Steps = [
     { id: "gp_pal_t2_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "aw_rock_armadillo,mc_mushcap,mc_ashwisp,ax_charcoal", itemName: "กระบองเกราะตัวนิ่ม (โล่พิฆาต +10%) / กระบองหมวกเห็ดราชา (ธาตุพิษ · โล่พิฆาต +25%)", minGrade: 2, targetRefine: 5, maxBuyPrice: 80000, minLevel: 55 },
@@ -1901,11 +1901,11 @@ function buildV2354PuppeteerElementalGearPlan() {
     { id: "gp_pp_t1_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_lt_snake,acc_of_lt_wolf", itemName: "กำไลงูพัน (ครบเซ็ตงูเขียว 3/3: คอมโบไม้เชิดไฟ จุดระเบิดพิษลุกไหม้ 8x!)", minGrade: 2, targetRefine: 0, maxBuyPrice: 35000, minLevel: 32 },
     { id: "gp_pp_t1_acc2", type: "buy_equip", slot: "acc2", mode: "exact", itemId: "acc_of_lt_wolf,acc_of_lt_thief,acc_of_hv_iron", itemName: "เขี้ยวหมาป่าเงิน / แหวนโจรป่า", minGrade: 2, targetRefine: 0, maxBuyPrice: 30000, minLevel: 32 },
     { id: "gp_pp_t1_hat", type: "buy_equip", slot: "hat", mode: "exact", itemId: "hat_hc_boss_antcrown,hat_hc_boss_batcrown,hat_wolfears", itemName: "มงกุฎราชินีมด / มงกุฎราชาค้างคาว", minGrade: 2, targetRefine: 3, maxBuyPrice: 40000, minLevel: 35 },
-    { id: "gp_pp_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
-    { id: "gp_pp_c2", type: "buy_card", monType: "mosquito", itemName: "การ์ดยุงยักษ์ (ดาเมจธาตุพิษ +9% & ดูดเลือด 1.7%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
-    { id: "gp_pp_c3", type: "buy_card", monType: "sb_morrow", itemName: "การ์ดหมอมอร์โรว์ (ดาเมจธาตุพิษ +8% & ปฏิกิริยาธาตุแรงขึ้น +8%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 45000, minLevel: 40 },
-    { id: "gp_pp_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
-    { id: "gp_pp_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
+    { id: "gp_pp_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)", equipMode: "pas", slotIndex: 0, targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
+    { id: "gp_pp_c2", type: "buy_card", monType: "mosquito", itemName: "การ์ดยุงยักษ์ (ดาเมจธาตุพิษ +9% & ดูดเลือด 1.7%)", equipMode: "pas", slotIndex: 1, targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+    { id: "gp_pp_c3", type: "buy_card", monType: "sb_morrow", itemName: "การ์ดหมอมอร์โรว์ (ดาเมจธาตุพิษ +8% & ปฏิกิริยาธาตุแรงขึ้น +8%)", equipMode: "pas", slotIndex: 2, targetLevel: 1, maxBuyPrice: 45000, minLevel: 40 },
+    { id: "gp_pp_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", slotIndex: 0, targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+    { id: "gp_pp_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", slotIndex: 1, targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
   ];
   const tier2Steps = [
     { id: "gp_pp_t2_w", type: "buy_equip", slot: "weapon", mode: "exact", itemId: "pp_snakes,pp_salamander,pp_foxtails", itemName: "ไม้เชิดหุ่นงูไขว้ (ธาตุพิษ) / ไม้เชิดหุ่นซาลาแมนเดอร์ (ธาตุไฟ · ระบำหุ่น +20%)", minGrade: 2, targetRefine: 5, maxBuyPrice: 85000, minLevel: 56 },
@@ -2029,11 +2029,11 @@ function applyV2354ElementalComboPartyAndPuppetUpgrade(p) {
             { id: "gp_am_t1_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_lt_snake,top_of_mg_ink", itemName: "เสื้อหนังงูเขียว (เซ็ตงูเขียว 3 ชิ้น: ตีติดพิษ 8% + ตีมอนติดพิษแรงขึ้น 15%)", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 32 },
             { id: "gp_am_t1_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_lt_snake,pants_of_mg_ink", itemName: "กางเกงหนังงูเขียว (เซ็ตงูเขียว 2/3)", minGrade: 2, targetRefine: 3, maxBuyPrice: 35000, minLevel: 32 },
             { id: "gp_am_t1_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_lt_snake,acc_of_mg_ink", itemName: "กำไลงูพัน (ครบเซ็ตงูเขียว 3/3)", minGrade: 2, targetRefine: 0, maxBuyPrice: 35000, minLevel: 32 },
-            { id: "gp_am_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
-            { id: "gp_am_c2", type: "buy_card", monType: "bat_king", itemName: "การ์ดราชาค้างคาว (ดาเมจธาตุลม/สายฟ้า +6% & ร่ายเร็ว +6%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 40000, minLevel: 35 },
-            { id: "gp_am_c3", type: "buy_card", monType: "maneater", itemName: "การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุแรงขึ้น +9% & ลดดาเมจมอน 15%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 35000, minLevel: 38 },
-            { id: "gp_am_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
-            { id: "gp_am_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
+            { id: "gp_am_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)", equipMode: "pas", slotIndex: 0, targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
+            { id: "gp_am_c2", type: "buy_card", monType: "bat_king", itemName: "การ์ดราชาค้างคาว (ดาเมจธาตุลม/สายฟ้า +6% & ร่ายเร็ว +6%)", equipMode: "pas", slotIndex: 1, targetLevel: 1, maxBuyPrice: 40000, minLevel: 35 },
+            { id: "gp_am_c3", type: "buy_card", monType: "maneater", itemName: "การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุแรงขึ้น +9% & ลดดาเมจมอน 15%)", equipMode: "pas", slotIndex: 2, targetLevel: 1, maxBuyPrice: 35000, minLevel: 38 },
+            { id: "gp_am_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", slotIndex: 0, targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+            { id: "gp_am_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", slotIndex: 1, targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
           ]
         },
         {
@@ -2066,11 +2066,11 @@ function applyV2354ElementalComboPartyAndPuppetUpgrade(p) {
             { id: "gp_bd_top", type: "buy_equip", slot: "top", mode: "exact", itemId: "top_of_mg_puppeteer,top_of_rg_starweb,top_of_lt_snake", itemName: "เสื้อนักเชิดร้อยสาย (ทุกธาตุ +18.4%) / เสื้อหนังงูเขียว (ติดพิษ 8% + ตีมอนติดพิษ +15%)", minGrade: 2, targetRefine: 4, maxBuyPrice: 120000, minLevel: 32 },
             { id: "gp_bd_pants", type: "buy_equip", slot: "pants", mode: "exact", itemId: "pants_of_mg_puppeteer,pants_of_rg_starweb,pants_of_lt_snake", itemName: "กางเกงนักเชิดร้อยสาย / กางเกงหนังงูเขียว", minGrade: 2, targetRefine: 4, maxBuyPrice: 120000, minLevel: 32 },
             { id: "gp_bd_acc1", type: "buy_equip", slot: "acc1", mode: "exact", itemId: "acc_of_mg_puppeteer,acc_of_rg_starweb,acc_of_lt_snake", itemName: "กระดิ่งร้อยสาย / กำไลงูพัน", minGrade: 2, targetRefine: 0, maxBuyPrice: 120000, minLevel: 32 },
-            { id: "gp_bd_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
-            { id: "gp_bd_c2", type: "buy_card", monType: "mosquito", itemName: "การ์ดยุงยักษ์ (ดาเมจธาตุพิษ +9% & ดูดเลือด 1.7%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
-            { id: "gp_bd_c3", type: "buy_card", monType: "maneater", itemName: "การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุแรงขึ้น +9% & ลดดาเมจมอน 15%)", equipMode: "pas", targetLevel: 1, maxBuyPrice: 35000, minLevel: 38 },
-            { id: "gp_bd_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
-            { id: "gp_bd_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
+            { id: "gp_bd_c1", type: "buy_card", monType: "zombie", itemName: "การ์ดซอมบี้ชาวนา (ดูดเลือด 1.5% + เรียกผีซอมบี้)", equipMode: "pas", slotIndex: 0, targetLevel: 1, maxBuyPrice: 30000, minLevel: 30 },
+            { id: "gp_bd_c2", type: "buy_card", monType: "mosquito", itemName: "การ์ดยุงยักษ์ (ดาเมจธาตุพิษ +9% & ดูดเลือด 1.7%)", equipMode: "pas", slotIndex: 1, targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+            { id: "gp_bd_c3", type: "buy_card", monType: "maneater", itemName: "การ์ดดอกไม้กินคน (ปฏิกิริยาธาตุแรงขึ้น +9% & ลดดาเมจมอน 15%)", equipMode: "pas", slotIndex: 2, targetLevel: 1, maxBuyPrice: 35000, minLevel: 38 },
+            { id: "gp_bd_c4", type: "buy_card", monType: "ghost", itemName: "การ์ดผีดวงไฟ (กดใช้: สาปมอนรับดาเมจเพิ่ม +25%)", equipMode: "act", slotIndex: 0, targetLevel: 1, maxBuyPrice: 30000, minLevel: 35 },
+            { id: "gp_bd_c5", type: "buy_card", monType: "bone_knight", itemName: "การ์ดอัศวินกระดูก (กดใช้: คู่เผ่าผีดิบลดคูลดาวน์การ์ด)", equipMode: "act", slotIndex: 1, targetLevel: 1, maxBuyPrice: 35000, minLevel: 40 }
           ]
         }
       ],

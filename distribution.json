@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "e259c5fc24c85394f9a800db2e88ceb77e93c4db",
+  "sourceCommit": "b57b424376dfa893ee12ab202e70121557562e30",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -328,6 +328,11 @@
       "sha256": "354d3d8ef826b210fe1d75156164ac85383451335d49ee94126ff3119fd24798"
     },
     {
+      "path": "manager/public/assets/updates/ui_v2380_repair_and_setgear_fix.svg",
+      "sha": "3ed096b29d92912679552b23b16f57656115965d",
+      "sha256": "039a26f58556e4e445fe93330fe8306b856ba9c6c98b7f83a0f62c25a78192ad"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -434,8 +439,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "726945567a81bddb2884670671788cf56887a106",
-      "sha256": "73a489b1484325493c0cba5260e3d575bfcf04b12284bd16b2fffbb4c7bbd4a4"
+      "sha": "7792d160ff58f96ab44b68fb30e0a7d0f3921731",
+      "sha256": "d00fd929e0da0ad3af8ed08e0faf22cefbc05612da48ed26b5902e273f2e96b0"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -559,8 +564,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "b6133e0a36e6a177f7966956ddb3e7e3bc79b3a8",
-      "sha256": "d1657770554f4e888a91b5f84f3f9118a27f88cd776b839fe0de492a27531279"
+      "sha": "76b7f01fc0afd699cfa02f8b1ae657f9f715412c",
+      "sha256": "aa345e12fb23d5bde832d2616ebd5c68963ef80eff2a68eabb8ff83a3d806b08"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -644,8 +649,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "4ff0c2242cd40d5b292aae5c2dd25f6c203efd62",
-      "sha256": "1704c57d8c36f771925c89730b00a9931628919db14896a10cfd43bea0db2519"
+      "sha": "b0026a7cf3d4f6b1822e7c0fa91aa478cc7c5aa7",
+      "sha256": "b46fd9b02951752836355aa6f89333f82b497ec632d75864ee976fc8be8e9a5b"
     },
     {
       "path": "manager/sim_api.js",
