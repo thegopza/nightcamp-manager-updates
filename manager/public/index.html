@@ -1086,6 +1086,9 @@
             <button id="btn-toggle-screen-proxy" class="btn btn-ghost btn-sm" title="เปิด/ปิด ระบบแยกจอแยก IP (จัดเรียงคิว 1 IP ต่อ 3 จอ อัตโนมัติ) คลิกซ้ายเพื่อตั้งค่า / คลิกขวาเพื่อเปิด-ปิดด่วน" style="border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(148, 163, 184, 0.08); color: #94a3b8; font-weight: 600;">
               <span class="icon">🛡️</span> <span id="lbl-toggle-screen-proxy">แยก IP (1:3): ปิด</span>
             </button>
+            <button id="btn-toggle-register-queue" class="btn btn-ghost btn-sm" title="เปิด/ปิด ระบบคิวหน่วงเวลาสมัครไอดี — ปิด = ไล่สมัครต่อเนื่องทันทีไม่รอ Delay · เปิด = ทยอยสมัครเป็นชุดแล้วสุ่มหน่วงเวลา (คลิกเพื่อสลับเปิด/ปิดทันที)" style="border: 1px solid rgba(52, 211, 153, 0.45); background: rgba(16, 185, 129, 0.14); color: #6ee7b7; font-weight: 700;">
+              <span class="icon" id="ico-toggle-register-queue">⚡</span> <span id="lbl-toggle-register-queue">คิวหน่วงสมัคร: ปิด (สมัครต่อเนื่อง)</span>
+            </button>
           </div>
           <div class="toolbar-group">
             <button id="btn-open-central-bot-menu" class="btn btn-ghost btn-sm" title="เปิดเมนูส่วนกลาง (Master Bot Menu) — คุม START/STOP ทุกจอ พักกราฟิก และตรวจสอบ Runtime" style="border: 1px solid rgba(250, 204, 21, 0.45); background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(245, 158, 11, 0.08)); color: #fde68a; font-weight: 700;">
@@ -2763,7 +2766,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.85"></script>
+  <script src="app.js?v=nc2.3.86"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2780,7 +2783,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.90"></script>
+  <script src="update_log.js?v=nc2.3.91"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -3979,6 +3982,40 @@
             เมื่อ <b>ปิดไว้ (Default)</b>: บอทจะสมัครไอดีเข้าเกมตามปกติเหมือนเดิมโดยไม่สร้างเมลจริงและไม่ยืนยันอีเมล · เมื่อ <b>ติ๊กเปิด</b>: บอทจะใช้เมลจากระบบที่เลือกด้านล่าง (Outlook หรือ SmailPro) และหากตรวจพบว่าตัวละครไหนยังไม่ได้ยืนยันอีเมล จะดึงเมลจริงจากระบบที่เลือกไปกด <b>"เปลี่ยนอีเมล &amp; ยืนยัน OTP 6 หลัก"</b> ในเกมให้อัตโนมัติทันที
           </div>
         </label>
+
+        <!-- Registration Wave Delay Queue Toggle Card (Default OFF = continuous fast registration) -->
+        <div id="card-reg-queue-toggle" style="background: rgba(15, 23, 42, 0.92); border: 2px solid rgba(52, 211, 153, 0.42); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; transition: all 0.18s ease;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+            <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+              <input type="checkbox" id="chk-reg-queue-enabled" style="accent-color: #f59e0b; width: 18px; height: 18px; cursor: pointer;">
+              <span style="font-size: 13.5px; font-weight: 800; color: #f8fafc;">⏳ เปิดระบบคิวหน่วงเวลาสมัคร (ทยอยสมัครเป็นชุด + สุ่มพัก)</span>
+            </label>
+            <span id="badge-reg-queue-state" style="padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.5);">⚡ ปิดอยู่ (ไล่สมัครต่อเนื่องไม่รอ Delay)</span>
+          </div>
+          <div style="font-size: 11.5px; color: #94a3b8; line-height: 1.48; padding-left: 28px;">
+            • เมื่อ <b>ปิดไว้ (ค่าเริ่มต้น)</b>: บอทจะไล่สมัครไอดีให้ทุกจอที่เปิดอยู่ต่อเนื่องทันทีโดย <b>ไม่รอ Delay / ไม่ติดคิว</b><br>
+            • เมื่อ <b>เปิดใช้งาน</b>: บอทจะทยอยสมัครเป็นรอบตามจำนวนจอและเวลาสุ่มพักด้านล่าง เพื่อลดความเสี่ยงโดนจับตาเป็นชุด
+          </div>
+          <div id="reg-queue-options-row" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-left: 28px;">
+            <label style="font-size: 11.5px; color: #cbd5e1; display: inline-flex; align-items: center; gap: 5px;">
+              <span>รอบละ</span>
+              <input type="number" id="input-reg-queue-min-batch" class="form-input" value="1" min="1" max="20" style="width: 54px; padding: 4px 6px; font-size: 12px; text-align: center;">
+              <span>–</span>
+              <input type="number" id="input-reg-queue-max-batch" class="form-input" value="3" min="1" max="30" style="width: 54px; padding: 4px 6px; font-size: 12px; text-align: center;">
+              <span>จอ</span>
+            </label>
+            <label style="font-size: 11.5px; color: #cbd5e1; display: inline-flex; align-items: center; gap: 5px;">
+              <span>พักสุ่ม</span>
+              <input type="number" id="input-reg-queue-min-min" class="form-input" value="1" min="0" max="180" style="width: 56px; padding: 4px 6px; font-size: 12px; text-align: center;">
+              <span>–</span>
+              <input type="number" id="input-reg-queue-max-min" class="form-input" value="30" min="0" max="180" style="width: 58px; padding: 4px 6px; font-size: 12px; text-align: center;">
+              <span>นาที</span>
+            </label>
+            <button type="button" id="btn-reg-queue-force-all" class="btn btn-ghost btn-sm" style="margin-left: auto; padding: 5px 10px; font-size: 11px; font-weight: 800; background: linear-gradient(135deg, rgba(16,185,129,0.22), rgba(5,150,105,0.16)); border: 1px solid rgba(52, 211, 153, 0.55); color: #6ee7b7;">
+              ⚡ สมัครทุกจอที่รออยู่ทันที
+            </button>
+          </div>
+        </div>
 
         <!-- Mode Selector Cards -->
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">

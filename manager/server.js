@@ -4116,9 +4116,10 @@ const NIGHTCAMP_LIVE_STATE_EVAL = `(() => {
       if (typeof window.__getCharRenewState === 'function') s.charRenew = window.__getCharRenewState();
       else if (window.__charRenewState && typeof window.__charRenewState === 'object') s.charRenew = Object.assign({}, window.__charRenewState);
     }
-    if (window.__pmForceRegisterNow) {
+    if (window.__pmForceRegisterNow || (window.__pmForceRegisterNowUntil && Date.now() < window.__pmForceRegisterNowUntil)) {
       s.forceRegisterNow = true;
       window.__pmForceRegisterNow = false;
+      window.__pmForceRegisterNowUntil = 0;
     }
   } catch (_) {}
   return s;
@@ -4222,6 +4223,16 @@ function queryClientState(port) {
           }
         }
         pendingWrongAttemptsByPort.set(port, list.slice(-20));
+      }
+      if (state.forceRegisterNow && typeof authSync?.forceRegisterNow === "function") {
+        delete state.forceRegisterNow;
+        try {
+          const allP = loadAllRuntimeProfiles();
+          const matchedP = (allP || []).find(x => x && Number(x.debugPort) === Number(port));
+          if (matchedP && matchedP.id) {
+            setImmediate(() => authSync.forceRegisterNow(matchedP.id).catch(() => {}));
+          }
+        } catch (_) {}
       }
       clientStateCacheByPort.set(port, { ts: Date.now(), state });
     }
@@ -8257,6 +8268,64 @@ const smailproService = createSmailProService({
   getMachineName: () => typeof getEffectiveDeviceNickname === "function" ? getEffectiveDeviceNickname() : os.hostname()
 });
 
+const REGISTER_QUEUE_SETTINGS_FILE = path.join(__dirname, "data", "register_queue_settings.json");
+const DEFAULT_REGISTER_QUEUE_SETTINGS = {
+  enabled: false, // Default OFF: register continuously without wave delay; toggle ON to enable 1-3 screens / 1-30 min wave delay
+  minBatchSize: 1,
+  maxBatchSize: 3,
+  minCooldownMin: 1,
+  maxCooldownMin: 30,
+  intraWaveStaggerMinSec: 3,
+  intraWaveStaggerMaxSec: 10
+};
+let cachedRegisterQueueSettings = null;
+
+function sanitizeRegisterQueueSettings(raw) {
+  const src = (raw && typeof raw === "object") ? raw : {};
+  const minBatchSize = Math.max(1, Math.min(20, Math.round(Number(src.minBatchSize ?? DEFAULT_REGISTER_QUEUE_SETTINGS.minBatchSize) || 1)));
+  const maxBatchSize = Math.max(minBatchSize, Math.min(30, Math.round(Number(src.maxBatchSize ?? DEFAULT_REGISTER_QUEUE_SETTINGS.maxBatchSize) || 3)));
+  const rawMinMin = Number(src.minCooldownMin ?? DEFAULT_REGISTER_QUEUE_SETTINGS.minCooldownMin);
+  const minCooldownMin = Number.isFinite(rawMinMin) ? Math.max(0, Math.min(180, Math.round(rawMinMin))) : DEFAULT_REGISTER_QUEUE_SETTINGS.minCooldownMin;
+  const rawMaxMin = Number(src.maxCooldownMin ?? DEFAULT_REGISTER_QUEUE_SETTINGS.maxCooldownMin);
+  const maxCooldownMin = Number.isFinite(rawMaxMin) ? Math.max(minCooldownMin, Math.min(180, Math.round(rawMaxMin))) : Math.max(minCooldownMin, DEFAULT_REGISTER_QUEUE_SETTINGS.maxCooldownMin);
+  const intraWaveStaggerMinSec = Math.max(0, Math.min(60, Math.round(Number(src.intraWaveStaggerMinSec ?? DEFAULT_REGISTER_QUEUE_SETTINGS.intraWaveStaggerMinSec) || 0)));
+  const intraWaveStaggerMaxSec = Math.max(intraWaveStaggerMinSec, Math.min(120, Math.round(Number(src.intraWaveStaggerMaxSec ?? DEFAULT_REGISTER_QUEUE_SETTINGS.intraWaveStaggerMaxSec) || 0)));
+  return {
+    enabled: src.enabled !== undefined ? Boolean(src.enabled) : DEFAULT_REGISTER_QUEUE_SETTINGS.enabled,
+    minBatchSize,
+    maxBatchSize,
+    minCooldownMin,
+    maxCooldownMin,
+    intraWaveStaggerMinSec,
+    intraWaveStaggerMaxSec
+  };
+}
+
+function loadRegisterQueueSettings() {
+  if (cachedRegisterQueueSettings) return cachedRegisterQueueSettings;
+  try {
+    if (fs.existsSync(REGISTER_QUEUE_SETTINGS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(REGISTER_QUEUE_SETTINGS_FILE, "utf8"));
+      cachedRegisterQueueSettings = sanitizeRegisterQueueSettings(parsed);
+      return cachedRegisterQueueSettings;
+    }
+  } catch (_) {}
+  cachedRegisterQueueSettings = sanitizeRegisterQueueSettings(DEFAULT_REGISTER_QUEUE_SETTINGS);
+  return cachedRegisterQueueSettings;
+}
+
+function saveRegisterQueueSettings(patch) {
+  const cur = loadRegisterQueueSettings();
+  const next = sanitizeRegisterQueueSettings({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) });
+  cachedRegisterQueueSettings = next;
+  try {
+    fs.mkdirSync(path.dirname(REGISTER_QUEUE_SETTINGS_FILE), { recursive: true });
+    fs.writeFileSync(REGISTER_QUEUE_SETTINGS_FILE, JSON.stringify(next, null, 2), "utf8");
+  } catch (_) {}
+  return next;
+}
+
+const initialRegQueueCfg = loadRegisterQueueSettings();
 const authSync = createAuthSync({
   loadProfiles: loadAllRuntimeProfiles,
   saveProfiles: saveAllRuntimeProfiles,
@@ -8266,15 +8335,23 @@ const authSync = createAuthSync({
   smailproService,
   isScreenProxyEnabled: () => Boolean(typeof screenProxy !== "undefined" && screenProxy && screenProxy.isEnabled()),
   ensureScreenProxyForRegister,
+  isProfileOpen: (p) => {
+    if (!p || !p.id) return false;
+    const proc = runningProcesses[p.id];
+    if (proc && isProcessAlive(proc.pid)) return true;
+    if (typeof browserMode !== "undefined" && browserMode && typeof browserMode.isOpen === "function" && browserMode.isOpen(p.id)) return true;
+    return false;
+  },
   requireOnlineWindowForQueue: true,
   waveOptions: {
-    minBatchSize: 1,
-    maxBatchSize: 3,
-    minCooldownMs: 1 * 60 * 1000,
-    maxCooldownMs: 30 * 60 * 1000,
-    intraWaveStaggerMinMs: 6000,
-    intraWaveStaggerMaxMs: 15000,
-    slotMaxActiveMs: 10 * 60 * 1000
+    enabled: initialRegQueueCfg.enabled,
+    minBatchSize: initialRegQueueCfg.minBatchSize,
+    maxBatchSize: initialRegQueueCfg.maxBatchSize,
+    minCooldownMs: initialRegQueueCfg.minCooldownMin * 60 * 1000,
+    maxCooldownMs: initialRegQueueCfg.maxCooldownMin * 60 * 1000,
+    intraWaveStaggerMinMs: initialRegQueueCfg.intraWaveStaggerMinSec * 1000,
+    intraWaveStaggerMaxMs: initialRegQueueCfg.intraWaveStaggerMaxSec * 1000,
+    slotMaxActiveMs: 4 * 60 * 1000
   }
 });
 // Per-screen IP queue & split-tunnel forwarder (1 IP : 6 screens default)
@@ -16352,6 +16429,82 @@ const server = http.createServer(async (req, res) => {
     try {
       const out = await authSync.forceRegisterNow(id);
       return sendJSON(out, out && out.success ? 200 : 400);
+    } catch (err) {
+      return sendJSON({ success: false, error: err.message }, 500);
+    }
+  }
+
+  // GET /api/register-queue/settings — Read Registration Wave Queue settings & live queue snapshot
+  if (req.method === "GET" && pathname === "/api/register-queue/settings") {
+    const settings = loadRegisterQueueSettings();
+    const snapshot = typeof authSync.getRegisterQueueSnapshot === "function" ? authSync.getRegisterQueueSnapshot() : { enabled: settings.enabled, waitingCount: 0 };
+    return sendJSON({ success: true, settings, snapshot });
+  }
+
+  // POST /api/register-queue/settings — Update Registration Wave Queue settings (enable/disable, batch size, cooldown range)
+  if (req.method === "POST" && pathname === "/api/register-queue/settings") {
+    let body = "";
+    req.on("data", chunk => body += chunk);
+    req.on("end", async () => {
+      try {
+        const patch = body ? JSON.parse(body) : {};
+        const next = saveRegisterQueueSettings(patch);
+        if (typeof authSync.setWaveSettings === "function") {
+          await authSync.setWaveSettings(next);
+        }
+        const snapshot = typeof authSync.getRegisterQueueSnapshot === "function" ? authSync.getRegisterQueueSnapshot() : { enabled: next.enabled, waitingCount: 0 };
+        return sendJSON({ success: true, settings: next, snapshot });
+      } catch (err) {
+        return sendJSON({ success: false, error: err.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // POST /api/register-queue/toggle — Quick 1-click toggle ON/OFF for Registration Wave Queue delay system
+  if (req.method === "POST" && pathname === "/api/register-queue/toggle") {
+    let body = "";
+    req.on("data", chunk => body += chunk);
+    req.on("end", async () => {
+      try {
+        const parsed = body ? JSON.parse(body) : {};
+        const cur = loadRegisterQueueSettings();
+        const nextEnabled = parsed.enabled !== undefined ? Boolean(parsed.enabled) : !cur.enabled;
+        const next = saveRegisterQueueSettings({ enabled: nextEnabled });
+        if (typeof authSync.setWaveSettings === "function") {
+          await authSync.setWaveSettings(next);
+        }
+        const snapshot = typeof authSync.getRegisterQueueSnapshot === "function" ? authSync.getRegisterQueueSnapshot() : { enabled: next.enabled, waitingCount: 0 };
+        return sendJSON({
+          success: true,
+          settings: next,
+          snapshot,
+          message: next.enabled
+            ? `⏳ เปิดระบบคิวหน่วงสมัครแล้ว (${next.minBatchSize}–${next.maxBatchSize} จอ / พักสุ่ม ${next.minCooldownMin}–${next.maxCooldownMin} นาที)`
+            : '⚡ ปิดระบบคิวหน่วงสมัครแล้ว — ระบบจะไล่สมัครต่อเนื่องทันทีโดยไม่รอ Delay!'
+        });
+      } catch (err) {
+        return sendJSON({ success: false, error: err.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // POST /api/register-queue/force-all — Immediately register all waiting/unregistered open windows
+  if (req.method === "POST" && pathname === "/api/register-queue/force-all") {
+    try {
+      const out = typeof authSync.forceRegisterAllWaiting === "function"
+        ? await authSync.forceRegisterAllWaiting()
+        : { success: true, count: 0, total: 0 };
+      const snapshot = typeof authSync.getRegisterQueueSnapshot === "function" ? authSync.getRegisterQueueSnapshot() : {};
+      return sendJSON({
+        success: true,
+        ...out,
+        snapshot,
+        message: out.count > 0
+          ? `⚡ สั่งสมัครไอดีทันทีให้ ${out.count} จอที่รออยู่แล้ว!`
+          : 'ไม่พบจอที่เปิดค้างรอสมัครอยู่ในขณะนี้'
+      });
     } catch (err) {
       return sendJSON({ success: false, error: err.message }, 500);
     }

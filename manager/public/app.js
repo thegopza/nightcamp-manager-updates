@@ -26219,6 +26219,200 @@ window.forceRegisterProfileNow = async function(profileId, btnEl) {
 };
 
 // ============================================================================
+// REGISTRATION WAVE DELAY QUEUE TOGGLE & SETTINGS CONTROLLER
+// OFF (Default) = continuous registration with zero wave delay
+// ON = staggered batch wave queue with random cooldown
+// ============================================================================
+window.__regQueueState = {
+  settings: { enabled: false, minBatchSize: 1, maxBatchSize: 3, minCooldownMin: 1, maxCooldownMin: 30 },
+  snapshot: { enabled: false, waitingCount: 0 }
+};
+
+function renderRegisterQueueUi(settings, snapshot) {
+  const s = Object.assign({ enabled: false, minBatchSize: 1, maxBatchSize: 3, minCooldownMin: 1, maxCooldownMin: 30 }, settings || {});
+  const snap = snapshot || {};
+  window.__regQueueState = { settings: s, snapshot: snap };
+
+  const btn = document.getElementById('btn-toggle-register-queue');
+  const ico = document.getElementById('ico-toggle-register-queue');
+  const lbl = document.getElementById('lbl-toggle-register-queue');
+  const waitingCnt = Number(snap.waitingCount || 0);
+  if (btn && lbl) {
+    if (s.enabled) {
+      if (ico) ico.textContent = '⏳';
+      lbl.textContent = waitingCnt > 0
+        ? `คิวหน่วงสมัคร: เปิด (รอ ${waitingCnt} จอ)`
+        : `คิวหน่วงสมัคร: เปิด (${s.minBatchSize}-${s.maxBatchSize} จอ / ${s.minCooldownMin}-${s.maxCooldownMin} น.)`;
+      btn.style.border = '1px solid rgba(251, 191, 36, 0.62)';
+      btn.style.background = 'rgba(245, 158, 11, 0.18)';
+      btn.style.color = '#fde68a';
+    } else {
+      if (ico) ico.textContent = '⚡';
+      lbl.textContent = 'คิวหน่วงสมัคร: ปิด (สมัครต่อเนื่อง)';
+      btn.style.border = '1px solid rgba(52, 211, 153, 0.48)';
+      btn.style.background = 'rgba(16, 185, 129, 0.14)';
+      btn.style.color = '#6ee7b7';
+    }
+  }
+
+  const chk = document.getElementById('chk-reg-queue-enabled');
+  const card = document.getElementById('card-reg-queue-toggle');
+  const badge = document.getElementById('badge-reg-queue-state');
+  const optRow = document.getElementById('reg-queue-options-row');
+  const inMinB = document.getElementById('input-reg-queue-min-batch');
+  const inMaxB = document.getElementById('input-reg-queue-max-batch');
+  const inMinM = document.getElementById('input-reg-queue-min-min');
+  const inMaxM = document.getElementById('input-reg-queue-max-min');
+  if (chk && document.activeElement !== chk) chk.checked = Boolean(s.enabled);
+  if (inMinB && document.activeElement !== inMinB) inMinB.value = s.minBatchSize;
+  if (inMaxB && document.activeElement !== inMaxB) inMaxB.value = s.maxBatchSize;
+  if (inMinM && document.activeElement !== inMinM) inMinM.value = s.minCooldownMin;
+  if (inMaxM && document.activeElement !== inMaxM) inMaxM.value = s.maxCooldownMin;
+  if (card) {
+    card.style.borderColor = s.enabled ? 'rgba(251, 191, 36, 0.72)' : 'rgba(52, 211, 153, 0.42)';
+    card.style.background = s.enabled ? 'rgba(120, 53, 15, 0.24)' : 'rgba(15, 23, 42, 0.92)';
+  }
+  if (badge) {
+    if (s.enabled) {
+      badge.textContent = waitingCnt > 0
+        ? `⏳ เปิดอยู่ (รอคิว ${waitingCnt} จอ · ${s.minBatchSize}–${s.maxBatchSize} จอ / ${s.minCooldownMin}–${s.maxCooldownMin} น.)`
+        : `⏳ เปิดอยู่ (${s.minBatchSize}–${s.maxBatchSize} จอ / พักสุ่ม ${s.minCooldownMin}–${s.maxCooldownMin} นาที)`;
+      badge.style.background = 'rgba(245, 158, 11, 0.22)';
+      badge.style.color = '#fde68a';
+      badge.style.borderColor = 'rgba(251, 191, 36, 0.55)';
+    } else {
+      badge.textContent = '⚡ ปิดอยู่ (ไล่สมัครต่อเนื่องไม่รอ Delay)';
+      badge.style.background = 'rgba(16, 185, 129, 0.22)';
+      badge.style.color = '#6ee7b7';
+      badge.style.borderColor = 'rgba(52, 211, 153, 0.5)';
+    }
+  }
+  if (optRow) {
+    optRow.style.opacity = s.enabled ? '1' : '0.72';
+  }
+}
+
+async function refreshRegisterQueueStatus() {
+  try {
+    const res = await fetch('/api/register-queue/settings');
+    const data = await res.json();
+    if (data && data.success) {
+      renderRegisterQueueUi(data.settings, data.snapshot);
+    }
+  } catch (_) {}
+}
+
+async function saveRegisterQueueFromModal(overrideEnabled) {
+  const chk = document.getElementById('chk-reg-queue-enabled');
+  const inMinB = document.getElementById('input-reg-queue-min-batch');
+  const inMaxB = document.getElementById('input-reg-queue-max-batch');
+  const inMinM = document.getElementById('input-reg-queue-min-min');
+  const inMaxM = document.getElementById('input-reg-queue-max-min');
+  const payload = {
+    enabled: overrideEnabled !== undefined ? Boolean(overrideEnabled) : Boolean(chk && chk.checked),
+    minBatchSize: Math.max(1, Number(inMinB?.value || 1) || 1),
+    maxBatchSize: Math.max(1, Number(inMaxB?.value || 3) || 3),
+    minCooldownMin: Math.max(0, Number(inMinM?.value ?? 1) || 0),
+    maxCooldownMin: Math.max(0, Number(inMaxM?.value ?? 30) || 0)
+  };
+  if (payload.maxBatchSize < payload.minBatchSize) payload.maxBatchSize = payload.minBatchSize;
+  if (payload.maxCooldownMin < payload.minCooldownMin) payload.maxCooldownMin = payload.minCooldownMin;
+  const res = await fetch('/api/register-queue/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (data && data.success) {
+    renderRegisterQueueUi(data.settings, data.snapshot);
+  }
+  return data;
+}
+
+function initRegisterQueueControls() {
+  if (window.__regQueueControlsInitialized) return;
+  window.__regQueueControlsInitialized = true;
+
+  const toolbarBtn = document.getElementById('btn-toggle-register-queue');
+  if (toolbarBtn) {
+    toolbarBtn.addEventListener('click', async () => {
+      toolbarBtn.disabled = true;
+      try {
+        const res = await fetch('/api/register-queue/toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          renderRegisterQueueUi(data.settings, data.snapshot);
+          if (typeof showToast === 'function') {
+            showToast(data.message || (data.settings?.enabled ? '⏳ เปิดระบบคิวหน่วงสมัครแล้ว' : '⚡ ปิดระบบคิวหน่วงสมัครแล้ว — ไล่สมัครต่อเนื่องทันที!'), 'success');
+          }
+          if (typeof fetchProfiles === 'function') setTimeout(() => fetchProfiles(), 600);
+        }
+      } catch (err) {
+        if (typeof showToast === 'function') showToast('สลับสถานะคิวหน่วงสมัครไม่สำเร็จ: ' + (err?.message || err), 'error');
+      } finally {
+        toolbarBtn.disabled = false;
+      }
+    });
+  }
+
+  const chk = document.getElementById('chk-reg-queue-enabled');
+  if (chk) {
+    chk.addEventListener('change', async () => {
+      try {
+        const data = await saveRegisterQueueFromModal(chk.checked);
+        if (data?.success && typeof showToast === 'function') {
+          showToast(
+            data.settings?.enabled
+              ? `⏳ เปิดระบบคิวหน่วงสมัครแล้ว (${data.settings.minBatchSize}–${data.settings.maxBatchSize} จอ / ${data.settings.minCooldownMin}–${data.settings.maxCooldownMin} น.)`
+              : '⚡ ปิดระบบคิวหน่วงสมัครแล้ว — ระบบจะไล่สมัครต่อเนื่องทันทีโดยไม่รอ Delay!',
+            'success'
+          );
+        }
+      } catch (_) {}
+    });
+  }
+
+  const forceAllBtn = document.getElementById('btn-reg-queue-force-all');
+  if (forceAllBtn) {
+    forceAllBtn.addEventListener('click', async () => {
+      forceAllBtn.disabled = true;
+      const oldTxt = forceAllBtn.textContent;
+      forceAllBtn.textContent = '⚡ กำลังสั่งสมัคร...';
+      try {
+        const res = await fetch('/api/register-queue/force-all', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (data?.snapshot) renderRegisterQueueUi(window.__regQueueState.settings, data.snapshot);
+        if (typeof showToast === 'function') {
+          showToast(data?.message || '⚡ สั่งสมัครทุกจอที่รออยู่แล้ว!', data?.count > 0 ? 'success' : 'info');
+        }
+        if (typeof fetchProfiles === 'function') setTimeout(() => fetchProfiles(), 600);
+      } catch (err) {
+        if (typeof showToast === 'function') showToast('สั่งสมัครทุกจอไม่สำเร็จ: ' + (err?.message || err), 'error');
+      } finally {
+        forceAllBtn.disabled = false;
+        forceAllBtn.textContent = oldTxt;
+      }
+    });
+  }
+
+  refreshRegisterQueueStatus();
+  setInterval(refreshRegisterQueueStatus, 15000);
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initRegisterQueueControls);
+} else {
+  initRegisterQueueControls();
+}
+
+// ============================================================================
 // EMAIL REGISTRATION & OTP SETTINGS MODAL (Built-in Outlook vs SmailPro Web Premium / API)
 // ============================================================================
 function initEmailRegSettingsUi() {
@@ -26525,6 +26719,7 @@ function initEmailRegSettingsUi() {
     modal.classList.add('active');
     if (testResultBox) testResultBox.style.display = 'none';
     loadEmailRegStatus(true);
+    if (typeof refreshRegisterQueueStatus === 'function') refreshRegisterQueueStatus();
   };
 
   openBtn.onclick = window.__openEmailRegSettingsModal;
@@ -26819,6 +27014,7 @@ function initEmailRegSettingsUi() {
           })
         });
         const data = await res.json();
+        try { await saveRegisterQueueFromModal(); } catch (_) {}
         if (data && data.success) {
           updateHeaderBadge(data.effectiveMode, data.settings);
           updateWebSessionBadge(data.settings);

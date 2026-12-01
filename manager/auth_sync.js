@@ -478,7 +478,9 @@ const READ_JS = `(() => {
     inWorldVerifyAwaiting ||
     lobbyModalVerifyAwaiting
   );
-  const liveOnlineAccount = String(serverAccountEmail || window.NC?.Online?.account?.name || window.NC?.Online?.account?.email || '').trim();
+  const liveOnlineAccount = isSignedInEmail
+    ? String(serverAccountEmail || window.NC?.Online?.account?.name || window.NC?.Online?.account?.email || '').trim()
+    : '';
   const vfStateNow = window.NC?.OnlineVerify?.state?.()?.st || null;
   let verifyDomSentEmail = '';
   try {
@@ -559,13 +561,13 @@ const READ_JS = `(() => {
     isEditingAuth,
     registerQueueWaiting: Boolean(window.__pmRegisterQueueState && window.__pmRegisterQueueState.waiting),
     registerQueueDismissed: Boolean(window.__pmRegisterQueueDismissedUntil && Date.now() < window.__pmRegisterQueueDismissedUntil),
-    registerQueueForceNow: Boolean(window.__pmForceRegisterNow)
+    registerQueueForceNow: Boolean(window.__pmForceRegisterNow || (window.__pmForceRegisterNowUntil && Date.now() < window.__pmForceRegisterNowUntil))
   };
 })()`;
 
 const QUEUE_OVERLAY_HELPER_JS = `
-  if (window.__pmRegisterQueueOverlayVer !== 3 || typeof window.__setPmRegisterQueueOverlay !== 'function') {
-    window.__pmRegisterQueueOverlayVer = 3;
+  if (window.__pmRegisterQueueOverlayVer !== 4 || typeof window.__setPmRegisterQueueOverlay !== 'function') {
+    window.__pmRegisterQueueOverlayVer = 4;
     window.__setPmRegisterQueueOverlay = function(q) {
       const fmtRemain = (targetMs) => {
         const sec = Math.max(0, Math.ceil(((Number(targetMs) || 0) - Date.now()) / 1000));
@@ -575,7 +577,8 @@ const QUEUE_OVERLAY_HELPER_JS = `
         return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
       };
       const isSignedInNow = Boolean(window.NC?.Online?.account?.kind && window.NC.Online.account.kind !== 'device');
-      if (!q || !q.waiting || isSignedInNow || window.__pmForceRegisterNow || (window.__pmRegisterQueueDismissedUntil && Date.now() < window.__pmRegisterQueueDismissedUntil)) {
+      const forceActiveNow = Boolean(window.__pmForceRegisterNow || (window.__pmForceRegisterNowUntil && Date.now() < window.__pmForceRegisterNowUntil));
+      if (!q || !q.waiting || isSignedInNow || forceActiveNow || (window.__pmRegisterQueueDismissedUntil && Date.now() < window.__pmRegisterQueueDismissedUntil)) {
         window.__pmRegisterQueueState = null;
         if (window.__pmRegisterQueueTimer) {
           clearInterval(window.__pmRegisterQueueTimer);
@@ -620,8 +623,17 @@ const QUEUE_OVERLAY_HELPER_JS = `
         if (forceBtn) {
           forceBtn.onclick = () => {
             window.__pmForceRegisterNow = true;
+            window.__pmForceRegisterNowUntil = Date.now() + 20000;
             window.__pmRegisterQueueDismissedUntil = 0;
             window.__ncLastFailedAuthKey = '';
+            window.__pmOutlookFlowStatusMsg = '⚡ กำลังลัดคิวสมัครไอดีให้จอนี้ทันที...';
+            try {
+              const stEl = document.getElementById('p-auth-status');
+              if (stEl) {
+                stEl.textContent = '⚡ กำลังลัดคิวสมัครไอดีให้จอนี้ทันที...';
+                stEl.style.color = '#34d399';
+              }
+            } catch (_) {}
             window.__setPmRegisterQueueOverlay(null);
             const pid = window.__pmProfileId || (window.sessionStorage && window.sessionStorage.getItem('__pmProfileId')) || '';
             if (pid) {
@@ -967,9 +979,19 @@ const pushJs = cfg => `(() => {
   if (c.serverName !== undefined) set('p-auth-server', c.serverName || '');
   if (c.charName !== undefined) set('p-auth-char', c.charName || '');
   if (c.autoResumeBot !== undefined) set('p-auth-resume', !!c.autoResumeBot);
+  if (window.__pmOutlookFlowStatusMsg) {
+    try {
+      const stEl = document.getElementById('p-auth-status');
+      if (stEl) {
+        stEl.textContent = String(window.__pmOutlookFlowStatusMsg);
+        stEl.style.color = /^⚠️|❌/.test(String(window.__pmOutlookFlowStatusMsg)) ? '#fbbf24' : '#38bdf8';
+      }
+    } catch (_) {}
+  }
   window.__ncLastFailedAuthKey = '';
   if (!isActivelyInGameOrQueue && c.enabled && c.username && c.password && typeof window.executeAutoLogin === 'function') {
-    setTimeout(() => { try { window.executeAutoLogin(false).catch(() => {}); } catch (_) {} }, 200);
+    const forceKick = Boolean(patch.register);
+    setTimeout(() => { try { window.executeAutoLogin(forceKick).catch(() => {}); } catch (_) {} }, 180);
   }
   return { success: true };
 })()`;
@@ -983,6 +1005,7 @@ function createAuthSync({
   smailproService,
   isScreenProxyEnabled,
   ensureScreenProxyForRegister,
+  isProfileOpen = null,
   requireOnlineWindowForQueue = false,
   waveOptions = {}
 }) {
@@ -990,17 +1013,23 @@ function createAuthSync({
   const pw = p => credentials.getPassword(p.id);
   const pendingCreds = new Map(); // profileId -> { username, password, generatedUser }
 
-  // Staggered Auto-Register Wave Queue (1–3 accounts per wave, random 1–30 min cooldown between waves)
+  // Staggered Auto-Register Wave Queue (toggleable ON/OFF! Default OFF = register continuously with no wave delay)
   const nowFn = typeof waveOptions.now === 'function' ? waveOptions.now : () => Date.now();
   const randIntFn = typeof waveOptions.randInt === 'function' ? waveOptions.randInt : rInt;
-  const minBatchSize = Math.max(1, Number(waveOptions.minBatchSize ?? 1));
-  const maxBatchSize = Math.max(minBatchSize, Number(waveOptions.maxBatchSize ?? 3));
-  const minCooldownMs = Math.max(0, Number(waveOptions.minCooldownMs ?? 1 * 60 * 1000));
-  const maxCooldownMs = Math.max(minCooldownMs, Number(waveOptions.maxCooldownMs ?? 30 * 60 * 1000));
-  const admissionWindowMs = Math.max(0, Number(waveOptions.admissionWindowMs ?? 90 * 1000));
-  const intraWaveStaggerMinMs = Math.max(0, Number(waveOptions.intraWaveStaggerMinMs ?? waveOptions.minStaggerMs ?? 6000));
-  const intraWaveStaggerMaxMs = Math.max(intraWaveStaggerMinMs, Number(waveOptions.intraWaveStaggerMaxMs ?? waveOptions.maxStaggerMs ?? 15000));
-  const slotMaxActiveMs = Math.max(1000, Number(waveOptions.slotMaxActiveMs ?? 5 * 60 * 1000));
+  const waveCfg = {
+    enabled: Boolean(waveOptions.enabled === true),
+    minBatchSize: Math.max(1, Number(waveOptions.minBatchSize ?? 1)),
+    maxBatchSize: Math.max(1, Number(waveOptions.maxBatchSize ?? 3)),
+    minCooldownMs: Math.max(0, Number(waveOptions.minCooldownMs ?? 1 * 60 * 1000)),
+    maxCooldownMs: Math.max(0, Number(waveOptions.maxCooldownMs ?? 30 * 60 * 1000)),
+    admissionWindowMs: Math.max(0, Number(waveOptions.admissionWindowMs ?? 90 * 1000)),
+    intraWaveStaggerMinMs: Math.max(0, Number(waveOptions.intraWaveStaggerMinMs ?? waveOptions.minStaggerMs ?? 3000)),
+    intraWaveStaggerMaxMs: Math.max(0, Number(waveOptions.intraWaveStaggerMaxMs ?? waveOptions.maxStaggerMs ?? 10000)),
+    slotMaxActiveMs: Math.max(1000, Number(waveOptions.slotMaxActiveMs ?? 4 * 60 * 1000))
+  };
+  if (waveCfg.maxBatchSize < waveCfg.minBatchSize) waveCfg.maxBatchSize = waveCfg.minBatchSize;
+  if (waveCfg.maxCooldownMs < waveCfg.minCooldownMs) waveCfg.maxCooldownMs = waveCfg.minCooldownMs;
+  if (waveCfg.intraWaveStaggerMaxMs < waveCfg.intraWaveStaggerMinMs) waveCfg.intraWaveStaggerMaxMs = waveCfg.intraWaveStaggerMinMs;
   const scheduleTimers = waveOptions.disableTimers !== true;
 
   const hasConfirmedProfileChar = p => Boolean(p && p.account && p.lastCharName && !isPlaceholderCharName(p.lastCharName));
@@ -1009,6 +1038,7 @@ function createAuthSync({
   const lastPushedQueueDigest = new Map(); // profileId -> digest string
   const scheduledReadyTimers = new Map(); // profileId -> Timeout
   const forceBypassQueueIds = new Set(); // profileIds forced via "สมัครเลย" button
+  const forceRetryCounts = new Map(); // profileId -> retry count when client eval briefly busy
   const cloudHistoryCheckedByProfile = new Map(); // profileId -> { key, checkedAt }
   const lastChangeEmailAllocAt = new Map(); // profileId -> timestamp
 
@@ -1025,7 +1055,7 @@ function createAuthSync({
 
   function isSlotStillBlocking(slot, now) {
     if (!slot || slot.completedAt || slot.timedOut) return false;
-    if (now - slot.admittedAt >= slotMaxActiveMs) {
+    if (now - slot.admittedAt >= waveCfg.slotMaxActiveMs) {
       slot.timedOut = true;
       return false;
     }
@@ -1047,15 +1077,16 @@ function createAuthSync({
         slot.completedAt = now;
         anyNewlyCompleted = true;
         lastPushedQueueDigest.delete(pid);
-      } else if (clientGone || (now - slot.admittedAt >= slotMaxActiveMs)) {
+      } else if (clientGone || (now - slot.admittedAt >= waveCfg.slotMaxActiveMs)) {
         slot.timedOut = true;
         lastPushedQueueDigest.delete(pid);
       }
     }
     if (anyNewlyCompleted && waveState.admitted.size > 0) {
       const stillActive = Array.from(waveState.admitted.values()).some(s => isSlotStillBlocking(s, now));
-      if (!stillActive && (now - waveState.startedAt) > 60000) {
-        waveState.nextWaveAt = Math.max(waveState.nextWaveAt, now + waveState.rolledCooldownMs);
+      // Avoid stacking a second full 30-min cooldown after a wave completes; only add brief grace if cooldown already elapsed.
+      if (!stillActive && waveState.nextWaveAt <= now) {
+        waveState.nextWaveAt = now + Math.min(waveState.rolledCooldownMs, 30000);
       }
     }
     waveState.queueOrder = waveState.queueOrder.filter(pid => {
@@ -1074,7 +1105,7 @@ function createAuthSync({
     const slotIndex = waveState.admitted.size;
     const stagger = slotIndex === 0
       ? 0
-      : (intraWaveStaggerMaxMs > 0 ? slotIndex * randIntFn(intraWaveStaggerMinMs, intraWaveStaggerMaxMs) : 0);
+      : (waveCfg.intraWaveStaggerMaxMs > 0 ? slotIndex * randIntFn(waveCfg.intraWaveStaggerMinMs, waveCfg.intraWaveStaggerMaxMs) : 0);
     const readyAt = now + stagger;
     const slot = { slotIndex, admittedAt: now, readyAt, completedAt: 0, timedOut: false };
     waveState.admitted.set(pid, slot);
@@ -1088,8 +1119,17 @@ function createAuthSync({
 
   function requestRegisterWaveAccess(profile, allProfiles) {
     const now = nowFn();
-    reconcileWaveState(allProfiles);
     const pid = profile.id;
+
+    // -1. Wave Delay Queue is OFF -> allow continuous immediate registration with zero wave delay!
+    if (!waveCfg.enabled) {
+      const qIdxOff = waveState.queueOrder.indexOf(pid);
+      if (qIdxOff !== -1) waveState.queueOrder.splice(qIdxOff, 1);
+      lastPushedQueueDigest.delete(pid);
+      return { allowed: true, waveId: 0, waveDisabled: true };
+    }
+
+    reconcileWaveState(allProfiles);
 
     // 0. Forced bypass via "⚡ สมัครเลย (ไม่ต้องรอคิว)"
     if (forceBypassQueueIds.has(pid)) {
@@ -1128,7 +1168,7 @@ function createAuthSync({
 
     // 2. Join currently open unsealed wave if within admission window and front of queue
     if (waveState.waveId > 0 && !waveState.sealed) {
-      if (waveState.admitted.size < waveState.targetSize && (now - waveState.startedAt) <= admissionWindowMs) {
+      if (waveState.admitted.size < waveState.targetSize && (now - waveState.startedAt) <= waveCfg.admissionWindowMs) {
         if (waveState.queueOrder.length === 0 || waveState.queueOrder[0] === pid) {
           const slot = admitIntoCurrentWave(pid, now);
           return {
@@ -1151,8 +1191,8 @@ function createAuthSync({
       if (!waveState.queueOrder.includes(pid)) {
         waveState.queueOrder.push(pid);
       }
-      const targetSize = randIntFn(minBatchSize, maxBatchSize);
-      const rolledCooldownMs = randIntFn(minCooldownMs, maxCooldownMs);
+      const targetSize = randIntFn(waveCfg.minBatchSize, waveCfg.maxBatchSize);
+      const rolledCooldownMs = randIntFn(waveCfg.minCooldownMs, waveCfg.maxCooldownMs);
       waveState.waveId += 1;
       waveState.targetSize = targetSize;
       waveState.startedAt = now;
@@ -1207,6 +1247,65 @@ function createAuthSync({
     };
   }
 
+  function getWaveSettings() {
+    return {
+      enabled: Boolean(waveCfg.enabled),
+      minBatchSize: waveCfg.minBatchSize,
+      maxBatchSize: waveCfg.maxBatchSize,
+      minCooldownMin: Math.max(0, Math.round(waveCfg.minCooldownMs / 60000)),
+      maxCooldownMin: Math.max(0, Math.round(waveCfg.maxCooldownMs / 60000)),
+      intraWaveStaggerMinSec: Math.max(0, Math.round(waveCfg.intraWaveStaggerMinMs / 1000)),
+      intraWaveStaggerMaxSec: Math.max(0, Math.round(waveCfg.intraWaveStaggerMaxMs / 1000))
+    };
+  }
+
+  async function setWaveSettings(patch = {}) {
+    const prevEnabled = waveCfg.enabled;
+    if (patch.enabled !== undefined) waveCfg.enabled = Boolean(patch.enabled);
+    if (patch.minBatchSize !== undefined) {
+      waveCfg.minBatchSize = Math.max(1, Math.min(20, Math.round(Number(patch.minBatchSize) || 1)));
+    }
+    if (patch.maxBatchSize !== undefined) {
+      waveCfg.maxBatchSize = Math.max(waveCfg.minBatchSize, Math.min(30, Math.round(Number(patch.maxBatchSize) || 3)));
+    }
+    if (waveCfg.maxBatchSize < waveCfg.minBatchSize) waveCfg.maxBatchSize = waveCfg.minBatchSize;
+    if (patch.minCooldownMin !== undefined) {
+      waveCfg.minCooldownMs = Math.max(0, Math.min(180, Math.round(Number(patch.minCooldownMin) || 0))) * 60 * 1000;
+    } else if (patch.minCooldownMs !== undefined) {
+      waveCfg.minCooldownMs = Math.max(0, Number(patch.minCooldownMs) || 0);
+    }
+    if (patch.maxCooldownMin !== undefined) {
+      waveCfg.maxCooldownMs = Math.max(waveCfg.minCooldownMs, Math.min(180, Math.round(Number(patch.maxCooldownMin) || 0)) * 60 * 1000);
+    } else if (patch.maxCooldownMs !== undefined) {
+      waveCfg.maxCooldownMs = Math.max(waveCfg.minCooldownMs, Number(patch.maxCooldownMs) || 0);
+    }
+    if (waveCfg.maxCooldownMs < waveCfg.minCooldownMs) waveCfg.maxCooldownMs = waveCfg.minCooldownMs;
+
+    // When switched OFF, immediately release all waiting screens and hide queue overlays!
+    if (!waveCfg.enabled) {
+      const releaseIds = new Set([...waveState.queueOrder, ...waveState.admitted.keys(), ...lastPushedQueueDigest.keys()]);
+      waveState.queueOrder = [];
+      waveState.admitted.clear();
+      waveState.nextWaveAt = 0;
+      waveState.sealed = true;
+      lastPushedQueueDigest.clear();
+      for (const t of scheduledReadyTimers.values()) clearTimeout(t);
+      scheduledReadyTimers.clear();
+      if (prevEnabled || releaseIds.size > 0) {
+        try {
+          const allP = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
+          const openRelease = allP.filter(p => p && p.debugPort && (releaseIds.has(p.id) || p.autoRegister) && (typeof isProfileOpen !== 'function' || isProfileOpen(p)));
+          await Promise.allSettled(openRelease.map(p => evalProfilePort(p.debugPort, pushQueueOverlayJs(null), 1800).catch(() => {})));
+        } catch (_) {}
+        setImmediate(() => tick().catch(() => {}));
+      }
+      console.log('[AuthSync] ⚡ ปิดระบบคิวหน่วงเวลาสมัครแล้ว — ระบบจะไล่สมัครต่อเนื่องทันทีโดยไม่รอ Delay');
+    } else if (!prevEnabled && waveCfg.enabled) {
+      console.log(`[AuthSync] ⏳ เปิดระบบคิวหน่วงเวลาสมัคร (${waveCfg.minBatchSize}–${waveCfg.maxBatchSize} จอ / พักสุ่ม ${Math.round(waveCfg.minCooldownMs / 60000)}–${Math.round(waveCfg.maxCooldownMs / 60000)} นาที)`);
+    }
+    return getWaveSettings();
+  }
+
   function scheduleReadyWakeup(profileId, readyAt) {
     if (!scheduleTimers || scheduledReadyTimers.has(profileId)) return;
     const delay = Math.max(100, readyAt - nowFn() + 120);
@@ -1224,14 +1323,17 @@ function createAuthSync({
   function getRegisterQueueSnapshot() {
     const now = nowFn();
     return {
+      enabled: Boolean(waveCfg.enabled),
+      settings: getWaveSettings(),
       waveId: waveState.waveId,
       targetSize: waveState.targetSize,
       startedAt: waveState.startedAt,
       nextWaveAt: waveState.nextWaveAt,
-      remainMs: Math.max(0, waveState.nextWaveAt - now),
+      remainMs: waveCfg.enabled ? Math.max(0, waveState.nextWaveAt - now) : 0,
       sealed: waveState.sealed,
       admittedIds: Array.from(waveState.admitted.keys()),
-      queueOrder: waveState.queueOrder.slice()
+      queueOrder: waveState.queueOrder.slice(),
+      waitingCount: waveCfg.enabled ? waveState.queueOrder.length : 0
     };
   }
 
@@ -1507,6 +1609,16 @@ function createAuthSync({
     const r = profile.debugPort ? await evalProfilePort(profile.debugPort, READ_JS, 4500) : null;
     const cur = r && r.success ? r.result : null;
     if (!cur) {
+      // If user explicitly clicked "⚡ สมัครเลย" while client eval was momentarily busy/loading, retry quickly!
+      if (forceBypassQueueIds.has(profile.id) && profile.debugPort) {
+        const tries = (forceRetryCounts.get(profile.id) || 0) + 1;
+        if (tries <= 6) {
+          forceRetryCounts.set(profile.id, tries);
+          scheduleReadyWakeup(profile.id, nowFn() + 2500);
+        } else {
+          forceRetryCounts.delete(profile.id);
+        }
+      }
       // Allow Proxy registration recovery if a request was already in flight,
       // or offline Proxy registration (gated by wave queue) when requireOnlineWindowForQueue is false.
       const hasConfirmedChar = Boolean(profile.lastCharName && !isPlaceholderCharName(profile.lastCharName) && profile.account);
@@ -1525,6 +1637,7 @@ function createAuthSync({
       }
       return;
     }
+    forceRetryCounts.delete(profile.id);
     lastClientOnlineAt.set(profile.id, nowFn());
 
     // If user is actively typing in the in-game Auth HUD or login form right now, wait for next sync tick
@@ -1547,11 +1660,13 @@ function createAuthSync({
         timedOut: false,
         forced: true
       });
-      await evalProfilePort(profile.debugPort, `(() => { window.__pmForceRegisterNow = false; window.__pmRegisterQueueDismissedUntil = 0; return { ok: true }; })()`, 1500).catch(() => {});
-      if (!hasConfirmedProfileChar(profile) && !cur.inGame && (!profile.autoRegister || profile.registerError)) {
-        updateProfile(profile.id, { autoRegister: true, registerError: '' });
+      await evalProfilePort(profile.debugPort, `(() => { window.__pmForceRegisterNow = false; window.__pmForceRegisterNowUntil = 0; window.__pmRegisterQueueDismissedUntil = 0; return { ok: true }; })()`, 1500).catch(() => {});
+      if (!hasConfirmedProfileChar(profile) && !cur.inGame && (!profile.autoRegister || profile.registerError || profile.autoLoginEnabled === false)) {
+        updateProfile(profile.id, { autoRegister: true, autoLoginEnabled: true, registerError: '', lastAuthSyncPushAt: 0 });
         profile.autoRegister = true;
+        profile.autoLoginEnabled = true;
         profile.registerError = '';
+        profile.lastAuthSyncPushAt = 0;
       }
     }
 
@@ -1638,7 +1753,7 @@ function createAuthSync({
       !cur.inGame &&
       !cur.liveAccountEmail &&
       !cur.isEditingAuth &&
-      cur.enabled !== false &&
+      (cur.enabled !== false || !cur.userToggledAt) &&
       (
         (!cur.username && !cur.password) ||
         (cur.generatedUser && !cur.registerDone && !cur.verifiedLoginAt && (!cur.outlookReady || !cur.register))
@@ -1873,18 +1988,25 @@ function createAuthSync({
       }
       const isTransientRegErr = /คูลดาวน์|rate\s*limit|slow\s*down|timeout|timed\s*out|เชื่อมต่อ|network|captcha|502|503|504|429|proxy|ลองใหม่|failed\s*to\s*fetch|เซิร์ฟเวอร์|ชั่วคราว|ผิดพลาด|ไม่สำเร็จ/i.test(String(cur.registerError || ''));
       if (!isEmailTakenOnServer && !proxyAvailable && cur.registerError && !isTransientRegErr) {
-        if (cur.registerQueueWaiting) {
-          await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
-          lastPushedQueueDigest.delete(profile.id);
-        }
-        // Only turn off autoRegister if this profile already has an explicit account/password;
-        // NEVER leave a blank unregistered profile permanently stuck with autoRegister=false!
         const keepAutoReg = !profile.account && !pw(profile) && !hasConfirmedProfileChar(profile);
-        updateProfile(profile.id, { autoRegister: keepAutoReg, registerError: cur.registerError });
-        if (keepAutoReg) {
-          scheduleReadyWakeup(profile.id, nowFn() + 8000);
+        if (keepAutoReg || !cur.username || !cur.password || forceBypassQueueIds.has(profile.id)) {
+          // Stale or transient error on a blank/generated profile: clear client registerError instead of deadlocking forever!
+          if (cur.username && cur.generatedUser) {
+            rotateCandidateUser(profile);
+          }
+          await evalProfilePort(profile.debugPort, pushJs({ registerError: '' }), 2000).catch(() => {});
+          if (profile.registerError) {
+            updateProfile(profile.id, { registerError: '' });
+            profile.registerError = '';
+          }
+        } else {
+          if (cur.registerQueueWaiting) {
+            await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
+            lastPushedQueueDigest.delete(profile.id);
+          }
+          updateProfile(profile.id, { autoRegister: false, registerError: cur.registerError });
+          return;
         }
-        return;
       }
       if (cur.registerQueueForceNow) {
         forceBypassQueueIds.add(profile.id);
@@ -1893,7 +2015,7 @@ function createAuthSync({
         return;
       }
 
-      // Gate both Proxy and Direct Browser Auto-Register through the staggered Wave Queue (1–3 / random 1–30m)
+      // Gate both Proxy and Direct Browser Auto-Register through the staggered Wave Queue (when enabled; default OFF = continuous!)
       const access = requestRegisterWaveAccess(profile, allProfiles);
       if (!access.allowed) {
         const overlayPayload = {
@@ -1905,10 +2027,10 @@ function createAuthSync({
           waveTargetSize: access.waveTargetSize || 1,
           readyAt: access.readyAt || 0,
           nextWaveAt: access.nextWaveAt || 0,
-          minBatchSize,
-          maxBatchSize,
-          minCooldownMin: Math.max(1, Math.round(minCooldownMs / 60000)),
-          maxCooldownMin: Math.max(1, Math.round(maxCooldownMs / 60000))
+          minBatchSize: waveCfg.minBatchSize,
+          maxBatchSize: waveCfg.maxBatchSize,
+          minCooldownMin: Math.max(1, Math.round(waveCfg.minCooldownMs / 60000)),
+          maxCooldownMin: Math.max(1, Math.round(waveCfg.maxCooldownMs / 60000))
         };
         const digest = JSON.stringify(overlayPayload);
         if (!cur.registerQueueWaiting || lastPushedQueueDigest.get(profile.id) !== digest) {
@@ -1923,6 +2045,9 @@ function createAuthSync({
         return;
       }
       lastPushedQueueDigest.delete(profile.id);
+      if (cur.registerQueueWaiting) {
+        await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 1800).catch(() => {});
+      }
 
       // If Proxy is enabled and not in browser fallback, use proxy registration (even if cur.register was previously set)
       if (proxyAvailable) {
@@ -1940,6 +2065,10 @@ function createAuthSync({
           if (profile.registerError !== errMsg) {
             updateProfile(profile.id, { registerError: errMsg });
           }
+          await evalProfilePort(profile.debugPort, pushJs({
+            outlookStatusMsg: errMsg
+          }), 2000).catch(() => {});
+          scheduleReadyWakeup(profile.id, nowFn() + 5000);
           console.warn(`[AuthSync] 🛡️ ${profile.name}: บล็อคการสมัครผ่านเน็ตบ้าน (${pxReady?.error || 'proxy not ready'})`);
           return;
         }
@@ -2723,19 +2852,41 @@ function createAuthSync({
     if (running) return;
     running = true;
     try {
-      const profiles = loadProfiles().slice().sort((a, b) => {
-        const score = (x) => {
-          if (!x) return 9;
-          if (forceBypassQueueIds.has(x.id)) return 0;
-          if (x.pendingAccountSyncEmail || x.forceEmailChangeFromSmailPro) return 1;
-          if (x.autoRegister || x.loginSyncPending) return 2;
-          if (!x.emailVerified && x.account) return 3;
-          return 4;
-        };
-        return score(a) - score(b);
-      });
-      for (const p of profiles) {
-        try { await syncOne(p); } catch (e) {}
+      const all = (loadProfiles() || []).filter(Boolean);
+      const profiles = all
+        .filter(p => {
+          if (typeof isProfileOpen === 'function') {
+            if (isProfileOpen(p)) return true;
+            if (proxyRegister?.hasPending?.(p.id)) return true;
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          const score = (x) => {
+            if (!x) return 9;
+            if (forceBypassQueueIds.has(x.id)) return 0;
+            if (x.pendingAccountSyncEmail || x.forceEmailChangeFromSmailPro) return 1;
+            if (x.autoRegister || x.loginSyncPending) return 2;
+            if (!x.emailVerified && x.account) return 3;
+            return 4;
+          };
+          return score(a) - score(b);
+        });
+      // Run with bounded concurrency (4) so 1 slow Outlook/SmailPro/busy screen never stalls all other screens!
+      const CONCURRENCY = 4;
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < profiles.length) {
+          const idx = cursor++;
+          const p = profiles[idx];
+          if (!p) continue;
+          try { await syncOne(p); } catch (e) {}
+        }
+      };
+      const workerCount = Math.min(CONCURRENCY, profiles.length);
+      if (workerCount > 0) {
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
       }
     } finally {
       running = false;
@@ -2747,6 +2898,7 @@ function createAuthSync({
     pendingCreds.delete(profileId);
     lastPushedQueueDigest.delete(profileId);
     forceBypassQueueIds.delete(profileId);
+    forceRetryCounts.delete(profileId);
     waveState.admitted.delete(profileId);
     const qIdx = waveState.queueOrder.indexOf(profileId);
     if (qIdx !== -1) waveState.queueOrder.splice(qIdx, 1);
@@ -2761,6 +2913,7 @@ function createAuthSync({
     const pid = String(profileId || '').trim();
     if (!pid) return { success: false, error: 'Missing profileId' };
     forceBypassQueueIds.add(pid);
+    forceRetryCounts.delete(pid);
     lastPushedQueueDigest.delete(pid);
     const now = nowFn();
     const qIdx = waveState.queueOrder.indexOf(pid);
@@ -2782,36 +2935,51 @@ function createAuthSync({
     const profile = profiles.find(p => p && p.id === pid);
     if (!profile) return { success: false, error: 'Profile not found' };
 
-    // CRITICAL FIX: Always clear stale `registerError` and re-enable `autoRegister` if this profile
-    // does NOT yet have a confirmed character (even if a failed prior attempt already saved a temp password!)
+    // CRITICAL FIX: Always clear stale `registerError`, re-enable `autoLoginEnabled`, and re-enable `autoRegister`
+    // if this profile does NOT yet have a confirmed character!
     const hasConfirmedChar = hasConfirmedProfileChar(profile);
     const existingPending = pendingCreds.get(pid);
     if (!hasConfirmedChar && (!profile.account || profile.registerError || (existingPending && !existingPending.outlookReady))) {
       pendingCreds.delete(pid);
     }
-    if (!hasConfirmedChar && (!profile.autoRegister || profile.registerError)) {
-      updateProfile(pid, { autoRegister: true, registerError: '', lastAuthSyncPushAt: 0 });
+    if (!hasConfirmedChar && (!profile.autoRegister || profile.registerError || profile.autoLoginEnabled === false)) {
+      updateProfile(pid, { autoRegister: true, autoLoginEnabled: true, registerError: '', lastAuthSyncPushAt: 0 });
       profile.autoRegister = true;
+      profile.autoLoginEnabled = true;
       profile.registerError = '';
       profile.lastAuthSyncPushAt = 0;
-    } else if (profile.registerError) {
-      updateProfile(pid, { registerError: '' });
+    } else if (profile.registerError || profile.autoLoginEnabled === false) {
+      updateProfile(pid, { registerError: '', autoLoginEnabled: true });
       profile.registerError = '';
+      profile.autoLoginEnabled = true;
     }
 
     if (profile.debugPort) {
       await evalProfilePort(profile.debugPort, `(() => {
-        // CRITICAL: Set __pmForceRegisterNow = false (NOT true!) because Manager has ALREADY accepted
+        // CRITICAL: Clear __pmForceRegisterNow / __pmForceRegisterNowUntil because Manager has ALREADY accepted
         // the force-register command. Leaving it true caused queryClientState() to re-trigger forceRegisterNow()
         // in an infinite loop every 2 seconds, repeatedly wiping c.register = false!
         window.__pmForceRegisterNow = false;
+        window.__pmForceRegisterNowUntil = 0;
         window.__pmRegisterQueueDismissedUntil = 0;
         window.__ncLastFailedAuthKey = '';
-        window.__pmOutlookFlowStatusMsg = '';
+        window.__pmOutlookFlowStatusMsg = '⚡ กำลังลัดคิวส่งข้อมูลสมัครไอดีจาก Manager...';
+        try {
+          const stEl = document.getElementById('p-auth-status');
+          if (stEl) {
+            stEl.textContent = '⚡ กำลังลัดคิวส่งข้อมูลสมัครไอดีจาก Manager...';
+            stEl.style.color = '#34d399';
+          }
+        } catch (_) {}
         try {
           const c = JSON.parse(localStorage.getItem('pelican_auth_cfg') || '{}');
           if (c && typeof c === 'object') {
             let changed = false;
+            if (c.enabled === false || c.userDisabledAutoLogin) {
+              c.enabled = true;
+              c.userDisabledAutoLogin = false;
+              changed = true;
+            }
             if (c.registerError) { c.registerError = ''; changed = true; }
             if (c.register && (!c.username || !c.password)) { c.register = false; changed = true; }
             if (c.generatedUser && !c.registerDone && !c.verifiedLoginAt && (!c.outlookReady || !c.username || !c.password)) {
@@ -2842,7 +3010,10 @@ function createAuthSync({
       if (syncInFlight.has(pid)) {
         pendingImmediateResync.add(pid);
       } else {
-        setImmediate(() => syncOne(profile).catch(() => {}));
+        setImmediate(() => {
+          const fresh = (typeof loadProfiles === 'function' ? loadProfiles() : []).find(x => x && x.id === pid) || profile;
+          syncOne(fresh).catch(() => {});
+        });
       }
       scheduleReadyWakeup(pid, now + 900);
     }
@@ -2855,6 +3026,19 @@ function createAuthSync({
     };
   }
 
+  async function forceRegisterAllWaiting() {
+    const all = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
+    const targets = all.filter(p => {
+      if (!p || !p.id || hasConfirmedProfileChar(p)) return false;
+      const openNow = typeof isProfileOpen === 'function' ? isProfileOpen(p) : Boolean(p.debugPort);
+      if (!openNow) return false;
+      return Boolean(p.autoRegister || waveState.queueOrder.includes(p.id) || (!p.account && !pw(p)));
+    });
+    const results = await Promise.allSettled(targets.map(p => forceRegisterNow(p.id)));
+    const count = results.filter(r => r.status === 'fulfilled' && r.value?.success).length;
+    return { success: true, count, total: targets.length };
+  }
+
   function start() {
     if (proxyRegister?.isEnabled?.()) {
       try { resetProxyFallback(); } catch (_) {}
@@ -2865,9 +3049,22 @@ function createAuthSync({
   function resetAllPendingRegistrations() {
     pendingCreds.clear();
     forceBypassQueueIds.clear();
+    forceRetryCounts.clear();
   }
 
-  return { start, tick, syncOne, forceRegisterNow, resetProxyFallback, resetProfileRegistration, resetAllPendingRegistrations, getRegisterQueueSnapshot };
+  return {
+    start,
+    tick,
+    syncOne,
+    forceRegisterNow,
+    forceRegisterAllWaiting,
+    resetProxyFallback,
+    resetProfileRegistration,
+    resetAllPendingRegistrations,
+    getRegisterQueueSnapshot,
+    getWaveSettings,
+    setWaveSettings
+  };
 }
 
 module.exports = { createAuthSync, genUserId, genPassword, genCharName, isPlaceholderCharName };
