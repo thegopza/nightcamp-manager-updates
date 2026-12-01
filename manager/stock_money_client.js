@@ -2,6 +2,8 @@
 'use strict';
 
 const os = require('os');
+const fs = require('fs');
+const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { extractSlipAmountFromDataUrl } = require('./slip_ocr');
@@ -78,6 +80,53 @@ function createStockMoneyClient(deps = {}) {
 
   const activeJobs = new Map(); // jobId -> { jobId, tradeId, action, profileId, status, result, error, startedAt, finishedAt, cancelled }
   const lockedProfiles = new Map(); // profileId -> { tradeId, role, lockedAt }
+  const playedBroadcastsFile = deps.playedBroadcastsFile || path.join(__dirname, 'data', 'stock_money_played_broadcasts.json');
+  const playedBroadcastIds = (() => {
+    try {
+      if (fs.existsSync(playedBroadcastsFile)) {
+        const arr = JSON.parse(fs.readFileSync(playedBroadcastsFile, 'utf8'));
+        if (Array.isArray(arr)) return new Set(arr.map(x => String(x || '').trim()).filter(Boolean).slice(-250));
+      }
+    } catch (_) {}
+    return new Set();
+  })();
+
+  function markBroadcastPlayed(bid) {
+    const cleanId = String(bid || '').trim();
+    if (!cleanId) return;
+    const isNew = !playedBroadcastIds.has(cleanId);
+    playedBroadcastIds.add(cleanId);
+    if (!isNew) return;
+    try {
+      const trimmed = Array.from(playedBroadcastIds).slice(-250);
+      playedBroadcastIds.clear();
+      for (const id of trimmed) playedBroadcastIds.add(id);
+      fs.mkdirSync(path.dirname(playedBroadcastsFile), { recursive: true });
+      const tmp = playedBroadcastsFile + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(trimmed), 'utf8');
+      fs.renameSync(tmp, playedBroadcastsFile);
+    } catch (_) {}
+  }
+
+  function annotateBroadcastAutoPlayOnce(list) {
+    if (!Array.isArray(list)) return [];
+    let claimedOne = false;
+    return list.map(b => {
+      if (!b || typeof b !== 'object') return b;
+      const bid = String(b.broadcastId || '').trim();
+      if (!bid) return { ...b, autoPlayOnce: false };
+      if (!playedBroadcastIds.has(bid)) {
+        markBroadcastPlayed(bid);
+        if (!claimedOne) {
+          claimedOne = true;
+          return { ...b, autoPlayOnce: true };
+        }
+        return { ...b, autoPlayOnce: false };
+      }
+      return { ...b, autoPlayOnce: false };
+    });
+  }
+
   let syncTimer = null;
   let lastSyncAt = 0;
 
@@ -1137,7 +1186,8 @@ function createStockMoneyClient(deps = {}) {
           return true;
         }
         const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/notify-badge', null, { timeoutMs: 10000 });
-        sendJSON({ ...data, loggedIn: true });
+        const activeBroadcasts = annotateBroadcastAutoPlayOnce(data?.activeBroadcasts);
+        sendJSON({ ...data, activeBroadcasts, loggedIn: true });
         return true;
       }
 
@@ -1158,6 +1208,8 @@ function createStockMoneyClient(deps = {}) {
       if (sub === '/broadcast/create' && req.method === 'POST') {
         const body = await readJsonBody(req, 1800000);
         const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/broadcast/create', body, { timeoutMs: 25000 });
+        const createdBid = data?.broadcast?.broadcastId || data?.broadcastId || '';
+        if (createdBid) markBroadcastPlayed(createdBid);
         sendJSON(data);
         return true;
       }
@@ -1363,6 +1415,13 @@ function createStockMoneyClient(deps = {}) {
         const day = String(parsedUrl?.searchParams?.get('day') || '');
         const qs = `?range=${encodeURIComponent(range)}${day ? '&day=' + encodeURIComponent(day) : ''}`;
         const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/merchant/sales-summary' + qs, null, { timeoutMs: 18000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/merchant/kick' && req.method === 'POST') {
+        const body = await readJsonBody(req, 16384);
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/merchant/kick', body, { timeoutMs: 12000 });
         sendJSON(data);
         return true;
       }

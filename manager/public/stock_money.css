@@ -1666,3 +1666,46 @@ body.sm-modal-open #sm-dock-root {
   flex-direction: column;
   gap: 7px;
 }
+
+.sm-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sm-btn.danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #fecaca;
+}
+
+.sm-kick-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.sm-kick-scope-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f1f5f9;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.sm-kick-scope-opt:has(input:checked) {
+  border-color: rgba(248, 113, 113, 0.72);
+  background: rgba(127, 29, 29, 0.25);
+}
+
+.sm-kick-scope-opt input[type="radio"] {
+  accent-color: #ef4444;
+  margin-top: 3px;
+}

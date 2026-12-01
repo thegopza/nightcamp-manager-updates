@@ -15,9 +15,31 @@
     if (!bid) return;
     STATE.playedBroadcastIds.add(bid);
     try {
-      const arr = Array.from(STATE.playedBroadcastIds).slice(-60);
+      const merged = new Set([...loadPlayedBroadcastIds(), ...STATE.playedBroadcastIds]);
+      const arr = Array.from(merged).slice(-120);
       localStorage.setItem('sm_played_bc_ids', JSON.stringify(arr));
     } catch (_) {}
+  }
+
+  function hasBroadcastBeenPlayed(bid) {
+    if (!bid) return true;
+    if (STATE.playedBroadcastIds.has(bid)) return true;
+    const diskSet = loadPlayedBroadcastIds();
+    if (diskSet.has(bid)) {
+      STATE.playedBroadcastIds.add(bid);
+      return true;
+    }
+    return false;
+  }
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', (ev) => {
+      if (ev && ev.key === 'sm_played_bc_ids') {
+        for (const id of loadPlayedBroadcastIds()) {
+          STATE.playedBroadcastIds.add(id);
+        }
+      }
+    });
   }
 
   const STATE = {
@@ -92,6 +114,7 @@
     activeTrade: null,
     tradePollTimer: null,
     badgePollTimer: null,
+    badgePollInFlight: false,
     toastTimer: null,
     listingSearch: '',
     listingDrafts: {}, // profileId -> { keepZeny?: string, note?: string }
@@ -345,6 +368,7 @@
     stopActiveVoicePlayback();
     try {
       const audio = new Audio(dataUrl);
+      audio.loop = false;
       STATE.activeAudioEl = audio;
       STATE.activeAudioKey = key;
       STATE.activeAudioProgress = 0;
@@ -637,6 +661,8 @@
   }
 
   async function pollNotifyBadge() {
+    if (STATE.badgePollInFlight) return;
+    STATE.badgePollInFlight = true;
     try {
       const data = await apiFetch('/api/stock-money/notify-badge');
       STATE.loggedIn = Boolean(data.loggedIn);
@@ -666,7 +692,12 @@
 
       let newlyArrivedBroadcast = null;
       for (const b of STATE.activeBroadcasts) {
-        if (!STATE.playedBroadcastIds.has(b.broadcastId)) {
+        if (!b || !b.broadcastId) continue;
+        if (b.autoPlayOnce === false) {
+          persistPlayedBroadcastId(b.broadcastId);
+          continue;
+        }
+        if (!hasBroadcastBeenPlayed(b.broadcastId)) {
           persistPlayedBroadcastId(b.broadcastId);
           if (!newlyArrivedBroadcast) newlyArrivedBroadcast = b;
         }
@@ -690,6 +721,8 @@
       STATE.lastBadgeCount = nextCount;
     } catch (_) {
       // keep silent on background poll
+    } finally {
+      STATE.badgePollInFlight = false;
     }
   }
 
@@ -1738,6 +1771,7 @@
                 : (u.listings.length >= 2
                   ? `<button type="button" class="sm-btn sky sm" data-sm-consolidate-user="${esc(u.usernameNorm || u.username)}" ${canConsolidate ? '' : 'disabled title="ต้องมีตัวละครออนไลน์พร้อมเทรดอย่างน้อย 2 ตัว และมียอดเกินเก็บติดตัว (Keep)"'}>💰 รวมเงิน User นี้ก่อน (${onlineTradable.length} ตัว)</button>`
                   : '')}
+              <button type="button" class="sm-btn danger sm" data-sm-kick-user="${esc(u.usernameNorm || u.username)}" ${activeCon ? 'disabled title="กำลังรวมเงินอยู่ ไม่สามารถเตะออกขณะนี้ได้"' : `title="เตะรายการฝากขายทั้งหมดของ ${esc(u.username)} ออกจาก List"`}>🚫 เตะ User</button>
             </div>
             <div style="text-align:right;">
               <span class="sm-zeny" style="font-size:15px;">${fmtNum(u.totalZeny)} Z</span>
@@ -1753,7 +1787,7 @@
                   <th>เครื่อง / CH</th>
                   <th>เอมพร้อมดึง</th>
                   <th>รายละเอียด</th>
-                  <th style="text-align:right;">ดึงเงินข้ามเครื่อง</th>
+                  <th style="text-align:right;">จัดการ / ดึงเงิน</th>
                 </tr>
               </thead>
               <tbody>
@@ -1781,9 +1815,14 @@
                     </td>
                     <td class="sm-muted" style="max-width:180px;">${esc(l.note || '-')}</td>
                     <td style="text-align:right;">
-                      <button type="button" class="sm-btn gold sm" data-sm-open-pull="${esc(l.listingId)}" ${l.canPullNow ? '' : 'disabled'}>
-                        🤝 ดึงเงินข้ามเครื่อง
-                      </button>
+                      <div class="sm-row-actions">
+                        <button type="button" class="sm-btn gold sm" data-sm-open-pull="${esc(l.listingId)}" ${l.canPullNow ? '' : 'disabled'}>
+                          🤝 ดึงเงินข้ามเครื่อง
+                        </button>
+                        <button type="button" class="sm-btn danger sm" data-sm-kick-listing="${esc(l.listingId)}" ${l.inTrade ? 'disabled title="กำลังอยู่ในระหว่างเทรด"' : `title="เตะจอ ${esc(l.charName)} ออกจาก List ฝากขาย"`}>
+                          🚫 เตะจอ
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 `).join('')}
@@ -1851,6 +1890,27 @@
         const uNorm = String(btn.getAttribute('data-sm-consolidate-user') || '').trim().toLowerCase();
         const foundUser = users.find(x => String(x.usernameNorm || x.username || '').trim().toLowerCase() === uNorm);
         if (foundUser) openConsolidateUserModal(foundUser, d);
+      };
+    });
+    container.querySelectorAll('[data-sm-kick-user]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const uNorm = String(btn.getAttribute('data-sm-kick-user') || '').trim().toLowerCase();
+        const foundUser = users.find(x => String(x.usernameNorm || x.username || '').trim().toLowerCase() === uNorm);
+        if (foundUser) openKickConfirmModal({ mode: 'user', user: foundUser, serverDetail: d });
+      };
+    });
+    container.querySelectorAll('[data-sm-kick-listing]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const lid = btn.getAttribute('data-sm-kick-listing');
+        let foundListing = null;
+        let foundUser = null;
+        for (const u of users) {
+          const hit = (u.listings || []).find(x => x.listingId === lid);
+          if (hit) { foundListing = hit; foundUser = u; break; }
+        }
+        if (foundListing) openKickConfirmModal({ mode: 'listing', user: foundUser, listing: foundListing, serverDetail: d });
       };
     });
     container.querySelectorAll('[data-sm-open-pull]').forEach(btn => {
@@ -1987,6 +2047,115 @@
         notifyToast('⚠️ สั่งรวมเงินไม่สำเร็จ: ' + e.message);
         startBtn.disabled = false;
         startBtn.textContent = '🚀 เริ่มสั่งรวมเงินเหลือตัวถือเงินตัวเดียว';
+      }
+    };
+  }
+
+  function openKickConfirmModal({ mode, user, listing, serverDetail }) {
+    const isUserMode = mode === 'user';
+    const srvKey = String(serverDetail?.serverKey || listing?.serverKey || STATE.selectedServerKey || '');
+    const srvName = String(serverDetail?.serverName || listing?.serverName || srvKey || 'ไม่ระบุเซิร์ฟ');
+    const targetUser = String(user?.username || listing?.username || '').trim();
+    const targetNorm = String(user?.usernameNorm || targetUser || '').trim().toLowerCase();
+    const userListings = Array.isArray(user?.listings) ? user.listings : [];
+
+    openSubModal(`
+      <div class="sm-header" style="padding:13px 16px;">
+        <div class="sm-title" style="font-size:15.5px;color:#fca5a5;">
+          ${isUserMode ? `🚫 เตะผู้ฝากขายทั้ง User ออกจาก List` : `🚫 เตะจอออกจาก List ฝากขาย`}
+        </div>
+        <button type="button" class="sm-btn ghost sm" id="sm-kick-close">✕</button>
+      </div>
+      <div style="padding:15px 16px 17px;display:flex;flex-direction:column;gap:12px;">
+        <div class="sm-banner warn" style="display:block;border-color:rgba(239,68,68,0.48);background:rgba(127,29,29,0.22);color:#fecaca;">
+          ${isUserMode ? `
+            <div><b>ผู้ฝากขาย:</b> 👤 <span style="color:#fff;">${esc(targetUser)}</span> · <b>เซิร์ฟเวอร์ปัจจุบัน:</b> ${esc(srvName)}</div>
+            <div style="margin-top:4px;"><b>จำนวนในเซิร์ฟนี้:</b> <span style="color:#fde68a;font-weight:900;">${userListings.length} จอ</span> · รวม <span style="color:#fde68a;font-weight:900;">${fmtNum(user?.totalZeny || 0)} Z</span></div>
+          ` : `
+            <div><b>ผู้ฝากขาย:</b> 👤 <span style="color:#fff;">${esc(targetUser)}</span> · <b>ตัวละคร:</b> <span style="color:#fde68a;font-weight:900;">${esc(listing?.charName || '-')}</span> (Lv.${Number(listing?.baseLv || 1)})</div>
+            <div style="margin-top:4px;"><b>เครื่อง:</b> 🖥️ ${esc(listing?.machineName || '-')} · <b>เซิร์ฟเวอร์:</b> ${esc(srvName)} · <b>ยอดพร้อมดึง:</b> <span style="color:#fde68a;font-weight:900;">${fmtNum(listing?.availableZeny || 0)} Z</span></div>
+          `}
+        </div>
+
+        ${isUserMode ? `
+          <div>
+            <div class="sm-muted" style="margin-bottom:6px;">เลือกขอบเขตการนำออกจาก List ฝากขาย</div>
+            <div class="sm-kick-scope-grid">
+              <label class="sm-kick-scope-opt">
+                <input type="radio" name="sm-kick-scope" value="server" checked>
+                <span>
+                  <b>เฉพาะเซิร์ฟ ${esc(srvName)}</b>
+                  <small class="sm-muted" style="display:block;">นำออก ${userListings.length} จอในเซิร์ฟนี้ (เซิร์ฟอื่นยังอยู่)</small>
+                </span>
+              </label>
+              <label class="sm-kick-scope-opt">
+                <input type="radio" name="sm-kick-scope" value="all">
+                <span>
+                  <b>ทุกเซิร์ฟเวอร์ของ ${esc(targetUser)}</b>
+                  <small class="sm-muted" style="display:block;">นำออกทั้งหมดทุกเซิร์ฟเวอร์ใน List</small>
+                </span>
+              </label>
+            </div>
+          </div>
+        ` : ''}
+
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">เหตุผลที่นำออก (ไม่บังคับ · จะแจ้งเตือนถึงผู้ฝากขายทางแชท)</label>
+          <input type="text" class="sm-input" id="sm-kick-reason" maxlength="160" placeholder="เช่น ออฟไลน์ค้าง / ยังไม่ได้อัปโหลด QR / จอไม่พร้อมเทรด" style="width:100%;">
+        </div>
+
+        <div style="font-size:11.5px;color:#cbd5e1;background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.22);border-radius:10px;padding:9px 11px;line-height:1.5;">
+          ℹ️ รายการที่ถูกเตะออกจะหายจากตลาดฝากขายทันที และระบบซิงค์อัตโนมัติจะไม่ดึงกลับมาเอง (ผู้ฝากขายสามารถกดเพิ่มรายการฝากขายใหม่ได้ภายหลังเมื่อพร้อม)
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px;">
+          <button type="button" class="sm-btn ghost" id="sm-kick-cancel">ยกเลิก</button>
+          <button type="button" class="sm-btn danger" id="sm-kick-confirm" style="background:linear-gradient(135deg,#dc2626,#b91c1c);border-color:#f87171;color:#fff;">
+            ${isUserMode ? '🚫 ยืนยันเตะทั้ง User' : '🚫 ยืนยันเตะจอนี้ออก'}
+          </button>
+        </div>
+      </div>
+    `);
+
+    const sub = document.getElementById('sm-submodal');
+    const confirmBtn = sub.querySelector('#sm-kick-confirm');
+    const reasonInp = sub.querySelector('#sm-kick-reason');
+    sub.querySelector('#sm-kick-close').onclick = closeSubModal;
+    sub.querySelector('#sm-kick-cancel').onclick = closeSubModal;
+
+    confirmBtn.onclick = async () => {
+      const scopeVal = isUserMode ? (sub.querySelector('input[name="sm-kick-scope"]:checked')?.value || 'server') : 'listing';
+      const allServers = isUserMode && scopeVal === 'all';
+      const reason = String(reasonInp?.value || '').trim();
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '⏳ กำลังนำออกจาก List...';
+      try {
+        const res = await apiFetch('/api/stock-money/merchant/kick', {
+          method: 'POST',
+          body: isUserMode
+            ? { mode: 'user', targetUsername: targetNorm, serverKey: srvKey, allServers, reason }
+            : { mode: 'listing', listingId: listing.listingId, targetUsername: targetNorm, serverKey: srvKey, reason }
+        });
+        closeSubModal();
+        const rmCnt = Number(res?.removedCount || 1);
+        const skipCnt = Number(res?.skippedInTradeCount || 0);
+        notifyToast(
+          isUserMode
+            ? `🚫 นำรายการฝากขายของ ${targetUser} ออกแล้ว ${rmCnt} จอ${skipCnt > 0 ? ` (ข้าม ${skipCnt} จอที่กำลังเทรดอยู่)` : ''}`
+            : `🚫 นำจอ ${listing?.charName || ''} ออกจาก List ฝากขายแล้ว`
+        );
+        const bodyEl = document.getElementById('sm-modal-body');
+        await Promise.all([
+          loadMarketServerDetail(srvKey).catch(() => {}),
+          loadMarketServers().catch(() => {})
+        ]);
+        if (bodyEl && STATE.activeTab === 'market') {
+          renderMarketServerDetailTab(bodyEl);
+        }
+      } catch (e) {
+        notifyToast('⚠️ เตะออกจาก List ไม่สำเร็จ: ' + e.message);
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = isUserMode ? '🚫 ยืนยันเตะทั้ง User' : '🚫 ยืนยันเตะจอนี้ออก';
       }
     };
   }
@@ -3637,7 +3806,7 @@
       sendBtn.textContent = '⏳ กำลังส่งประกาศ...';
     }
     try {
-      await apiFetch('/api/stock-money/broadcast/create', {
+      const created = await apiFetch('/api/stock-money/broadcast/create', {
         method: 'POST',
         body: {
           serverKey: f.serverKey || 'all',
@@ -3649,6 +3818,8 @@
           audioDurationSec: audioDataUrl ? Number(rec.audioDurationSec || 0) : 0
         }
       });
+      const createdBid = created?.broadcast?.broadcastId || created?.broadcastId || '';
+      if (createdBid) persistPlayedBroadcastId(createdBid);
       notifyToast('📢 ส่งประกาศรับเอมไปยังเครื่องทั้งหมดเรียบร้อยแล้ว!');
       cleanupVoiceRecorder();
       STATE.broadcastForm.message = '';
