@@ -21,7 +21,7 @@
   <rect width="880" height="410" rx="16" fill="url(#bgGrad)"/>
   <rect x="8" y="8" width="864" height="394" rx="13" fill="none" stroke="rgba(251,191,36,0.35)" stroke-width="1.5"/>
 
-  <text x="24" y="36" fill="#fef3c7" font-family="Prompt, sans-serif" font-size="16" font-weight="800">🔔 แจ้งเตือนสลิป + 📢 ปุ่มโทรโข่งประกาศรับเอมพร้อมเสียง (สไตล์ข้อความเสียง IG/FB)</text>
+  <text x="24" y="36" fill="#fef3c7" font-family="Prompt, sans-serif" font-size="16" font-weight="800">🔔 แจ้งเตือนสลิป + 📢 ปุ่มโทรโข่งประกาศรับเอมพร้อมเสียง</text>
   <line x1="22" y1="48" x2="858" y2="48" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>
 
   <!-- LEFT: Floating Notify Stack above Dock -->
@@ -80,7 +80,7 @@
 
   <!-- RIGHT: Merchant Broadcast Composer & Voice Recorder -->
   <rect x="444" y="62" width="414" height="334" rx="14" fill="rgba(15,23,42,0.9)" stroke="rgba(56,189,248,0.48)" stroke-width="1.5"/>
-  <text x="462" y="88" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="13" font-weight="800">📢 หน้าประกาศรับเอม + อัดเสียงพูด (คล้าย IG / FB)</text>
+  <text x="462" y="88" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="13" font-weight="800">📢 หน้าประกาศรับเอม + อัดเสียงพูด</text>
 
   <rect x="462" y="102" width="182" height="32" rx="7" fill="#090e1c" stroke="rgba(148,163,184,0.32)"/>
   <text x="472" y="122" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="11">เซิร์ฟ: S3 · Nightfall</text>

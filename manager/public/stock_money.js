@@ -3677,7 +3677,7 @@
         <div class="sm-rec-bar">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <div>
-              <div style="font-size:13px;font-weight:800;color:#bae6fd;">🎙️ แนบเสียงพูดในประกาศ (สไตล์ข้อความเสียง IG / FB)</div>
+              <div style="font-size:13px;font-weight:800;color:#bae6fd;">🎙️ แนบเสียงพูดในประกาศ</div>
               <div class="sm-muted">กดปุ่ม "กดอัดเสียง" 1 ครั้งเพื่ออัด · สามารถกดพัก · ฟังซ้ำ · หรือกดส่งได้เลย (สูงสุด 30 วิ)</div>
             </div>
             <div class="sm-rec-controls">

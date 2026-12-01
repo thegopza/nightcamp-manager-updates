@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "3559d22a71cf3dc68f48cf06fe932458bc04518e",
+  "sourceCommit": "64010b7cceade4fe9f6e81fed216e1a2679be674",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -294,8 +294,8 @@
     },
     {
       "path": "manager/public/assets/updates/ui_v2373_slip_notify_and_voice_broadcast.svg",
-      "sha": "86675c4cab3311ba5caf38fec6581dbcc2efa0d3",
-      "sha256": "270e90a21fa04d1693e60fdd02b02696b95b28dab4fcfee33d4d3782871238fd"
+      "sha": "9d1ce173b8c64dc5bc2af1af4d3078aa080f50ee",
+      "sha256": "64077a9f609d7d52b4ae55b2b61b20843fc3a26ebce0e7ef1af9d20bcb62f4d1"
     },
     {
       "path": "manager/public/bot_update.css",
@@ -404,8 +404,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "eab393bf13083ac609ba1639d1ed19289ad1143c",
-      "sha256": "04a27e0ff553a845cd14c6cc9f2819b64f1231a363f8223bdc8b23cc8a51a83f"
+      "sha": "cace4d8bbf4fcdc0f3b01e259a311b8df9562bc8",
+      "sha256": "b9bb527248a23288ccd161c00d508f10ffc792fbc86c7dfc07e3f3c9e7172a90"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -509,8 +509,8 @@
     },
     {
       "path": "manager/public/stock_money.js",
-      "sha": "2c32e25abe20ffb3dfac28f1c348ee04d416844f",
-      "sha256": "4927b0ee12802894bdfcffc066898ded3de08cb746c6d18aea67f406a322972b"
+      "sha": "5511627fbe990ef84117c9dd68064c3ef1fa244e",
+      "sha256": "46d83a24ea57089d60557504bb795731b7860bfd9699a46b3f6b2a803aca5f65"
     },
     {
       "path": "manager/public/support_chat.css",
@@ -529,8 +529,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "cfb4d5392961bc6f60da1edaadec01b6733c4b98",
-      "sha256": "cf8b6b737b9c2788fbcd7bddb6e951af0f96f048d4d966dae0b69b2500e4f63f"
+      "sha": "2276d3133bbf4cc93e6645c57df1cd69398dcfd2",
+      "sha256": "51e2fb08eed90efdb2c98f6c7bc2d640b46cae7804be2aef8c120bfbc81cfee9"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
