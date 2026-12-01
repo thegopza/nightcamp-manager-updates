@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="device_manager.css?v=nc2.3.83">
   <link rel="stylesheet" href="fleet_dashboard.css?v=nc1.1.1">
   <link rel="stylesheet" href="support_chat.css?v=nc1.1.1">
-  <link rel="stylesheet" href="stock_money.css?v=nc2.3.72">
+  <link rel="stylesheet" href="stock_money.css?v=nc2.3.73">
   <link rel="stylesheet" href="stealth_consolidate.css?v=nc2.3.65">
   <style id="nc-cleanup-overrides">
     #hw-tab, #hw-scrim, #hw-drawer,
@@ -2783,7 +2783,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.96"></script>
+  <script src="update_log.js?v=nc2.3.97"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -4454,14 +4454,20 @@
 
   <!-- BOTTOM-CENTER FLOATING DOCK: "💰 ฝากขายเอม" (Stock Money Consignment & Merchant System) -->
   <div id="sm-dock-root" hidden>
+    <div id="sm-dock-notify-stack" aria-live="polite" hidden></div>
     <div id="sm-dock-toast" role="status" aria-live="polite"></div>
-    <button type="button" id="stock-money-dock-btn" title="เปิดระบบฝากขายเอม / ตลาดพ่อค้าแม่ค้า">
-      <span class="sm-dock-icon">💰</span>
-      <span>ฝากขายเอม</span>
-      <span id="sm-dock-role-chip" class="sm-dock-role-chip" hidden>🏪 พ่อค้า</span>
-      <span id="sm-dock-live-dot" class="sm-dock-live-dot" title="กำลังมีการเทรดข้ามเครื่องทำงานอยู่" hidden></span>
-      <span id="stock-money-notify-badge" hidden>0</span>
-    </button>
+    <div class="sm-dock-launcher-row">
+      <button type="button" id="stock-money-dock-btn" title="เปิดระบบฝากขายเอม / ตลาดพ่อค้าแม่ค้า">
+        <span class="sm-dock-icon">💰</span>
+        <span>ฝากขายเอม</span>
+        <span id="sm-dock-role-chip" class="sm-dock-role-chip" hidden>🏪 พ่อค้า</span>
+        <span id="sm-dock-live-dot" class="sm-dock-live-dot" title="กำลังมีการเทรดข้ามเครื่องทำงานอยู่" hidden></span>
+        <span id="stock-money-notify-badge" hidden>0</span>
+      </button>
+      <button type="button" id="sm-dock-broadcast-btn" title="ประกาศหารับเอม / อัดเสียงประกาศ (เฉพาะพ่อค้า)" hidden>
+        <span class="sm-dock-bc-icon">📢</span>
+      </button>
+    </div>
   </div>
 
   <!-- STOCK MONEY MAIN MODAL -->
@@ -4496,7 +4502,7 @@
     <button type="button" id="sm-lb-close" class="sm-btn gold sm">✕ ปิดภาพขยาย</button>
   </div>
 
-  <script src="stock_money.js?v=nc2.3.72"></script>
+  <script src="stock_money.js?v=nc2.3.73"></script>
   <script src="stealth_consolidate.js?v=nc2.3.65"></script>
 
 </body>

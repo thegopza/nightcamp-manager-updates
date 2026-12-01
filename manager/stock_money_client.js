@@ -1142,7 +1142,49 @@ function createStockMoneyClient(deps = {}) {
       }
 
       if (sub === '/mark-seen' && req.method === 'POST') {
-        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/mark-seen', {}, { timeoutMs: 10000 });
+        const body = await readJsonBody(req, 8192).catch(() => ({}));
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/mark-seen', body, { timeoutMs: 10000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/ack-settlement' && req.method === 'POST') {
+        const body = await readJsonBody(req, 32768);
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/ack-settlement', body, { timeoutMs: 12000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/broadcast/create' && req.method === 'POST') {
+        const body = await readJsonBody(req, 1800000);
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/broadcast/create', body, { timeoutMs: 25000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/broadcast/list' && req.method === 'GET') {
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/broadcast/list', null, { timeoutMs: 15000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/broadcast/audio' && req.method === 'GET') {
+        const bid = String(parsedUrl?.searchParams?.get('id') || '').trim();
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/broadcast/audio?id=' + encodeURIComponent(bid), null, { timeoutMs: 20000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/broadcast/ack' && req.method === 'POST') {
+        const body = await readJsonBody(req, 16384);
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/broadcast/ack', body, { timeoutMs: 12000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/broadcast/delete' && req.method === 'POST') {
+        const body = await readJsonBody(req, 16384);
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/broadcast/delete', body, { timeoutMs: 12000 });
         sendJSON(data);
         return true;
       }

@@ -64,6 +64,50 @@ body.sm-modal-open #sm-dock-root {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* Bottom-Center Launcher Row ("💰 ฝากขายเอม" + Merchant-Only "📢") */
+.sm-dock-launcher-row {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 7px;
+  pointer-events: none;
+}
+
+#sm-dock-broadcast-btn {
+  pointer-events: auto;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px 11px;
+  border-radius: 15px 15px 0 0;
+  border: 1.5px solid rgba(56, 189, 248, 0.58);
+  border-bottom: 0;
+  background: linear-gradient(135deg, #1b283f 0%, #0f243a 55%, #1d2236 100%);
+  color: #bae6fd;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow:
+    0 -6px 24px rgba(0, 0, 0, 0.52),
+    0 0 18px rgba(56, 189, 248, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+#sm-dock-broadcast-btn:hover {
+  transform: translateY(-2px);
+  border-color: rgba(251, 191, 36, 0.9);
+  background: linear-gradient(135deg, #253654 0%, #15314d 55%, #2b2740 100%);
+  box-shadow:
+    0 -8px 28px rgba(0, 0, 0, 0.6),
+    0 0 24px rgba(56, 189, 248, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+#sm-dock-broadcast-btn[hidden] {
+  display: none !important;
+}
+
 /* Bottom-Center Launcher Button ("💰 ฝากขายเอม") */
 #stock-money-dock-btn {
   pointer-events: auto;
@@ -1294,4 +1338,331 @@ body.sm-modal-open #sm-dock-root {
   font-size: 12px;
   color: #fde68a;
   line-height: 1.5;
+}
+
+/* ==================== FLOATING NOTIFY STACK ABOVE DOCK (SLIPS + MERCHANT BROADCASTS) ==================== */
+#sm-dock-notify-stack {
+  pointer-events: auto;
+  width: min(94vw, 430px);
+  max-height: min(58vh, 440px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(10, 16, 31, 0.96), rgba(15, 23, 42, 0.96));
+  border: 1.5px solid rgba(251, 191, 36, 0.48);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 26px rgba(251, 191, 36, 0.18);
+  backdrop-filter: blur(8px);
+  animation: smToastPop 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#sm-dock-notify-stack[hidden] {
+  display: none !important;
+}
+
+#sm-dock-notify-stack::-webkit-scrollbar {
+  width: 5px;
+}
+
+#sm-dock-notify-stack::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.38);
+  border-radius: 999px;
+}
+
+.sm-nstack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  flex-shrink: 0;
+}
+
+.sm-nstack-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde68a;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sm-nstack-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sm-nstack-icon-btn {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.78);
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.sm-nstack-icon-btn:hover {
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fef3c7;
+}
+
+.sm-ncard {
+  flex-shrink: 0;
+  border-radius: 12px;
+  padding: 10px 11px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sm-ncard.is-slip {
+  border-color: rgba(52, 211, 153, 0.52);
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.34), rgba(15, 23, 42, 0.92));
+}
+
+.sm-ncard.is-broadcast {
+  border-color: rgba(251, 191, 36, 0.56);
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.28), rgba(15, 23, 42, 0.92));
+}
+
+.sm-ncard-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.sm-nslip-thumb {
+  width: 58px;
+  height: 76px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1.5px solid rgba(251, 191, 36, 0.6);
+  background: #0f172a;
+  object-fit: cover;
+  cursor: zoom-in;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: #94a3b8;
+  overflow: hidden;
+}
+
+.sm-nslip-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sm-ncard-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sm-ncard-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sm-ncard-meta {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.sm-ncard-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* IG/FB Messenger-Style Voice Player */
+.sm-voice-player {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(9, 14, 28, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+}
+
+.sm-voice-player.is-autoplay-blocked {
+  border-color: rgba(251, 191, 36, 0.85);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.28);
+}
+
+.sm-voice-play-btn {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(14, 165, 233, 0.35);
+}
+
+.sm-voice-play-btn:hover {
+  filter: brightness(1.12);
+}
+
+.sm-wave-bars {
+  flex: 1;
+  min-width: 80px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  gap: 2.5px;
+}
+
+.sm-wave-bar {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.36);
+  transition: height 0.12s ease, background 0.12s ease;
+}
+
+.sm-wave-bar.is-active {
+  background: #38bdf8;
+}
+
+.sm-voice-dur {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #bae6fd;
+  flex-shrink: 0;
+}
+
+/* IG/FB Messenger-Style Live Recorder in Broadcast Tab */
+.sm-rec-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: rgba(9, 14, 28, 0.82);
+  border: 1.5px solid rgba(56, 189, 248, 0.35);
+}
+
+.sm-rec-bar.is-recording {
+  border-color: rgba(239, 68, 68, 0.72);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.16);
+}
+
+.sm-rec-bar.is-paused {
+  border-color: rgba(251, 191, 36, 0.72);
+}
+
+.sm-rec-bar.is-recorded {
+  border-color: rgba(52, 211, 153, 0.62);
+}
+
+.sm-rec-live-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sm-rec-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: #ef4444;
+  box-shadow: 0 0 10px #ef4444;
+  animation: smPulseRed 1s infinite;
+  flex-shrink: 0;
+}
+
+.sm-rec-dot.is-paused {
+  background: #f59e0b;
+  box-shadow: 0 0 8px #f59e0b;
+  animation: none;
+}
+
+@keyframes smPulseRed {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.3); opacity: 0.45; }
+}
+
+.sm-rec-timer {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+  min-width: 72px;
+}
+
+.sm-rec-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sm-unacked-slip-banner {
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.38), rgba(15, 23, 42, 0.92));
+  border: 1.5px solid rgba(52, 211, 153, 0.58);
+  border-radius: 13px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sm-unacked-slip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(9, 14, 28, 0.65);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+}
+
+.sm-broadcast-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.sm-broadcast-card {
+  background: rgba(9, 14, 28, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }

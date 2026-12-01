@@ -2,21 +2,81 @@
 (function initStockMoneyUI() {
   'use strict';
 
+  function loadPlayedBroadcastIds() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('sm_played_bc_ids') || '[]');
+      return new Set(Array.isArray(raw) ? raw.slice(-60) : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function persistPlayedBroadcastId(bid) {
+    if (!bid) return;
+    STATE.playedBroadcastIds.add(bid);
+    try {
+      const arr = Array.from(STATE.playedBroadcastIds).slice(-60);
+      localStorage.setItem('sm_played_bc_ids', JSON.stringify(arr));
+    } catch (_) {}
+  }
+
   const STATE = {
     open: false,
     loggedIn: false,
     isMerchant: false,
-    activeTab: 'my_listings', // my_listings | bank_qr | pull_history | market | settle | sales
+    activeTab: 'my_listings', // my_listings | bank_qr | pull_history | market | settle | sales | broadcast
     me: null,
     badge: {
       unreadNotifyCount: 0,
       unreadPullCount: 0,
       unreadSettlementCount: 0,
+      unreadSlipCount: 0,
+      unreadBroadcastCount: 0,
       unsettledCount: 0,
       unsettledZeny: 0,
       activeTradeCount: 0
     },
     lastBadgeCount: null,
+    pendingSlips: [],
+    activeBroadcasts: [],
+    broadcastListData: null,
+    slipCache: {}, // settlementId -> slipImageDataUrl
+    slipFetching: new Set(),
+    broadcastAudioCache: {}, // broadcastId -> { audioDataUrl, audioMime, audioDurationSec }
+    broadcastAudioFetching: new Set(),
+    autoplayBlockedBroadcasts: new Set(),
+    notifyMuted: (function () { try { return localStorage.getItem('sm_notify_muted') === '1'; } catch (_) { return false; } })(),
+    notifyCollapsed: false,
+    announcedSlipIds: new Set(),
+    playedBroadcastIds: null, // populated below
+    activeAudioEl: null,
+    activeAudioKey: '',
+    activeAudioProgress: 0,
+    broadcastForm: {
+      serverKey: 'all',
+      wantZenyText: '',
+      rateText: '',
+      message: '',
+      ttlMinutes: '180'
+    },
+    rec: {
+      status: 'idle', // idle | recording | paused | recorded
+      recorder: null,
+      stream: null,
+      audioCtx: null,
+      analyser: null,
+      rafId: 0,
+      timerId: 0,
+      chunks: [],
+      accumulatedMs: 0,
+      startedSegmentAt: 0,
+      elapsedSec: 0,
+      audioDataUrl: '',
+      audioDurationSec: 0,
+      audioMime: '',
+      levels: new Array(20).fill(18),
+      pendingAction: 'preview' // preview | send | discard
+    },
     marketServers: null,
     selectedServerKey: '',
     marketServerDetail: null,
@@ -38,6 +98,7 @@
     expandedMarketUsers: new Set(), // `${serverKey}::${usernameNorm}` (default collapsed)
     pasteTarget: null // { type: 'qr' } | { type: 'slip', consignorKey }
   };
+  STATE.playedBroadcastIds = loadPlayedBroadcastIds();
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -216,16 +277,352 @@
     }
   }
 
+  // ==================== SOUND, VOICE PLAYER & FLOATING NOTIFY STACK ====================
+  function fmtSecDuration(sec) {
+    const s = Math.max(0, Math.round(Number(sec || 0)));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${String(rem).padStart(2, '0')}`;
+  }
+
+  function playNotifyChime(kind = 'slip') {
+    if (STATE.notifyMuted) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      const notes = kind === 'broadcast' ? [587.33, 880] : [523.25, 659.25, 783.99];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.085);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.085);
+        gain.gain.exponentialRampToValueAtTime(0.085, now + idx * 0.085 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.085 + 0.24);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.085);
+        osc.stop(now + idx * 0.085 + 0.26);
+      });
+      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 900);
+    } catch (_) {}
+  }
+
+  function syncVoicePlayerDom(key) {
+    document.querySelectorAll(`[data-sm-voice-key="${CSS.escape(String(key))}"]`).forEach(el => {
+      const isPlaying = STATE.activeAudioKey === key && STATE.activeAudioEl && !STATE.activeAudioEl.paused;
+      const btn = el.querySelector('.sm-voice-play-btn');
+      if (btn) btn.textContent = isPlaying ? '⏸' : '▶';
+      const bars = el.querySelectorAll('.sm-wave-bar');
+      const activeCnt = isPlaying ? Math.max(1, Math.round((STATE.activeAudioProgress || 0) * bars.length)) : 0;
+      bars.forEach((b, i) => {
+        if (i < activeCnt) b.classList.add('is-active');
+        else b.classList.remove('is-active');
+      });
+    });
+  }
+
+  function stopActiveVoicePlayback() {
+    const prevKey = STATE.activeAudioKey;
+    if (STATE.activeAudioEl) {
+      try { STATE.activeAudioEl.pause(); } catch (_) {}
+      try { STATE.activeAudioEl.src = ''; } catch (_) {}
+    }
+    STATE.activeAudioEl = null;
+    STATE.activeAudioKey = '';
+    STATE.activeAudioProgress = 0;
+    if (prevKey) syncVoicePlayerDom(prevKey);
+  }
+
+  async function playVoiceDataUrl(key, dataUrl, { allowBlockedTrackId = '' } = {}) {
+    if (!dataUrl) return false;
+    if (STATE.activeAudioEl && STATE.activeAudioKey === key && !STATE.activeAudioEl.paused) {
+      stopActiveVoicePlayback();
+      return true;
+    }
+    stopActiveVoicePlayback();
+    try {
+      const audio = new Audio(dataUrl);
+      STATE.activeAudioEl = audio;
+      STATE.activeAudioKey = key;
+      STATE.activeAudioProgress = 0;
+      audio.addEventListener('timeupdate', () => {
+        if (STATE.activeAudioEl !== audio) return;
+        const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 1;
+        STATE.activeAudioProgress = Math.max(0, Math.min(1, audio.currentTime / dur));
+        syncVoicePlayerDom(key);
+      });
+      audio.addEventListener('ended', () => {
+        if (STATE.activeAudioEl === audio) stopActiveVoicePlayback();
+      });
+      audio.addEventListener('error', () => {
+        if (STATE.activeAudioEl === audio) stopActiveVoicePlayback();
+      });
+      syncVoicePlayerDom(key);
+      await audio.play();
+      if (allowBlockedTrackId) {
+        STATE.autoplayBlockedBroadcasts.delete(allowBlockedTrackId);
+      }
+      syncVoicePlayerDom(key);
+      return true;
+    } catch (err) {
+      stopActiveVoicePlayback();
+      if (allowBlockedTrackId && (err?.name === 'NotAllowedError' || /notallowed|interact/i.test(String(err?.message || '')))) {
+        STATE.autoplayBlockedBroadcasts.add(allowBlockedTrackId);
+        renderDockNotifyStack();
+      }
+      return false;
+    }
+  }
+
+  function ensureSlipThumbnail(settlementId) {
+    if (!settlementId || STATE.slipCache[settlementId] || STATE.slipFetching.has(settlementId)) return;
+    STATE.slipFetching.add(settlementId);
+    apiFetch('/api/stock-money/settlement-slip?id=' + encodeURIComponent(settlementId))
+      .then(res => {
+        const url = res?.settlement?.slipImageDataUrl || '';
+        if (url) {
+          STATE.slipCache[settlementId] = url;
+          renderDockNotifyStack();
+        }
+      })
+      .catch(() => {})
+      .finally(() => STATE.slipFetching.delete(settlementId));
+  }
+
+  async function ensureBroadcastAudio(broadcastId) {
+    if (!broadcastId) return null;
+    if (STATE.broadcastAudioCache[broadcastId]) return STATE.broadcastAudioCache[broadcastId];
+    if (STATE.broadcastAudioFetching.has(broadcastId)) return null;
+    STATE.broadcastAudioFetching.add(broadcastId);
+    try {
+      const res = await apiFetch('/api/stock-money/broadcast/audio?id=' + encodeURIComponent(broadcastId));
+      const bc = res?.broadcast;
+      if (bc && bc.audioDataUrl) {
+        STATE.broadcastAudioCache[broadcastId] = bc;
+        return bc;
+      }
+    } catch (_) {
+    } finally {
+      STATE.broadcastAudioFetching.delete(broadcastId);
+    }
+    return null;
+  }
+
+  async function playBroadcastVoice(broadcastId, isAutoPlay = false) {
+    const key = 'bc:' + broadcastId;
+    if (STATE.activeAudioEl && STATE.activeAudioKey === key && !STATE.activeAudioEl.paused) {
+      stopActiveVoicePlayback();
+      return;
+    }
+    const cached = await ensureBroadcastAudio(broadcastId);
+    if (!cached || !cached.audioDataUrl) {
+      if (!isAutoPlay) notifyToast('⚠️ ไม่พบไฟล์เสียงของประกาศนี้');
+      return;
+    }
+    const ok = await playVoiceDataUrl(key, cached.audioDataUrl, { allowBlockedTrackId: broadcastId });
+    if (ok) renderDockNotifyStack();
+  }
+
+  function renderVoicePlayerHtml(key, durationSec, blocked = false, labelHint = '') {
+    const heights = [36, 62, 48, 86, 58, 94, 70, 44, 80, 96, 64, 52, 88, 72, 46, 82, 60, 40, 68, 45];
+    const isPlaying = STATE.activeAudioKey === key && STATE.activeAudioEl && !STATE.activeAudioEl.paused;
+    const activeCnt = isPlaying ? Math.max(1, Math.round((STATE.activeAudioProgress || 0) * heights.length)) : 0;
+    return `
+      <div class="sm-voice-player ${blocked ? 'is-autoplay-blocked' : ''}" data-sm-voice-key="${esc(key)}">
+        <button type="button" class="sm-voice-play-btn" title="${isPlaying ? 'หยุดชั่วคราว' : 'เล่นเสียง'}">${isPlaying ? '⏸' : '▶'}</button>
+        <div class="sm-wave-bars">
+          ${heights.map((h, i) => `<div class="sm-wave-bar ${i < activeCnt ? 'is-active' : ''}" style="height:${h}%;"></div>`).join('')}
+        </div>
+        <span class="sm-voice-dur">${blocked ? '🔊 กดฟัง ' : ''}${fmtSecDuration(durationSec)}${labelHint ? ' · ' + esc(labelHint) : ''}</span>
+      </div>
+    `;
+  }
+
+  async function ackSettlementNotification(settlementId) {
+    if (!settlementId) return;
+    STATE.pendingSlips = STATE.pendingSlips.filter(s => s.settlementId !== settlementId);
+    STATE.badge.unreadSlipCount = STATE.pendingSlips.length;
+    STATE.badge.unreadSettlementCount = Math.max(0, Number(STATE.badge.unreadSettlementCount || 0) - 1);
+    STATE.badge.unreadNotifyCount = Math.max(0, Number(STATE.badge.unreadNotifyCount || 0) - 1);
+    updateDockUI();
+    renderDockNotifyStack();
+    try {
+      await apiFetch('/api/stock-money/ack-settlement', {
+        method: 'POST',
+        body: { settlementId }
+      });
+      notifyToast('✅ รับทราบสลิปโอนเงินเรียบร้อยแล้ว');
+      await pollNotifyBadge();
+      if (STATE.open && STATE.activeTab === 'pull_history') {
+        const body = document.getElementById('sm-modal-body');
+        await loadMeData();
+        if (body) renderPullHistoryTab(body);
+      }
+    } catch (e) {
+      notifyToast('⚠️ บันทึกรับทราบไม่สำเร็จ: ' + e.message);
+      await pollNotifyBadge();
+    }
+  }
+
+  async function ackBroadcastNotification(broadcastId) {
+    if (!broadcastId) return;
+    if (STATE.activeAudioKey === 'bc:' + broadcastId) stopActiveVoicePlayback();
+    STATE.activeBroadcasts = STATE.activeBroadcasts.filter(b => b.broadcastId !== broadcastId);
+    STATE.badge.unreadBroadcastCount = STATE.activeBroadcasts.length;
+    STATE.badge.unreadNotifyCount = Math.max(0, Number(STATE.badge.unreadNotifyCount || 0) - 1);
+    updateDockUI();
+    renderDockNotifyStack();
+    try {
+      await apiFetch('/api/stock-money/broadcast/ack', {
+        method: 'POST',
+        body: { broadcastId }
+      });
+      await pollNotifyBadge();
+    } catch (e) {
+      notifyToast('⚠️ รับทราบประกาศไม่สำเร็จ: ' + e.message);
+      await pollNotifyBadge();
+    }
+  }
+
+  function renderDockNotifyStack() {
+    const stackEl = document.getElementById('sm-dock-notify-stack');
+    if (!stackEl) return;
+    const slips = Array.isArray(STATE.pendingSlips) ? STATE.pendingSlips : [];
+    const broadcasts = Array.isArray(STATE.activeBroadcasts) ? STATE.activeBroadcasts : [];
+    const total = slips.length + broadcasts.length;
+
+    if (!STATE.loggedIn || total === 0) {
+      stackEl.hidden = true;
+      stackEl.innerHTML = '';
+      return;
+    }
+
+    stackEl.hidden = false;
+    let html = `
+      <div class="sm-nstack-head">
+        <div class="sm-nstack-title">
+          <span>🔔 แจ้งเตือนฝากขายเอม (${total})</span>
+        </div>
+        <div class="sm-nstack-actions">
+          <button type="button" class="sm-nstack-icon-btn" id="sm-nstack-mute-btn" title="${STATE.notifyMuted ? 'เปิดเสียงแจ้งเตือนและเสียงประกาศ' : 'ปิดเสียงแจ้งเตือนอัตโนมัติ'}">${STATE.notifyMuted ? '🔇 ปิดเสียง' : '🔊 เสียง'}</button>
+          <button type="button" class="sm-nstack-icon-btn" id="sm-nstack-collapse-btn">${STATE.notifyCollapsed ? '▴ กางดู (' + total + ')' : '▾ ย่อ'}</button>
+        </div>
+      </div>
+    `;
+
+    if (!STATE.notifyCollapsed) {
+      for (const s of slips) {
+        const thumbUrl = STATE.slipCache[s.settlementId] || '';
+        html += `
+          <div class="sm-ncard is-slip" data-sm-nslip-id="${esc(s.settlementId)}">
+            <div class="sm-ncard-row">
+              <div class="sm-nslip-thumb" data-sm-nslip-zoom="${esc(s.settlementId)}" title="คลิกเพื่อดูรูปสลิปขยายใหญ่">
+                ${thumbUrl ? `<img src="${thumbUrl}" alt="Slip">` : (s.hasSlip ? '⏳ โหลดรูป' : 'ไม่มีรูป')}
+              </div>
+              <div class="sm-ncard-body">
+                <div class="sm-ncard-title">
+                  <span>🧾 พ่อค้าเคลียร์สลิปให้แล้ว</span>
+                  <span class="sm-pill online">${fmtThb(s.paidThb)}</span>
+                </div>
+                <div class="sm-ncard-meta">
+                  ร้าน <b style="color:#fde68a;">${esc(s.merchantUsername)}</b> · <span class="sm-zeny">${fmtNum(s.totalZeny)} Z</span> (${s.pullCount} รายการ) · ${fmtTime(s.createdAt)}
+                  ${s.note ? `<br><span style="color:#e2e8f0;">📝 ${esc(s.note)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <div class="sm-ncard-actions">
+              ${s.hasSlip ? `<button type="button" class="sm-btn sky sm" data-sm-nslip-view="${esc(s.settlementId)}">🧾 ดูสลิป</button>` : ''}
+              <button type="button" class="sm-btn green sm" data-sm-nslip-ack="${esc(s.settlementId)}">✅ รับทราบ</button>
+            </div>
+          </div>
+        `;
+      }
+
+      for (const b of broadcasts) {
+        const blocked = STATE.autoplayBlockedBroadcasts.has(b.broadcastId);
+        html += `
+          <div class="sm-ncard is-broadcast" data-sm-nbc-id="${esc(b.broadcastId)}">
+            <div class="sm-ncard-body">
+              <div class="sm-ncard-title">
+                <span>📢 พ่อค้าประกาศรับเอม</span>
+                <span class="sm-pill sky">${esc(b.serverName)}</span>
+                ${b.wantZenyText ? `<span class="sm-pill warn">รับ ${esc(b.wantZenyText)}</span>` : ''}
+                ${b.rateText ? `<span class="sm-pill online">เรท ${esc(b.rateText)}</span>` : ''}
+              </div>
+              <div class="sm-ncard-meta">
+                🏪 <b style="color:#fde68a;">${esc(b.merchantUsername)}</b> · ${fmtTime(b.createdAt)}
+                ${b.message ? `<div style="color:#f8fafc;margin-top:2px;">"${esc(b.message)}"</div>` : ''}
+              </div>
+              ${b.hasAudio ? renderVoicePlayerHtml('bc:' + b.broadcastId, b.audioDurationSec, blocked) : ''}
+            </div>
+            <div class="sm-ncard-actions">
+              <button type="button" class="sm-btn gold sm" data-sm-nbc-list="${esc(b.broadcastId)}">📦 ฝากขายเลย</button>
+              <button type="button" class="sm-btn ghost sm" data-sm-nbc-ack="${esc(b.broadcastId)}">✅ รับทราบ</button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    stackEl.innerHTML = html;
+
+    const muteBtn = stackEl.querySelector('#sm-nstack-mute-btn');
+    if (muteBtn) {
+      muteBtn.onclick = () => {
+        STATE.notifyMuted = !STATE.notifyMuted;
+        try { localStorage.setItem('sm_notify_muted', STATE.notifyMuted ? '1' : '0'); } catch (_) {}
+        if (STATE.notifyMuted) stopActiveVoicePlayback();
+        renderDockNotifyStack();
+      };
+    }
+    const collapseBtn = stackEl.querySelector('#sm-nstack-collapse-btn');
+    if (collapseBtn) {
+      collapseBtn.onclick = () => {
+        STATE.notifyCollapsed = !STATE.notifyCollapsed;
+        renderDockNotifyStack();
+      };
+    }
+
+    stackEl.querySelectorAll('[data-sm-nslip-zoom], [data-sm-nslip-view]').forEach(el => {
+      el.onclick = () => {
+        const sid = el.getAttribute('data-sm-nslip-zoom') || el.getAttribute('data-sm-nslip-view');
+        if (sid) viewSettlementSlip(sid);
+      };
+    });
+    stackEl.querySelectorAll('[data-sm-nslip-ack]').forEach(btn => {
+      btn.onclick = () => ackSettlementNotification(btn.getAttribute('data-sm-nslip-ack'));
+    });
+    stackEl.querySelectorAll('[data-sm-nbc-ack]').forEach(btn => {
+      btn.onclick = () => ackBroadcastNotification(btn.getAttribute('data-sm-nbc-ack'));
+    });
+    stackEl.querySelectorAll('[data-sm-nbc-list]').forEach(btn => {
+      btn.onclick = () => openModal('my_listings');
+    });
+    stackEl.querySelectorAll('.sm-ncard.is-broadcast .sm-voice-player').forEach(vp => {
+      const card = vp.closest('[data-sm-nbc-id]');
+      const bid = card?.getAttribute('data-sm-nbc-id');
+      const playBtn = vp.querySelector('.sm-voice-play-btn');
+      if (bid && playBtn) {
+        playBtn.onclick = () => playBroadcastVoice(bid, false);
+      }
+    });
+  }
+
   // ==================== BADGE POLLER ====================
   function updateDockUI() {
     const root = document.getElementById('sm-dock-root');
     const badgeEl = document.getElementById('stock-money-notify-badge');
     const roleChip = document.getElementById('sm-dock-role-chip');
     const liveDot = document.getElementById('sm-dock-live-dot');
+    const bcBtn = document.getElementById('sm-dock-broadcast-btn');
     if (!root) return;
 
     root.hidden = !STATE.loggedIn;
     if (roleChip) roleChip.hidden = !STATE.isMerchant;
+    if (bcBtn) bcBtn.hidden = !STATE.isMerchant;
     if (liveDot) liveDot.hidden = !(Number(STATE.badge.activeTradeCount || 0) > 0);
 
     const count = Number(STATE.badge.unreadNotifyCount || 0);
@@ -246,20 +643,47 @@
       STATE.isMerchant = Boolean(data.isMerchant);
       const prevCount = STATE.lastBadgeCount;
       const nextCount = Number(data.unreadNotifyCount || 0);
+      STATE.pendingSlips = Array.isArray(data.pendingSlips) ? data.pendingSlips : [];
+      STATE.activeBroadcasts = Array.isArray(data.activeBroadcasts) ? data.activeBroadcasts : [];
       STATE.badge = {
         unreadNotifyCount: nextCount,
         unreadPullCount: Number(data.unreadPullCount || 0),
         unreadSettlementCount: Number(data.unreadSettlementCount || 0),
+        unreadSlipCount: Number(data.unreadSlipCount || STATE.pendingSlips.length),
+        unreadBroadcastCount: Number(data.unreadBroadcastCount || STATE.activeBroadcasts.length),
         unsettledCount: Number(data.unsettledCount || 0),
         unsettledZeny: Number(data.unsettledZeny || 0),
         activeTradeCount: Number(data.activeTradeCount || 0)
       };
+
+      for (const s of STATE.pendingSlips) {
+        if (s.hasSlip) ensureSlipThumbnail(s.settlementId);
+        if (!STATE.announcedSlipIds.has(s.settlementId)) {
+          STATE.announcedSlipIds.add(s.settlementId);
+          if (prevCount !== null) playNotifyChime('slip');
+        }
+      }
+
+      let newlyArrivedBroadcast = null;
+      for (const b of STATE.activeBroadcasts) {
+        if (!STATE.playedBroadcastIds.has(b.broadcastId)) {
+          persistPlayedBroadcastId(b.broadcastId);
+          if (!newlyArrivedBroadcast) newlyArrivedBroadcast = b;
+        }
+      }
+      if (newlyArrivedBroadcast) {
+        if (newlyArrivedBroadcast.hasAudio && !STATE.notifyMuted) {
+          playBroadcastVoice(newlyArrivedBroadcast.broadcastId, true);
+        } else {
+          playNotifyChime('broadcast');
+        }
+      }
+
       updateDockUI();
+      renderDockNotifyStack();
 
       if (prevCount !== null && nextCount > prevCount && !STATE.open) {
-        if (STATE.badge.unreadSettlementCount > 0 && STATE.badge.unreadPullCount === 0) {
-          notifyToast(`🧾 พ่อค้าอัปโหลดสลิปเคลียร์ยอดแล้ว (${nextCount} รายการใหม่) — กดเพื่อดูสลิป`, true);
-        } else {
+        if (STATE.pendingSlips.length === 0 && STATE.activeBroadcasts.length === 0 && STATE.badge.unreadPullCount > 0) {
           notifyToast(`🔔 ตัวละครที่ฝากขายออกแล้ว! มีรายการแจ้งเตือนใหม่ ${nextCount} รายการ — กดเพื่อตรวจสอบ`, true);
         }
       }
@@ -289,7 +713,7 @@
     renderShellLoading();
     await loadMeData();
 
-    if (!STATE.isMerchant && ['market', 'settle', 'sales'].includes(STATE.activeTab)) {
+    if (!STATE.isMerchant && ['market', 'settle', 'sales', 'broadcast'].includes(STATE.activeTab)) {
       STATE.activeTab = 'my_listings';
     }
 
@@ -297,12 +721,15 @@
   }
 
   function closeModal() {
+    cleanupVoiceRecorder();
+    stopActiveVoicePlayback();
     STATE.open = false;
     document.body.classList.remove('sm-modal-open');
     const modal = document.getElementById('stock-money-modal');
     if (modal) modal.classList.remove('is-open');
     closeSubModal();
     STATE.pasteTarget = null;
+    renderDockNotifyStack();
   }
 
   async function loadMeData() {
@@ -310,9 +737,13 @@
     STATE.me = data;
     STATE.loggedIn = true;
     STATE.isMerchant = Boolean(data.isMerchant);
+    STATE.pendingSlips = Array.isArray(data.pendingSlips) ? data.pendingSlips : STATE.pendingSlips;
+    STATE.activeBroadcasts = Array.isArray(data.activeBroadcasts) ? data.activeBroadcasts : STATE.activeBroadcasts;
     STATE.badge.unreadNotifyCount = Number(data.stats?.unreadNotifyCount || 0);
     STATE.badge.unreadPullCount = Number(data.stats?.unreadPullCount || 0);
     STATE.badge.unreadSettlementCount = Number(data.stats?.unreadSettlementCount || 0);
+    STATE.badge.unreadSlipCount = Array.isArray(STATE.pendingSlips) ? STATE.pendingSlips.length : 0;
+    STATE.badge.unreadBroadcastCount = Number(data.stats?.unreadBroadcastCount || STATE.activeBroadcasts.length || 0);
     STATE.badge.activeTradeCount = Array.isArray(data.activeTrades) ? data.activeTrades.filter(t => t.status === 'running').length : 0;
     STATE.lastBadgeCount = STATE.badge.unreadNotifyCount;
     if (!STATE.qrDraftDataUrl && data.bankQr?.qrImageDataUrl) {
@@ -320,11 +751,15 @@
     }
     updateDockUI();
     renderHeaderAndTabs();
+    renderDockNotifyStack();
   }
 
   async function activateTab(tabId) {
-    if (!STATE.isMerchant && ['market', 'settle', 'sales'].includes(tabId)) {
+    if (!STATE.isMerchant && ['market', 'settle', 'sales', 'broadcast'].includes(tabId)) {
       tabId = 'my_listings';
+    }
+    if (tabId !== 'broadcast') {
+      cleanupVoiceRecorder();
     }
     STATE.activeTab = tabId;
     STATE.pasteTarget = tabId === 'bank_qr' ? { type: 'qr' } : null;
@@ -344,16 +779,15 @@
       } else if (tabId === 'pull_history') {
         await loadMeData();
         renderPullHistoryTab(body);
-        if (Number(STATE.me?.stats?.unreadNotifyCount || 0) > 0) {
-          apiFetch('/api/stock-money/mark-seen', { method: 'POST', body: {} }).then(() => {
-            STATE.badge.unreadNotifyCount = 0;
+        if (Number(STATE.me?.stats?.unreadPullCount || 0) > 0) {
+          apiFetch('/api/stock-money/mark-seen', { method: 'POST', body: { includeSettlements: false } }).then(() => {
+            const clearedPulls = Number(STATE.badge.unreadPullCount || 0);
             STATE.badge.unreadPullCount = 0;
-            STATE.badge.unreadSettlementCount = 0;
-            STATE.lastBadgeCount = 0;
+            STATE.badge.unreadNotifyCount = Math.max(0, Number(STATE.badge.unreadNotifyCount || 0) - clearedPulls);
+            STATE.lastBadgeCount = STATE.badge.unreadNotifyCount;
             if (STATE.me && STATE.me.stats) {
-              STATE.me.stats.unreadNotifyCount = 0;
               STATE.me.stats.unreadPullCount = 0;
-              STATE.me.stats.unreadSettlementCount = 0;
+              STATE.me.stats.unreadNotifyCount = STATE.badge.unreadNotifyCount;
             }
             updateDockUI();
             renderHeaderAndTabs();
@@ -373,6 +807,9 @@
       } else if (tabId === 'sales') {
         await loadSalesSummary();
         renderSalesTab(body);
+      } else if (tabId === 'broadcast') {
+        STATE.broadcastListData = await apiFetch('/api/stock-money/broadcast/list');
+        renderBroadcastTab(body);
       }
     } catch (e) {
       body.innerHTML = `<div class="sm-empty" style="color:#fca5a5;">⚠️ โหลดข้อมูลไม่สำเร็จ: ${esc(e.message)}</div>`;
@@ -436,6 +873,9 @@
         </button>
         <button type="button" class="sm-tab-btn is-merchant-tab ${STATE.activeTab === 'sales' ? 'is-active' : ''}" data-sm-tab="sales">
           📊 สรุปยอดขายพ่อค้า
+        </button>
+        <button type="button" class="sm-tab-btn is-merchant-tab ${STATE.activeTab === 'broadcast' ? 'is-active' : ''}" data-sm-tab="broadcast">
+          📢 ประกาศรับเอม
         </button>
       `;
     }
@@ -938,6 +1378,7 @@
     const stats = me.stats || {};
     const pulls = Array.isArray(me.myPulls) ? me.myPulls : [];
     const settlements = Array.isArray(me.mySettlements) ? me.mySettlements : [];
+    const pendingSlips = Array.isArray(me.pendingSlips) ? me.pendingSlips : (Array.isArray(STATE.pendingSlips) ? STATE.pendingSlips : []);
 
     let html = `
       <div class="sm-kpi-grid">
@@ -957,6 +1398,23 @@
           <div class="sm-kpi-sub">ตรวจสอบชื่อพ่อค้าและสลิปโอนเงินได้ทุกครั้ง</div>
         </div>
       </div>
+
+      ${pendingSlips.length > 0 ? `
+        <div class="sm-unacked-slip-banner">
+          <div style="font-size:13px;font-weight:800;color:#6ee7b7;">🔔 มีสลิปโอนเงินใหม่ที่รอคุณกดรับทราบ (${pendingSlips.length} รอบ)</div>
+          ${pendingSlips.map(ps => `
+            <div class="sm-unacked-slip-row">
+              <div style="font-size:12px;color:#e2e8f0;">
+                🏪 <b style="color:#fde68a;">${esc(ps.merchantUsername)}</b> · <span class="sm-zeny">${fmtNum(ps.totalZeny)} Z</span> · <b style="color:#6ee7b7;">${fmtThb(ps.paidThb)}</b> · ${fmtTime(ps.createdAt)}
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${ps.hasSlip ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(ps.settlementId)}">🧾 ดูสลิป</button>` : ''}
+                <button type="button" class="sm-btn green sm" data-sm-ack-slip-tab="${esc(ps.settlementId)}">✅ รับทราบ</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
 
       <div class="sm-card">
         <div class="sm-card-header">
@@ -1052,6 +1510,9 @@
     container.innerHTML = html;
     container.querySelectorAll('[data-sm-view-slip]').forEach(btn => {
       btn.onclick = () => viewSettlementSlip(btn.getAttribute('data-sm-view-slip'));
+    });
+    container.querySelectorAll('[data-sm-ack-slip-tab]').forEach(btn => {
+      btn.onclick = () => ackSettlementNotification(btn.getAttribute('data-sm-ack-slip-tab'));
     });
     container.querySelectorAll('[data-sm-force-settle]').forEach(btn => {
       btn.onclick = () => {
@@ -2906,6 +3367,554 @@
     };
   }
 
+  // ==================== TAB 7: MERCHANT BROADCASTS & IG/FB VOICE RECORDER ====================
+  function pickRecorderMimeType() {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+    for (const mime of ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']) {
+      try {
+        if (MediaRecorder.isTypeSupported(mime)) return mime;
+      } catch (_) {}
+    }
+    return '';
+  }
+
+  function cleanupVoiceRecorder({ keepRecordedData = false } = {}) {
+    const rec = STATE.rec;
+    if (rec.rafId) {
+      try { cancelAnimationFrame(rec.rafId); } catch (_) {}
+      rec.rafId = 0;
+    }
+    if (rec.timerId) {
+      clearInterval(rec.timerId);
+      rec.timerId = 0;
+    }
+    if (rec.recorder && rec.recorder.state !== 'inactive') {
+      rec.pendingAction = 'discard';
+      try { rec.recorder.stop(); } catch (_) {}
+    }
+    if (rec.stream) {
+      try { rec.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      rec.stream = null;
+    }
+    if (rec.audioCtx) {
+      try { rec.audioCtx.close(); } catch (_) {}
+      rec.audioCtx = null;
+      rec.analyser = null;
+    }
+    rec.recorder = null;
+    rec.chunks = [];
+    if (!keepRecordedData) {
+      rec.status = 'idle';
+      rec.accumulatedMs = 0;
+      rec.startedSegmentAt = 0;
+      rec.elapsedSec = 0;
+      rec.audioDataUrl = '';
+      rec.audioDurationSec = 0;
+      rec.audioMime = '';
+      rec.levels = new Array(20).fill(18);
+    }
+  }
+
+  function syncRecorderUiDom() {
+    const rec = STATE.rec;
+    const timerEl = document.getElementById('sm-rec-timer-el');
+    if (timerEl) {
+      const sec = rec.status === 'recorded' ? rec.audioDurationSec : rec.elapsedSec;
+      timerEl.textContent = `${fmtSecDuration(sec)} / 0:30`;
+    }
+    const waveEl = document.getElementById('sm-rec-live-wave');
+    if (waveEl) {
+      const bars = waveEl.querySelectorAll('.sm-wave-bar');
+      bars.forEach((b, i) => {
+        const val = rec.levels[i] ?? 18;
+        b.style.height = `${val}%`;
+        if (rec.status === 'recording') b.classList.add('is-active');
+        else b.classList.remove('is-active');
+      });
+    }
+  }
+
+  function startRecorderMeterAndTimer(container) {
+    const rec = STATE.rec;
+    if (rec.timerId) clearInterval(rec.timerId);
+    rec.timerId = setInterval(() => {
+      if (rec.status !== 'recording') return;
+      const elapsedMs = rec.accumulatedMs + (Date.now() - rec.startedSegmentAt);
+      rec.elapsedSec = Math.min(30, elapsedMs / 1000);
+      syncRecorderUiDom();
+      if (rec.elapsedSec >= 30) {
+        stopVoiceRecordingForPreview(container);
+      }
+    }, 120);
+
+    if (rec.analyser) {
+      const data = new Uint8Array(rec.analyser.frequencyBinCount);
+      const tickWave = () => {
+        if (rec.status !== 'recording' && rec.status !== 'paused') return;
+        if (rec.status === 'recording' && rec.analyser) {
+          rec.analyser.getByteFrequencyData(data);
+          let sum = 0;
+          const bins = Math.min(24, data.length);
+          for (let i = 0; i < bins; i++) sum += data[i];
+          const avg = bins > 0 ? sum / bins : 0;
+          const pct = Math.max(14, Math.min(100, Math.round((avg / 145) * 100)));
+          rec.levels.shift();
+          rec.levels.push(pct);
+          syncRecorderUiDom();
+        }
+        rec.rafId = requestAnimationFrame(tickWave);
+      };
+      rec.rafId = requestAnimationFrame(tickWave);
+    }
+  }
+
+  async function startVoiceRecording(container) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      notifyToast('⚠️ อุปกรณ์/เบราว์เซอร์นี้ไม่รองรับการอัดเสียงไมโครโฟน — สามารถแนบไฟล์เสียงแทนได้');
+      return;
+    }
+    stopActiveVoicePlayback();
+    cleanupVoiceRecorder();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      const mime = pickRecorderMimeType();
+      const opts = { audioBitsPerSecond: 28000 };
+      if (mime) opts.mimeType = mime;
+      let recorder;
+      try {
+        recorder = new MediaRecorder(stream, opts);
+      } catch (_) {
+        recorder = new MediaRecorder(stream);
+      }
+
+      const rec = STATE.rec;
+      rec.stream = stream;
+      rec.recorder = recorder;
+      rec.chunks = [];
+      rec.accumulatedMs = 0;
+      rec.startedSegmentAt = Date.now();
+      rec.elapsedSec = 0;
+      rec.audioMime = recorder.mimeType || mime || 'audio/webm';
+      rec.pendingAction = 'preview';
+      rec.levels = new Array(20).fill(20);
+      rec.status = 'recording';
+
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) {
+          rec.audioCtx = new Ctx();
+          const src = rec.audioCtx.createMediaStreamSource(stream);
+          rec.analyser = rec.audioCtx.createAnalyser();
+          rec.analyser.fftSize = 64;
+          src.connect(rec.analyser);
+        }
+      } catch (_) {}
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) rec.chunks.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        const action = rec.pendingAction;
+        const chunks = rec.chunks.slice();
+        const usedMime = rec.audioMime || recorder.mimeType || 'audio/webm';
+        const durSec = Math.max(0.5, Math.round((rec.elapsedSec || (rec.accumulatedMs / 1000) || 1) * 10) / 10);
+
+        if (rec.rafId) { try { cancelAnimationFrame(rec.rafId); } catch (_) {} rec.rafId = 0; }
+        if (rec.timerId) { clearInterval(rec.timerId); rec.timerId = 0; }
+        if (rec.stream) { try { rec.stream.getTracks().forEach(t => t.stop()); } catch (_) {} rec.stream = null; }
+        if (rec.audioCtx) { try { rec.audioCtx.close(); } catch (_) {} rec.audioCtx = null; rec.analyser = null; }
+        rec.recorder = null;
+        rec.chunks = [];
+
+        if (action === 'discard' || chunks.length === 0) {
+          rec.status = 'idle';
+          if (STATE.activeTab === 'broadcast' && container) renderBroadcastTab(container);
+          return;
+        }
+
+        const blob = new Blob(chunks, { type: usedMime });
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result || '');
+          if (dataUrl.length > 1180000) {
+            notifyToast('⚠️ ไฟล์เสียงยาว/ใหญ่เกินกำหนด กรุณาอัดให้สั้นลง (~30 วินาที)');
+            rec.status = 'idle';
+            if (STATE.activeTab === 'broadcast' && container) renderBroadcastTab(container);
+            return;
+          }
+          rec.audioDataUrl = dataUrl;
+          rec.audioDurationSec = durSec;
+          rec.audioMime = usedMime;
+          rec.status = 'recorded';
+          if (action === 'send') {
+            submitBroadcast(container);
+          } else if (STATE.activeTab === 'broadcast' && container) {
+            renderBroadcastTab(container);
+          }
+        };
+        reader.onerror = () => {
+          rec.status = 'idle';
+          notifyToast('⚠️ ประมวลผลไฟล์เสียงไม่สำเร็จ');
+          if (STATE.activeTab === 'broadcast' && container) renderBroadcastTab(container);
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      recorder.start(250);
+      renderBroadcastTab(container);
+      startRecorderMeterAndTimer(container);
+    } catch (err) {
+      cleanupVoiceRecorder();
+      notifyToast('⚠️ เปิดไมโครโฟนไม่สำเร็จ: ' + (err?.message || 'กรุณาอนุญาตการใช้ไมโครโฟนในเบราว์เซอร์'));
+    }
+  }
+
+  function togglePauseVoiceRecording(container) {
+    const rec = STATE.rec;
+    if (!rec.recorder) return;
+    if (rec.status === 'recording' && rec.recorder.state === 'recording') {
+      rec.accumulatedMs += (Date.now() - rec.startedSegmentAt);
+      rec.elapsedSec = Math.min(30, rec.accumulatedMs / 1000);
+      rec.status = 'paused';
+      try { rec.recorder.pause(); } catch (_) {}
+      renderBroadcastTab(container);
+    } else if (rec.status === 'paused' && rec.recorder.state === 'paused') {
+      rec.startedSegmentAt = Date.now();
+      rec.status = 'recording';
+      try { rec.recorder.resume(); } catch (_) {}
+      renderBroadcastTab(container);
+      startRecorderMeterAndTimer(container);
+    }
+  }
+
+  function stopVoiceRecordingForPreview(container) {
+    const rec = STATE.rec;
+    if (rec.recorder && rec.recorder.state !== 'inactive') {
+      if (rec.status === 'recording') {
+        rec.accumulatedMs += (Date.now() - rec.startedSegmentAt);
+        rec.elapsedSec = Math.min(30, rec.accumulatedMs / 1000);
+      }
+      rec.pendingAction = 'preview';
+      try { rec.recorder.stop(); } catch (_) {}
+    }
+  }
+
+  function stopVoiceRecordingAndSend(container) {
+    const rec = STATE.rec;
+    if (rec.recorder && rec.recorder.state !== 'inactive') {
+      if (rec.status === 'recording') {
+        rec.accumulatedMs += (Date.now() - rec.startedSegmentAt);
+        rec.elapsedSec = Math.min(30, rec.accumulatedMs / 1000);
+      }
+      rec.pendingAction = 'send';
+      try { rec.recorder.stop(); } catch (_) {}
+    } else {
+      submitBroadcast(container);
+    }
+  }
+
+  function discardVoiceRecording(container) {
+    stopActiveVoicePlayback();
+    cleanupVoiceRecorder();
+    if (container && STATE.activeTab === 'broadcast') renderBroadcastTab(container);
+  }
+
+  async function submitBroadcast(container) {
+    const f = STATE.broadcastForm;
+    const rec = STATE.rec;
+    const msg = String(f.message || '').trim();
+    const audioDataUrl = rec.status === 'recorded' ? String(rec.audioDataUrl || '') : '';
+    if (!msg && !audioDataUrl) {
+      notifyToast('⚠️ กรุณาพิมพ์ข้อความประกาศหรืออัดเสียงอย่างน้อย 1 อย่าง');
+      return;
+    }
+    const sendBtn = container?.querySelector('#sm-bc-send-btn');
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = '⏳ กำลังส่งประกาศ...';
+    }
+    try {
+      await apiFetch('/api/stock-money/broadcast/create', {
+        method: 'POST',
+        body: {
+          serverKey: f.serverKey || 'all',
+          wantZenyText: String(f.wantZenyText || '').trim(),
+          rateText: String(f.rateText || '').trim(),
+          message: msg,
+          ttlMinutes: Number(f.ttlMinutes || 180) || 180,
+          audioDataUrl,
+          audioDurationSec: audioDataUrl ? Number(rec.audioDurationSec || 0) : 0
+        }
+      });
+      notifyToast('📢 ส่งประกาศรับเอมไปยังเครื่องทั้งหมดเรียบร้อยแล้ว!');
+      cleanupVoiceRecorder();
+      STATE.broadcastForm.message = '';
+      STATE.broadcastListData = await apiFetch('/api/stock-money/broadcast/list');
+      if (container && STATE.activeTab === 'broadcast') renderBroadcastTab(container);
+      pollNotifyBadge();
+    } catch (e) {
+      notifyToast('⚠️ ส่งประกาศไม่สำเร็จ: ' + e.message);
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.textContent = '📢 ส่งประกาศรับเอมทันที';
+      }
+    }
+  }
+
+  function renderBroadcastTab(container) {
+    const f = STATE.broadcastForm;
+    const rec = STATE.rec;
+    const listData = STATE.broadcastListData || {};
+    const activeBroadcasts = Array.isArray(listData.activeBroadcasts) ? listData.activeBroadcasts : [];
+    const myBroadcasts = Array.isArray(listData.myBroadcasts) ? listData.myBroadcasts : [];
+
+    let recBodyHtml = '';
+    if (rec.status === 'idle') {
+      recBodyHtml = `
+        <div class="sm-rec-bar">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:13px;font-weight:800;color:#bae6fd;">🎙️ แนบเสียงพูดในประกาศ (สไตล์ข้อความเสียง IG / FB)</div>
+              <div class="sm-muted">กดปุ่ม "กดอัดเสียง" 1 ครั้งเพื่ออัด · สามารถกดพัก · ฟังซ้ำ · หรือกดส่งได้เลย (สูงสุด 30 วิ)</div>
+            </div>
+            <div class="sm-rec-controls">
+              <button type="button" class="sm-btn sky" id="sm-rec-start-btn">🎙️ กดอัดเสียง</button>
+              <button type="button" class="sm-btn ghost sm" id="sm-rec-upload-btn">📁 แนบไฟล์เสียง</button>
+              <input type="file" accept="audio/*" id="sm-rec-file-inp" style="display:none;">
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (rec.status === 'recording' || rec.status === 'paused') {
+      const isPaused = rec.status === 'paused';
+      recBodyHtml = `
+        <div class="sm-rec-bar ${isPaused ? 'is-paused' : 'is-recording'}">
+          <div class="sm-rec-live-row">
+            <span class="sm-rec-dot ${isPaused ? 'is-paused' : ''}"></span>
+            <span style="font-size:12.5px;font-weight:800;color:${isPaused ? '#fde68a' : '#fecaca'};">
+              ${isPaused ? '⏸️ พักการอัดเสียงอยู่' : '🔴 กำลังอัดเสียงพูด...'}
+            </span>
+            <span class="sm-rec-timer" id="sm-rec-timer-el">${fmtSecDuration(rec.elapsedSec)} / 0:30</span>
+            <div class="sm-wave-bars" id="sm-rec-live-wave" style="min-width:120px;">
+              ${rec.levels.map(h => `<div class="sm-wave-bar ${isPaused ? '' : 'is-active'}" style="height:${h}%;"></div>`).join('')}
+            </div>
+          </div>
+          <div class="sm-rec-controls">
+            <button type="button" class="sm-btn gold sm" id="sm-rec-pause-btn">${isPaused ? '▶️ อัดต่อ' : '⏸️ พัก'}</button>
+            <button type="button" class="sm-btn sky sm" id="sm-rec-stop-btn">⏹️ หยุดเพื่อฟัง</button>
+            <button type="button" class="sm-btn danger sm" id="sm-rec-discard-btn">🗑️ ยกเลิก</button>
+            <button type="button" class="sm-btn green sm" id="sm-rec-send-now-btn" style="margin-left:auto;">📤 หยุด &amp; ส่งประกาศเลย</button>
+          </div>
+        </div>
+      `;
+    } else if (rec.status === 'recorded') {
+      recBodyHtml = `
+        <div class="sm-rec-bar is-recorded">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12.5px;font-weight:800;color:#6ee7b7;">✅ อัดเสียงพร้อมส่งแล้ว (${fmtSecDuration(rec.audioDurationSec)})</span>
+            <button type="button" class="sm-btn danger sm" id="sm-rec-discard-btn">🗑️ ลบ / อัดใหม่</button>
+          </div>
+          ${renderVoicePlayerHtml('rec:preview', rec.audioDurationSec, false, 'กดฟังตัวอย่าง')}
+        </div>
+      `;
+    }
+
+    let html = `
+      <div class="sm-card">
+        <div class="sm-card-header">
+          <div>
+            <div class="sm-card-title">📢 ส่งประกาศหารับเอม (เด้งแจ้งเตือนพร้อมเสียงที่ปุ่มฝากขายเอมทุกเครื่อง)</div>
+            <div class="sm-muted">ประกาศจะเด้งแจ้งเตือนตำแหน่งเดียวกับสลิป เพื่อให้ผู้ฝากขายเห็นเรท กดฝากขาย และฟังเสียงประกาศได้ทันที</div>
+          </div>
+        </div>
+
+        <div class="sm-broadcast-form-grid">
+          <div>
+            <label class="sm-muted" style="display:block;margin-bottom:4px;">เซิร์ฟเวอร์ที่รับ</label>
+            <select class="sm-select" id="sm-bc-server" style="width:100%;">
+              <option value="all" ${f.serverKey === 'all' ? 'selected' : ''}>🌐 ทุกเซิร์ฟเวอร์</option>
+              <option value="moonlight" ${f.serverKey === 'moonlight' ? 'selected' : ''}>S1 · Moonlight</option>
+              <option value="stardust" ${f.serverKey === 'stardust' ? 'selected' : ''}>S2 · Stardust</option>
+              <option value="nightfall" ${f.serverKey === 'nightfall' ? 'selected' : ''}>S3 · Nightfall</option>
+              <option value="sunflare" ${f.serverKey === 'sunflare' ? 'selected' : ''}>S4 · Sunflare</option>
+            </select>
+          </div>
+          <div>
+            <label class="sm-muted" style="display:block;margin-bottom:4px;">จำนวนที่ต้องการรับ</label>
+            <input type="text" class="sm-input" id="sm-bc-want" maxlength="48" placeholder="เช่น 50M+ / เหมาหมด" value="${esc(f.wantZenyText)}" style="width:100%;">
+          </div>
+          <div>
+            <label class="sm-muted" style="display:block;margin-bottom:4px;">เรทราคารับ (ไม่บังคับ)</label>
+            <input type="text" class="sm-input" id="sm-bc-rate" maxlength="48" placeholder="เช่น 180 / 1M" value="${esc(f.rateText)}" style="width:100%;">
+          </div>
+          <div>
+            <label class="sm-muted" style="display:block;margin-bottom:4px;">ระยะเวลาประกาศอยู่</label>
+            <select class="sm-select" id="sm-bc-ttl" style="width:100%;">
+              <option value="60" ${String(f.ttlMinutes) === '60' ? 'selected' : ''}>1 ชั่วโมง</option>
+              <option value="180" ${String(f.ttlMinutes) === '180' ? 'selected' : ''}>3 ชั่วโมง</option>
+              <option value="360" ${String(f.ttlMinutes) === '360' ? 'selected' : ''}>6 ชั่วโมง</option>
+              <option value="720" ${String(f.ttlMinutes) === '720' ? 'selected' : ''}>12 ชั่วโมง</option>
+              <option value="1440" ${String(f.ttlMinutes) === '1440' ? 'selected' : ''}>24 ชั่วโมง</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="margin-top:10px;">
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">ข้อความประกาศรับเอม</label>
+          <textarea class="sm-input" id="sm-bc-msg" rows="2" maxlength="400" placeholder="เช่น ด่วน! ต้องการรับเอม Nightfall 50M โอนไวภายใน 2 นาที หรือฝากตัวไว้ได้เลยครับ" style="width:100%;resize:vertical;">${esc(f.message)}</textarea>
+        </div>
+
+        <div style="margin-top:10px;">${recBodyHtml}</div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px;">
+          <button type="button" class="sm-btn gold" id="sm-bc-send-btn">📢 ส่งประกาศรับเอมทันที</button>
+        </div>
+      </div>
+
+      <div class="sm-card">
+        <div class="sm-card-header">
+          <div class="sm-card-title">📋 ประกาศรับเอมที่กำลังออนไลน์อยู่ (${activeBroadcasts.length} รายการ)</div>
+          <button type="button" class="sm-btn ghost sm" id="sm-bc-refresh-btn">🔄 รีเฟรช</button>
+        </div>
+        ${activeBroadcasts.length === 0 && myBroadcasts.length === 0 ? '<div class="sm-empty" style="padding:24px;">ยังไม่มีประกาศรับเอมในขณะนี้</div>' : `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${(myBroadcasts.length > 0 ? myBroadcasts : activeBroadcasts).map(b => `
+              <div class="sm-broadcast-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <b style="color:#fde68a;">🏪 ${esc(b.merchantUsername)}</b>
+                    <span class="sm-pill sky">${esc(b.serverName)}</span>
+                    ${b.wantZenyText ? `<span class="sm-pill warn">รับ ${esc(b.wantZenyText)}</span>` : ''}
+                    ${b.rateText ? `<span class="sm-pill online">เรท ${esc(b.rateText)}</span>` : ''}
+                    ${(b.status === 'active' || b.status === undefined) && !b.isExpired ? '<span class="sm-pill online">🟢 กำลังประกาศ</span>' : '<span class="sm-pill off">หมดอายุ</span>'}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span class="sm-muted">${fmtTime(b.createdAt)}</span>
+                    ${(myBroadcasts.length > 0 || b.isMine) ? `<button type="button" class="sm-btn danger sm" data-sm-bc-del="${esc(b.broadcastId)}">🗑️ ปิดประกาศ</button>` : ''}
+                  </div>
+                </div>
+                ${b.message ? `<div style="font-size:12.5px;color:#f1f5f9;">${esc(b.message)}</div>` : ''}
+                ${b.hasAudio ? renderVoicePlayerHtml('bclist:' + b.broadcastId, b.audioDurationSec, false) : ''}
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+
+    container.innerHTML = html;
+
+    const srvEl = container.querySelector('#sm-bc-server');
+    const wantEl = container.querySelector('#sm-bc-want');
+    const rateEl = container.querySelector('#sm-bc-rate');
+    const ttlEl = container.querySelector('#sm-bc-ttl');
+    const msgEl = container.querySelector('#sm-bc-msg');
+    if (srvEl) srvEl.onchange = () => { STATE.broadcastForm.serverKey = srvEl.value; };
+    if (wantEl) wantEl.oninput = () => { STATE.broadcastForm.wantZenyText = wantEl.value; };
+    if (rateEl) rateEl.oninput = () => { STATE.broadcastForm.rateText = rateEl.value; };
+    if (ttlEl) ttlEl.onchange = () => { STATE.broadcastForm.ttlMinutes = ttlEl.value; };
+    if (msgEl) msgEl.oninput = () => { STATE.broadcastForm.message = msgEl.value; };
+
+    const startBtn = container.querySelector('#sm-rec-start-btn');
+    if (startBtn) startBtn.onclick = () => startVoiceRecording(container);
+    const pauseBtn = container.querySelector('#sm-rec-pause-btn');
+    if (pauseBtn) pauseBtn.onclick = () => togglePauseVoiceRecording(container);
+    const stopBtn = container.querySelector('#sm-rec-stop-btn');
+    if (stopBtn) stopBtn.onclick = () => stopVoiceRecordingForPreview(container);
+    const discardBtn = container.querySelector('#sm-rec-discard-btn');
+    if (discardBtn) discardBtn.onclick = () => discardVoiceRecording(container);
+    const sendNowBtn = container.querySelector('#sm-rec-send-now-btn');
+    if (sendNowBtn) sendNowBtn.onclick = () => stopVoiceRecordingAndSend(container);
+
+    const uploadBtn = container.querySelector('#sm-rec-upload-btn');
+    const fileInp = container.querySelector('#sm-rec-file-inp');
+    if (uploadBtn && fileInp) {
+      uploadBtn.onclick = () => fileInp.click();
+      fileInp.onchange = () => {
+        const file = fileInp.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result || '');
+          if (dataUrl.length > 1180000) {
+            notifyToast('⚠️ ไฟล์เสียงใหญ่เกินกำหนด (~850KB)');
+            return;
+          }
+          STATE.rec.status = 'recorded';
+          STATE.rec.audioDataUrl = dataUrl;
+          STATE.rec.audioDurationSec = 0;
+          STATE.rec.audioMime = file.type || 'audio/webm';
+          const probe = new Audio(dataUrl);
+          probe.addEventListener('loadedmetadata', () => {
+            if (Number.isFinite(probe.duration) && probe.duration > 0) {
+              STATE.rec.audioDurationSec = Math.round(probe.duration * 10) / 10;
+              if (STATE.activeTab === 'broadcast') renderBroadcastTab(container);
+            }
+          });
+          renderBroadcastTab(container);
+        };
+        reader.readAsDataURL(file);
+      };
+    }
+
+    const previewVp = container.querySelector('[data-sm-voice-key="rec:preview"] .sm-voice-play-btn');
+    if (previewVp) {
+      previewVp.onclick = () => playVoiceDataUrl('rec:preview', STATE.rec.audioDataUrl);
+    }
+
+    const sendBtn = container.querySelector('#sm-bc-send-btn');
+    if (sendBtn) sendBtn.onclick = () => {
+      if (STATE.rec.status === 'recording' || STATE.rec.status === 'paused') {
+        stopVoiceRecordingAndSend(container);
+      } else {
+        submitBroadcast(container);
+      }
+    };
+
+    const refBtn = container.querySelector('#sm-bc-refresh-btn');
+    if (refBtn) refBtn.onclick = () => activateTab('broadcast');
+
+    container.querySelectorAll('[data-sm-bc-del]').forEach(btn => {
+      btn.onclick = async () => {
+        const bid = btn.getAttribute('data-sm-bc-del');
+        btn.disabled = true;
+        try {
+          await apiFetch('/api/stock-money/broadcast/delete', { method: 'POST', body: { broadcastId: bid } });
+          notifyToast('🗑️ ปิดประกาศรับเอมเรียบร้อยแล้ว');
+          STATE.broadcastListData = await apiFetch('/api/stock-money/broadcast/list');
+          renderBroadcastTab(container);
+          pollNotifyBadge();
+        } catch (e) {
+          notifyToast('⚠️ ปิดประกาศไม่สำเร็จ: ' + e.message);
+          btn.disabled = false;
+        }
+      };
+    });
+
+    container.querySelectorAll('[data-sm-voice-key^="bclist:"]').forEach(vp => {
+      const k = vp.getAttribute('data-sm-voice-key') || '';
+      const bid = k.slice('bclist:'.length);
+      const pbtn = vp.querySelector('.sm-voice-play-btn');
+      if (bid && pbtn) {
+        pbtn.onclick = async () => {
+          if (STATE.activeAudioEl && STATE.activeAudioKey === k && !STATE.activeAudioEl.paused) {
+            stopActiveVoicePlayback();
+            return;
+          }
+          const cached = await ensureBroadcastAudio(bid);
+          if (!cached || !cached.audioDataUrl) {
+            notifyToast('⚠️ ไม่พบไฟล์เสียงของประกาศนี้');
+            return;
+          }
+          await playVoiceDataUrl(k, cached.audioDataUrl);
+        };
+      }
+    });
+  }
+
   // ==================== GLOBAL PASTE HANDLER (Ctrl+V FOR QR / SLIPS) ====================
   document.addEventListener('paste', async (e) => {
     if (!STATE.open) return;
@@ -2945,6 +3954,7 @@
   // ==================== BOOTSTRAP DOM ====================
   function mount() {
     const dockBtn = document.getElementById('stock-money-dock-btn');
+    const dockBcBtn = document.getElementById('sm-dock-broadcast-btn');
     const modal = document.getElementById('stock-money-modal');
     const closeBtn = document.getElementById('sm-modal-close-btn');
     const refreshBtn = document.getElementById('sm-modal-refresh-btn');
@@ -2952,6 +3962,7 @@
     const submodal = document.getElementById('sm-submodal');
 
     if (dockBtn) dockBtn.onclick = () => openModal();
+    if (dockBcBtn) dockBcBtn.onclick = () => openModal('broadcast');
     if (closeBtn) closeBtn.onclick = closeModal;
     if (refreshBtn) refreshBtn.onclick = () => activateTab(STATE.activeTab);
     if (modal) {
@@ -2980,7 +3991,7 @@
     });
 
     pollNotifyBadge();
-    STATE.badgePollTimer = setInterval(pollNotifyBadge, 15000);
+    STATE.badgePollTimer = setInterval(pollNotifyBadge, 10000);
     window.openStockMoneyModal = openModal;
   }
 
