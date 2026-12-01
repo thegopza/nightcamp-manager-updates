@@ -4,6 +4,7 @@
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
+const { extractSlipAmountFromDataUrl } = require('./slip_ocr');
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -1259,9 +1260,51 @@ function createStockMoneyClient(deps = {}) {
         return true;
       }
 
+      if (sub === '/ocr-slip' && req.method === 'POST') {
+        const body = await readJsonBody(req, 1800000);
+        const imgUrl = String(body?.imageDataUrl || body?.slipImageDataUrl || '').trim();
+        if (!imgUrl.startsWith('data:image/') || imgUrl.length > 780000) {
+          sendJSON({ success: false, error: 'รูปภาพสลิปไม่ถูกต้องหรือขนาดใหญ่เกินกำหนด' }, 400);
+          return true;
+        }
+        try {
+          const localRes = await extractSlipAmountFromDataUrl(imgUrl, { timeoutMs: 7000 });
+          if (localRes && localRes.engineAvailable) {
+            sendJSON({
+              success: true,
+              detected: Boolean(localRes.detected && localRes.amount > 0),
+              amount: localRes.detected ? localRes.amount : null,
+              confidence: Number(localRes.confidence || 0),
+              rawMatch: String(localRes.rawMatch || ''),
+              source: 'local-winrt'
+            });
+            return true;
+          }
+        } catch (_) {}
+        try {
+          const remoteRes = await humanCheckSolver.stockMoneyRequest(
+            '/v1/aetheria/pmheenc/machine/stock-money/ocr-slip',
+            { imageDataUrl: imgUrl },
+            { timeoutMs: 12000 }
+          );
+          sendJSON(remoteRes);
+          return true;
+        } catch (_) {
+          sendJSON({ success: true, detected: false, amount: null, confidence: 0, rawMatch: '', source: 'unavailable' });
+          return true;
+        }
+      }
+
       if (sub === '/merchant/settle' && req.method === 'POST') {
         const body = await readJsonBody(req, 1800000);
         const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/merchant/settle', body, { timeoutMs: 22000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/consignor/force-settle' && req.method === 'POST') {
+        const body = await readJsonBody(req, 32768);
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/consignor/force-settle', body, { timeoutMs: 18000 });
         sendJSON(data);
         return true;
       }

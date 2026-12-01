@@ -973,11 +973,14 @@
                   <th>พ่อค้าที่ดึงไป</th>
                   <th>จำนวนเอมที่ดึงจริง</th>
                   <th>สถานะเคลียร์ยอด</th>
-                  <th style="text-align:right;">หลักฐานสลิป</th>
+                  <th style="text-align:right;">สลิป / จัดการ</th>
                 </tr>
               </thead>
               <tbody>
-                ${pulls.map(p => `
+                ${pulls.map(p => {
+                  const isSelfCleared = String(p.settlementId || '').startsWith('cset_');
+                  const paidLabel = Number(p.settlementPaidThb || p.paidThb || 0) > 0 ? fmtThb(p.settlementPaidThb || p.paidThb) + ' · ' : '';
+                  return `
                   <tr style="${(p.isNewPull || p.isNewSettlement) ? 'background:rgba(239,68,68,0.09);' : ''}">
                     <td style="white-space:nowrap;">
                       ${(p.isNewPull || p.isNewSettlement) ? '<span class="sm-pill new" style="margin-right:5px;">ใหม่</span>' : ''}
@@ -992,16 +995,21 @@
                     <td class="sm-zeny">${fmtNum(p.actualZeny)} Z</td>
                     <td>
                       ${p.status === 'settled'
-                        ? `<span class="sm-pill online">✅ เคลียร์ยอดแล้ว</span><div style="font-size:11px;color:#86efac;margin-top:2px;">${p.settlementPaidThb ? fmtThb(p.settlementPaidThb) + ' · ' : ''}${fmtTime(p.settledAt)}</div>`
+                        ? `<span class="sm-pill ${isSelfCleared ? 'sky' : 'online'}">${isSelfCleared ? '✅ เคลียร์เองแล้ว' : '✅ เคลียร์ยอดแล้ว'}</span>
+                           <div style="font-size:11px;color:${isSelfCleared ? '#7dd3fc' : '#86efac'};margin-top:2px;">${paidLabel}${fmtTime(p.settledAt)}</div>
+                           ${p.settlementNote ? `<div class="sm-note-sub" title="${esc(p.settlementNote)}">📝 ${esc(p.settlementNote)}</div>` : ''}`
                         : '<span class="sm-pill warn">⏳ รอพ่อค้าโอน / เคลียร์</span>'}
                     </td>
                     <td style="text-align:right;">
-                      ${p.hasSlip && p.settlementId
-                        ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(p.settlementId)}">🧾 ดูสลิปโอนเงิน</button>`
-                        : '<span class="sm-muted">-</span>'}
+                      ${p.status !== 'settled'
+                        ? `<button type="button" class="sm-btn gold sm" data-sm-force-settle="${esc(p.pullId)}">✅ บังคับเคลียร์เอง</button>`
+                        : (p.hasSlip && p.settlementId
+                          ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(p.settlementId)}">🧾 ดูสลิปโอนเงิน</button>`
+                          : (isSelfCleared ? '<span class="sm-pill sky" style="font-size:10.5px;">ผู้ฝากเคลียร์เอง</span>' : '<span class="sm-muted">-</span>'))}
                     </td>
                   </tr>
-                `).join('')}
+                `;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -1028,7 +1036,9 @@
                     <td style="color:#6ee7b7;font-weight:800;">${fmtThb(s.paidThb)}</td>
                     <td class="sm-muted">${esc(s.note || '-')}</td>
                     <td style="text-align:right;">
-                      ${s.hasSlip ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(s.settlementId)}">🧾 ดูสลิป</button>` : '-'}
+                      ${s.hasSlip
+                        ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(s.settlementId)}">🧾 ดูสลิป</button>`
+                        : (String(s.settlementId || '').startsWith('cset_') ? '<span class="sm-pill sky" style="font-size:10.5px;">ผู้ฝากเคลียร์เอง</span>' : '-')}
                     </td>
                   </tr>
                 `).join('')}
@@ -1043,6 +1053,81 @@
     container.querySelectorAll('[data-sm-view-slip]').forEach(btn => {
       btn.onclick = () => viewSettlementSlip(btn.getAttribute('data-sm-view-slip'));
     });
+    container.querySelectorAll('[data-sm-force-settle]').forEach(btn => {
+      btn.onclick = () => {
+        const pid = btn.getAttribute('data-sm-force-settle');
+        const pull = pulls.find(x => x.pullId === pid);
+        if (pull) openForceSettleSubModal(pull);
+      };
+    });
+  }
+
+  function openForceSettleSubModal(pull) {
+    if (!pull || !pull.pullId) return;
+    openSubModal(`
+      <div class="sm-modal-head">
+        <div>
+          <div class="sm-modal-title">✅ บังคับเคลียร์ยอดด้วยตัวเอง</div>
+          <div class="sm-muted">${esc(pull.serverName)} · ตัวละคร ${esc(pull.consignorCharName)} · พ่อค้า ${esc(pull.merchantUsername)}</div>
+        </div>
+        <button type="button" class="sm-close-btn" id="sm-fs-close">✕</button>
+      </div>
+      <div class="sm-modal-body" style="padding:16px;gap:12px;">
+        <div class="sm-force-settle-warn">
+          <div><b>ยอดเอมรายการนี้:</b> <span style="color:#fef3c7;font-size:13.5px;">${fmtNum(pull.actualZeny)} Z</span> (${fmtTime(pull.createdAt)})</div>
+          <div style="margin-top:4px;color:#fcd34d;">เมื่อยืนยันแล้ว รายการนี้จะถูกปิดยอดทันทีทั้งฝั่งคุณและฝั่งพ่อค้า (<b>${esc(pull.merchantUsername)}</b>) เพื่อนำไปใช้กรณีโอนเคลียร์นอกระบบแล้วหรือตกลงปิดยอดกันเอง</div>
+        </div>
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">หมายเหตุการเคลียร์ยอด (ไม่บังคับ · แนะนำให้ระบุ)</label>
+          <input type="text" class="sm-input" id="sm-fs-note" maxlength="200" placeholder="เช่น รับโอนผ่านไลน์แล้ว / เคลียร์ยอดนอกระบบแล้ว" style="width:100%;">
+        </div>
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">ยอดเงินที่ได้รับ (บาท · ไม่บังคับ)</label>
+          <input type="number" class="sm-input" id="sm-fs-thb" min="0" step="0.01" placeholder="เว้นว่างได้ หรือกรอกจำนวนบาท เช่น 200" style="width:100%;">
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+          <button type="button" class="sm-btn ghost" id="sm-fs-cancel">ยกเลิก</button>
+          <button type="button" class="sm-btn gold" id="sm-fs-confirm">✅ ยืนยันบังคับเคลียร์ยอด</button>
+        </div>
+      </div>
+    `);
+    const sub = document.getElementById('sm-submodal');
+    sub.querySelector('#sm-fs-close').onclick = closeSubModal;
+    sub.querySelector('#sm-fs-cancel').onclick = closeSubModal;
+    const noteInp = sub.querySelector('#sm-fs-note');
+    if (noteInp) setTimeout(() => { try { noteInp.focus(); } catch (_) {} }, 30);
+
+    const confirmBtn = sub.querySelector('#sm-fs-confirm');
+    confirmBtn.onclick = async () => {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '⏳ กำลังเคลียร์ยอด...';
+      try {
+        const paidVal = Math.max(0, Number(sub.querySelector('#sm-fs-thb')?.value || 0) || 0);
+        const noteVal = String(sub.querySelector('#sm-fs-note')?.value || '').trim();
+        await apiFetch('/api/stock-money/consignor/force-settle', {
+          method: 'POST',
+          body: {
+            pullId: pull.pullId,
+            paidThb: paidVal,
+            note: noteVal
+          }
+        });
+        closeSubModal();
+        notifyToast('✅ บังคับเคลียร์ยอดเรียบร้อยแล้ว!');
+        const body = document.getElementById('sm-modal-body');
+        const prevScroll = body ? body.scrollTop : 0;
+        await loadMeData();
+        pollNotifyBadge();
+        if (body && STATE.activeTab === 'pull_history') {
+          renderPullHistoryTab(body);
+          body.scrollTop = prevScroll;
+        }
+      } catch (e) {
+        notifyToast('⚠️ บังคับเคลียร์ยอดไม่สำเร็จ: ' + e.message);
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '✅ ยืนยันบังคับเคลียร์ยอด';
+      }
+    };
   }
 
   // ==================== TAB 4: MERCHANT MARKET (SERVER LIST -> USER DRILLDOWN) ====================
@@ -2088,6 +2173,177 @@
   }
 
   // ==================== TAB 5: MERCHANT SETTLEMENT & SLIP CLEARANCE ====================
+  function formatAmountInputValue(num) {
+    const n = Math.round((Number(num) || 0) * 100) / 100;
+    if (!(n > 0)) return '';
+    return Number.isInteger(n) ? String(n) : n.toFixed(2);
+  }
+
+  function ensureSettleDraft(key, pullList) {
+    if (!STATE.settleDrafts[key]) {
+      STATE.settleDrafts[key] = {
+        slipDataUrl: '',
+        paidThb: '',
+        paidThbManual: false,
+        lastAutoFilledPaidThb: '',
+        note: '',
+        ocrStatus: 'idle',
+        ocrAmount: null,
+        ocrSource: '',
+        ocrSeq: 0,
+        selectedIds: new Set((pullList || []).map(p => p.pullId))
+      };
+    }
+    return STATE.settleDrafts[key];
+  }
+
+  function renderOcrThbHintHtml(key, draft) {
+    if (!draft) return '';
+    if (draft.ocrStatus === 'scanning') {
+      return '<span class="sm-ocr-pill is-scanning">🔍 กำลังอ่านยอดโอนจากสลิป...</span>';
+    }
+    if (draft.ocrStatus === 'found' && Number(draft.ocrAmount) > 0) {
+      const ocrAmt = Number(draft.ocrAmount);
+      const curAmt = Number(draft.paidThb || 0);
+      if (Math.abs(curAmt - ocrAmt) < 0.005) {
+        return `<span class="sm-ocr-pill is-found">✨ อ่านจากสลิปอัตโนมัติ: ${fmtThb(ocrAmt)} (แก้ไขได้)</span>`;
+      }
+      return `<span class="sm-ocr-pill is-warn">✨ สลิปอ่านได้ ${fmtThb(ocrAmt)}</span><button type="button" class="sm-btn sky sm" style="padding:2px 8px;font-size:10.5px;" data-sm-apply-ocr="${esc(key)}">ใช้ยอดนี้</button>`;
+    }
+    if (draft.ocrStatus === 'not_found' && draft.slipDataUrl) {
+      return '<span class="sm-ocr-pill is-muted">ℹ️ อ่านยอดจากรูปไม่พบ — กรุณากรอกยอดโอนเอง</span>';
+    }
+    return '';
+  }
+
+  function renderOcrDropzoneStatusHtml(key, draft) {
+    if (!draft || !draft.slipDataUrl) return '';
+    if (draft.ocrStatus === 'scanning') {
+      return '<div style="margin-top:4px;"><span class="sm-ocr-pill is-scanning">🔍 กำลังอ่านยอดเงินจากสลิป...</span></div>';
+    }
+    if (draft.ocrStatus === 'found' && Number(draft.ocrAmount) > 0) {
+      return `<div style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="sm-ocr-pill is-found">✨ อ่านยอด: ${fmtThb(draft.ocrAmount)}</span><button type="button" class="sm-btn ghost sm" style="padding:2px 8px;font-size:10.5px;" data-sm-rescan-slip="${esc(key)}">🔍 อ่านยอดใหม่</button></div>`;
+    }
+    return `<div style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="sm-ocr-pill is-muted">${draft.ocrStatus === 'not_found' ? 'อ่านยอดอัตโนมัติไม่พบ' : 'พร้อมอ่านยอด'}</span><button type="button" class="sm-btn ghost sm" style="padding:2px 8px;font-size:10.5px;" data-sm-rescan-slip="${esc(key)}">🔍 อ่านยอดใหม่</button></div>`;
+  }
+
+  function bindSettleCardOcrActions(container, card, key) {
+    if (!card) return;
+    card.querySelectorAll('[data-sm-apply-ocr]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const draft = STATE.settleDrafts[key];
+        if (!draft || !(Number(draft.ocrAmount) > 0)) return;
+        const formatted = formatAmountInputValue(draft.ocrAmount);
+        draft.paidThb = formatted;
+        draft.lastAutoFilledPaidThb = formatted;
+        draft.paidThbManual = false;
+        syncSettleCardOcrUi(container, key);
+        notifyToast('✨ ใช้ยอดจากสลิป ' + fmtThb(draft.ocrAmount) + ' แล้ว');
+      };
+    });
+    card.querySelectorAll('[data-sm-rescan-slip]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const draft = STATE.settleDrafts[key];
+        if (!draft || !draft.slipDataUrl) return;
+        draft.ocrSeq = (draft.ocrSeq || 0) + 1;
+        draft.ocrStatus = 'scanning';
+        draft.ocrAmount = null;
+        draft.paidThbManual = false;
+        syncSettleCardOcrUi(container, key);
+        runSlipOcrForDraft(key, draft.slipDataUrl, container, draft.ocrSeq, { isRescan: true });
+      };
+    });
+  }
+
+  function syncSettleCardOcrUi(container, key) {
+    if (!container) return;
+    const draft = STATE.settleDrafts[key];
+    if (!draft) return;
+    const card = container.querySelector(`[data-sm-settle-card="${CSS.escape(key)}"]`);
+    if (!card) return;
+    const thbInp = card.querySelector(`[data-sm-settle-thb="${CSS.escape(key)}"]`);
+    if (thbInp && String(thbInp.value) !== String(draft.paidThb)) {
+      thbInp.value = String(draft.paidThb || '');
+    }
+    const hintEl = card.querySelector(`[data-sm-thb-hint="${CSS.escape(key)}"]`);
+    if (hintEl) {
+      hintEl.innerHTML = renderOcrThbHintHtml(key, draft);
+    }
+    const dzStatusEl = card.querySelector(`[data-sm-ocr-status="${CSS.escape(key)}"]`);
+    if (dzStatusEl) {
+      dzStatusEl.innerHTML = renderOcrDropzoneStatusHtml(key, draft);
+    }
+    bindSettleCardOcrActions(container, card, key);
+  }
+
+  async function runSlipOcrForDraft(key, dataUrl, container, seq, { isRescan = false } = {}) {
+    try {
+      const res = await apiFetch('/api/stock-money/ocr-slip', {
+        method: 'POST',
+        body: { imageDataUrl: dataUrl }
+      });
+      const draft = STATE.settleDrafts[key];
+      if (!draft || draft.ocrSeq !== seq) return;
+      if (res && res.detected && Number(res.amount) > 0) {
+        const amt = Math.round(Number(res.amount) * 100) / 100;
+        const formatted = formatAmountInputValue(amt);
+        draft.ocrStatus = 'found';
+        draft.ocrAmount = amt;
+        draft.ocrSource = String(res.source || '');
+        const shouldAutoFill =
+          !draft.paidThbManual ||
+          !(Number(draft.paidThb || 0) > 0) ||
+          String(draft.paidThb || '') === String(draft.lastAutoFilledPaidThb || '');
+        if (shouldAutoFill) {
+          draft.paidThb = formatted;
+          draft.lastAutoFilledPaidThb = formatted;
+          draft.paidThbManual = false;
+        }
+        syncSettleCardOcrUi(container, key);
+        notifyToast('✨ อ่านยอดโอนจากสลิปอัตโนมัติ: ' + fmtThb(amt));
+      } else {
+        draft.ocrStatus = 'not_found';
+        draft.ocrAmount = null;
+        syncSettleCardOcrUi(container, key);
+        if (isRescan) {
+          notifyToast('ℹ️ อ่านยอดจากสลิปไม่พบ กรุณากรอกยอดโอนเอง');
+        }
+      }
+    } catch (_) {
+      const draft = STATE.settleDrafts[key];
+      if (!draft || draft.ocrSeq !== seq) return;
+      draft.ocrStatus = 'not_found';
+      draft.ocrAmount = null;
+      syncSettleCardOcrUi(container, key);
+    }
+  }
+
+  async function handleSlipFileSelected(key, file, container, fromPaste = false) {
+    if (!file) return;
+    try {
+      const url = await compressImageFileToDataUrl(file);
+      const draft = ensureSettleDraft(key, []);
+      draft.slipDataUrl = url;
+      draft.ocrSeq = (draft.ocrSeq || 0) + 1;
+      const mySeq = draft.ocrSeq;
+      draft.ocrStatus = 'scanning';
+      draft.ocrAmount = null;
+      const prevScroll = container ? container.scrollTop : 0;
+      if (container) {
+        renderSettleTab(container);
+        container.scrollTop = prevScroll;
+      }
+      if (fromPaste) {
+        notifyToast('📋 วางรูปสลิปแล้ว · กำลังอ่านยอดโอนอัตโนมัติ...');
+      }
+      runSlipOcrForDraft(key, url, container, mySeq);
+    } catch (e) {
+      notifyToast('⚠️ ' + e.message);
+    }
+  }
+
   function renderSettleTab(container) {
     const data = STATE.unsettledData || {};
     const consignors = Array.isArray(data.consignors) ? data.consignors : [];
@@ -2103,7 +2359,7 @@
         <div class="sm-kpi green">
           <div class="sm-kpi-label">ประวัติการโอนเคลียร์ยอดแล้ว</div>
           <div class="sm-kpi-val">${fmtNum(settledHistory.length)} รอบ</div>
-          <div class="sm-kpi-sub">สแกน QR โอนเงิน ➔ อัปโหลดสลิป ➔ กดเคลียร์ยอด</div>
+          <div class="sm-kpi-sub">สแกน QR โอนเงิน ➔ แนบ/วางสลิป (อ่านยอดให้อัตโนมัติ) ➔ กดเคลียร์ยอด</div>
         </div>
       </div>
     `;
@@ -2113,15 +2369,7 @@
     } else {
       for (const c of consignors) {
         const key = c.consignorUsernameNorm;
-        if (!STATE.settleDrafts[key]) {
-          STATE.settleDrafts[key] = {
-            slipDataUrl: '',
-            paidThb: '',
-            note: '',
-            selectedIds: new Set(c.pulls.map(p => p.pullId))
-          };
-        }
-        const draft = STATE.settleDrafts[key];
+        const draft = ensureSettleDraft(key, c.pulls);
         const selectedPulls = c.pulls.filter(p => draft.selectedIds.has(p.pullId));
         const selectedZeny = selectedPulls.reduce((s, x) => s + Number(x.actualZeny || 0), 0);
         const qr = c.bankQr || {};
@@ -2175,7 +2423,8 @@
                 <div style="display:grid;grid-template-columns:1fr 1.2fr;gap:10px;">
                   <div>
                     <label class="sm-muted" style="display:block;margin-bottom:4px;">ยอดเงินที่โอนให้ผู้ฝาก (บาท)</label>
-                    <input type="number" class="sm-input" min="0" step="0.01" placeholder="เช่น 500" value="${esc(draft.paidThb)}" data-sm-settle-thb="${esc(key)}" style="width:100%;">
+                    <input type="number" class="sm-input" min="0" step="0.01" placeholder="แนบสลิปเพื่ออ่านยอดอัตโนมัติ" value="${esc(draft.paidThb)}" data-sm-settle-thb="${esc(key)}" style="width:100%;">
+                    <div class="sm-ocr-hint" data-sm-thb-hint="${esc(key)}">${renderOcrThbHintHtml(key, draft)}</div>
                   </div>
                   <div>
                     <label class="sm-muted" style="display:block;margin-bottom:4px;">หมายเหตุการโอน</label>
@@ -2190,10 +2439,11 @@
                       <div style="text-align:left;">
                         <div style="color:#6ee7b7;font-weight:800;font-size:12.5px;">✅ แนบสลิปเรียบร้อยแล้ว</div>
                         <div class="sm-muted">คลิกเพื่อเปลี่ยนรูป หรือกด Ctrl+V วางใหม่</div>
+                        <div data-sm-ocr-status="${esc(key)}">${renderOcrDropzoneStatusHtml(key, draft)}</div>
                       </div>
                     </div>
                   ` : `
-                    <div style="font-weight:800;color:#fef3c7;font-size:12.5px;">🧾 คลิกอัปโหลดสลิปโอนเงิน · ลากวาง · หรือคลิกช่องนี้แล้วกด Ctrl+V</div>
+                    <div style="font-weight:800;color:#fef3c7;font-size:12.5px;">🧾 คลิกอัปโหลดสลิปโอนเงิน · ลากวาง · หรือคลิกช่องนี้แล้วกด Ctrl+V (อ่านยอดอัตโนมัติ)</div>
                   `}
                   <input type="file" accept="image/*" style="display:none;" data-sm-slip-file="${esc(key)}">
                 </div>
@@ -2230,7 +2480,9 @@
                     <td style="color:#6ee7b7;font-weight:800;">${fmtThb(s.paidThb)}</td>
                     <td class="sm-muted">${esc(s.note || '-')}</td>
                     <td style="text-align:right;">
-                      ${s.hasSlip ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(s.settlementId)}">🧾 ดูสลิป</button>` : '-'}
+                      ${s.hasSlip
+                        ? `<button type="button" class="sm-btn sky sm" data-sm-view-slip="${esc(s.settlementId)}">🧾 ดูสลิป</button>`
+                        : (String(s.settlementId || '').startsWith('cset_') ? '<span class="sm-pill sky" style="font-size:10.5px;">ผู้ฝากเคลียร์เอง</span>' : '-')}
                     </td>
                   </tr>
                 `).join('')}
@@ -2266,13 +2518,24 @@
         if (!draft) return;
         if (chk.checked) draft.selectedIds.add(chk.value);
         else draft.selectedIds.delete(chk.value);
+        const prevScroll = container.scrollTop;
         renderSettleTab(container);
+        container.scrollTop = prevScroll;
       };
     });
     container.querySelectorAll('[data-sm-settle-thb]').forEach(inp => {
       inp.oninput = () => {
         const key = inp.getAttribute('data-sm-settle-thb');
-        if (STATE.settleDrafts[key]) STATE.settleDrafts[key].paidThb = inp.value;
+        const draft = STATE.settleDrafts[key];
+        if (!draft) return;
+        draft.paidThb = inp.value;
+        draft.paidThbManual = String(inp.value || '') !== '' && String(inp.value || '') !== String(draft.lastAutoFilledPaidThb || '');
+        const card = container.querySelector(`[data-sm-settle-card="${CSS.escape(key)}"]`);
+        const hintEl = card?.querySelector(`[data-sm-thb-hint="${CSS.escape(key)}"]`);
+        if (hintEl) {
+          hintEl.innerHTML = renderOcrThbHintHtml(key, draft);
+          bindSettleCardOcrActions(container, card, key);
+        }
       };
     });
     container.querySelectorAll('[data-sm-settle-note]').forEach(inp => {
@@ -2281,18 +2544,13 @@
         if (STATE.settleDrafts[key]) STATE.settleDrafts[key].note = inp.value;
       };
     });
+    container.querySelectorAll('[data-sm-settle-card]').forEach(card => {
+      const key = card.getAttribute('data-sm-settle-card');
+      bindSettleCardOcrActions(container, card, key);
+    });
     container.querySelectorAll('[data-sm-slip-dz]').forEach(dz => {
       const key = dz.getAttribute('data-sm-slip-dz');
       const fileInp = container.querySelector(`[data-sm-slip-file="${CSS.escape(key)}"]`);
-      const loadSlip = async (file) => {
-        try {
-          const url = await compressImageFileToDataUrl(file);
-          if (STATE.settleDrafts[key]) STATE.settleDrafts[key].slipDataUrl = url;
-          renderSettleTab(container);
-        } catch (e) {
-          notifyToast('⚠️ ' + e.message);
-        }
-      };
       dz.onclick = () => {
         STATE.pasteTarget = { type: 'slip', consignorKey: key };
         fileInp.click();
@@ -2304,11 +2562,11 @@
         e.preventDefault();
         dz.classList.remove('is-drag');
         const f = e.dataTransfer?.files?.[0];
-        if (f) loadSlip(f);
+        if (f) handleSlipFileSelected(key, f, container, false);
       };
       fileInp.onchange = () => {
         const f = fileInp.files?.[0];
-        if (f) loadSlip(f);
+        if (f) handleSlipFileSelected(key, f, container, false);
       };
     });
 
@@ -2328,7 +2586,7 @@
         btn.disabled = true;
         btn.textContent = '⏳ กำลังบันทึกสลิป & เคลียร์ยอด...';
         try {
-          await apiFetch('/api/stock-money/merchant/settle', {
+          const res = await apiFetch('/api/stock-money/merchant/settle', {
             method: 'POST',
             body: {
               consignorUsernameNorm: key,
@@ -2338,8 +2596,9 @@
               slipImageDataUrl: draft.slipDataUrl
             }
           });
+          const recordedPaid = Number(res?.settlement?.paidThb ?? draft.paidThb ?? 0) || 0;
           delete STATE.settleDrafts[key];
-          notifyToast('✅ เคลียร์ยอดและส่งหลักฐานสลิปให้ผู้ฝากขายเรียบร้อยแล้ว!');
+          notifyToast(`✅ เคลียร์ยอดและส่งหลักฐานสลิปให้ผู้ฝากขายเรียบร้อยแล้ว! (${fmtThb(recordedPaid)})`);
           await loadMeData();
           await activateTab('settle');
         } catch (e) {
@@ -2649,7 +2908,12 @@
 
   // ==================== GLOBAL PASTE HANDLER (Ctrl+V FOR QR / SLIPS) ====================
   document.addEventListener('paste', async (e) => {
-    if (!STATE.open || !STATE.pasteTarget) return;
+    if (!STATE.open) return;
+    let target = STATE.pasteTarget;
+    if (!target && STATE.activeTab === 'settle' && STATE.unsettledData?.consignors?.length === 1) {
+      target = { type: 'slip', consignorKey: STATE.unsettledData.consignors[0].consignorUsernameNorm };
+    }
+    if (!target) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     for (const item of items) {
@@ -2658,18 +2922,16 @@
         if (!file) continue;
         e.preventDefault();
         try {
-          const dataUrl = await compressImageFileToDataUrl(file);
           const body = document.getElementById('sm-modal-body');
-          if (STATE.pasteTarget.type === 'qr' && STATE.activeTab === 'bank_qr') {
+          if (target.type === 'qr' && STATE.activeTab === 'bank_qr') {
+            const dataUrl = await compressImageFileToDataUrl(file);
             STATE.qrDraftDataUrl = dataUrl;
             if (body) renderBankQrTab(body);
             notifyToast('📋 วางรูป QR จากคลิปบอร์ดแล้ว — กดปุ่มบันทึกเพื่อยืนยัน');
-          } else if (STATE.pasteTarget.type === 'slip' && STATE.activeTab === 'settle') {
-            const key = STATE.pasteTarget.consignorKey;
-            if (STATE.settleDrafts[key]) {
-              STATE.settleDrafts[key].slipDataUrl = dataUrl;
-              if (body) renderSettleTab(body);
-              notifyToast('📋 วางรูปสลิปจากคลิปบอร์ดเรียบร้อยแล้ว');
+          } else if (target.type === 'slip' && STATE.activeTab === 'settle') {
+            const key = target.consignorKey;
+            if (key && body) {
+              await handleSlipFileSelected(key, file, body, true);
             }
           }
         } catch (err) {
