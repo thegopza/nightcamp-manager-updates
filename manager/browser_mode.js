@@ -2533,6 +2533,30 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     stopProxy(c);
     if (clients.get(c.profileId) === c) clients.delete(c.profileId);
     c.generation++;clearTimeout(c.retryTimer);c.retryTimer=null;
+    if (c.pendingStorageSyncTimer) { clearTimeout(c.pendingStorageSyncTimer); c.pendingStorageSyncTimer = null; }
+  }
+  function isConfigMutationEval(codeStr) {
+    return (
+      typeof codeStr === 'string' &&
+      codeStr.length > 0 &&
+      !codeStr.includes('pelican_embedded_human_check_cfg') &&
+      /__set[A-Za-z0-9_]+|__addOrUpdateCMarketRule|__removeCMarketRule|applyScriptPlan|applyPelicanSettings|importAllBotSettings|setItem\s*\(\s*['"]pelican_/.test(codeStr)
+    );
+  }
+  function scheduleClientStorageSync(c, delayMs = 800) {
+    if (!c || !c.sessionId || !storageDir) return;
+    if (c.pendingStorageSyncTimer) {
+      clearTimeout(c.pendingStorageSyncTimer);
+      c.pendingStorageSyncTimer = null;
+    }
+    const timer = setTimeout(() => {
+      if (c.pendingStorageSyncTimer === timer) c.pendingStorageSyncTimer = null;
+      if (clients.get(c.profileId) !== c || stoppedProfiles.has(c.profileId)) return;
+      c.lastStorageSyncAt = Date.now();
+      syncClientStorage(c, true).catch(() => {});
+    }, Math.max(50, Number(delayMs) || 800));
+    timer.unref?.();
+    c.pendingStorageSyncTimer = timer;
   }
   const isGoneError = e => /Session with given id not found|No target with given id|Target closed|CDP closed|CDP not connected/i.test(String(e && e.message || e));
 
@@ -3610,7 +3634,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         saveProfileStorage(c.profileId, entries, { fullHarvest: Object.keys(entries).some(k => k.startsWith(prefix)) });
         if (res && res.dirtyAt && res.dirtyAt !== c.lastSyncedDirtyAt) {
           c.lastSyncedDirtyAt = res.dirtyAt;
-          if (forceHarvest && (!isRealSession || !c.initScriptId || Date.now() - (c.lastSessionHooksAt || 0) > 180000)) {
+          if (forceHarvest && (!isRealSession || !c.initScriptId || Date.now() - (c.lastSessionHooksAt || 0) > 5000)) {
             c.lastSessionHooksAt = Date.now();
             await ensureSessionHooks(c.sessionId, c.profileId, c).catch(() => {});
           }
@@ -5789,11 +5813,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             } else {
               const actionTimeoutMs = Math.min(Math.max(reqTimeoutMs || 10000, 4000), 300000);
               evalRes = await evaluate(c, code, actionTimeoutMs, true);
-              if (!code.includes('pelican_embedded_human_check_cfg') && /applyScriptPlan|applyPelicanSettings|importAllBotSettings|setItem\s*\(\s*['"]pelican_/.test(code)) {
-                if (!isRealSession || Date.now() - (c.lastStorageSyncAt || 0) > 15000) {
-                  c.lastStorageSyncAt = Date.now();
-                  syncClientStorage(c, true).catch(() => {});
-                }
+              c.lastGoodStateAt = 0;
+              if (isConfigMutationEval(code)) {
+                scheduleClientStorageSync(c, 800);
               }
             }
             return reply(200, { success: true, result: evalRes });
@@ -6251,6 +6273,11 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         c.lastGoodStateAt = Date.now();
         c.stateFailCount = 0;
         c.firstStateFailAt = 0;
+      } else if (!isLiveStateProbe) {
+        c.lastGoodStateAt = 0;
+        if (isConfigMutationEval(code)) {
+          scheduleClientStorageSync(c, 800);
+        }
       }
       return { success: true, result };
     } catch (e) {

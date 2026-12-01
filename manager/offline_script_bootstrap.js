@@ -20,9 +20,18 @@
     'setLowPowerMode', 'getColyseusRoom', 'getGameRoom', '__getClientLiveState',
     'getCurrentMapName', 'getCurrentChannel', 'getLiveCharacterData',
     '__inspectNightcampRuntime', 'getCharacterName', 'syncAllHudInputsFromConfig',
-    '__setAutoRespawnEnabled', '__setSmartGearEnabled', '__setPotionConfig', '__setSmartAutoQuestEnabled',
-    '__setUpgradeBotAiEnabled', '__setAutoSellConfig', '__setSellConfig', '__setTargetFarmMap',
-    '__setPerfConfig', '__setPendingScriptUpdate', '__applyScriptPlan', '__triggerPotionRestockTripNow', '__triggerAutoSellTripNow']);
+    '__setAutoRespawnEnabled', '__setSmartGearEnabled', '__setSmartGearWeaponType',
+    '__setPotionConfig', '__setSmartAutoQuestEnabled', '__setUpgradeBotAiEnabled',
+    '__setAutoUsePremiumItemsEnabled', '__setAutoClaimEventsEnabled', '__setAvoidBossEnabled',
+    '__setAutoUseBoostConfig', '__setHumanizeConfig', '__setNoLootMode', '__setMemberAutoFarmMode',
+    '__setAutoSellConfig', '__setSellConfig', '__setAutoRepairConfig',
+    '__setCMarketAutoSellConfig', '__addOrUpdateCMarketRule', '__removeCMarketRule',
+    '__setGatherConfig', '__setTargetFarmMap', '__setPlanScriptEnabled',
+    '__setPerfConfig', '__setTrainerConfig', '__setTrainerAccessUnlocked', '__setAutoUpdateGame',
+    '__setBossHuntConfig', '__setPendingScriptUpdate', '__applyScriptPlan',
+    '__triggerPotionRestockTripNow', '__triggerAutoSellTripNow', '__triggerAutoRepairTripNow',
+    '__triggerCMarketAutoSellNow', '__triggerHumanizeIdleNow', '__cancelHumanizeIdleNow',
+    '__warpBackToCampNow']);
   const safeStops = new Set(['stopMasterBot', 'stopPelicanBot']);
   const facade = new Proxy(host, {
     get(target, key) {

@@ -18,7 +18,20 @@
   const exports = new Map();
   const passthrough = new Set(['requestAnimationFrame', 'cancelAnimationFrame', 'dispatchEvent', 'WebSocket',
     'setLowPowerMode', 'getColyseusRoom', 'getGameRoom', '__getClientLiveState',
-    'getCurrentMapName', 'getCurrentChannel', 'getLiveCharacterData', '__pmGetHumanCheckEvents', '__pmAckHumanCheckEvents']);
+    'getCurrentMapName', 'getCurrentChannel', 'getLiveCharacterData',
+    '__inspectNightcampRuntime', 'getCharacterName', 'syncAllHudInputsFromConfig',
+    '__setAutoRespawnEnabled', '__setSmartGearEnabled', '__setSmartGearWeaponType',
+    '__setPotionConfig', '__setSmartAutoQuestEnabled', '__setUpgradeBotAiEnabled',
+    '__setAutoUsePremiumItemsEnabled', '__setAutoClaimEventsEnabled', '__setAvoidBossEnabled',
+    '__setAutoUseBoostConfig', '__setHumanizeConfig', '__setNoLootMode', '__setMemberAutoFarmMode',
+    '__setAutoSellConfig', '__setSellConfig', '__setAutoRepairConfig',
+    '__setCMarketAutoSellConfig', '__addOrUpdateCMarketRule', '__removeCMarketRule',
+    '__setGatherConfig', '__setTargetFarmMap', '__setPlanScriptEnabled',
+    '__setPerfConfig', '__setTrainerConfig', '__setTrainerAccessUnlocked', '__setAutoUpdateGame',
+    '__setBossHuntConfig', '__setPendingScriptUpdate', '__applyScriptPlan',
+    '__triggerPotionRestockTripNow', '__triggerAutoSellTripNow', '__triggerAutoRepairTripNow',
+    '__triggerCMarketAutoSellNow', '__triggerHumanizeIdleNow', '__cancelHumanizeIdleNow',
+    '__warpBackToCampNow', '__pmGetHumanCheckEvents', '__pmAckHumanCheckEvents']);
   const safeStops = new Set(['stopMasterBot', 'stopPelicanBot']);
   const facade = new Proxy(host, {
     get(target, key) {

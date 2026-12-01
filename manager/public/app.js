@@ -10951,31 +10951,31 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
           <span style="color:#cbd5e1;">⚔️ อาวุธ:</span>
           <select id="p-nc-sell-weapon-grade" style="width:100%; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(56,189,248,0.4); color:#e2e8f0; border-radius:4px; font-size:10px; padding:3px 4px;">
-            <option value="0" ${Number(sc.weaponMaxGrade ?? 1) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
-            <option value="1" ${Number(sc.weaponMaxGrade ?? 1) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
-            <option value="2" ${Number(sc.weaponMaxGrade ?? 1) === 2 ? 'selected' : ''}>🔵 หายาก (Rare) ลงไป</option>
-            <option value="3" ${Number(sc.weaponMaxGrade ?? 1) === 3 ? 'selected' : ''}>🟣 มหากาพย์ (Epic) ลงไป</option>
-            <option value="4" ${Number(sc.weaponMaxGrade ?? 1) === 4 ? 'selected' : ''}>🟡 ตำนาน (Legend) ลงไป</option>
+            <option value="0" ${Number(sc.weaponMaxGrade ?? 3) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
+            <option value="1" ${Number(sc.weaponMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
+            <option value="2" ${Number(sc.weaponMaxGrade ?? 3) === 2 ? 'selected' : ''}>🔵 หายาก (Rare) ลงไป</option>
+            <option value="3" ${Number(sc.weaponMaxGrade ?? 3) === 3 ? 'selected' : ''}>🟣 มหากาพย์ (Epic) ลงไป</option>
+            <option value="4" ${Number(sc.weaponMaxGrade ?? 3) === 4 ? 'selected' : ''}>🟡 ตำนาน (Legend) ลงไป</option>
           </select>
         </div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
           <span style="color:#cbd5e1;">🛡️ ชุดเกราะ/หมวก/โล่:</span>
           <select id="p-nc-sell-armor-grade" style="width:100%; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(56,189,248,0.4); color:#e2e8f0; border-radius:4px; font-size:10px; padding:3px 4px;">
-            <option value="0" ${Number(sc.armorMaxGrade ?? 1) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
-            <option value="1" ${Number(sc.armorMaxGrade ?? 1) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
-            <option value="2" ${Number(sc.armorMaxGrade ?? 1) === 2 ? 'selected' : ''}>🔵 หายาก (Rare) ลงไป</option>
-            <option value="3" ${Number(sc.armorMaxGrade ?? 1) === 3 ? 'selected' : ''}>🟣 มหากาพย์ (Epic) ลงไป</option>
-            <option value="4" ${Number(sc.armorMaxGrade ?? 1) === 4 ? 'selected' : ''}>🟡 ตำนาน (Legend) ลงไป</option>
+            <option value="0" ${Number(sc.armorMaxGrade ?? 3) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
+            <option value="1" ${Number(sc.armorMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
+            <option value="2" ${Number(sc.armorMaxGrade ?? 3) === 2 ? 'selected' : ''}>🔵 หายาก (Rare) ลงไป</option>
+            <option value="3" ${Number(sc.armorMaxGrade ?? 3) === 3 ? 'selected' : ''}>🟣 มหากาพย์ (Epic) ลงไป</option>
+            <option value="4" ${Number(sc.armorMaxGrade ?? 3) === 4 ? 'selected' : ''}>🟡 ตำนาน (Legend) ลงไป</option>
           </select>
         </div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
           <span style="color:#cbd5e1;">💍 เครื่องประดับ:</span>
           <select id="p-nc-sell-acc-grade" style="width:100%; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(56,189,248,0.4); color:#e2e8f0; border-radius:4px; font-size:10px; padding:3px 4px;">
-            <option value="0" ${Number(sc.accMaxGrade ?? 0) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
-            <option value="1" ${Number(sc.accMaxGrade ?? 0) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
-            <option value="2" ${Number(sc.accMaxGrade ?? 0) === 2 ? 'selected' : ''}>🔵 หายาก (Rare) ลงไป</option>
-            <option value="3" ${Number(sc.accMaxGrade ?? 0) === 3 ? 'selected' : ''}>🟣 มหากาพย์ (Epic) ลงไป</option>
-            <option value="4" ${Number(sc.accMaxGrade ?? 0) === 4 ? 'selected' : ''}>🟡 ตำนาน (Legend) ลงไป</option>
+            <option value="0" ${Number(sc.accMaxGrade ?? 3) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
+            <option value="1" ${Number(sc.accMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
+            <option value="2" ${Number(sc.accMaxGrade ?? 3) === 2 ? 'selected' : ''}>🔵 หายาก (Rare) ลงไป</option>
+            <option value="3" ${Number(sc.accMaxGrade ?? 3) === 3 ? 'selected' : ''}>🟣 มหากาพย์ (Epic) ลงไป</option>
+            <option value="4" ${Number(sc.accMaxGrade ?? 3) === 4 ? 'selected' : ''}>🟡 ตำนาน (Legend) ลงไป</option>
           </select>
         </div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
@@ -11075,7 +11075,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
     <div class="p-card" style="background:linear-gradient(145deg, rgba(19,78,74,0.42), rgba(49,46,129,0.34)); border:1px solid rgba(45,212,191,0.5); border-radius:8px; padding:8px; display:flex; flex-direction:column; gap:6px; font-size:10px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
         <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:800; color:#e9d5ff; cursor:pointer;" title="เมื่อกลับค่ายจะนำไอเทมตามรายการ WL ตลาดด้านล่างไปตั้งขายอัตโนมัติ พร้อมป้องกันไม่ให้ขายทิ้งร้าน NPC">
-          <input type="checkbox" id="p-nc-cm-autosell-enabled" ${(state?.cmarketAutoSellConfig?.enabled) ? 'checked' : ''} style="accent-color:#14b8a6; width:15px; height:15px;">
+          <input type="checkbox" id="p-nc-cm-autosell-enabled" ${(state?.cmarketAutoSellConfig ? state.cmarketAutoSellConfig.enabled !== false : true) ? 'checked' : ''} style="accent-color:#14b8a6; width:15px; height:15px;">
           <span>เปิดใช้งาน Auto-Sell ตลาด</span>
         </label>
         <span id="p-nc-cm-quota-badge" style="font-size:10px; font-weight:800; color:#7dd3fc; background:rgba(2,6,23,0.72); border:1px solid rgba(56,189,248,0.48); border-radius:5px; padding:2px 7px; white-space:nowrap;">โควตา: ${Number(state?.cmarketSummary?.openSlotCount ?? 0)}/${Number(state?.cmarketSummary?.maxSlots ?? (state?.hasPremium ? 20 : 3))}</span>
@@ -11769,7 +11769,7 @@ async function openWebBotHUD(profileId) {
   if (centralAuthEnCb) {
     centralAuthEnCb.addEventListener('change', () => {
       centralAuthEnCb.indeterminate = false;
-      centralAuthEnCb.dataset.ncCentralDirtyUntil = String(Date.now() + 3500);
+      centralAuthEnCb.dataset.ncCentralDirtyUntil = String(Date.now() + 8000);
       applyCentralAuthSettings(hudEl, { patchOnly: { enabled: Boolean(centralAuthEnCb.checked) } });
     });
   }
@@ -11778,7 +11778,7 @@ async function openWebBotHUD(profileId) {
   if (centralAuthResCb) {
     centralAuthResCb.addEventListener('change', () => {
       centralAuthResCb.indeterminate = false;
-      centralAuthResCb.dataset.ncCentralDirtyUntil = String(Date.now() + 3500);
+      centralAuthResCb.dataset.ncCentralDirtyUntil = String(Date.now() + 8000);
       applyCentralAuthSettings(hudEl, { patchOnly: { autoResumeBot: Boolean(centralAuthResCb.checked) } });
     });
   }
@@ -11787,12 +11787,12 @@ async function openWebBotHUD(profileId) {
   if (centralAutoUpdCb) {
     centralAutoUpdCb.addEventListener('change', async () => {
       centralAutoUpdCb.indeterminate = false;
-      centralAutoUpdCb.dataset.ncCentralDirtyUntil = String(Date.now() + 3500);
+      centralAutoUpdCb.dataset.ncCentralDirtyUntil = String(Date.now() + 8000);
       const val = Boolean(centralAutoUpdCb.checked);
       try {
         await sendWebHudAction('__central__', {
           type: 'eval',
-          code: `(typeof window.__setAutoUpdateGame === 'function' ? window.__setAutoUpdateGame(${val}) : (window.__autoUpdateGameEnabled = ${val}))`
+          code: buildSimpleSetterEval('__setAutoUpdateGame', '__autoUpdateGameEnabled', 'pelican_auto_update_game', val)
         });
       } catch (_) {}
       showToast(val ? '🔄 เปิดอัปเดตเกมอัตโนมัติทุกจอที่ออนไลน์แล้ว' : '⏸️ ปิดอัปเดตเกมอัตโนมัติทุกจอแล้ว', 'info');
@@ -11806,7 +11806,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setAutoUpdateGame === 'function' ? window.__setAutoUpdateGame(${val}) : (window.__autoUpdateGameEnabled = ${val}))`
+          code: buildSimpleSetterEval('__setAutoUpdateGame', '__autoUpdateGameEnabled', 'pelican_auto_update_game', val)
         });
       } catch (_) {}
     });
@@ -11876,7 +11876,7 @@ async function openWebBotHUD(profileId) {
         try {
           await sendWebHudAction(profileId, {
             type: 'eval',
-            code: `(typeof window.__setHumanizeConfig === 'function' ? window.__setHumanizeConfig({ ${key}: ${JSON.stringify(val)} }) : null)`
+            code: buildConfigPatchEval('__setHumanizeConfig', 'pelican_nc_humanize_cfg', { [key]: val })
           });
         } catch (_) {}
       };
@@ -11949,7 +11949,7 @@ async function openWebBotHUD(profileId) {
   const markCentralControlEdited = (el) => {
     if (!isCentral || !el) return;
     try {
-      el.dataset.ncCentralDirtyUntil = String(Date.now() + 2600);
+      el.dataset.ncCentralDirtyUntil = String(Date.now() + 8000);
       if (el.tagName === 'SELECT') {
         const mixOpt = el.querySelector('option[value="__MIXED__"]');
         if (mixOpt && el.value !== '__MIXED__') mixOpt.remove();
@@ -11959,6 +11959,12 @@ async function openWebBotHUD(profileId) {
       }
     } catch (_) {}
   };
+
+  const buildConfigPatchEval = (fnName, storageKey, patch, extraJs = '') =>
+    `(() => { const p = ${JSON.stringify(patch)}; if (typeof window.${fnName} === 'function') return window.${fnName}(p); try { const cur = JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)}) || '{}') || {}; const next = Object.assign({}, cur, p); localStorage.setItem(${JSON.stringify(storageKey)}, JSON.stringify(next)); ${extraJs} if (typeof window.syncAllHudInputsFromConfig === 'function') window.syncAllHudInputsFromConfig(); return { success: true, fallbackStorage: true }; } catch (e) { return { success: false, error: String(e && e.message || e) }; } })()`;
+
+  const buildSimpleSetterEval = (fnName, winProp, storageKey, val) =>
+    `(() => { const v = ${JSON.stringify(val)}; if (typeof window.${fnName} === 'function') return window.${fnName}(v); try { window.${winProp} = v; localStorage.setItem(${JSON.stringify(storageKey)}, String(v)); if (typeof window.syncAllHudInputsFromConfig === 'function') window.syncAllHudInputsFromConfig(); return { success: true, fallbackStorage: true }; } catch (e) { return { success: false, error: String(e && e.message || e) }; } })()`;
 
   // Tab 1: 🚀 บอท & เควส controls (works for both single window and เมนูส่วนกลาง __central__)
   const aqEnableCb = hudEl.querySelector('#p-nc-smart-autoquest-enabled');
@@ -11987,7 +11993,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setSmartAutoQuestEnabled === 'function' ? window.__setSmartAutoQuestEnabled(${on}) : (window.__smartAutoQuestEnabled = ${on}))`
+          code: buildSimpleSetterEval('__setSmartAutoQuestEnabled', '__smartAutoQuestEnabled', 'pelican_smart_autoquest_enabled', on)
         });
       } catch (_) {}
     };
@@ -12000,7 +12006,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setUpgradeBotAiEnabled === 'function' ? window.__setUpgradeBotAiEnabled(${Boolean(aiEnableCb.checked)}) : (window.__upgradeBotAiEnabled = ${Boolean(aiEnableCb.checked)}))`
+          code: buildSimpleSetterEval('__setUpgradeBotAiEnabled', '__upgradeBotAiEnabled', 'pelican_upgrade_bot_ai_enabled', Boolean(aiEnableCb.checked))
         });
       } catch (_) {}
     };
@@ -12013,7 +12019,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setAutoUsePremiumItemsEnabled === 'function' ? window.__setAutoUsePremiumItemsEnabled(${Boolean(premItemsEnableCb.checked)}) : (window.__autoUsePremiumItemsEnabled = ${Boolean(premItemsEnableCb.checked)}))`
+          code: buildSimpleSetterEval('__setAutoUsePremiumItemsEnabled', '__autoUsePremiumItemsEnabled', 'pelican_auto_use_premium_items_enabled', Boolean(premItemsEnableCb.checked))
         });
       } catch (_) {}
     };
@@ -12026,7 +12032,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setAutoClaimEventsEnabled === 'function' ? window.__setAutoClaimEventsEnabled(${Boolean(claimEvEnableCb.checked)}) : (window.__autoClaimEventsEnabled = ${Boolean(claimEvEnableCb.checked)}))`
+          code: buildSimpleSetterEval('__setAutoClaimEventsEnabled', '__autoClaimEventsEnabled', 'pelican_auto_claim_events_enabled', Boolean(claimEvEnableCb.checked))
         });
       } catch (_) {}
     };
@@ -12039,7 +12045,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setAvoidBossEnabled === 'function' ? window.__setAvoidBossEnabled(${Boolean(avoidBossEnableCb.checked)}) : (window.__avoidBossEnabled = ${Boolean(avoidBossEnableCb.checked)}))`
+          code: buildSimpleSetterEval('__setAvoidBossEnabled', '__avoidBossEnabled', 'pelican_avoid_boss_enabled', Boolean(avoidBossEnableCb.checked))
         });
       } catch (_) {}
     };
@@ -12060,7 +12066,7 @@ async function openWebBotHUD(profileId) {
         try {
           await sendWebHudAction(profileId, {
             type: 'eval',
-            code: `(typeof window.__setAutoUseBoostConfig === 'function' ? window.__setAutoUseBoostConfig({ ${key}: ${val} }) : (window.__autoUseBoostConfig = Object.assign({}, window.__autoUseBoostConfig || {}, { ${key}: ${val} })))`
+            code: buildConfigPatchEval('__setAutoUseBoostConfig', 'pelican_auto_use_boost_cfg', { [key]: val })
           });
         } catch (_) {}
       };
@@ -12074,7 +12080,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setAutoRespawnEnabled === 'function' ? window.__setAutoRespawnEnabled(${Boolean(respEnableCb.checked)}) : (window.__autoRespawnEnabled = ${Boolean(respEnableCb.checked)}))`
+          code: buildSimpleSetterEval('__setAutoRespawnEnabled', '__autoRespawnEnabled', 'pelican_auto_respawn_enabled', Boolean(respEnableCb.checked))
         });
       } catch (_) {}
     };
@@ -12087,7 +12093,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setSmartGearEnabled === 'function' ? window.__setSmartGearEnabled(${Boolean(sgEnableCb.checked)}) : (window.__smartGearEnabled = ${Boolean(sgEnableCb.checked)}))`
+          code: buildSimpleSetterEval('__setSmartGearEnabled', '__smartGearEnabled', 'pelican_smart_gear_enabled', Boolean(sgEnableCb.checked))
         });
       } catch (_) {}
     };
@@ -12098,10 +12104,10 @@ async function openWebBotHUD(profileId) {
       if (sgWtypeSel.value === '__MIXED__') return;
       markCentralControlEdited(sgWtypeSel);
       try {
-        const wv = JSON.stringify(sgWtypeSel.value || 'auto');
+        const wv = String(sgWtypeSel.value || 'auto');
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setSmartGearWeaponType === 'function' ? window.__setSmartGearWeaponType(${wv}) : (window.__smartGearWeaponType = ${wv}))`
+          code: buildSimpleSetterEval('__setSmartGearWeaponType', '__smartGearWeaponType', 'pelican_smart_gear_wtype', wv)
         });
       } catch (_) {}
     };
@@ -12122,7 +12128,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setSellConfig === 'function' ? window.__setSellConfig({ autoRepair: ${en} }) : null)`
+          code: buildConfigPatchEval('__setSellConfig', 'pelican_nc_sell_cfg', { autoRepair: en })
         });
       } catch (_) {}
     };
@@ -12135,7 +12141,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(typeof window.__setSellConfig === 'function' ? window.__setSellConfig({ repairThresholdPct: ${pct} }) : null)`
+          code: buildConfigPatchEval('__setSellConfig', 'pelican_nc_sell_cfg', { repairThresholdPct: pct })
         });
       } catch (_) {}
     };
@@ -12309,7 +12315,7 @@ async function openWebBotHUD(profileId) {
           })));
           await sendWebHudAction('__central__', {
             type: 'eval',
-            code: `(typeof window.__setPlanScriptEnabled === 'function' ? window.__setPlanScriptEnabled(${on}) : (window.__planScriptEnabled = ${on}))`
+            code: buildSimpleSetterEval('__setPlanScriptEnabled', '__planScriptEnabled', 'pelican_plan_script_enabled', on)
           });
         } else {
           await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(profileId)}/plan-enabled`, {
@@ -12319,7 +12325,7 @@ async function openWebBotHUD(profileId) {
           });
           await sendWebHudAction(profileId, {
             type: 'eval',
-            code: `(typeof window.__setPlanScriptEnabled === 'function' ? window.__setPlanScriptEnabled(${on}) : (window.__planScriptEnabled = ${on}))`
+            code: buildSimpleSetterEval('__setPlanScriptEnabled', '__planScriptEnabled', 'pelican_plan_script_enabled', on)
           });
         }
       } catch (_) {}
@@ -12331,7 +12337,7 @@ async function openWebBotHUD(profileId) {
     try {
       await sendWebHudAction(profileId, {
         type: 'eval',
-        code: `(typeof window.__setPotionConfig === 'function' ? window.__setPotionConfig(${JSON.stringify(patch)}) : null)`
+        code: buildConfigPatchEval('__setPotionConfig', 'pelican_potion_cfg', patch)
       });
     } catch (_) {}
   };
@@ -12381,7 +12387,12 @@ async function openWebBotHUD(profileId) {
     try {
       await sendWebHudAction(profileId, {
         type: 'eval',
-        code: `(typeof window.__setSellConfig === 'function' ? window.__setSellConfig(${JSON.stringify(patch)}) : null)`
+        code: buildConfigPatchEval(
+          '__setSellConfig',
+          'pelican_nc_sell_cfg',
+          patch,
+          "if (typeof p.enabled === 'boolean') localStorage.setItem('pelican_auto_sell_enabled', String(p.enabled)); if (p.weightThreshold != null) localStorage.setItem('pelican_auto_sell_weight_pct', String(p.weightThreshold));"
+        )
       });
     } catch (_) {}
   };
@@ -12439,85 +12450,62 @@ async function openWebBotHUD(profileId) {
     };
   }
 
+  const sendCMarketPatch = async (patch) => {
+    try {
+      await sendWebHudAction(profileId, {
+        type: 'eval',
+        code: buildConfigPatchEval('__setCMarketAutoSellConfig', 'pelican_nc_cmarket_autosell', patch)
+      });
+    } catch (_) {}
+  };
+
   const cmAutoCb = hudEl.querySelector('#p-nc-cm-autosell-enabled');
   if (cmAutoCb) {
-    cmAutoCb.onchange = async () => {
+    cmAutoCb.onchange = () => {
       markCentralControlEdited(cmAutoCb);
-      try {
-        await sendWebHudAction(profileId, {
-          type: 'eval',
-          code: `(typeof window.__setCMarketAutoSellConfig === 'function' ? window.__setCMarketAutoSellConfig({ enabled: ${Boolean(cmAutoCb.checked)} }) : null)`
-        });
-      } catch (_) {}
+      sendCMarketPatch({ enabled: Boolean(cmAutoCb.checked) });
     };
   }
 
   const cmStratSel = hudEl.querySelector('#p-nc-cm-price-strategy');
   if (cmStratSel) {
-    cmStratSel.onchange = async () => {
+    cmStratSel.onchange = () => {
       if (cmStratSel.value === '__MIXED__') return;
       markCentralControlEdited(cmStratSel);
-      try {
-        const strat = JSON.stringify(cmStratSel.value || 'undercut_1');
-        await sendWebHudAction(profileId, {
-          type: 'eval',
-          code: `(typeof window.__setCMarketAutoSellConfig === 'function' ? window.__setCMarketAutoSellConfig({ priceStrategy: ${strat} }) : null)`
-        });
-      } catch (_) {}
+      sendCMarketPatch({ priceStrategy: cmStratSel.value || 'undercut_1' });
     };
   }
 
   const cmSmartQCb = hudEl.querySelector('#p-nc-cm-smart-quality');
   if (cmSmartQCb) {
-    cmSmartQCb.onchange = async () => {
+    cmSmartQCb.onchange = () => {
       markCentralControlEdited(cmSmartQCb);
-      try {
-        await sendWebHudAction(profileId, {
-          type: 'eval',
-          code: `(typeof window.__setCMarketAutoSellConfig === 'function' ? window.__setCMarketAutoSellConfig({ smartQualityPricing: ${Boolean(cmSmartQCb.checked)} }) : null)`
-        });
-      } catch (_) {}
+      sendCMarketPatch({ smartQualityPricing: Boolean(cmSmartQCb.checked) });
     };
   }
 
   const cmKeepTopSel = hudEl.querySelector('#p-nc-cm-keep-top-rune');
   if (cmKeepTopSel) {
-    cmKeepTopSel.onchange = async () => {
+    cmKeepTopSel.onchange = () => {
       if (cmKeepTopSel.value === '__MIXED__') return;
       markCentralControlEdited(cmKeepTopSel);
-      try {
-        const kv = Number(cmKeepTopSel.value) || 0;
-        await sendWebHudAction(profileId, {
-          type: 'eval',
-          code: `(typeof window.__setCMarketAutoSellConfig === 'function' ? window.__setCMarketAutoSellConfig({ keepTopRuneQualityPct: ${kv} }) : null)`
-        });
-      } catch (_) {}
+      sendCMarketPatch({ keepTopRuneQualityPct: Number(cmKeepTopSel.value) || 0 });
     };
   }
 
   const cmClaimCb = hudEl.querySelector('#p-nc-cm-auto-claim');
   if (cmClaimCb) {
-    cmClaimCb.onchange = async () => {
+    cmClaimCb.onchange = () => {
       markCentralControlEdited(cmClaimCb);
-      try {
-        await sendWebHudAction(profileId, {
-          type: 'eval',
-          code: `(typeof window.__setCMarketAutoSellConfig === 'function' ? window.__setCMarketAutoSellConfig({ autoClaimMail: ${Boolean(cmClaimCb.checked)} }) : null)`
-        });
-      } catch (_) {}
+      sendCMarketPatch({ autoClaimMail: Boolean(cmClaimCb.checked) });
     };
   }
 
   const cmUnlistCb = hudEl.querySelector('#p-nc-cm-auto-unlist');
   if (cmUnlistCb) {
-    cmUnlistCb.onchange = async () => {
+    cmUnlistCb.onchange = () => {
       markCentralControlEdited(cmUnlistCb);
-      try {
-        await sendWebHudAction(profileId, {
-          type: 'eval',
-          code: `(typeof window.__setCMarketAutoSellConfig === 'function' ? window.__setCMarketAutoSellConfig({ autoUnlistExpired: ${Boolean(cmUnlistCb.checked)} }) : null)`
-        });
-      } catch (_) {}
+      sendCMarketPatch({ autoUnlistExpired: Boolean(cmUnlistCb.checked) });
     };
   }
 
@@ -12531,12 +12519,7 @@ async function openWebBotHUD(profileId) {
     const totalH = Math.max(1, Math.min(167, d * 24 + h));
     if (cmCancelDaysInp) cmCancelDaysInp.value = String(Math.floor(totalH / 24));
     if (cmCancelHoursInp) cmCancelHoursInp.value = String(totalH % 24);
-    try {
-      await sendWebHudAction(profileId, {
-        type: 'eval',
-        code: `(typeof window.__setCMarketAutoSellConfig === 'function' ? window.__setCMarketAutoSellConfig({ autoCancelEnabled: ${Boolean(cmEarlyCancelCb?.checked)}, cancelUnderHours: ${totalH} }) : null)`
-      });
-    } catch (_) {}
+    await sendCMarketPatch({ autoCancelEnabled: Boolean(cmEarlyCancelCb?.checked), cancelUnderHours: totalH });
   };
   if (cmEarlyCancelCb) cmEarlyCancelCb.onchange = () => sendCmEarlyCancelPatch(cmEarlyCancelCb);
   if (cmCancelDaysInp) cmCancelDaysInp.onchange = () => sendCmEarlyCancelPatch(cmCancelDaysInp);
@@ -12679,7 +12662,7 @@ async function openWebBotHUD(profileId) {
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
-          code: `(() => { const cfg = window.__cmarketAutoSellConfig; if (!cfg || !Array.isArray(cfg.rules)) return; const list = cfg.rules.map(r => Object.assign({}, r)); const h = list.find(r => String(r.id) === ${JSON.stringify(rid)}); if (!h) return; h[${JSON.stringify(field)}] = ${JSON.stringify(val)}; window.__setCMarketAutoSellConfig({ rules: list }, false); })()`
+          code: `(() => { const cfg = window.__cmarketAutoSellConfig; if (!cfg || !Array.isArray(cfg.rules) || typeof window.__setCMarketAutoSellConfig !== 'function') return null; const list = cfg.rules.map(r => Object.assign({}, r)); const h = list.find(r => String(r.id) === ${JSON.stringify(rid)}); if (!h) return null; h[${JSON.stringify(field)}] = ${JSON.stringify(val)}; return window.__setCMarketAutoSellConfig({ rules: list }, false); })()`
         });
       } catch (_) {}
     };
@@ -12746,7 +12729,7 @@ async function openWebBotHUD(profileId) {
     try {
       await sendWebHudAction(profileId, {
         type: 'eval',
-        code: `(typeof window.__setGatherConfig === 'function' ? window.__setGatherConfig(${JSON.stringify(patch)}) : null)`
+        code: buildConfigPatchEval('__setGatherConfig', 'pelican_nc_gather_cfg', patch)
       });
     } catch (_) {}
   };
@@ -12996,7 +12979,7 @@ async function openWebBotHUD(profileId) {
     try {
       await sendWebHudAction(profileId, {
         type: 'eval',
-        code: `(typeof window.__setPerfConfig === 'function' ? window.__setPerfConfig(${JSON.stringify(patch)}) : null)`
+        code: buildConfigPatchEval('__setPerfConfig', 'pelican_nc_perf_cfg', patch)
       });
     } catch (_) {}
   };
@@ -13231,9 +13214,9 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-pot-prefer-craft', 'bool', st => st.potionConfig?.preferCraft !== false],
   ['#p-nc-autosell-enabled', 'bool', st => st.sellConfig?.enabled !== false && st.autoSellEnabled !== false],
   ['#p-nc-autosell-pct', 'select', st => String(st.sellConfig?.weightThreshold || st.autoSellWeightPct || 65)],
-  ['#p-nc-sell-weapon-grade', 'select', st => String(st.sellConfig?.weaponMaxGrade ?? 1)],
-  ['#p-nc-sell-armor-grade', 'select', st => String(st.sellConfig?.armorMaxGrade ?? 1)],
-  ['#p-nc-sell-acc-grade', 'select', st => String(st.sellConfig?.accMaxGrade ?? 0)],
+  ['#p-nc-sell-weapon-grade', 'select', st => String(st.sellConfig?.weaponMaxGrade ?? 3)],
+  ['#p-nc-sell-armor-grade', 'select', st => String(st.sellConfig?.armorMaxGrade ?? 3)],
+  ['#p-nc-sell-acc-grade', 'select', st => String(st.sellConfig?.accMaxGrade ?? 3)],
   ['#p-nc-sell-mat-mode', 'select', st => String(st.sellConfig?.materialMode || 'common')],
   ['#p-nc-sell-all-mats-btn', 'bool', st => st.sellConfig?.sellAllMatsBtn !== false],
   ['#p-nc-sell-keep-best', 'bool', st => st.sellConfig?.keepBestCopy !== false],
@@ -13248,7 +13231,7 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-sell-keep-coins', 'text', st => String(st.sellConfig?.keepCoinsOnHand ?? 1000)],
   ['#p-nc-sell-whitelist', 'text', st => String(st.sellConfig?.whitelist || '')],
   ['#p-nc-sell-forcesell', 'text', st => String(st.sellConfig?.forceSellList || '')],
-  ['#p-nc-cm-autosell-enabled', 'bool', st => Boolean(st.cmarketAutoSellConfig?.enabled)],
+  ['#p-nc-cm-autosell-enabled', 'bool', st => (st.cmarketAutoSellConfig ? st.cmarketAutoSellConfig.enabled !== false : true)],
   ['#p-nc-cm-price-strategy', 'select', st => String(st.cmarketAutoSellConfig?.priceStrategy || 'undercut_1')],
   ['#p-nc-cm-smart-quality', 'bool', st => st.cmarketAutoSellConfig?.smartQualityPricing !== false],
   ['#p-nc-cm-keep-top-rune', 'select', st => String(Number(st.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 90))],
@@ -13565,9 +13548,9 @@ function populateWebHudData(profileId, data) {
     const sc = st.sellConfig;
     setField('#p-nc-autosell-enabled', sc.enabled !== false && st.autoSellEnabled !== false, true);
     setField('#p-nc-autosell-pct', sc.weightThreshold || st.autoSellWeightPct || 65, false);
-    setField('#p-nc-sell-weapon-grade', sc.weaponMaxGrade ?? 1, false);
-    setField('#p-nc-sell-armor-grade', sc.armorMaxGrade ?? 1, false);
-    setField('#p-nc-sell-acc-grade', sc.accMaxGrade ?? 0, false);
+    setField('#p-nc-sell-weapon-grade', sc.weaponMaxGrade ?? 3, false);
+    setField('#p-nc-sell-armor-grade', sc.armorMaxGrade ?? 3, false);
+    setField('#p-nc-sell-acc-grade', sc.accMaxGrade ?? 3, false);
     setField('#p-nc-sell-mat-mode', sc.materialMode || 'common', false);
     setField('#p-nc-sell-all-mats-btn', sc.sellAllMatsBtn !== false, true);
     setField('#p-nc-sell-keep-best', sc.keepBestCopy !== false, true);
@@ -13857,12 +13840,22 @@ async function sendWebHudAction(profileId, payload) {
       if (resp.ok && typeof j.updatedCount === 'number') {
         const okCount = j.updatedCount;
         const total = j.totalOnline || online.length;
-        showToast(`🎛️ เมนูส่วนกลาง: อัปเดตไปยัง ${okCount}/${total} จอเรียบร้อย`, okCount > 0 ? 'success' : 'error');
-        setTimeout(() => {
-          if (typeof fetchProfiles === 'function') fetchProfiles();
+        const failedList = Array.isArray(j.failedProfiles) ? j.failedProfiles : [];
+        if (okCount === total) {
+          showToast(`🎛️ เมนูส่วนกลาง: อัปเดตไปยัง ${okCount}/${total} จอเรียบร้อย`, 'success');
+        } else if (okCount > 0) {
+          const failPreview = failedList.slice(0, 3).map(f => f?.name || f?.id).filter(Boolean).join(', ');
+          showToast(`⚠️ เมนูส่วนกลาง: อัปเดตได้ ${okCount}/${total} จอ${failPreview ? ` (ยังไม่พร้อม: ${failPreview})` : ''}`, 'warning');
+        } else {
+          showToast(`❌ เมนูส่วนกลาง: อัปเดตไม่สำเร็จ (0/${total} จอ)`, 'error');
+        }
+        setTimeout(async () => {
+          try {
+            if (typeof fetchProfiles === 'function') await fetchProfiles();
+          } catch (_) {}
           updateActiveWebHuds();
-        }, 300);
-        return { success: okCount > 0, updatedCount: okCount, totalOnline: total };
+        }, 450);
+        return { success: okCount > 0, updatedCount: okCount, totalOnline: total, failedProfiles: failedList };
       }
       return { success: false, error: j.error || 'สั่งงานไม่สำเร็จ' };
     }

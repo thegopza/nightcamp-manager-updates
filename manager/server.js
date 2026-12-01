@@ -4889,9 +4889,9 @@ function buildClientActionEvalCode(payload) {
       return { success: true };
     })()`;
   } else if (payload.type === 'sort-inventory') {
-    return `if (typeof window.refreshInventoryAndWeight === 'function') window.refreshInventoryAndWeight(null, true);`;
+    return `(typeof window.refreshInventoryAndWeight === 'function' ? (window.refreshInventoryAndWeight(null, true), { success: true }) : null)`;
   } else if (payload.type === 'test-sell') {
-    return `if (typeof window.testSellTrash === 'function') window.testSellTrash(); else if (typeof window.executeSellTrashAtNpc === 'function') window.executeSellTrashAtNpc(true);`;
+    return `(typeof window.testSellTrash === 'function' ? (window.testSellTrash(), { success: true }) : (typeof window.executeSellTrashAtNpc === 'function' ? (window.executeSellTrashAtNpc(true), { success: true }) : null))`;
   } else if (payload.type === 'update-auth') {
     const cfg = payload.config || {};
     return `(() => {
@@ -4992,11 +4992,11 @@ function buildClientActionEvalCode(payload) {
       return { success: true };
     })()`;
   } else if (payload.type === 'add-autosell-rule') {
-    return `if (typeof window.addAutoMarketSellRule === 'function') window.addAutoMarketSellRule(${JSON.stringify(payload.itemName || '')});`;
+    return `(typeof window.addAutoMarketSellRule === 'function' ? (window.addAutoMarketSellRule(${JSON.stringify(payload.itemName || '')}) || { success: true }) : null)`;
   } else if (payload.type === 'remove-autosell-rule') {
-    return `if (typeof window.removeAutoMarketSellRule === 'function') window.removeAutoMarketSellRule(${JSON.stringify(payload.ruleId)});`;
+    return `(typeof window.removeAutoMarketSellRule === 'function' ? (window.removeAutoMarketSellRule(${JSON.stringify(payload.ruleId)}) || { success: true }) : null)`;
   } else if (payload.type === 'trigger-autosell-now') {
-    return `if (typeof window.runAutoMarketSellCycle === 'function') window.runAutoMarketSellCycle(true);`;
+    return `(typeof window.runAutoMarketSellCycle === 'function' ? (window.runAutoMarketSellCycle(true) || { success: true }) : null)`;
   } else if (payload.type === 'market-search') {
     return `(() => {
       const kw = ${JSON.stringify(payload.keyword || '')};
@@ -5027,11 +5027,11 @@ function buildClientActionEvalCode(payload) {
       return typeof window.importAllBotSettings === 'function' ? window.importAllBotSettings(${JSON.stringify(payload.configJson)}) : { success: false, error: 'import function not available' };
     })()`;
   } else if (payload.type === 'update-trainer') {
-    return `if (typeof window.__setTrainerConfig === 'function') window.__setTrainerConfig(${JSON.stringify(payload.config || {})});`;
+    return `(() => { const p = ${JSON.stringify(payload.config || {})}; if (typeof window.__setTrainerConfig === 'function') return window.__setTrainerConfig(p); try { const cur = JSON.parse(localStorage.getItem('pelican_nc_trainer_cfg') || '{}') || {}; localStorage.setItem('pelican_nc_trainer_cfg', JSON.stringify(Object.assign({}, cur, p))); return { success: true, fallbackStorage: true }; } catch (e) { return { success: false, error: String(e && e.message || e) }; } })()`;
   } else if (payload.type === 'pull-mob-now') {
-    return `if (typeof window.__triggerPullMobNow === 'function') window.__triggerPullMobNow();`;
+    return `(typeof window.__triggerPullMobNow === 'function' ? (window.__triggerPullMobNow() || { success: true }) : null)`;
   } else if (payload.type === 'pull-item-now') {
-    return `if (typeof window.__triggerPullItemNow === 'function') window.__triggerPullItemNow();`;
+    return `(typeof window.__triggerPullItemNow === 'function' ? (window.__triggerPullItemNow() || { success: true }) : null)`;
   } else if (payload.type === 'eval' && payload.code) {
     return payload.code;
   }
@@ -16089,8 +16089,28 @@ const server = http.createServer(async (req, res) => {
           autoStart: data.autoStart !== false,
           notes: data.notes || "",
           whitelist: data.whitelist || "Phracon, Rough Elunium, Enchant Rune, Composite Bow, Crossbow, Gakkung, Hunter Bow",
+          sellConfig: {
+            enabled: true,
+            weightThreshold: 65,
+            weaponMaxGrade: 3,
+            armorMaxGrade: 3,
+            accMaxGrade: 3,
+            materialMode: "common",
+            sellAllMatsBtn: true,
+            keepBestCopy: true,
+            keepRefined: true,
+            keepSpecial: true,
+            keepPolishMinGrade: 3,
+            keepBossGear: true,
+            autoRepair: true,
+            repairThresholdPct: 25,
+            storeMats: false,
+            storeGear: false,
+            storeCoinsEnabled: false,
+            keepCoinsOnHand: 1000
+          },
           cmarketAutoSellConfig: {
-            enabled: false,
+            enabled: true,
             rules: JSON.parse(JSON.stringify(DEFAULT_CMARKET_AUTOSELL_RULES))
           },
           createdAt: Date.now()
@@ -16676,7 +16696,7 @@ const server = http.createServer(async (req, res) => {
                 if (typeof window.__setCMarketAutoSellConfig === 'function') {
                   window.__setCMarketAutoSellConfig({ rules }, shouldMerge);
                 } else {
-                  if (!window.__cmarketAutoSellConfig) window.__cmarketAutoSellConfig = { enabled: false, rules: [] };
+                  if (!window.__cmarketAutoSellConfig) window.__cmarketAutoSellConfig = { enabled: true, rules: [] };
                   if (shouldMerge) {
                     const out = [];
                     const seenIds = new Set();
@@ -17897,6 +17917,20 @@ public class PmFocus {
     return;
   }
 
+function isClientActionResultOk(r) {
+  if (!r || typeof r !== 'object') return false;
+  if (r.success === false) return false;
+  if (r.result === null || r.result === false) return false;
+  if (r.result && typeof r.result === 'object' && r.result.success === false) return false;
+  return true;
+}
+
+function invalidateClientStateCachePort(port) {
+  if (!port) return;
+  clientStateCacheByPort.delete(port);
+  clientStateLastFailureByPort.delete(port);
+}
+
   // POST /api/profiles/:id/client-action (Proxy config changes & actions from Web HUD / Central Menu)
   if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/client-action$/)) {
     const id = decodeURIComponent(pathname.split("/")[3]);
@@ -17944,16 +17978,43 @@ public class PmFocus {
               if (touched) saveProfiles(fresh);
             }
           }
-          const results = await Promise.allSettled(targets.map(p =>
-            enqueueProfileClientAction(p.id, () => evalProfilePort(p.debugPort, codeToRun, 15000))
-          ));
-          const okCount = results.filter(r =>
-            r.status === "fulfilled" && r.value && !(r.value.success === false && !("result" in r.value))
-          ).length;
+          const outcomes = await mapWithConcurrency(targets, 6, async (p) => {
+            let r = null;
+            try {
+              r = await enqueueProfileClientAction(p.id, () => evalProfilePort(p.debugPort, codeToRun, 15000));
+            } catch (err) {
+              r = { success: false, error: err?.message || String(err) };
+            }
+            if (!isClientActionResultOk(r)) {
+              await new Promise(resolve => setTimeout(resolve, 550));
+              try {
+                r = await enqueueProfileClientAction(p.id, () => evalProfilePort(p.debugPort, codeToRun, 15000));
+              } catch (err) {
+                r = { success: false, error: err?.message || String(err) };
+              }
+              if (!isClientActionResultOk(r) && typeof browserMode !== 'undefined' && browserMode && typeof browserMode.evalByPort === 'function') {
+                try {
+                  const directRes = await browserMode.evalByPort(p.debugPort, codeToRun, 15000);
+                  if (directRes) r = directRes;
+                } catch (_) {}
+              }
+            }
+            invalidateClientStateCachePort(p.debugPort);
+            return {
+              id: p.id,
+              name: p.name || p.id,
+              ok: isClientActionResultOk(r),
+              error: (r && r.error) || (r && r.result === null ? 'สคริปต์ยังไม่พร้อม' : '')
+            };
+          });
+          const okCount = outcomes.filter(x => x.ok).length;
+          const failedProfiles = outcomes.filter(x => !x.ok).map(x => ({ id: x.id, name: x.name, error: x.error }));
           return sendJSON({
             success: okCount > 0,
             updatedCount: okCount,
-            totalOnline: targets.length
+            totalOnline: targets.length,
+            failedCount: failedProfiles.length,
+            failedProfiles
           });
         }
 
@@ -18029,6 +18090,7 @@ public class PmFocus {
           } catch (_) {}
         }
         const r = await enqueueProfileClientAction(profile.id, () => evalProfilePort(profile.debugPort, codeToRun, 15000));
+        invalidateClientStateCachePort(profile.debugPort);
         if (r && r.success === false && !('result' in r)) return sendJSON({ success: false, error: r.error || 'สั่งงานจอเกมไม่สำเร็จ' }, 502);
         sendJSON({ success: true, result: r });
       } catch (err) {
