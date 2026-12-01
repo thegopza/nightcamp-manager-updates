@@ -254,7 +254,7 @@ function createStockMoneyClient(deps = {}) {
             return { ok: false, error: 'ตัวละครอยู่ในคุก ไม่สามารถเทรดได้' };
           }
           const liveVault = NC?.PremiumOnline?.state?.()?.vault;
-          const freeGold = Math.max(0, Math.floor(Number(p.coins ?? p.gold ?? 0) || 0));
+          const freeGold = Math.max(0, Math.floor(Number(NC?.Bound?.free ? NC.Bound.free(p, 'gold') : (p.coins ?? p.gold ?? 0)) || 0));
           const vaultCoins = Math.max(0, Math.floor(Number(liveVault?.coins ?? window.__lastKnownVaultCoins ?? 0) || 0));
           const totalCoins = freeGold + vaultCoins;
           const lv = Math.max(1, Math.floor(Number(p.lv || 1)));
@@ -263,7 +263,7 @@ function createStockMoneyClient(deps = {}) {
           if (lv < tradeLevel) {
             return { ok: false, error: 'เลเวล ' + lv + ' ต่ำกว่าเกณฑ์เทรด Lv.' + tradeLevel };
           }
-          const ch = Number(NC?.OnlineChannels?.current?.() || NC?.Online?.snap?.channelId || 0) || null;
+          const ch = Number((typeof window.getCurrentChannel === 'function' ? window.getCurrentChannel() : 0) || NC?.OnlineChannels?.current?.() || NC?.Online?.snap?.channelId || NC?.Online?.channel || 0) || null;
           const nowMs = Date.now();
           const chCdFn = (typeof window.getChannelSwitchCooldownLeftMs === 'function')
             ? Math.max(0, Number(window.getChannelSwitchCooldownLeftMs() || 0))
@@ -328,7 +328,7 @@ function createStockMoneyClient(deps = {}) {
             }
           } catch (_) {}
           const liveVault = window.NC?.PremiumOnline?.state?.()?.vault;
-          const freeGold = Math.max(0, Math.floor(Number(p.coins ?? p.gold ?? 0) || 0));
+          const freeGold = Math.max(0, Math.floor(Number(window.NC?.Bound?.free ? window.NC.Bound.free(p, 'gold') : (p.coins ?? p.gold ?? 0)) || 0));
           const vaultCoins = Math.max(0, Math.floor(Number(liveVault?.coins ?? window.__lastKnownVaultCoins ?? 0) || 0));
           return {
             ok: true,
@@ -336,7 +336,7 @@ function createStockMoneyClient(deps = {}) {
             freeGold,
             vaultCoins,
             totalCoins: freeGold + vaultCoins,
-            channel: Number(window.NC?.OnlineChannels?.current?.() || window.NC?.Online?.snap?.channelId || 0) || null
+            channel: Number((typeof window.getCurrentChannel === 'function' ? window.getCurrentChannel() : 0) || window.NC?.OnlineChannels?.current?.() || window.NC?.Online?.snap?.channelId || window.NC?.Online?.channel || 0) || null
           };
         } catch (e) {
           return { ok: false, error: String(e?.message || e) };
@@ -379,10 +379,51 @@ function createStockMoneyClient(deps = {}) {
 
   // Self-contained Nightcamp xtrade hook installer (works even on clients that haven't reloaded bot.js!)
   const DIRECT_XTRADE_HOOK_SNIPPET = `
+    const __toTradeSnap = (t) => {
+      if (!t || !t.id) return null;
+      const snap = {
+        id: t.id,
+        state: t.state,
+        a: t.a,
+        b: t.b,
+        names: Object.assign({}, t.names || {}),
+        sides: {},
+        why: t.why || '',
+        updatedAt: Date.now()
+      };
+      if (t.sides && typeof t.sides === 'object') {
+        for (const k of Object.keys(t.sides)) {
+          const sd = t.sides[k] || {};
+          snap.sides[k] = {
+            things: Array.isArray(sd.things) ? sd.things.slice() : [],
+            coins: Number(sd.coins) || 0,
+            ok: Boolean(sd.ok)
+          };
+        }
+      }
+      return snap;
+    };
+    const __syncLiveTrade = (st) => {
+      try {
+        const lt = window.NC?.PremiumOnline?.state?.()?.trade;
+        const snap = __toTradeSnap(lt);
+        if (!snap) return null;
+        const prev = st.tradesById[snap.id];
+        if (prev && (prev.state === 'done' || prev.state === 'ended') && (Date.now() - Number(prev.updatedAt || 0) < 15000)) {
+          return prev;
+        }
+        st.tradesById[snap.id] = snap;
+        if (snap.state === 'open' || snap.state === 'asked') {
+          st.latest = snap;
+        }
+        return snap;
+      } catch (_) {
+        return null;
+      }
+    };
     const __ensureDirectHook = () => {
       const W = window.NC?.OnlineWorld;
       const st = window.__smDirectXTrade || (window.__smDirectXTrade = { tradesById: {}, latest: null, lastError: null, lastAskAt: 0, lastAskPeer: '', hookInstalled: false });
-      if (!W || !Array.isArray(W.eventHooks)) return st;
       window.__smDirectXTradeHandler = (ev) => {
         try {
           if (!ev) return;
@@ -391,35 +432,17 @@ function createStockMoneyClient(deps = {}) {
             return;
           }
           if (ev.type !== 'xtrade' || !ev.trade) return;
-          const t = ev.trade;
-          const snap = {
-            id: t.id,
-            state: t.state,
-            a: t.a,
-            b: t.b,
-            names: Object.assign({}, t.names || {}),
-            sides: {},
-            why: t.why || '',
-            updatedAt: Date.now()
-          };
-          if (t.sides && typeof t.sides === 'object') {
-            for (const k of Object.keys(t.sides)) {
-              const sd = t.sides[k] || {};
-              snap.sides[k] = {
-                things: Array.isArray(sd.things) ? sd.things.slice() : [],
-                coins: Number(sd.coins) || 0,
-                ok: Boolean(sd.ok)
-              };
-            }
-          }
+          const snap = __toTradeSnap(ev.trade);
+          if (!snap) return;
           st.tradesById[snap.id] = snap;
           st.latest = snap;
         } catch (_) {}
       };
-      if (!st.hookInstalled) {
+      if (W && Array.isArray(W.eventHooks) && !st.hookInstalled) {
         st.hookInstalled = true;
         W.eventHooks.push((ev) => { try { window.__smDirectXTradeHandler?.(ev); } catch (_) {} });
       }
+      __syncLiveTrade(st);
       return st;
     };
   `;
@@ -437,6 +460,17 @@ function createStockMoneyClient(deps = {}) {
           ${DIRECT_XTRADE_HOOK_SNIPPET}
           const st = __ensureDirectHook();
           try { NC.FreeTrade?.ack?.(p); } catch (_) {}
+          // Clear any leftover blockers before scanning/walking
+          try {
+            if (p.sit) NC.Rest?.standUp?.(game);
+            if (NC.QuestAuto?.on) NC.QuestAuto.stop?.('เทรดตรง');
+            if (NC.Auto?.on) {
+              if (typeof NC.Auto.stop === 'function') NC.Auto.stop(game, 'เทรดตรง');
+              else NC.Auto.toggle?.(game);
+            }
+            const hcOpen = Boolean(document.querySelector('[data-hc-modal], #nc-human-check-overlay'));
+            if (game.paused && !hcOpen) game.paused = false;
+          } catch (_) {}
 
           const custName = ${JSON.stringify(String(customerCharName || '').trim())};
           const custLow = custName.toLowerCase();
@@ -444,7 +478,8 @@ function createStockMoneyClient(deps = {}) {
           const reqCoins = ${Math.max(0, Math.floor(Number(transferCoins || 0)))};
           const meId = NC.Online?.userId || p.id;
 
-          const readCh = () => Number(NC.OnlineChannels?.current?.() || NC.Online?.snap?.channelId || 0) || 1;
+          const readCh = () => Number((typeof window.getCurrentChannel === 'function' ? window.getCurrentChannel() : 0) || NC.OnlineChannels?.current?.() || NC.Online?.snap?.channelId || NC.Online?.channel || 0) || 0;
+          const readFreeGold = () => Math.max(0, Math.floor(Number(NC?.Bound?.free ? NC.Bound.free(p, 'gold') : (p.coins ?? p.gold ?? 0)) || 0));
           const readChCdSec = () => {
             const selfSnap = NC.Online?.snap?.self || {};
             const left1 = Math.max(0, ((+selfSnap.channelMoveAt || 0) + 300000) - Date.now());
@@ -455,7 +490,11 @@ function createStockMoneyClient(deps = {}) {
             if (!NC.Net?.remotes) return null;
             for (const [peerId, r] of NC.Net.remotes.entries()) {
               if (r && r.name && String(r.name).trim().toLowerCase() === custLow) {
-                return { peerId, r, dist: Math.round(Math.hypot((r.x || 0) - (p.x || 0), (r.y || 0) - (p.y || 0))) };
+                return {
+                  peerId: String(r.peer || peerId || ''),
+                  r,
+                  dist: Math.round(Math.hypot((r.x || 0) - (p.x || 0), (r.y || 0) - (p.y || 0)))
+                };
               }
             }
             return null;
@@ -473,6 +512,15 @@ function createStockMoneyClient(deps = {}) {
             customerDist: foundObj ? foundObj.dist : null,
             radarHint: String(hint || '')
           });
+          const syncXTradeUi = (coinsVal) => {
+            try {
+              const pState = NC.PremiumOnline?.state?.();
+              if (pState && pState.tmine) pState.tmine.coins = coinsVal;
+              const inp = document.querySelector('#sq [data-sq="xtrade"] [data-tc]');
+              if (inp && document.activeElement !== inp) inp.value = String(coinsVal);
+              NC.SQ?.refresh?.('xtrade');
+            } catch (_) {}
+          };
 
           // Make sure holder stays in Camp
           if (game.mapId !== 'camp') {
@@ -480,13 +528,13 @@ function createStockMoneyClient(deps = {}) {
             return { ok: true, stage: 'scanning', holderInfo: buildHolder(null, 'กำลังวาร์ปกลับค่ายกลางป่า...') };
           }
 
-          const freeGold = Math.max(0, Math.floor(Number(p.coins ?? p.gold ?? 0) || 0));
+          const freeGold = readFreeGold();
           const sendCoins = Math.min(reqCoins, freeGold);
           if (sendCoins <= 0) {
             return { ok: false, fatal: true, error: 'ยอดเงินไม่ผูกตัวของตัวถือเงินเป็น 0 Z', holderInfo: buildHolder(null, 'ยอดเงินไม่พอ') };
           }
 
-          // Helper: once an xtrade with customer is OPEN, offer exact coins WITHOUT sending 'ok'!
+          // Helper: once an xtrade with customer is OPEN, offer exact coins WITHOUT sending 'ok' and NEVER claim 'offered' until confirmed on table!
           const offerOnlyAndReturn = async (tObj) => {
             const xid = tObj.id;
             const partnerId = (tObj.a === meId) ? tObj.b : tObj.a;
@@ -496,13 +544,25 @@ function createStockMoneyClient(deps = {}) {
               try { W.send({ action: 'xtrade', kind: 'cancel', id: xid }); } catch (_) {}
               return { ok: true, stage: 'scanning', holderInfo: buildHolder(findCustomer(), 'ยกเลิกหน้าต่างเทรดที่ชื่อไม่ตรง') };
             }
+            const offerStartAt = Date.now();
+            let offerErr = '';
             const mySide0 = tObj.sides?.[meId];
             if (!mySide0 || Number(mySide0.coins || 0) !== sendCoins) {
-              W.send({ action: 'xtrade', kind: 'offer', id: xid, things: [], coins: sendCoins });
+              let attempts = 0;
+              let lastSendAt = 0;
               const t0 = Date.now();
-              while (Date.now() - t0 < 4500) {
-                await new Promise(r => setTimeout(r, 180));
+              while (Date.now() - t0 < 4200) {
+                if (attempts < 3 && (Date.now() - lastSendAt >= 1300 || lastSendAt === 0)) {
+                  attempts++;
+                  lastSendAt = Date.now();
+                  W.send({ action: 'xtrade', kind: 'offer', id: xid, things: [], coins: sendCoins });
+                }
+                await new Promise(r => setTimeout(r, 150));
+                __syncLiveTrade(st);
                 const cur = st.tradesById[xid];
+                if (st.lastError && st.lastError.at >= offerStartAt) {
+                  offerErr = String(st.lastError.message || '');
+                }
                 if (!cur || cur.state === 'ended') {
                   return { ok: true, stage: 'scanning', holderInfo: buildHolder(findCustomer(), 'หน้าเทรดถูกปิดก่อนวางเงิน กำลังสแกนใหม่...') };
                 }
@@ -513,28 +573,49 @@ function createStockMoneyClient(deps = {}) {
                 if (ms && Number(ms.coins || 0) === sendCoins) break;
               }
             }
+            __syncLiveTrade(st);
             const finalT = st.tradesById[xid] || tObj;
+            if (finalT.state === 'done') {
+              return { ok: true, stage: 'done', xtradeId: xid, tradedCoins: sendCoins, holderInfo: buildHolder(findCustomer(), 'เทรดสำเร็จแล้ว') };
+            }
             if (finalT.state === 'ended') {
               return { ok: true, stage: 'scanning', holderInfo: buildHolder(findCustomer(), 'หน้าเทรดถูกปิด กำลังสแกนใหม่...') };
             }
             const myS = finalT.sides?.[meId] || {};
             const partS = finalT.sides?.[partnerId] || {};
+            const confirmedCoins = Number(myS.coins || 0);
+            if (confirmedCoins !== sendCoins || confirmedCoins <= 0) {
+              return {
+                ok: true,
+                stage: 'offering',
+                xtradeId: xid,
+                partnerName,
+                ourOfferedCoins: confirmedCoins,
+                expectedCoins: sendCoins,
+                holderInfo: buildHolder(findCustomer(), offerErr ? ('⚠️ วางเงินยังไม่ติด: ' + offerErr) : ('⏳ เปิดหน้าเทรดแล้ว กำลังวางเงินโชว์ ' + sendCoins.toLocaleString() + ' Z...'))
+              };
+            }
+            st.expectedCoinsByTradeId = st.expectedCoinsByTradeId || {};
+            st.expectedCoinsByTradeId[xid] = sendCoins;
+            syncXTradeUi(confirmedCoins);
+            await new Promise(r => setTimeout(r, 220));
             return {
               ok: true,
               stage: 'offered',
               xtradeId: xid,
               partnerName,
               partnerExactMatch: partnerName.toLowerCase() === custLow,
-              ourOfferedCoins: Number(myS.coins || 0),
+              ourOfferedCoins: confirmedCoins,
               partnerCoins: Number(partS.coins || 0),
               ourOk: Boolean(myS.ok),
               partnerOk: Boolean(partS.ok),
               tradeState: String(finalT.state || 'open'),
-              holderInfo: buildHolder(findCustomer(), '💰 วางเงินโชว์ให้ "' + partnerName + '" แล้ว (รอพ่อค้ากดยืนยัน)')
+              holderInfo: buildHolder(findCustomer(), '💰 วางเงินโชว์ให้ "' + partnerName + '" แล้ว (' + confirmedCoins.toLocaleString() + ' Z — รอพ่อค้ากดยืนยัน)')
             };
           };
 
           // 1. Check if we ALREADY have an OPEN or INCOMING ASK trade with target customer!
+          __syncLiveTrade(st);
           const nowMs = Date.now();
           let openWithCust = null;
           let incomingAskFromCust = null;
@@ -554,11 +635,12 @@ function createStockMoneyClient(deps = {}) {
             return await offerOnlyAndReturn(openWithCust);
           }
           if (incomingAskFromCust) {
-            try { NC.Travel?.stop?.(''); } catch (_) {}
+            try { NC.Travel?.stop?.(''); NC.Travel?.cancel?.(game); } catch (_) {}
             W.send({ action: 'xtrade', kind: 'accept', id: incomingAskFromCust.id });
             const a0 = Date.now();
             while (Date.now() - a0 < 3200) {
-              await new Promise(r => setTimeout(r, 180));
+              await new Promise(r => setTimeout(r, 150));
+              __syncLiveTrade(st);
               const cur = st.tradesById[incomingAskFromCust.id];
               if (cur && cur.state === 'open') return await offerOnlyAndReturn(cur);
               if (cur && cur.state === 'ended') break;
@@ -568,18 +650,26 @@ function createStockMoneyClient(deps = {}) {
           // 2. CONTINUOUS RADAR SCAN across current CH Camp map (even if CH switch was requested or on cooldown!)
           let found = findCustomer();
           if (found) {
-            // Walk close to customer if > 110px away
-            if (found.dist > 110 && NC.Travel?.go) {
-              try { NC.Travel.go(game, { map: 'camp', x: found.r.x, y: found.r.y, r: 48, name: custName }); } catch (_) {}
+            // Walk close to customer if > 95px away, re-tracking moving customers
+            if (found.dist > 95 && NC.Travel?.go) {
+              let lastTargetX = Number(found.r.x || 0);
+              let lastTargetY = Number(found.r.y || 0);
+              try { NC.Travel.go(game, { map: 'camp', x: lastTargetX, y: lastTargetY, r: 36, name: custName }); } catch (_) {}
               const wt0 = Date.now();
-              while (Date.now() - wt0 < 3600) {
-                await new Promise(r => setTimeout(r, 200));
+              while (Date.now() - wt0 < 2800) {
+                await new Promise(r => setTimeout(r, 180));
                 const f2 = findCustomer();
                 if (!f2) return { ok: true, stage: 'scanning', holderInfo: buildHolder(null, 'ลูกค้าเดินออกจากแมพ กำลังสแกนต่อ...') };
                 found = f2;
-                if (found.dist <= 112) break;
+                if (found.dist <= 95) break;
+                const movedDist = Math.hypot((found.r.x || 0) - lastTargetX, (found.r.y || 0) - lastTargetY);
+                if (!NC.Travel.on || movedDist > 55) {
+                  lastTargetX = Number(found.r.x || 0);
+                  lastTargetY = Number(found.r.y || 0);
+                  try { NC.Travel.go(game, { map: 'camp', x: lastTargetX, y: lastTargetY, r: 36, name: custName }); } catch (_) {}
+                }
               }
-              if (found.dist > 115) {
+              if (found.dist > 98) {
                 return {
                   ok: true,
                   stage: 'walking',
@@ -587,21 +677,58 @@ function createStockMoneyClient(deps = {}) {
                 };
               }
               try { NC.Travel?.stop?.(''); NC.Travel?.cancel?.(game); } catch (_) {}
+              // Wait briefly so Go server receives our settled coordinates before sending ask
+              await new Promise(r => setTimeout(r, 380));
+              const fSettled = findCustomer();
+              if (!fSettled) return { ok: true, stage: 'scanning', holderInfo: buildHolder(null, 'ลูกค้าหายไปจากระยะ กำลังสแกนต่อ...') };
+              found = fSettled;
+              if (found.dist > 108) {
+                try { NC.Travel?.go?.(game, { map: 'camp', x: found.r.x, y: found.r.y, r: 30, name: custName }); } catch (_) {}
+                return {
+                  ok: true,
+                  stage: 'walking',
+                  holderInfo: buildHolder(found, '🏃 ลูกค้าขยับห่าง ' + found.dist + 'px กำลังเดินตามเข้าไปใกล้...')
+                };
+              }
+            } else {
+              try { NC.Travel?.stop?.(''); NC.Travel?.cancel?.(game); } catch (_) {}
             }
 
-            // Within trade proximity -> send trade ask (spaced every 5.5s so we don't spam)
-            if (Date.now() - Number(st.lastAskAt || 0) >= 5500 || st.lastAskPeer !== found.peerId) {
-              st.lastAskAt = Date.now();
+            // Within trade proximity -> send trade ask (spaced every 5.0s so we don't spam)
+            let askSentAt = 0;
+            if (Date.now() - Number(st.lastAskAt || 0) >= 5000 || st.lastAskPeer !== found.peerId) {
+              askSentAt = Date.now();
+              st.lastAskAt = askSentAt;
               st.lastAskPeer = found.peerId;
-              W.send({ action: 'xtrade', kind: 'ask', targetId: found.peerId });
+              W.send({ action: 'xtrade', kind: 'ask', targetId: String(found.r.peer || found.peerId || '') });
             }
 
-            // Wait briefly (3.2s) for customer to accept right away
+            // Wait briefly (2.6s) for customer to accept right away or server error feedback
             const w0 = Date.now();
-            while (Date.now() - w0 < 3200) {
-              await new Promise(r => setTimeout(r, 200));
+            while (Date.now() - w0 < 2600) {
+              await new Promise(r => setTimeout(r, 180));
+              __syncLiveTrade(st);
+              if (askSentAt > 0 && st.lastError && st.lastError.at >= askSentAt) {
+                const errMsg = String(st.lastError.message || '');
+                if (/ใกล้|ห่าง|ระยะ|far|close/i.test(errMsg)) {
+                  st.lastAskAt = 0;
+                  try { NC.Travel?.go?.(game, { map: 'camp', x: found.r.x, y: found.r.y, r: 22, name: custName }); } catch (_) {}
+                  return {
+                    ok: true,
+                    stage: 'walking',
+                    holderInfo: buildHolder(found, '🏃 เซิร์ฟเวอร์แจ้งให้เข้าใกล้อีกนิด (' + errMsg + ') — กำลังเดินชิดตัว...')
+                  };
+                }
+                if (/เลเวล|level|เงื่อนไข|กำลังแลกเปลี่ยน|busy|ผูก|โควตา/i.test(errMsg)) {
+                  return {
+                    ok: true,
+                    stage: 'asking',
+                    holderInfo: buildHolder(found, '⚠️ ' + errMsg)
+                  };
+                }
+              }
               for (const t of Object.values(st.tradesById || {})) {
-                if (!t || t.updatedAt < st.lastAskAt - 1000) continue;
+                if (!t || (Date.now() - Number(t.updatedAt || 0) > 60000)) continue;
                 if (t.a !== meId && t.b !== meId) continue;
                 const pId = (t.a === meId) ? t.b : t.a;
                 const pNm = String(t.names?.[pId] || '').trim().toLowerCase();
@@ -622,7 +749,7 @@ function createStockMoneyClient(deps = {}) {
 
           // 3. Customer NOT found on current CH -> If merchant set a targetChannel different from current CH, move there if off cooldown!
           const curCh = readCh();
-          if (wantCh > 0 && curCh !== wantCh) {
+          if (wantCh > 0 && curCh > 0 && curCh !== wantCh) {
             const cdSec = readChCdSec();
             if (cdSec > 0) {
               return {
@@ -632,7 +759,7 @@ function createStockMoneyClient(deps = {}) {
               };
             }
             if (typeof window.__ncConsolidationMoveChannel === 'function') {
-              const mv = await window.__ncConsolidationMoveChannel(wantCh, 18000);
+              const mv = await window.__ncConsolidationMoveChannel(wantCh, 10500);
               if (mv && mv.ok) {
                 const afterFound = findCustomer();
                 return {
@@ -645,7 +772,7 @@ function createStockMoneyClient(deps = {}) {
               return {
                 ok: true,
                 stage: 'cooldown_scanning',
-                holderInfo: buildHolder(null, '⚠️ ' + (mv?.error || 'กำลังรอจังหวะย้ายไป CH ' + wantCh) + ' (สแกนบน CH ' + readCh() + ' ต่อเนื่อง)')
+                holderInfo: buildHolder(null, '⚠️ ' + (mv?.error || 'กำลังรอจังหวะย้ายไป CH ' + wantCh) + ' (สแกนบน CH ' + (readCh() || '?') + ' ต่อเนื่อง)')
               };
             }
           }
@@ -653,37 +780,55 @@ function createStockMoneyClient(deps = {}) {
           return {
             ok: true,
             stage: 'scanning',
-            holderInfo: buildHolder(null, '🔍 กำลังสแกนหา "' + custName + '" ในค่าย CH ' + curCh + ' (ผู้เล่นในค่าย ' + (NC.Net?.remotes ? NC.Net.remotes.size : 0) + ' คน)...')
+            holderInfo: buildHolder(null, '🔍 กำลังสแกนหา "' + custName + '" ในค่าย CH ' + (curCh || '?') + ' (ผู้เล่นในค่าย ' + (NC.Net?.remotes ? NC.Net.remotes.size : 0) + ' คน)...')
           };
         } catch (e) {
           return { ok: false, error: String(e?.message || e) };
         }
       })()`,
-      24000
+      16500
     );
     const out = unpackEvalResult(raw);
     if (out && out.ok && out.stage === 'offered') {
-      const shot = await captureProfileScreenshot(profile.debugPort, 'xtrade', 5500);
+      const shot = await captureProfileScreenshot(profile.debugPort, 'xtrade', 3500);
       if (shot) out.screenshotDataUrl = shot;
     }
     return out;
   }
 
-  async function evalDirectPollXTrade(profile, { xtradeId, wantScreenshot }) {
+  async function evalDirectPollXTrade(profile, { xtradeId, expectedCoins = 0, wantScreenshot }) {
     const raw = await evalProfilePort(
       profile.debugPort,
-      `(() => {
+      `(async () => {
         try {
           const NC = window.NC;
           const game = NC?.game;
           const p = game?.player;
+          const W = NC?.OnlineWorld;
           if (!NC || !game || !p) return { ok: false, error: 'not-in-world' };
           ${DIRECT_XTRADE_HOOK_SNIPPET}
           const st = __ensureDirectHook();
+          __syncLiveTrade(st);
           const meId = NC.Online?.userId || p.id;
           const xid = ${JSON.stringify(String(xtradeId || ''))};
-          const cur = (xid && st.tradesById?.[xid]) ? st.tradesById[xid] : null;
-          const curCh = Number(NC.OnlineChannels?.current?.() || NC.Online?.snap?.channelId || 0) || 1;
+          const expectCoins = (${Math.max(0, Math.floor(Number(expectedCoins || 0)))}) || Math.max(0, Math.floor(Number(st.expectedCoinsByTradeId?.[xid] || 0)));
+          let cur = (xid && st.tradesById?.[xid]) ? st.tradesById[xid] : null;
+          if (cur && cur.state === 'open' && expectCoins > 0 && W && Number(cur.sides?.[meId]?.coins || 0) !== expectCoins) {
+            try { W.send({ action: 'xtrade', kind: 'offer', id: cur.id, things: [], coins: expectCoins }); } catch (_) {}
+            const t0 = Date.now();
+            while (Date.now() - t0 < 1200) {
+              await new Promise(r => setTimeout(r, 150));
+              __syncLiveTrade(st);
+              cur = st.tradesById?.[cur.id] || cur;
+              if (cur.state !== 'open' || Number(cur.sides?.[meId]?.coins || 0) === expectCoins) break;
+            }
+            try {
+              const pState = NC.PremiumOnline?.state?.();
+              if (pState && pState.tmine) pState.tmine.coins = Number(cur.sides?.[meId]?.coins || 0);
+              NC.SQ?.refresh?.('xtrade');
+            } catch (_) {}
+          }
+          const curCh = Number((typeof window.getCurrentChannel === 'function' ? window.getCurrentChannel() : 0) || NC.OnlineChannels?.current?.() || NC.Online?.snap?.channelId || NC.Online?.channel || 0) || 0;
           const holderInfo = {
             charName: String(p.name || '').trim(),
             lv: Math.max(1, Math.floor(Number(p.lv || 1))),
@@ -713,11 +858,11 @@ function createStockMoneyClient(deps = {}) {
           return { ok: false, error: String(e?.message || e) };
         }
       })()`,
-      8000
+      9000
     );
     const out = unpackEvalResult(raw);
     if (out && out.ok && wantScreenshot && out.tradeState === 'open') {
-      const shot = await captureProfileScreenshot(profile.debugPort, 'xtrade', 5000);
+      const shot = await captureProfileScreenshot(profile.debugPort, 'xtrade', 4500);
       if (shot) out.screenshotDataUrl = shot;
     }
     return out;
@@ -752,7 +897,7 @@ function createStockMoneyClient(deps = {}) {
   }
 
   async function evalDirectConfirmXTrade(profile, { xtradeId, expectedPartnerName, expectedCoins, timeoutMs = 45000 }) {
-    const waitCap = Math.min(50000, Math.max(15000, Number(timeoutMs) || 45000));
+    const waitCap = Math.min(60000, Math.max(15000, Number(timeoutMs) || 45000));
     const raw = await evalProfilePort(
       profile.debugPort,
       `(async () => {
@@ -764,10 +909,14 @@ function createStockMoneyClient(deps = {}) {
           if (!NC || !game || !p || !W || !NC.Online?.on) return { ok: false, error: 'offline' };
           ${DIRECT_XTRADE_HOOK_SNIPPET}
           const st = __ensureDirectHook();
+          __syncLiveTrade(st);
           const meId = NC.Online?.userId || p.id;
           const xid = ${JSON.stringify(String(xtradeId || ''))};
           const expectPartLow = ${JSON.stringify(String(expectedPartnerName || '').trim().toLowerCase())};
           const expectCoins = ${Math.max(0, Math.floor(Number(expectedCoins || 0)))};
+          const readFreeGold = () => Math.max(0, Math.floor(Number(NC?.Bound?.free ? NC.Bound.free(p, 'gold') : (p.coins ?? p.gold ?? 0)) || 0));
+          const readRawGold = () => Math.max(0, Math.floor(Number(p.coins ?? p.gold ?? 0) || 0));
+
           const cur0 = st.tradesById?.[xid];
           if (!cur0) return { ok: false, error: 'ไม่พบหน้าต่างเทรดที่เปิดไว้แล้ว' };
           if (cur0.state === 'done') return { ok: true, tradeId: xid, tradedCoins: expectCoins, actualCoinDelta: expectCoins };
@@ -779,27 +928,58 @@ function createStockMoneyClient(deps = {}) {
             W.send({ action: 'xtrade', kind: 'cancel', id: xid });
             return { ok: false, error: 'ชื่อคู่เทรดไม่ตรงกับที่ยืนยันไว้ (' + partNm + ' != ' + expectPartLow + ') — ยกเลิกอัตโนมัติ!' };
           }
-          const myS0 = cur0.sides?.[meId];
-          if (!myS0 || Number(myS0.coins || 0) !== expectCoins) {
-            W.send({ action: 'xtrade', kind: 'offer', id: xid, things: [], coins: expectCoins });
-            await new Promise(r => setTimeout(r, 600));
+
+          // Pre-OK Gold Verification Gate: ensure server has confirmed exact expectedCoins before sending 'ok'
+          const ensureCoinsOnTable = async () => {
+            __syncLiveTrade(st);
+            let curT = st.tradesById?.[xid];
+            if (!curT || curT.state !== 'open') return curT;
+            if (Number(curT.sides?.[meId]?.coins || 0) === expectCoins) return curT;
+            let tries = 0;
+            let lastSend = 0;
+            const t0 = Date.now();
+            while (Date.now() - t0 < 4200) {
+              if (tries < 2 && (lastSend === 0 || Date.now() - lastSend >= 1800)) {
+                tries++;
+                lastSend = Date.now();
+                W.send({ action: 'xtrade', kind: 'offer', id: xid, things: [], coins: expectCoins });
+              }
+              await new Promise(r => setTimeout(r, 150));
+              __syncLiveTrade(st);
+              curT = st.tradesById?.[xid];
+              if (!curT || curT.state !== 'open' || Number(curT.sides?.[meId]?.coins || 0) === expectCoins) break;
+            }
+            return curT;
+          };
+
+          const curNow = await ensureCoinsOnTable();
+          if (!curNow) return { ok: false, error: 'ไม่พบหน้าต่างเทรดระหว่างเตรียมยืนยัน' };
+          if (curNow.state === 'done') return { ok: true, tradeId: xid, tradedCoins: expectCoins, actualCoinDelta: expectCoins };
+          if (curNow.state !== 'open') return { ok: false, error: 'หน้าต่างเทรดถูกปิดไปก่อน (' + (curNow.why || curNow.state) + ')' };
+          if (Number(curNow.sides?.[meId]?.coins || 0) !== expectCoins) {
+            return {
+              ok: false,
+              error: 'ยอดเงินบนโต๊ะเทรดไม่ตรง (' + Number(curNow.sides?.[meId]?.coins || 0) + ' != ' + expectCoins + ') — ยังไม่กดยืนยัน!'
+            };
           }
 
-          const coinsBefore = Math.max(0, Number(p.coins ?? p.gold ?? 0) || 0);
+          const coinsBefore = readFreeGold();
+          const rawCoinsBefore = readRawGold();
+          const confirmStartAt = Date.now();
           W.send({ action: 'xtrade', kind: 'ok', id: xid });
           let lastOkAt = Date.now();
           let okTries = 1;
           const deadline = Date.now() + ${waitCap};
 
           while (Date.now() < deadline) {
-            await new Promise(r => setTimeout(r, 220));
+            await new Promise(r => setTimeout(r, 200));
+            __syncLiveTrade(st);
             const cur = st.tradesById?.[xid];
             if (!cur) continue;
             if (cur.state === 'done') {
-              await new Promise(r => setTimeout(r, 350));
+              await new Promise(r => setTimeout(r, 400));
               try { NC.SQ?.close?.('xtrade'); } catch (_) {}
-              const coinsAfter = Math.max(0, Number(p.coins ?? p.gold ?? 0) || 0);
-              const actualDelta = Math.max(0, coinsBefore - coinsAfter);
+              const actualDelta = Math.max(0, coinsBefore - readFreeGold()) || Math.max(0, rawCoinsBefore - readRawGold());
               try { NC.HUD?.log?.('🎯 เทรดตรงให้ลูกค้า ' + (cur.names?.[partnerId] || '') + ': ' + expectCoins.toLocaleString() + 'g สำเร็จ!', 'item'); } catch (_) {}
               return {
                 ok: true,
@@ -809,21 +989,43 @@ function createStockMoneyClient(deps = {}) {
               };
             }
             if (cur.state === 'ended') {
+              const dropNow = Math.max(0, coinsBefore - readFreeGold(), rawCoinsBefore - readRawGold());
+              if (expectCoins > 0 && dropNow >= expectCoins) {
+                try { NC.SQ?.close?.('xtrade'); } catch (_) {}
+                return { ok: true, tradeId: xid, tradedCoins: expectCoins, actualCoinDelta: dropNow };
+              }
               return { ok: false, error: 'หน้าต่างเทรดถูกยกเลิกโดยอีกฝั่ง (' + (cur.why || 'cancelled') + ')' };
             }
+            if (st.lastError && st.lastError.at >= confirmStartAt && /เงื่อนไข|โควตา|ผูกตัว|ไม่พอ|tradeRule/i.test(String(st.lastError.message || ''))) {
+              return { ok: false, error: 'เซิร์ฟเวอร์ปฏิเสธการเทรด: ' + st.lastError.message };
+            }
             const ms = cur.sides?.[meId];
-            if (cur.state === 'open' && ms && !ms.ok && okTries < 5 && (Date.now() - lastOkAt >= 2000)) {
-              lastOkAt = Date.now();
-              okTries++;
-              W.send({ action: 'xtrade', kind: 'ok', id: xid });
+            if (cur.state === 'open' && ms && !ms.ok && okTries < 15 && (Date.now() - lastOkAt >= 1500)) {
+              const curPartnerId = (cur.a === meId) ? cur.b : cur.a;
+              const curPartNm = String(cur.names?.[curPartnerId] || '').trim().toLowerCase();
+              if (expectPartLow && curPartNm !== expectPartLow) {
+                W.send({ action: 'xtrade', kind: 'cancel', id: xid });
+                return { ok: false, error: 'ชื่อคู่เทรดเปลี่ยนระหว่างรอ (' + curPartNm + ' != ' + expectPartLow + ') — ยกเลิกอัตโนมัติ!' };
+              }
+              if (Number(ms.coins || 0) !== expectCoins) {
+                W.send({ action: 'xtrade', kind: 'offer', id: xid, things: [], coins: expectCoins });
+                await new Promise(r => setTimeout(r, 500));
+                __syncLiveTrade(st);
+              }
+              const msAfter = (st.tradesById?.[xid] || cur).sides?.[meId];
+              if (msAfter && Number(msAfter.coins || 0) === expectCoins && !msAfter.ok) {
+                lastOkAt = Date.now();
+                okTries++;
+                W.send({ action: 'xtrade', kind: 'ok', id: xid });
+              }
             }
           }
-          return { ok: false, error: 'หมดเวลารอลูกค้ากดยืนยันเทรด (45 วินาที)' };
+          return { ok: false, error: 'หมดเวลารอลูกค้ากดยืนยันเทรด (' + Math.round(${waitCap} / 1000) + ' วินาที)' };
         } catch (e) {
           return { ok: false, error: String(e?.message || e) };
         }
       })()`,
-      waitCap + 7000
+      waitCap + 6000
     );
     return unpackEvalResult(raw);
   }
@@ -1131,7 +1333,7 @@ function createStockMoneyClient(deps = {}) {
         if (found && found.ok) {
           evalProfilePort(
             found.profile.debugPort,
-            `(() => { try { window.__ncConsolidationAbortRunId = (window.__ncConsolidationRunSeq || 0) + 1; window.NC?.Travel?.stop?.(''); } catch (_) {} return true; })()`,
+            `(() => { try { window.__ncConsolidationAbortRunId = Math.max(Number(window.__ncConsolidationAbortRunId || 0), Number(window.__ncConsolidationRunSeq || 0)); window.NC?.Travel?.stop?.(''); } catch (_) {} return true; })()`,
             3000
           ).catch(() => {});
         }
@@ -1162,6 +1364,7 @@ function createStockMoneyClient(deps = {}) {
       lockedProfiles.set(String(found.profile.id), { tradeId, role: 'sender', lockedAt: Date.now() });
       return await evalDirectPollXTrade(found.profile, {
         xtradeId: String(payload?.xtradeId || ''),
+        expectedCoins: Math.max(0, Math.floor(Number(payload?.expectedCoins || 0))),
         wantScreenshot: Boolean(payload?.wantScreenshot)
       });
     }
@@ -1205,11 +1408,11 @@ function createStockMoneyClient(deps = {}) {
             returnTimeoutMs: 12000
           };
           finishOptsSaved = finishOpts;
-          // Best-effort instant signal to abort pending in-game loops before finish eval
+          // Best-effort instant signal to abort ONLY any currently running sequence before finish eval
           try {
             await evalProfilePort(
               prof.debugPort,
-              `(() => { try { window.__ncConsolidationAbortRunId = (window.__ncConsolidationRunSeq || 0) + 1; } catch (_) {} return true; })()`,
+              `(() => { try { window.__ncConsolidationAbortRunId = Math.max(Number(window.__ncConsolidationAbortRunId || 0), Number(window.__ncConsolidationRunSeq || 0)); } catch (_) {} return true; })()`,
               2500
             ).catch(() => {});
           } catch (_) {}

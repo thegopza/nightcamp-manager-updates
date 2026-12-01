@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "b57b424376dfa893ee12ab202e70121557562e30",
+  "sourceCommit": "e67ace48aeca9e316745148b62c8bd0150ac945f",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -333,6 +333,11 @@
       "sha256": "039a26f58556e4e445fe93330fe8306b856ba9c6c98b7f83a0f62c25a78192ad"
     },
     {
+      "path": "manager/public/assets/updates/ui_v2381_direct_trade_stability.svg",
+      "sha": "96bce29c43909d5a750865af4819d7aa4413471e",
+      "sha256": "965e7bb9bb7effe746ef3521792b0b04626d3b9ca66e9a0ac239e207d07cf768"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -439,8 +444,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "7792d160ff58f96ab44b68fb30e0a7d0f3921731",
-      "sha256": "d00fd929e0da0ad3af8ed08e0faf22cefbc05612da48ed26b5902e273f2e96b0"
+      "sha": "c82c99262010247331ce04a1401e9353dde78668",
+      "sha256": "9e472c042be7901cdf913032c60631b8b52b71fda7fed8024d1e8752ceb33e11"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -564,8 +569,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "76b7f01fc0afd699cfa02f8b1ae657f9f715412c",
-      "sha256": "aa345e12fb23d5bde832d2616ebd5c68963ef80eff2a68eabb8ff83a3d806b08"
+      "sha": "dfa8654b0e5187eaec87b1f411803084c5f45cfe",
+      "sha256": "253ffee47dc69d2db6b4db0eee1821beba012f3b0ff046e19567670ae019c744"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -674,8 +679,8 @@
     },
     {
       "path": "manager/stock_money_client.js",
-      "sha": "686f3094ac38cad4c301f4e9949af4554e9b5294",
-      "sha256": "a4cc03fe18d1f7127d503acec6249b124a6ea135063a4318a1b19cb9086484d8"
+      "sha": "d0f7968a4774663d9e146294d17461ba65f62dc8",
+      "sha256": "ce4fa6d07145ec7db5159521eab619048544feab5b8691eee0615fc5679634f4"
     },
     {
       "path": "manager/test_isolation.js",
