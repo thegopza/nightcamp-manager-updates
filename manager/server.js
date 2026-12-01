@@ -4106,6 +4106,8 @@ const NIGHTCAMP_LIVE_STATE_EVAL = `(() => {
     }
     s.grossZenyGained = (typeof window.__grossZenyGained === 'number' && Number.isFinite(window.__grossZenyGained)) ? window.__grossZenyGained : null;
     s.consolidationReceiverMode = Boolean(window.__consolidationReceiverMode || window.__isConsolidating);
+    s.stealthMarketBusy = Boolean(window.__stealthMarketBusy);
+    s.stealthSavedBotRunning = Boolean(window.__stealthSavedBotRunning);
     s.registerQueueWaiting = Boolean(window.__pmRegisterQueueState && window.__pmRegisterQueueState.waiting);
     if (ncp && typeof s.isDead !== 'boolean') {
       s.isDead = Boolean(Number(ncp.dead || 0) > 0 || (typeof ncp.hp === 'number' && typeof ncp.maxHp === 'number' && ncp.maxHp > 0 && ncp.hp <= 0));
@@ -17181,6 +17183,7 @@ public class PmFocus {
     })()` : `(() => {
       window.__autoLoopEnabled = false;
       window.__isBotRunning = false;
+      window.__stealthSavedBotRunning = false;
       try { localStorage.setItem('pelican_auto_loop', false); } catch(e){}
       if (typeof window.stopMasterBot === 'function') window.stopMasterBot();
       if (typeof window.__stopGemRushAndRestore === 'function') {
@@ -17225,6 +17228,9 @@ public class PmFocus {
           bsData[`${pfx}bot_running_at`] = String(Date.now());
           writeJsonAtomic(bsFile, bsData);
         } catch (_) {}
+        if (targetRunning && typeof stealthConsolidator !== 'undefined' && stealthConsolidator && typeof stealthConsolidator.notifyBotStarted === 'function') {
+          try { stealthConsolidator.notifyBotStarted(id); } catch (_) {}
+        }
         return sendJSON({ success: true, isBotRunning: targetRunning });
       }
       return sendJSON({ success: false, error: "เกมไม่ตอบรับคำสั่ง (บอทอาจยังโหลดไม่เสร็จ)" }, 502);

@@ -7,7 +7,12 @@
     state: null,
     pollTimer: null,
     dirtyForm: false,
-    saving: false
+    saving: false,
+    pickerOpen: false,
+    pickerQuery: '',
+    pickerServer: 'all',
+    pickerMode: 'all', // all | online | selected
+    senderQuery: ''
   };
 
   function esc(s) {
@@ -71,19 +76,73 @@
     if (!badge || !st) return;
     const running = Number(st.runningCyclesCount || 0);
     const qLen = Array.isArray(st.queue) ? st.queue.length : 0;
+    const startedSenders = Number(st.startedSendersCount || 0);
+    const reqBot = st.config?.requireStartBot !== false;
     if (running > 0) {
       badge.textContent = `🟢 ${running}${qLen ? '+' + qLen : ''}`;
       badge.style.background = 'rgba(16,185,129,0.32)';
       badge.style.color = '#a7f3d0';
     } else if (st.config?.enabled) {
-      badge.textContent = 'ON';
-      badge.style.background = 'rgba(16,185,129,0.24)';
-      badge.style.color = '#6ee7b7';
+      if (reqBot && startedSenders === 0) {
+        badge.textContent = 'รอ Bot';
+        badge.style.background = 'rgba(245,158,11,0.24)';
+        badge.style.color = '#fde68a';
+      } else {
+        badge.textContent = 'AUTO';
+        badge.style.background = 'rgba(16,185,129,0.26)';
+        badge.style.color = '#6ee7b7';
+      }
     } else {
       badge.textContent = 'Beta';
       badge.style.background = 'rgba(16,185,129,0.22)';
       badge.style.color = '#6ee7b7';
     }
+  }
+
+  async function toggleReceiverProfile(profileId, forceState = null) {
+    const cur = new Set(UI.state?.config?.receiverProfileIds || []);
+    const willSelect = forceState !== null ? Boolean(forceState) : !cur.has(profileId);
+    if (willSelect) cur.add(profileId);
+    else cur.delete(profileId);
+    try {
+      const res = await api('/config', { receiverProfileIds: Array.from(cur) });
+      UI.state = res.state;
+      renderDynamicState();
+      if (UI.pickerOpen) renderPickerModalList();
+    } catch (e) {
+      toast('⚠️ ' + e.message);
+    }
+  }
+
+  async function clearAllReceivers() {
+    const count = (UI.state?.config?.receiverProfileIds || []).length;
+    if (count === 0) return;
+    try {
+      const res = await api('/config', { receiverProfileIds: [] });
+      UI.state = res.state;
+      renderDynamicState();
+      if (UI.pickerOpen) renderPickerModalList();
+      toast('🧹 ล้างรายชื่อตัวรับเงินทั้งหมดแล้ว');
+    } catch (e) {
+      toast('⚠️ ' + e.message);
+    }
+  }
+
+  function openReceiverPicker() {
+    UI.pickerOpen = true;
+    const modal = document.getElementById('sz-picker-modal');
+    if (modal) {
+      modal.classList.add('is-open');
+      renderPickerModalList();
+      const inp = document.getElementById('sz-picker-search');
+      if (inp) setTimeout(() => inp.focus(), 40);
+    }
+  }
+
+  function closeReceiverPicker() {
+    UI.pickerOpen = false;
+    const modal = document.getElementById('sz-picker-modal');
+    if (modal) modal.classList.remove('is-open');
   }
 
   function mountShell() {
@@ -96,21 +155,41 @@
         <!-- HERO CONTROL BAR -->
         <div class="sz-hero">
           <div class="sz-hero-top">
-            <div>
+            <div style="min-width:0;flex:1;">
               <div class="sz-title-row">
                 <span style="font-size:22px;">🛡️</span>
                 <h2 class="sz-title">Newรวมเงิน (Beta) — ระบบทยอยโยกเงินเนียนผ่านตลาดกลาง</h2>
-                <span id="sz-engine-pill" class="sz-status-pill">⏸️ หยุดพัก</span>
+                <span id="sz-engine-pill" class="sz-status-pill">⏸️ ปิดระบบอยู่</span>
               </div>
               <p class="sz-subtitle">
-                โยกเงินข้ามแชนเนลโดย<b>ไม่ต้องเทรดตรง (P2P) และไม่ต้องย้าย CH</b>: เมื่อตัวเด็กเงินครบตามเงื่อนไข ระบบจะจัดคิวค่อยๆ ซื้อของสุ่มราคาถูกจากผู้เล่นอื่นสลับกับซื้อ<b>อาวุธเวลสูงราคาถูก</b>ที่ตัวรับเงินหลายตัวทยอยตั้งขาย (JIT Listing) พร้อมคำนวณภาษี 10%/15% และแบ่งยอดแบบสุ่มไม่ซ้ำกันในกรอบ 1–30 นาที ระหว่างรอตัวละครจะกลับไปฟาร์มต่อตามปกติ!
+                เปิดค้างไว้ได้เลย ระบบจะ<b>ทำงานออโต้อัตโนมัติทันทีที่กด Start Bot</b> จนกว่าจะกดปิด · เลือกตัวรับเงินจากปุ่มด้านบนได้ทันที · หากช่องตลาดตัวรับเต็ม ระบบจะ<b>ยกเลิกของเก่าทิ้งให้ก่อนลงขายอัตโนมัติ</b>
               </p>
             </div>
             <div class="sz-actions">
-              <button type="button" class="sz-btn green" id="sz-btn-start">🚀 เปิดระบบ Auto-Queue</button>
-              <button type="button" class="sz-btn danger" id="sz-btn-stop" style="display:none;">⏹️ หยุด &amp; ล้างคิว</button>
+              <button type="button" class="sz-btn green" id="sz-btn-start">🚀 เปิดระบบออโต้ (ค้างไว้จนกว่าจะปิด)</button>
+              <button type="button" class="sz-btn danger" id="sz-btn-stop" style="display:none;">⏹️ ปิดระบบออโต้ &amp; ล้างคิว</button>
+              <button type="button" class="sz-btn royal" id="sz-btn-pick-receiver">👑 + เลือกตัวรับเงิน <span id="sz-btn-pick-count" class="sz-btn-count">0</span></button>
               <button type="button" class="sz-btn gold" id="sz-btn-queue-all">➕ ดึงตัวที่ครบเงื่อนไขเข้าคิวทันที</button>
               <button type="button" class="sz-btn ghost" id="sz-btn-refresh">🔄 รีเฟรช</button>
+            </div>
+          </div>
+
+          <!-- SELECTED RECEIVERS LIST AT TOP -->
+          <div class="sz-top-rec-panel" id="sz-top-rec-panel">
+            <div class="sz-top-rec-head">
+              <div class="sz-top-rec-title">
+                <span>👑 รายชื่อตัวรับเงินที่เลือก</span>
+                <span id="sz-rec-count-pill" class="sz-pill green">เลือกแล้ว 0 ตัว</span>
+                <span class="sz-pill sky">🗑️ ช่องเต็มจะยกเลิกของเก่าให้อัตโนมัติ</span>
+                <span id="sz-startbot-gate-pill" class="sz-pill gold">🤖 เริ่มทำงานเมื่อกด Start Bot</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="sz-btn royal sm" id="sz-btn-add-rec-inline">➕ เพิ่ม / จัดการตัวรับเงิน</button>
+                <button type="button" class="sz-btn ghost sm" id="sz-btn-clear-recs" style="display:none;">🧹 ล้างทั้งหมด</button>
+              </div>
+            </div>
+            <div id="sz-selected-receivers-list" class="sz-top-rec-list">
+              <div class="sz-muted">กำลังโหลดรายชื่อตัวรับเงิน...</div>
             </div>
           </div>
         </div>
@@ -120,25 +199,18 @@
 
         <!-- 2-COLUMN WORKSPACE -->
         <div class="sz-main-grid">
-          <!-- LEFT COLUMN: RECEIVERS & SENDERS -->
+          <!-- LEFT COLUMN: SENDERS TABLE -->
           <div class="sz-col">
             <div class="sz-card">
               <div class="sz-card-head">
                 <div>
-                  <div class="sz-card-title">👑 เลือก "ตัวรับเงิน" (เลือกได้กี่ตัวก็ได้ · แยกเซิร์ฟอัตโนมัติ)</div>
-                  <div class="sz-muted">ตัวละครที่ไม่ได้ติ๊กเป็นตัวรับเงิน จะทำหน้าที่เป็น "ตัวเด็ก" ทยอยโยกเงินเข้าตัวรับในเซิร์ฟเดียวกันให้อัตโนมัติ</div>
-                </div>
-                <span id="sz-rec-count-pill" class="sz-pill green">เลือกแล้ว 0 ตัว</span>
-              </div>
-              <div id="sz-receivers-box"><div class="sz-muted">กำลังโหลดรายชื่อตัวละคร...</div></div>
-            </div>
-
-            <div class="sz-card">
-              <div class="sz-card-head">
-                <div>
                   <div class="sz-card-title">🚜 รายชื่อ "ตัวเด็ก" (Senders) &amp; ความคืบหน้าสู่เงื่อนไข</div>
-                  <div class="sz-muted">เมื่อเงินติดตัว (ไม่ผูกตัว) ถึงเงื่อนไข ระบบจะจัดเข้าคิวทยอยโยกเงินโดยอัตโนมัติ หรือกด ➕ เข้าคิวเองได้</div>
+                  <div class="sz-muted">ตัวละครที่ไม่ได้อยู่ในรายชื่อตัวรับด้านบน จะทยอยโยกเงินเข้าตัวรับในเซิร์ฟเดียวกันให้อัตโนมัติเมื่อกด Start Bot และเงินครบเงื่อนไข</div>
                 </div>
+                <div id="sz-senders-summary-pills" style="display:flex;gap:5px;flex-wrap:wrap;"></div>
+              </div>
+              <div class="sz-search-row">
+                <input type="text" class="sz-input sz-search-inp" id="sz-sender-search" placeholder="🔍 ค้นหาชื่อตัวเด็ก / เซิร์ฟเวอร์ / ชื่อจอ...">
               </div>
               <div id="sz-senders-box"><div class="sz-muted">กำลังโหลด...</div></div>
             </div>
@@ -150,7 +222,7 @@
               <div class="sz-card-head">
                 <div>
                   <div class="sz-card-title">⚙️ ตั้งค่าเงื่อนไข, ความเนียน &amp; กรอบเวลา</div>
-                  <div class="sz-muted">ปรับแล้วกด "💾 บันทึกการตั้งค่า" ได้ตลอดเวลา</div>
+                  <div class="sz-muted">ปรับแล้วกด "💾 บันทึกการตั้งค่า" ได้ตลอดเวลา (ระบบจำสถานะเปิด-ปิดอัตโนมัติ)</div>
                 </div>
                 <button type="button" class="sz-btn sky sm" id="sz-btn-save-cfg">💾 บันทึกการตั้งค่า</button>
               </div>
@@ -214,6 +286,14 @@
 
               <div class="sz-check-list">
                 <label class="sz-check-item">
+                  <input type="checkbox" id="sz-cfg-require-bot" checked>
+                  <span>🤖 <b>เริ่มทำงานเฉพาะเมื่อกด Start Bot แล้วเท่านั้น</b> (ตัวเด็กที่ยังไม่กด Start Bot หรือถูก Stop Bot จะไม่ถูกดึงเข้าคิว)</span>
+                </label>
+                <label class="sz-check-item">
+                  <input type="checkbox" id="sz-cfg-cancel-full" checked>
+                  <span>🗑️ <b>หากช่องวางขายตลาดของตัวรับเงินเต็ม ให้ยกเลิกของเก่าทิ้งก่อนอัตโนมัติ</b> (เลือกถอนของหมดเวลา/รายการเก่าสุดก่อน)</span>
+                </label>
+                <label class="sz-check-item">
                   <input type="checkbox" id="sz-cfg-highlv" checked>
                   <span>⚔️ ให้ตัวรับเน้นสุ่มซื้อ/หยิบ <b>อาวุธเลเวลสูงและราคาถูก</b> เป็นอันดับแรก (ค่า Ref สูง ดูสมเหตุสมผลเวลาตั้งราคา)</span>
                 </label>
@@ -256,21 +336,90 @@
           </div>
         </div>
       </div>
+
+      <!-- QUICK RECEIVER PICKER MODAL -->
+      <div id="sz-picker-modal" class="sz-picker-backdrop" role="dialog" aria-modal="true" aria-label="เลือกตัวรับเงิน">
+        <div class="sz-picker-dialog">
+          <div class="sz-picker-head">
+            <div>
+              <div class="sz-picker-title">👑 เลือกตัวรับเงิน (Receivers)</div>
+              <div class="sz-muted">กดเลือกได้ทันทีหลายตัว แยกตามเซิร์ฟเวอร์อัตโนมัติ — ตัวที่เลือกจะขึ้นไปอยู่ในรายชื่อด้านบนทันที</div>
+            </div>
+            <button type="button" class="sz-btn ghost sm" id="sz-picker-close">✕ ปิด</button>
+          </div>
+          <div class="sz-picker-controls">
+            <input type="text" class="sz-input" id="sz-picker-search" placeholder="🔍 พิมพ์ชื่อตัวละคร / ชื่อจอ / เซิร์ฟเวอร์ เพื่อค้นหาทันที...">
+            <div class="sz-picker-filters">
+              <div id="sz-picker-srv-pills" class="sz-picker-pill-row"></div>
+              <div class="sz-picker-pill-row">
+                <button type="button" class="sz-filter-chip is-active" data-sz-pmode="all">ทั้งหมด</button>
+                <button type="button" class="sz-filter-chip" data-sz-pmode="online">🟢 ออนไลน์</button>
+                <button type="button" class="sz-filter-chip" data-sz-pmode="selected">👑 เฉพาะที่เลือกแล้ว</button>
+              </div>
+            </div>
+          </div>
+          <div id="sz-picker-list" class="sz-picker-list"></div>
+          <div class="sz-picker-foot">
+            <span id="sz-picker-foot-summary" class="sz-pill green">เลือกแล้ว 0 ตัว</span>
+            <button type="button" class="sz-btn green" id="sz-picker-done">✅ เสร็จสิ้น</button>
+          </div>
+        </div>
+      </div>
     `;
 
     // Bind static buttons
     document.getElementById('sz-btn-start').onclick = handleStart;
     document.getElementById('sz-btn-stop').onclick = handleStop;
+    document.getElementById('sz-btn-pick-receiver').onclick = openReceiverPicker;
+    document.getElementById('sz-btn-add-rec-inline').onclick = openReceiverPicker;
+    document.getElementById('sz-btn-clear-recs').onclick = clearAllReceivers;
     document.getElementById('sz-btn-queue-all').onclick = () => handleQueueNow(null);
     document.getElementById('sz-btn-refresh').onclick = () => fetchState(true);
     document.getElementById('sz-btn-save-cfg').onclick = handleSaveConfig;
     document.getElementById('sz-btn-clear-logs').onclick = handleClearHistory;
+
+    // Sender search
+    const senderSearch = document.getElementById('sz-sender-search');
+    if (senderSearch) {
+      senderSearch.addEventListener('input', () => {
+        UI.senderQuery = String(senderSearch.value || '').trim().toLowerCase();
+        renderSendersTable();
+      });
+    }
+
+    // Picker modal controls
+    const pickerModal = document.getElementById('sz-picker-modal');
+    document.getElementById('sz-picker-close').onclick = closeReceiverPicker;
+    document.getElementById('sz-picker-done').onclick = closeReceiverPicker;
+    if (pickerModal) {
+      pickerModal.addEventListener('click', (ev) => {
+        if (ev.target === pickerModal) closeReceiverPicker();
+      });
+    }
+    const pickerSearch = document.getElementById('sz-picker-search');
+    if (pickerSearch) {
+      pickerSearch.addEventListener('input', () => {
+        UI.pickerQuery = String(pickerSearch.value || '').trim().toLowerCase();
+        renderPickerModalList();
+      });
+    }
+    pane.querySelectorAll('[data-sz-pmode]').forEach(btn => {
+      btn.onclick = () => {
+        UI.pickerMode = btn.getAttribute('data-sz-pmode') || 'all';
+        pane.querySelectorAll('[data-sz-pmode]').forEach(b => b.classList.toggle('is-active', b === btn));
+        renderPickerModalList();
+      };
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && UI.pickerOpen) closeReceiverPicker();
+    });
 
     const formIds = [
       'sz-cfg-trigger', 'sz-cfg-keep', 'sz-cfg-dur-min', 'sz-cfg-dur-max',
       'sz-cfg-dec-min', 'sz-cfg-dec-max', 'sz-cfg-dec-price',
       'sz-cfg-rec-min', 'sz-cfg-rec-max', 'sz-cfg-wp-min', 'sz-cfg-wp-max',
       'sz-cfg-wp-price', 'sz-cfg-conc', 'sz-cfg-cd',
+      'sz-cfg-require-bot', 'sz-cfg-cancel-full',
       'sz-cfg-highlv', 'sz-cfg-claim', 'sz-cfg-clean', 'sz-cfg-vault'
     ];
     formIds.forEach(id => {
@@ -299,6 +448,8 @@
       weaponMaxBuyPrice: num('sz-cfg-wp-price', 5000),
       maxConcurrentCycles: num('sz-cfg-conc', 2),
       senderCooldownMinutes: num('sz-cfg-cd', 20),
+      requireStartBot: chk('sz-cfg-require-bot'),
+      autoCancelFullReceiverSlots: chk('sz-cfg-cancel-full'),
       preferHighLvWeapon: chk('sz-cfg-highlv'),
       autoClaimReceiverMail: chk('sz-cfg-claim'),
       autoCleanSenderWeapons: chk('sz-cfg-clean'),
@@ -324,6 +475,8 @@
     setVal('sz-cfg-wp-price', cfg.weaponMaxBuyPrice);
     setVal('sz-cfg-conc', cfg.maxConcurrentCycles);
     setVal('sz-cfg-cd', cfg.senderCooldownMinutes);
+    setChk('sz-cfg-require-bot', cfg.requireStartBot !== false);
+    setChk('sz-cfg-cancel-full', cfg.autoCancelFullReceiverSlots !== false);
     setChk('sz-cfg-highlv', cfg.preferHighLvWeapon);
     setChk('sz-cfg-claim', cfg.autoClaimReceiverMail);
     setChk('sz-cfg-clean', cfg.autoCleanSenderWeapons);
@@ -359,6 +512,217 @@
     `;
   }
 
+  function renderPickerModalList() {
+    const st = UI.state;
+    const listEl = document.getElementById('sz-picker-list');
+    const srvRow = document.getElementById('sz-picker-srv-pills');
+    const footEl = document.getElementById('sz-picker-foot-summary');
+    if (!st || !listEl) return;
+
+    const profiles = Array.isArray(st.profiles) ? st.profiles : [];
+    const selectedCount = profiles.filter(p => p.isReceiver).length;
+    if (footEl) footEl.textContent = `เลือกตัวรับเงินแล้ว ${selectedCount} ตัว`;
+
+    // Server filter pills
+    if (srvRow) {
+      const srvMap = new Map();
+      for (const p of profiles) {
+        if (!srvMap.has(p.serverKey)) srvMap.set(p.serverKey, p.serverLabel);
+      }
+      const servers = Array.from(srvMap.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+      if (UI.pickerServer !== 'all' && !srvMap.has(UI.pickerServer)) UI.pickerServer = 'all';
+      srvRow.innerHTML = `
+        <button type="button" class="sz-filter-chip ${UI.pickerServer === 'all' ? 'is-active' : ''}" data-sz-psrv="all">🌐 ทุกเซิร์ฟ (${profiles.length})</button>
+        ${servers.map(([k, lbl]) => {
+          const cnt = profiles.filter(p => p.serverKey === k).length;
+          return `<button type="button" class="sz-filter-chip ${UI.pickerServer === k ? 'is-active' : ''}" data-sz-psrv="${esc(k)}">${esc(lbl)} (${cnt})</button>`;
+        }).join('')}
+      `;
+      srvRow.querySelectorAll('[data-sz-psrv]').forEach(btn => {
+        btn.onclick = () => {
+          UI.pickerServer = btn.getAttribute('data-sz-psrv') || 'all';
+          renderPickerModalList();
+        };
+      });
+    }
+
+    const q = UI.pickerQuery;
+    const filtered = profiles
+      .filter(p => {
+        if (UI.pickerServer !== 'all' && p.serverKey !== UI.pickerServer) return false;
+        if (UI.pickerMode === 'online' && !p.isOnline) return false;
+        if (UI.pickerMode === 'selected' && !p.isReceiver) return false;
+        if (q) {
+          const hay = `${p.charName} ${p.profileName} ${p.serverLabel} ${p.profileId}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) =>
+        (b.isReceiver ? 1 : 0) - (a.isReceiver ? 1 : 0) ||
+        (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0) ||
+        (b.freeGold - a.freeGold)
+      );
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = '<div class="sz-muted" style="text-align:center;padding:22px 10px;">ไม่พบตัวละครที่ตรงกับเงื่อนไขการค้นหา</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered.map(p => `
+      <div class="sz-picker-item ${p.isReceiver ? 'is-selected' : ''}" data-sz-pick-row="${esc(p.profileId)}">
+        <div class="sz-picker-item-main">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span style="font-weight:800;color:#f8fafc;font-size:13px;">${p.isOnline ? '🟢' : '⚫'} ${esc(p.charName)}</span>
+            <span class="sz-muted">Lv.${p.baseLv}</span>
+            <span class="sz-pill sky">${esc(p.serverLabel)}</span>
+            <span class="sz-pill ${p.hasPremium ? 'gold' : 'muted'}">${p.hasPremium ? `VIP 10% · ${p.maxMarketSlots} ช่อง` : `Free 15% · ${p.maxMarketSlots} ช่อง`}</span>
+            ${p.isBotStarted ? '<span class="sz-pill green">🤖 Start Bot</span>' : (p.isOnline ? '<span class="sz-pill muted">🏕️ สแตนด์บาย</span>' : '')}
+            ${!p.canMarket && p.isOnline ? `<span class="sz-pill red">🔒 ${esc(p.tradeLockMsg)}</span>` : ''}
+          </div>
+          <div style="font-size:11.5px;color:#94a3b8;margin-top:3px;">
+            จอ: <b>${esc(p.profileName)}</b> · เงินติดตัว: <b style="color:#fde68a;font-family:monospace;">${fmtNum(p.freeGold)} g</b>${p.vaultCoins > 0 ? ` · คลังร่วม: <b style="color:#7dd3fc;font-family:monospace;">${fmtNum(p.vaultCoins)} g</b>` : ''}
+          </div>
+        </div>
+        <button type="button" class="sz-btn sm ${p.isReceiver ? 'danger' : 'green'}" data-sz-pick-toggle="${esc(p.profileId)}">
+          ${p.isReceiver ? '✓ เลือกแล้ว · นำออก' : '➕ เพิ่มเป็นตัวรับ'}
+        </button>
+      </div>
+    `).join('');
+
+    listEl.querySelectorAll('[data-sz-pick-toggle]').forEach(btn => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        toggleReceiverProfile(btn.getAttribute('data-sz-pick-toggle'));
+      };
+    });
+    listEl.querySelectorAll('[data-sz-pick-row]').forEach(row => {
+      row.onclick = () => {
+        toggleReceiverProfile(row.getAttribute('data-sz-pick-row'));
+      };
+    });
+  }
+
+  function renderSendersTable() {
+    const st = UI.state;
+    const sndBox = document.getElementById('sz-senders-box');
+    const summaryPills = document.getElementById('sz-senders-summary-pills');
+    if (!st || !sndBox) return;
+
+    const cfg = st.config || {};
+    const profiles = Array.isArray(st.profiles) ? st.profiles : [];
+    const reqBot = cfg.requireStartBot !== false;
+    const q = UI.senderQuery;
+
+    const allSenders = profiles.filter(p => !p.isReceiver);
+    const startedCnt = allSenders.filter(p => !p.isExcluded && p.isBotStarted).length;
+    const readyCnt = allSenders.filter(p => p.meetsTrigger).length;
+    const waitBotCnt = allSenders.filter(p => !p.isExcluded && p.canMarket && !p.isBotStarted && p.spendableCoins >= cfg.triggerCoins).length;
+
+    if (summaryPills) {
+      summaryPills.innerHTML = `
+        <span class="sz-pill green">🤖 Start Bot ${startedCnt}</span>
+        <span class="sz-pill gold">✨ พร้อมเข้าคิว ${readyCnt}</span>
+        ${reqBot && waitBotCnt > 0 ? `<span class="sz-pill amber">⏸️ เงินครบแต่รอ Start Bot ${waitBotCnt}</span>` : ''}
+      `;
+    }
+
+    const senders = allSenders
+      .filter(p => {
+        if (!q) return true;
+        return `${p.charName} ${p.profileName} ${p.serverLabel}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) =>
+        (b.meetsTrigger ? 1 : 0) - (a.meetsTrigger ? 1 : 0) ||
+        (b.isBotStarted ? 1 : 0) - (a.isBotStarted ? 1 : 0) ||
+        (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0) ||
+        (b.spendableCoins - a.spendableCoins)
+      );
+
+    if (allSenders.length === 0) {
+      sndBox.innerHTML = '<div class="sz-muted">ไม่มีตัวเด็กเหลืออยู่ (ทุกจอถูกเลือกเป็นตัวรับเงินหมดแล้ว)</div>';
+      return;
+    }
+    if (senders.length === 0) {
+      sndBox.innerHTML = '<div class="sz-muted" style="padding:14px;text-align:center;">ไม่พบตัวเด็กที่ตรงกับคำค้นหา</div>';
+      return;
+    }
+
+    sndBox.innerHTML = `
+      <div class="sz-table-wrap">
+        <table class="sz-table">
+          <thead>
+            <tr>
+              <th>ตัวเด็ก / เซิร์ฟ</th>
+              <th>เงินพร้อมโยก</th>
+              <th>สถานะ</th>
+              <th style="text-align:right;">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${senders.map(p => {
+              const pct = Math.min(100, Math.round((p.spendableCoins / Math.max(1, cfg.triggerCoins)) * 100));
+              const hasEnoughForManual = p.spendableCoins >= (cfg.keepCoins + 10000);
+              const blockedByBotGate = reqBot && !p.isBotStarted;
+              let stHtml = '<span class="sz-pill muted">รอเงินครบ</span>';
+              if (p.isExcluded) stHtml = '<span class="sz-pill muted">🚫 ยกเว้น</span>';
+              else if (p.activeCycleId) stHtml = '<span class="sz-pill green">🔄 กำลังทยอยซื้อ</span>';
+              else if (p.queuePos > 0) stHtml = `<span class="sz-pill sky">⏳ คิวที่ #${p.queuePos}</span>`;
+              else if (p.cooldownLeftSec > 0) stHtml = `<span class="sz-pill muted">🧊 พัก ${Math.ceil(p.cooldownLeftSec / 60)}น.</span>`;
+              else if (!p.isOnline) stHtml = '<span class="sz-pill muted">⚫ ออฟไลน์</span>';
+              else if (!p.canMarket) stHtml = `<span class="sz-pill red">🔒 ${esc(p.tradeLockMsg)}</span>`;
+              else if (blockedByBotGate && p.spendableCoins >= cfg.triggerCoins) stHtml = '<span class="sz-pill amber">⏸️ รอ Start Bot (เงินครบแล้ว)</span>';
+              else if (blockedByBotGate) stHtml = '<span class="sz-pill muted">⏸️ รอ Start Bot</span>';
+              else if (p.meetsTrigger) stHtml = '<span class="sz-pill gold">✨ ครบเงื่อนไขพร้อมเข้าคิว</span>';
+              return `
+                <tr>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                      <span style="font-weight:800;color:#f8fafc;">${p.isOnline ? '🟢' : '⚫'} ${esc(p.charName)}</span>
+                      <span class="sz-muted">Lv.${p.baseLv}</span>
+                      ${p.isBotStarted ? '<span class="sz-pill green" style="padding:1px 6px;font-size:9.5px;">🤖 Bot</span>' : ''}
+                    </div>
+                    <div class="sz-muted" style="font-size:10.5px;">${esc(p.serverLabel)} · ${esc(p.profileName)}</div>
+                  </td>
+                  <td>
+                    <div style="font-family:monospace;font-weight:800;color:${p.meetsTrigger ? '#fde68a' : '#e2e8f0'};">${fmtNum(p.spendableCoins)} g</div>
+                    <div class="sz-prog-bar"><div class="sz-prog-fill ${pct >= 100 ? 'is-ready' : ''}" style="width:${pct}%;"></div></div>
+                  </td>
+                  <td>${stHtml}</td>
+                  <td style="text-align:right;white-space:nowrap;">
+                    <button type="button" class="sz-btn gold sm" data-sz-qnow="${esc(p.profileId)}" ${(!p.canMarket || blockedByBotGate || p.activeCycleId || p.queuePos > 0 || !hasEnoughForManual) ? 'disabled' : ''} title="${blockedByBotGate ? 'กรุณากด Start Bot ตัวนี้ก่อน' : 'ส่งเข้าคิวโยกเงินทันที'}">➕ เข้าคิว</button>
+                    <button type="button" class="sz-btn royal sm" data-sz-promote="${esc(p.profileId)}" title="เพิ่มตัวนี้ขึ้นไปในรายชื่อตัวรับเงินด้านบน">👑</button>
+                    <button type="button" class="sz-btn ghost sm" data-sz-excl="${esc(p.profileId)}" title="${p.isExcluded ? 'ยกเลิกการยกเว้น' : 'ยกเว้นตัวนี้ไม่ให้ดึงเงิน'}">${p.isExcluded ? '✅' : '🚫'}</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    sndBox.querySelectorAll('[data-sz-qnow]').forEach(btn => {
+      btn.onclick = () => handleQueueNow(btn.getAttribute('data-sz-qnow'));
+    });
+    sndBox.querySelectorAll('[data-sz-promote]').forEach(btn => {
+      btn.onclick = () => toggleReceiverProfile(btn.getAttribute('data-sz-promote'), true);
+    });
+    sndBox.querySelectorAll('[data-sz-excl]').forEach(btn => {
+      btn.onclick = async () => {
+        const pid = btn.getAttribute('data-sz-excl');
+        const cur = new Set(UI.state?.config?.excludedSenderProfileIds || []);
+        if (cur.has(pid)) cur.delete(pid);
+        else cur.add(pid);
+        try {
+          const res = await api('/config', { excludedSenderProfileIds: Array.from(cur) });
+          UI.state = res.state;
+          renderDynamicState();
+        } catch (e) { toast('⚠️ ' + e.message); }
+      };
+    });
+  }
+
   function renderDynamicState() {
     const st = UI.state;
     if (!st) return;
@@ -367,6 +731,8 @@
     const profiles = Array.isArray(st.profiles) ? st.profiles : [];
     const queue = Array.isArray(st.queue) ? st.queue : [];
     const cycles = Array.isArray(st.activeCycles) ? st.activeCycles : [];
+    const reqBot = cfg.requireStartBot !== false;
+    const startedSenders = Number(st.startedSendersCount || 0);
 
     updateTabBadge(st);
     applyConfigToForm(cfg);
@@ -376,15 +742,75 @@
     const pill = document.getElementById('sz-engine-pill');
     const btnStart = document.getElementById('sz-btn-start');
     const btnStop = document.getElementById('sz-btn-stop');
-    const isActive = Boolean(cfg.enabled || st.runningCyclesCount > 0);
+    const gatePill = document.getElementById('sz-startbot-gate-pill');
+    const waitingForStartBot = Boolean(cfg.enabled && reqBot && startedSenders === 0 && st.runningCyclesCount === 0);
+
     if (pill) {
-      pill.className = 'sz-status-pill' + (isActive ? ' is-running' : '');
-      pill.textContent = cfg.enabled
-        ? `🟢 กำลังเฝ้าคิวอัตโนมัติ (กำลังทำ ${st.runningCyclesCount} · คิวรอ ${queue.length})`
-        : (st.runningCyclesCount > 0 ? `🟡 กำลังทำรอบค้าง (${st.runningCyclesCount})` : '⏸️ หยุดพัก');
+      pill.className = 'sz-status-pill' + (cfg.enabled ? (waitingForStartBot ? ' is-waiting' : ' is-running') : (st.runningCyclesCount > 0 ? ' is-waiting' : ''));
+      if (cfg.enabled) {
+        pill.textContent = waitingForStartBot
+          ? '🟡 เปิดออโต้ค้างไว้แล้ว · รอกด Start Bot เพื่อเริ่มทำงาน'
+          : `🟢 เปิดออโต้ค้างไว้ · กำลังทำงานอัตโนมัติ (กำลังทำ ${st.runningCyclesCount} · คิวรอ ${queue.length} · บอทวิ่ง ${startedSenders} จอ)`;
+      } else {
+        pill.textContent = st.runningCyclesCount > 0
+          ? `🟡 กำลังทำรอบค้าง (${st.runningCyclesCount})`
+          : '⏸️ ปิดระบบอยู่';
+      }
     }
     if (btnStart) btnStart.style.display = cfg.enabled ? 'none' : '';
     if (btnStop) btnStop.style.display = (cfg.enabled || st.runningCyclesCount > 0 || queue.length > 0) ? '' : 'none';
+    if (gatePill) {
+      gatePill.style.display = reqBot ? '' : 'none';
+      gatePill.textContent = startedSenders > 0
+        ? `🤖 กด Start Bot แล้ว ${startedSenders} ตัวเด็ก`
+        : '🤖 เริ่มทำงานอัตโนมัติเมื่อกด Start Bot';
+      gatePill.className = 'sz-pill ' + (startedSenders > 0 ? 'green' : 'gold');
+    }
+
+    // Selected Receivers list RIGHT AT THE TOP
+    const selectedRecs = profiles
+      .filter(p => p.isReceiver)
+      .sort((a, b) => a.serverLabel.localeCompare(b.serverLabel) || (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0) || a.charName.localeCompare(b.charName));
+    const recCountPill = document.getElementById('sz-rec-count-pill');
+    const pickCountEl = document.getElementById('sz-btn-pick-count');
+    const clearRecBtn = document.getElementById('sz-btn-clear-recs');
+    if (recCountPill) recCountPill.textContent = `เลือกแล้ว ${selectedRecs.length} ตัว`;
+    if (pickCountEl) pickCountEl.textContent = String(selectedRecs.length);
+    if (clearRecBtn) clearRecBtn.style.display = selectedRecs.length > 0 ? '' : 'none';
+
+    const topRecList = document.getElementById('sz-selected-receivers-list');
+    if (topRecList) {
+      if (selectedRecs.length === 0) {
+        topRecList.innerHTML = `
+          <div class="sz-top-rec-empty" id="sz-top-rec-empty-cta">
+            <span>👑 ยังไม่ได้เลือกตัวรับเงิน — <b>คลิกที่นี่</b> หรือกดปุ่ม <b>"👑 + เลือกตัวรับเงิน"</b> ด้านบนเพื่อเลือกได้ทันที (ไม่ต้องไล่ติ๊กด้านล่าง)</span>
+          </div>
+        `;
+        const cta = document.getElementById('sz-top-rec-empty-cta');
+        if (cta) cta.onclick = openReceiverPicker;
+      } else {
+        topRecList.innerHTML = selectedRecs.map(p => `
+          <div class="sz-top-rec-card ${p.isOnline ? 'is-online' : 'is-offline'}">
+            <div class="sz-top-rec-card-body">
+              <div class="sz-top-rec-card-top">
+                <span class="sz-top-rec-name">${p.isOnline ? '🟢' : '⚫'} ${esc(p.charName)} <span class="sz-muted">Lv.${p.baseLv}</span></span>
+                <span class="sz-pill sky" style="padding:1px 7px;font-size:10px;">${esc(p.serverLabel)}</span>
+              </div>
+              <div class="sz-top-rec-card-meta">
+                <span style="color:#fde68a;font-family:monospace;font-weight:800;">${fmtNum(p.freeGold)} g</span>
+                <span class="sz-pill ${p.hasPremium ? 'gold' : 'muted'}" style="padding:1px 6px;font-size:10px;">${p.hasPremium ? `VIP 10% · ${p.maxMarketSlots} ช่อง` : `Free 15% · ${p.maxMarketSlots} ช่อง`}</span>
+                ${!p.canMarket && p.isOnline ? `<span class="sz-pill red" style="padding:1px 6px;font-size:10px;">🔒 ${esc(p.tradeLockMsg)}</span>` : ''}
+              </div>
+            </div>
+            <button type="button" class="sz-top-rec-rm" data-sz-rm-rec="${esc(p.profileId)}" title="นำออกจากรายชื่อตัวรับเงิน">✕</button>
+          </div>
+        `).join('');
+
+        topRecList.querySelectorAll('[data-sz-rm-rec]').forEach(btn => {
+          btn.onclick = () => toggleReceiverProfile(btn.getAttribute('data-sz-rm-rec'), false);
+        });
+      }
+    }
 
     // KPIs
     const kpiGrid = document.getElementById('sz-kpi-grid');
@@ -406,142 +832,19 @@
           <div class="sz-kpi-sub">รายการวางขายค้าง ${st.activeListingsCount} · รอรับจดหมาย ${st.pendingMailClaimsCount}</div>
         </div>
         <div class="sz-kpi amber">
-          <div class="sz-kpi-lbl">ตัวรับเงินที่เลือก / ตัวเด็กที่เข้าเงื่อนไข</div>
-          <div class="sz-kpi-val">${profiles.filter(p => p.isReceiver).length} ตัวรับ · ${profiles.filter(p => p.meetsTrigger).length} พร้อม</div>
-          <div class="sz-kpi-sub">เงื่อนไขเริ่ม ${fmtNum(cfg.triggerCoins)}g · เหลือติดตัว ${fmtNum(cfg.keepCoins)}g</div>
+          <div class="sz-kpi-lbl">ตัวรับเงิน / ตัวเด็ก Start Bot พร้อมโยก</div>
+          <div class="sz-kpi-val">${selectedRecs.length} ตัวรับ · ${profiles.filter(p => p.meetsTrigger).length} พร้อม</div>
+          <div class="sz-kpi-sub">เริ่ม ${fmtNum(cfg.triggerCoins)}g · ติดตัว ${fmtNum(cfg.keepCoins)}g · บอทวิ่ง ${startedSenders} จอ</div>
         </div>
       `;
     }
 
-    // Group profiles by server
-    const byServer = new Map();
-    for (const p of profiles) {
-      if (!byServer.has(p.serverKey)) byServer.set(p.serverKey, { key: p.serverKey, label: p.serverLabel, items: [] });
-      byServer.get(p.serverKey).items.push(p);
-    }
-    const serverGroups = Array.from(byServer.values()).sort((a, b) => a.label.localeCompare(b.label));
+    // Senders table
+    renderSendersTable();
 
-    // Receivers multi-select box
-    const recCountPill = document.getElementById('sz-rec-count-pill');
-    const selectedRecCount = profiles.filter(p => p.isReceiver).length;
-    if (recCountPill) recCountPill.textContent = `เลือกแล้ว ${selectedRecCount} ตัว`;
-
-    const recBox = document.getElementById('sz-receivers-box');
-    if (recBox) {
-      if (profiles.length === 0) {
-        recBox.innerHTML = '<div class="sz-muted">ยังไม่มีโปรไฟล์ในหน้า Manager</div>';
-      } else {
-        recBox.innerHTML = serverGroups.map(g => `
-          <div class="sz-server-group">
-            <div class="sz-server-tag">🌐 ${esc(g.label)} (${g.items.filter(x => x.isReceiver).length} ตัวรับ / ${g.items.length} จอ)</div>
-            <div class="sz-rec-grid">
-              ${g.items.map(p => `
-                <label class="sz-rec-chip ${p.isReceiver ? 'is-selected' : ''}">
-                  <input type="checkbox" data-sz-toggle-rec="${esc(p.profileId)}" ${p.isReceiver ? 'checked' : ''}>
-                  <div style="min-width:0;flex:1;">
-                    <div style="font-weight:800;color:#f8fafc;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                      ${p.isOnline ? '🟢' : '⚫'} ${esc(p.charName)} <span class="sz-muted">Lv.${p.baseLv}</span>
-                    </div>
-                    <div style="font-size:11px;color:#fde68a;font-family:monospace;margin-top:2px;">${fmtNum(p.freeGold)} g</div>
-                    <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px;">
-                      <span class="sz-pill ${p.hasPremium ? 'gold' : 'muted'}">${p.hasPremium ? 'VIP ภาษี 10%' : 'Free ภาษี 15%'}</span>
-                      ${!p.canMarket && p.isOnline ? `<span class="sz-pill red">🔒 ${esc(p.tradeLockMsg)}</span>` : ''}
-                    </div>
-                  </div>
-                </label>
-              `).join('')}
-            </div>
-          </div>
-        `).join('');
-
-        recBox.querySelectorAll('[data-sz-toggle-rec]').forEach(chk => {
-          chk.onchange = async () => {
-            const pid = chk.getAttribute('data-sz-toggle-rec');
-            const cur = new Set(UI.state?.config?.receiverProfileIds || []);
-            if (chk.checked) cur.add(pid);
-            else cur.delete(pid);
-            try {
-              const res = await api('/config', { receiverProfileIds: Array.from(cur) });
-              UI.state = res.state;
-              renderDynamicState();
-            } catch (e) { toast('⚠️ ' + e.message); }
-          };
-        });
-      }
-    }
-
-    // Senders box (all non-receivers)
-    const sndBox = document.getElementById('sz-senders-box');
-    if (sndBox) {
-      const senders = profiles
-        .filter(p => !p.isReceiver)
-        .sort((a, b) => (b.meetsTrigger ? 1 : 0) - (a.meetsTrigger ? 1 : 0) || (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0) || (b.spendableCoins - a.spendableCoins));
-
-      if (senders.length === 0) {
-        sndBox.innerHTML = '<div class="sz-muted">ไม่มีตัวเด็กเหลืออยู่ (ทุกจอถูกเลือกเป็นตัวรับเงินหมดแล้ว)</div>';
-      } else {
-        sndBox.innerHTML = `
-          <div class="sz-table-wrap">
-            <table class="sz-table">
-              <thead>
-                <tr>
-                  <th>ตัวเด็ก / เซิร์ฟ</th>
-                  <th>เงินพร้อมโยก</th>
-                  <th>สถานะ</th>
-                  <th style="text-align:right;">คิว / ยกเว้น</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${senders.map(p => {
-                  const pct = Math.min(100, Math.round((p.spendableCoins / Math.max(1, cfg.triggerCoins)) * 100));
-                  let stHtml = '<span class="sz-pill muted">รอเงินครบ</span>';
-                  if (p.isExcluded) stHtml = '<span class="sz-pill muted">🚫 ยกเว้น</span>';
-                  else if (p.activeCycleId) stHtml = '<span class="sz-pill green">🔄 กำลังทยอยซื้อ</span>';
-                  else if (p.queuePos > 0) stHtml = `<span class="sz-pill sky">⏳ คิวที่ #${p.queuePos}</span>`;
-                  else if (p.cooldownLeftSec > 0) stHtml = `<span class="sz-pill muted">🧊 พัก ${Math.ceil(p.cooldownLeftSec / 60)}น.</span>`;
-                  else if (!p.isOnline) stHtml = '<span class="sz-pill muted">⚫ ออฟไลน์</span>';
-                  else if (!p.canMarket) stHtml = `<span class="sz-pill red">🔒 ${esc(p.tradeLockMsg)}</span>`;
-                  else if (p.meetsTrigger) stHtml = '<span class="sz-pill gold">✨ ครบเงื่อนไขพร้อมเข้าคิว</span>';
-                  return `
-                    <tr>
-                      <td>
-                        <div style="font-weight:800;color:#f8fafc;">${p.isOnline ? '🟢' : '⚫'} ${esc(p.charName)} <span class="sz-muted">Lv.${p.baseLv}</span></div>
-                        <div class="sz-muted" style="font-size:10.5px;">${esc(p.serverLabel)} · ${esc(p.profileName)}</div>
-                      </td>
-                      <td>
-                        <div style="font-family:monospace;font-weight:800;color:${p.meetsTrigger ? '#fde68a' : '#e2e8f0'};">${fmtNum(p.spendableCoins)} g</div>
-                        <div class="sz-prog-bar"><div class="sz-prog-fill ${pct >= 100 ? 'is-ready' : ''}" style="width:${pct}%;"></div></div>
-                      </td>
-                      <td>${stHtml}</td>
-                      <td style="text-align:right;white-space:nowrap;">
-                        <button type="button" class="sz-btn gold sm" data-sz-qnow="${esc(p.profileId)}" ${(!p.canMarket || p.activeCycleId || p.queuePos > 0 || p.spendableCoins < (cfg.keepCoins + 10000)) ? 'disabled' : ''}>➕ เข้าคิว</button>
-                        <button type="button" class="sz-btn ghost sm" data-sz-excl="${esc(p.profileId)}" title="${p.isExcluded ? 'ยกเลิกการยกเว้น' : 'ยกเว้นตัวนี้ไม่ให้ดึงเงิน'}">${p.isExcluded ? '✅ เปิดใช้' : '🚫'}</button>
-                      </td>
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
-          </div>
-        `;
-
-        sndBox.querySelectorAll('[data-sz-qnow]').forEach(btn => {
-          btn.onclick = () => handleQueueNow(btn.getAttribute('data-sz-qnow'));
-        });
-        sndBox.querySelectorAll('[data-sz-excl]').forEach(btn => {
-          btn.onclick = async () => {
-            const pid = btn.getAttribute('data-sz-excl');
-            const cur = new Set(UI.state?.config?.excludedSenderProfileIds || []);
-            if (cur.has(pid)) cur.delete(pid);
-            else cur.add(pid);
-            try {
-              const res = await api('/config', { excludedSenderProfileIds: Array.from(cur) });
-              UI.state = res.state;
-              renderDynamicState();
-            } catch (e) { toast('⚠️ ' + e.message); }
-          };
-        });
-      }
+    // Update Picker Modal list if currently open (keeps search input focus intact!)
+    if (UI.pickerOpen) {
+      renderPickerModalList();
     }
 
     // Active Cycles & Queue box
@@ -568,7 +871,9 @@
       }
 
       if (cycles.length === 0 && queue.length === 0) {
-        cHtml = '<div class="sz-muted" style="padding:14px 4px;text-align:center;">ยังไม่มีรอบกำลังทำงาน — เลือกตัวรับเงินด้านซ้าย แล้วกด <b>🚀 เปิดระบบ Auto-Queue</b> หรือ <b>➕ เข้าคิว</b> ได้เลย</div>';
+        cHtml = waitingForStartBot
+          ? '<div class="sz-muted" style="padding:14px 4px;text-align:center;color:#fde68a;">🟡 เปิดระบบออโต้ค้างไว้เรียบร้อยแล้ว — ระบบจะเริ่มทยอยดึงคิวอัตโนมัติทันทีเมื่อคุณกด <b>Start Bot</b></div>'
+          : '<div class="sz-muted" style="padding:14px 4px;text-align:center;">ยังไม่มีรอบกำลังทำงาน — เลือกตัวรับเงินจากปุ่ม <b>👑 + เลือกตัวรับเงิน</b> ด้านบน แล้วกด <b>🚀 เปิดระบบออโต้</b> ได้เลย</div>';
       } else {
         cHtml += cycles.map(c => {
           const doneSteps = c.steps.filter(s => s.status === 'done').length;
@@ -715,7 +1020,7 @@
       UI.dirtyForm = false;
       UI.state = res.state;
       renderDynamicState();
-      toast('🚀 เปิดระบบ Newรวมเงิน (Beta) แล้ว! ระบบจะทยอยจัดคิวตัวเด็กให้อัตโนมัติ');
+      toast('🚀 เปิดระบบออโต้ค้างไว้เรียบร้อย! ระบบจะทำงานอัตโนมัติทันทีที่กด Start Bot จนกว่าจะกดปิด');
     } catch (e) {
       toast('⚠️ ' + e.message);
     }
@@ -726,7 +1031,7 @@
       const res = await api('/stop', {});
       UI.state = res.state;
       renderDynamicState();
-      toast('⏹️ หยุดระบบและล้างคิวเรียบร้อยแล้ว');
+      toast('⏹️ ปิดระบบออโต้และล้างคิวเรียบร้อยแล้ว');
     } catch (e) {
       toast('⚠️ ' + e.message);
     }

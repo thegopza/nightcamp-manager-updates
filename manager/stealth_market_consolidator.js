@@ -123,7 +123,9 @@ const DEFAULT_CONFIG = {
   senderCooldownMinutes: 20,
   autoClaimReceiverMail: true,
   depositReceiverVault: false,
-  autoCleanSenderWeapons: true
+  autoCleanSenderWeapons: true,
+  autoCancelFullReceiverSlots: true,
+  requireStartBot: true
 };
 
 function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
@@ -175,7 +177,9 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
     senderCooldownMinutes: clamp(src.senderCooldownMinutes ?? b.senderCooldownMinutes, 2, 240, DEFAULT_CONFIG.senderCooldownMinutes),
     autoClaimReceiverMail: src.autoClaimReceiverMail !== undefined ? Boolean(src.autoClaimReceiverMail) : Boolean(b.autoClaimReceiverMail),
     depositReceiverVault: src.depositReceiverVault !== undefined ? Boolean(src.depositReceiverVault) : Boolean(b.depositReceiverVault),
-    autoCleanSenderWeapons: src.autoCleanSenderWeapons !== undefined ? Boolean(src.autoCleanSenderWeapons) : Boolean(b.autoCleanSenderWeapons)
+    autoCleanSenderWeapons: src.autoCleanSenderWeapons !== undefined ? Boolean(src.autoCleanSenderWeapons) : Boolean(b.autoCleanSenderWeapons),
+    autoCancelFullReceiverSlots: src.autoCancelFullReceiverSlots !== undefined ? Boolean(src.autoCancelFullReceiverSlots) : (b.autoCancelFullReceiverSlots !== false),
+    requireStartBot: src.requireStartBot !== undefined ? Boolean(src.requireStartBot) : (b.requireStartBot !== false)
   };
 }
 
@@ -213,8 +217,8 @@ function createStealthMarketConsolidator(deps = {}) {
     try {
       if (fs.existsSync(CONFIG_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
-        // Always start with enabled=false on cold restart unless explicitly toggled, OR preserve? Preserving enabled=false on boot avoids unexpected market buys right after crash/update!
-        return sanitizeConfig(Object.assign({}, parsed, { enabled: false }), DEFAULT_CONFIG);
+        // Persist enabled state across restarts: once turned ON, keep working automatically until user explicitly turns it OFF!
+        return sanitizeConfig(parsed, DEFAULT_CONFIG);
       }
     } catch (_) {}
     return sanitizeConfig({}, DEFAULT_CONFIG);
@@ -312,8 +316,18 @@ function createStealthMarketConsolidator(deps = {}) {
     const reqLv = Number(st?.tradeLevel || 31) === 45 ? 31 : Number(st?.tradeLevel || 31);
     const tradeLockMsg = String(st?.tradeLockMsg || '').trim() || (baseLv < reqLv ? `ต้อง Lv.${reqLv}+ (ตอนนี้ Lv.${baseLv})` : '');
     const canMarket = Boolean(isOnline && !tradeLockMsg && !st?.isJailed && !st?.isBanned);
+    const pidStr = String(p.id);
+    const isBotStarted = Boolean(
+      isOnline && (
+        st?.isBotRunning ||
+        st?.autoLoop ||
+        st?.stealthMarketBusy ||
+        st?.stealthSavedBotRunning ||
+        activeBurstProfiles.has(pidStr)
+      )
+    );
     return {
-      profileId: String(p.id),
+      profileId: pidStr,
       profileName: String(p.name || p.lastCharName || p.id),
       charName: String(st?.charName || p.lastCharName || p.charName || p.name || p.id),
       charClass: String(st?.charClass || p.lastCharClass || ''),
@@ -331,6 +345,7 @@ function createStealthMarketConsolidator(deps = {}) {
       mapName: String(st?.map || st?.mapId || ''),
       isRunning: running,
       isOnline,
+      isBotStarted,
       canMarket,
       tradeLockMsg
     };
@@ -372,13 +387,35 @@ function createStealthMarketConsolidator(deps = {}) {
           return { ok: false, error: mktLock || 'ติดเงื่อนไขไม่สามารถใช้งานตลาดกลางได้' };
         }
 
-        // Refresh active listings from server
-        try { W.send({ action: 'cmarket', kind: 'mine' }); } catch (_) {}
-        await new Promise(r => setTimeout(r, 450));
-        const cmState = typeof NC.CMarket?.state === 'function' ? NC.CMarket.state() : null;
-        const mine = Array.isArray(cmState?.mine) ? cmState.mine : [];
-        const openListings = mine.filter(l => l && l.state === 'open' && Number(l.n) > 0);
+        // Refresh active listings from server reliably via eventHooks + NC.CMarket.state().mine
+        const mine = await new Promise((resolve) => {
+          let done = false;
+          const hook = (ev) => {
+            if (done || !ev || ev.type !== 'cmarket' || ev.kind !== 'mine') return;
+            const arr = Array.isArray(ev.mine) ? ev.mine : (Array.isArray(ev.listings) ? ev.listings : null);
+            if (arr) { done = true; cleanup(); resolve(arr); }
+          };
+          const cleanup = () => {
+            if (Array.isArray(W.eventHooks)) {
+              const i = W.eventHooks.indexOf(hook);
+              if (i >= 0) W.eventHooks.splice(i, 1);
+            }
+            clearTimeout(tm);
+          };
+          const tm = setTimeout(() => {
+            if (!done) {
+              done = true;
+              cleanup();
+              const cmState = typeof NC.CMarket?.state === 'function' ? NC.CMarket.state() : null;
+              resolve(Array.isArray(cmState?.mine) ? cmState.mine : []);
+            }
+          }, 1200);
+          if (Array.isArray(W.eventHooks)) W.eventHooks.push(hook);
+          try { W.send({ action: 'cmarket', kind: 'mine' }); } catch (_) {}
+        });
+        const openListings = mine.filter(l => l && l.id && l.state === 'open');
         const freeSlots = Math.max(0, maxSlots - openListings.length);
+        const botRunning = Boolean(window.__isBotRunning || window.__autoLoopEnabled || window.__stealthSavedBotRunning);
 
         const freeGold = (typeof NC.Bound?.free === 'function') ? (NC.Bound.free(p, 'gold') | 0) : (p.coins | 0);
         const vault = NC.PremiumOnline?.state?.()?.vault;
@@ -444,6 +481,7 @@ function createStealthMarketConsolidator(deps = {}) {
           maxSlots,
           openSlotCount: openListings.length,
           freeSlots,
+          botRunning,
           overLeft: (overLeft === null || overLeft === undefined) ? null : Number(overLeft),
           bagCount: bag.length,
           spareWeapons: spareWeapons.slice(0, 12)
@@ -713,8 +751,8 @@ function createStealthMarketConsolidator(deps = {}) {
     })()`, 12000);
   }
 
-  // Receiver lists a specific weapon (auto-withdrawing 2% deposit from Shared Vault if needed) & returns exact listingId!
-  async function listReceiverWeapon(profile, weapon, listPrice) {
+  // If Receiver's Central Market listing slots are full, automatically cancel oldest/expired non-active listing(s) first (must already be near Uncle Coco!)
+  async function ensureReceiverFreeMarketSlot(profile, protectedListingIds = []) {
     return await evalClient(profile, `(async () => {
       try {
         const NC = window.NC;
@@ -722,12 +760,120 @@ function createStealthMarketConsolidator(deps = {}) {
         const W = NC?.OnlineWorld;
         if (!NC || !p || !W || !W.ready) return { ok: false, error: 'offline' };
 
+        const F = NC.FreeTrade || {};
+        const isPrem = Boolean(NC.PremiumOnline?.has?.() || (F.premium && F.premium()));
+        const rules = NC.Premium?.RULES?.market || {};
+        const maxSlots = isPrem ? (Number(rules.listings) || 20) : (Number(rules.listingsFree) || 3);
+        const protectedSet = new Set(${JSON.stringify((protectedListingIds || []).map(String))});
+
+        const fetchMineRows = () => new Promise((resolve) => {
+          let done = false;
+          const hook = (ev) => {
+            if (done || !ev || ev.type !== 'cmarket' || ev.kind !== 'mine') return;
+            const arr = Array.isArray(ev.mine) ? ev.mine : (Array.isArray(ev.listings) ? ev.listings : null);
+            if (arr) { done = true; cleanup(); resolve(arr); }
+          };
+          const cleanup = () => {
+            if (Array.isArray(W.eventHooks)) {
+              const i = W.eventHooks.indexOf(hook);
+              if (i >= 0) W.eventHooks.splice(i, 1);
+            }
+            clearTimeout(tm);
+          };
+          const tm = setTimeout(() => {
+            if (!done) {
+              done = true;
+              cleanup();
+              const st = typeof NC.CMarket?.state === 'function' ? NC.CMarket.state() : null;
+              resolve(Array.isArray(st?.mine) ? st.mine : []);
+            }
+          }, 1200);
+          if (Array.isArray(W.eventHooks)) W.eventHooks.push(hook);
+          try { W.send({ action: 'cmarket', kind: 'mine' }); } catch (_) {}
+        });
+
+        const mine0 = await fetchMineRows();
+        const open0 = mine0.filter(l => l && l.id && l.state === 'open');
+        if (open0.length < maxSlots) {
+          return { ok: true, canceledCount: 0, canceledItems: [], openSlotCount: open0.length, freeSlots: maxSlots - open0.length, maxSlots };
+        }
+
+        const nowMs = Date.now();
+        const cancelable = open0.filter(l => !protectedSet.has(String(l.id)));
+        if (cancelable.length === 0) {
+          return { ok: false, error: 'ช่องตลาดกลางเต็มด้วยรายการที่ระบบกำลังรอซื้ออยู่ตอนนี้ (' + open0.length + '/' + maxSlots + ')' };
+        }
+
+        // Prioritize expired listings first, then oldest created / earliest expiring listings!
+        cancelable.sort((a, b) => {
+          const expA = Number(a.expires || a.expiresAt) || 0;
+          const expB = Number(b.expires || b.expiresAt) || 0;
+          const isExpA = (expA > 0 && expA <= nowMs) ? 1 : 0;
+          const isExpB = (expB > 0 && expB <= nowMs) ? 1 : 0;
+          if (isExpA !== isExpB) return isExpB - isExpA;
+          const atA = Number(a.at || a.createdAt) || 0;
+          const atB = Number(b.at || b.createdAt) || 0;
+          if (atA > 0 && atB > 0 && atA !== atB) return atA - atB;
+          if (expA > 0 && expB > 0 && expA !== expB) return expA - expB;
+          return 0;
+        });
+
+        const needToCancel = Math.max(1, (open0.length - maxSlots) + 1);
+        const targets = cancelable.slice(0, needToCancel);
+        const canceledItems = [];
+        for (const t of targets) {
+          const it = NC.ITEMS?.[t.itemId] || NC.MATERIALS?.[t.itemId] || {};
+          const label = (t.copy && typeof NC.copyName === 'function') ? NC.copyName(t.copy) : String(it.name || t.itemId || t.id);
+          canceledItems.push({ id: String(t.id), name: label, price: Number(t.price) || 0 });
+          try { W.send({ action: 'cmarket', kind: 'unlist', listingId: t.id }); } catch (_) {}
+          if (targets.length > 1) await new Promise(r => setTimeout(r, 260));
+        }
+
+        let openAfter = open0.length;
+        for (let i = 0; i < 10; i++) {
+          await new Promise(r => setTimeout(r, 450));
+          const mineNow = await fetchMineRows();
+          openAfter = mineNow.filter(l => l && l.id && l.state === 'open').length;
+          if (openAfter < maxSlots) break;
+        }
+
+        const freeSlots = Math.max(0, maxSlots - openAfter);
+        return {
+          ok: freeSlots > 0,
+          canceledCount: canceledItems.length,
+          canceledItems,
+          openSlotCount: openAfter,
+          freeSlots,
+          maxSlots,
+          error: freeSlots > 0 ? '' : ('ยกเลิกรายการเก่าแล้วยังไม่มีช่องว่าง (' + openAfter + '/' + maxSlots + ')')
+        };
+      } catch (e) {
+        return { ok: false, error: String(e?.message || e) };
+      }
+    })()`, 16000);
+  }
+
+  // Receiver lists a specific weapon (auto-cancelling oldest listing if full + auto-withdrawing 2% deposit from Shared Vault if needed) & returns exact listingId!
+  async function listReceiverWeapon(profile, weapon, listPrice, protectedListingIds = [], autoCancelIfFull = true) {
+    return await evalClient(profile, `(async () => {
+      try {
+        const NC = window.NC;
+        const p = NC?.game?.player;
+        const W = NC?.OnlineWorld;
+        if (!NC || !p || !W || !W.ready) return { ok: false, error: 'offline' };
+
+        const F = NC.FreeTrade || {};
+        const isPrem = Boolean(NC.PremiumOnline?.has?.() || (F.premium && F.premium()));
+        const rules = NC.Premium?.RULES?.market || {};
+        const maxSlots = isPrem ? (Number(rules.listings) || 20) : (Number(rules.listingsFree) || 3);
+        const protectedSet = new Set(${JSON.stringify((protectedListingIds || []).map(String))});
+
         const price = Math.floor(Number(${Number(listPrice)}) || 0);
         const dep = Math.max(1, Math.floor((price * 2) / 100));
         let freeGold = (typeof NC.Bound?.free === 'function') ? (NC.Bound.free(p, 'gold') | 0) : (p.coins | 0);
 
         // If short on 2% deposit and has Premium Vault, withdraw deposit automatically
-        if (freeGold < dep && Boolean(NC.PremiumOnline?.has?.() || NC.FreeTrade?.premium?.())) {
+        if (freeGold < dep && isPrem) {
           try { W.send({ action: 'vault', kind: 'open' }); } catch (_) {}
           await new Promise(r => setTimeout(r, 700));
           const vault = NC.PremiumOnline?.state?.()?.vault;
@@ -772,7 +918,37 @@ function createStealthMarketConsolidator(deps = {}) {
           try { W.send({ action: 'cmarket', kind: 'mine' }); } catch (_) {}
         });
 
-        const mineBefore = await fetchMineRows();
+        let mineBefore = await fetchMineRows();
+        const openBefore = mineBefore.filter(l => l && l.id && l.state === 'open');
+        const autoCanceled = [];
+        if (${autoCancelIfFull ? 'true' : 'false'} && openBefore.length >= maxSlots) {
+          const nowMs = Date.now();
+          const cancelable = openBefore.filter(l => !protectedSet.has(String(l.id)));
+          cancelable.sort((a, b) => {
+            const expA = Number(a.expires || a.expiresAt) || 0;
+            const expB = Number(b.expires || b.expiresAt) || 0;
+            const isExpA = (expA > 0 && expA <= nowMs) ? 1 : 0;
+            const isExpB = (expB > 0 && expB <= nowMs) ? 1 : 0;
+            if (isExpA !== isExpB) return isExpB - isExpA;
+            const atA = Number(a.at || a.createdAt) || 0;
+            const atB = Number(b.at || b.createdAt) || 0;
+            if (atA > 0 && atB > 0 && atA !== atB) return atA - atB;
+            if (expA > 0 && expB > 0 && expA !== expB) return expA - expB;
+            return 0;
+          });
+          const need = Math.max(1, (openBefore.length - maxSlots) + 1);
+          for (const t of cancelable.slice(0, need)) {
+            const it = NC.ITEMS?.[t.itemId] || NC.MATERIALS?.[t.itemId] || {};
+            autoCanceled.push((t.copy && typeof NC.copyName === 'function') ? NC.copyName(t.copy) : String(it.name || t.itemId || t.id));
+            try { W.send({ action: 'cmarket', kind: 'unlist', listingId: t.id }); } catch (_) {}
+            await new Promise(r => setTimeout(r, 260));
+          }
+          for (let i = 0; i < 8; i++) {
+            await new Promise(r => setTimeout(r, 450));
+            mineBefore = await fetchMineRows();
+            if (mineBefore.filter(l => l && l.id && l.state === 'open').length < maxSlots) break;
+          }
+        }
         const prevIds = new Set(mineBefore.map(x => String(x?.id || '')).filter(Boolean));
 
         W.send({
@@ -803,12 +979,13 @@ function createStealthMarketConsolidator(deps = {}) {
           listingId: String(created.id),
           price,
           deposit: dep,
-          itemId: created.itemId
+          itemId: created.itemId,
+          autoCanceled
         };
       } catch (e) {
         return { ok: false, error: String(e?.message || e) };
       }
-    })()`, 16000);
+    })()`, 22000);
   }
 
   // Safely unlist an active JIT listing if cycle aborts/fails
@@ -954,6 +1131,7 @@ function createStealthMarketConsolidator(deps = {}) {
       if (!isProfileAvailableForStealth(p)) continue;
       const snap = getProfileSnapshot(p);
       if (!snap.canMarket) continue;
+      if (config.requireStartBot && !snap.isBotStarted) continue;
 
       const minNeeded = manualOnlyProfileId
         ? Math.max(config.keepCoins + 10000, 15000)
@@ -987,6 +1165,10 @@ function createStealthMarketConsolidator(deps = {}) {
       return null;
     }
     const senderSnap = getProfileSnapshot(senderProf);
+    if (config.requireStartBot && !senderSnap.isBotStarted) {
+      addLog(`⏸️ ข้ามคิว "${senderSnap.charName}" เนื่องจากยังไม่ได้กด Start Bot`, 'warn');
+      return null;
+    }
     const availReceivers = getEligibleReceiversForServer(senderSnap.serverKey);
     if (availReceivers.length === 0) {
       addLog(`⏭️ ข้ามคิว "${senderSnap.charName}" เนื่องจากไม่มีตัวรับเงินออนไลน์ในเซิร์ฟ ${senderSnap.serverLabel}`, 'warn');
@@ -1124,6 +1306,14 @@ function createStealthMarketConsolidator(deps = {}) {
       step.resultText = 'ตัวเด็กออฟไลน์หรือติดภารกิจอื่น';
       return;
     }
+    const senderSnapPre = getProfileSnapshot(senderProf);
+    if (config.requireStartBot && !cycle.stayingInCamp && !senderSnapPre.isBotStarted) {
+      cycle.aborted = true;
+      step.status = 'skipped';
+      step.resultText = 'ตัวเด็กถูกกด Stop Bot — หยุดรอบอัตโนมัติ';
+      addLog(`⏸️ [${cycle.senderCharName}] ถูกกด Stop Bot — หยุดคิวเนียนของตัวนี้อัตโนมัติ`, 'warn');
+      return;
+    }
 
     activeBurstProfiles.add(cycle.senderProfileId);
     try {
@@ -1131,6 +1321,13 @@ function createStealthMarketConsolidator(deps = {}) {
       if (!inspect0.ok) {
         step.status = 'skipped';
         step.resultText = inspect0.error || 'ไม่สามารถเช็กสถานะตลาด';
+        return;
+      }
+      if (config.requireStartBot && !inspect0.botRunning) {
+        cycle.aborted = true;
+        step.status = 'skipped';
+        step.resultText = 'ตัวเด็กถูกกด Stop Bot — หยุดรอบอัตโนมัติ';
+        addLog(`⏸️ [${cycle.senderCharName}] ถูกกด Stop Bot — หยุดคิวเนียนของตัวนี้อัตโนมัติ`, 'warn');
         return;
       }
       if (inspect0.freeGold - config.keepCoins < 150) {
@@ -1239,11 +1436,20 @@ function createStealthMarketConsolidator(deps = {}) {
       step.resultText = `ตัวรับ "${step.receiverCharName}" ออฟไลน์หรือติดภารกิจอื่น`;
       return;
     }
+    const senderSnapPre = getProfileSnapshot(senderProf);
+    if (config.requireStartBot && !cycle.stayingInCamp && !senderSnapPre.isBotStarted) {
+      cycle.aborted = true;
+      step.status = 'skipped';
+      step.resultText = 'ตัวเด็กถูกกด Stop Bot — หยุดรอบอัตโนมัติ';
+      addLog(`⏸️ [${cycle.senderCharName}] ถูกกด Stop Bot — หยุดคิวเนียนของตัวนี้อัตโนมัติ`, 'warn');
+      return;
+    }
 
     activeBurstProfiles.add(cycle.senderProfileId);
     activeBurstProfiles.add(step.receiverProfileId);
 
     let createdListingId = '';
+    let receiverMovedToCoco = false;
     try {
       // 1. Move Sender to Uncle Coco (and withdraw Sender vault if enabled)
       const senderNear = await moveClientNearCoco(senderProf);
@@ -1258,7 +1464,7 @@ function createStealthMarketConsolidator(deps = {}) {
 
       // 2. Inspect BOTH Sender & Receiver live right before JIT pricing!
       const recTracked = Array.from(trackedReceiverWeapons.get(step.receiverProfileId) || []);
-      const [senderInfo, recInfo] = await Promise.all([
+      let [senderInfo, recInfo] = await Promise.all([
         inspectClientMarketReady(senderProf),
         inspectClientMarketReady(receiverProf, recTracked)
       ]);
@@ -1267,14 +1473,16 @@ function createStealthMarketConsolidator(deps = {}) {
         step.resultText = `ตัวเด็กไม่พร้อม: ${senderInfo.error}`;
         return;
       }
+      if (config.requireStartBot && !senderInfo.botRunning) {
+        cycle.aborted = true;
+        step.status = 'skipped';
+        step.resultText = 'ตัวเด็กถูกกด Stop Bot — หยุดรอบอัตโนมัติ';
+        addLog(`⏸️ [${cycle.senderCharName}] ถูกกด Stop Bot — หยุดคิวเนียนของตัวนี้อัตโนมัติ`, 'warn');
+        return;
+      }
       if (!recInfo.ok) {
         step.status = 'skipped';
         step.resultText = `ตัวรับ "${step.receiverCharName}" ไม่พร้อม: ${recInfo.error}`;
-        return;
-      }
-      if (recInfo.freeSlots <= 0) {
-        step.status = 'skipped';
-        step.resultText = `ตัวรับ "${step.receiverCharName}" ช่องวางขายตลาดกลางเต็ม (${recInfo.openSlotCount}/${recInfo.maxSlots})`;
         return;
       }
 
@@ -1294,12 +1502,41 @@ function createStealthMarketConsolidator(deps = {}) {
         ? availSpend
         : Math.round(availSpend * ((Number(step.weight) || 0.5) / remWeightSum));
 
-      // 4. Move Receiver to Uncle Coco & acquire a safe spare high-level cheap weapon if needed
+      // 4. Move Receiver to Uncle Coco — if market slots are full, automatically cancel old listing(s) FIRST!
       const recNear = await moveClientNearCoco(receiverProf);
       if (!recNear.ok) {
         step.status = 'skipped';
         step.resultText = `ตัวรับ "${step.receiverCharName}" ไปลุงโกโก้ไม่สำเร็จ: ${recNear.error}`;
         return;
+      }
+      receiverMovedToCoco = true;
+
+      if (recInfo.freeSlots <= 0) {
+        if (!config.autoCancelFullReceiverSlots) {
+          step.status = 'skipped';
+          step.resultText = `ตัวรับ "${step.receiverCharName}" ช่องวางขายตลาดกลางเต็ม (${recInfo.openSlotCount}/${recInfo.maxSlots})`;
+          await releaseClientToFarm(receiverProf).catch(() => {});
+          receiverMovedToCoco = false;
+          return;
+        }
+        const freeRes = await ensureReceiverFreeMarketSlot(receiverProf, Array.from(activeListings.keys()));
+        if (!freeRes.ok || !(freeRes.freeSlots > 0)) {
+          step.status = 'skipped';
+          step.resultText = `ตัวรับ "${step.receiverCharName}" ช่องเต็มและเคลียร์ไม่สำเร็จ: ${freeRes.error || 'unknown'}`;
+          addLog(`⚠️ [${step.receiverCharName}] ช่องวางขายตลาดเต็ม (${recInfo.openSlotCount}/${recInfo.maxSlots}) แต่ยกเลิกของเก่าไม่สำเร็จ: ${freeRes.error || ''}`, 'warn');
+          await releaseClientToFarm(receiverProf).catch(() => {});
+          receiverMovedToCoco = false;
+          return;
+        }
+        const namesTxt = (freeRes.canceledItems || []).map(x => `${x.name}${x.price ? ' (' + x.price.toLocaleString() + 'g)' : ''}`).join(', ');
+        addLog(
+          `🗑️ [${step.receiverCharName}] ช่องตลาดเต็ม (${recInfo.openSlotCount}/${recInfo.maxSlots}) — ยกเลิกของเก่า [${namesTxt || (freeRes.canceledCount + ' รายการ')}] ทิ้งอัตโนมัติแล้ว (ว่าง ${freeRes.freeSlots} ช่อง)`,
+          'info'
+        );
+        // Re-inspect Receiver after unlisting so spareWeapons & slot count are 100% fresh!
+        const recRe = await inspectClientMarketReady(receiverProf, recTracked);
+        if (recRe && recRe.ok) recInfo = recRe;
+        else recInfo.freeSlots = freeRes.freeSlots;
       }
 
       let weapon = (Array.isArray(recInfo.spareWeapons) && recInfo.spareWeapons.length > 0)
@@ -1312,6 +1549,8 @@ function createStealthMarketConsolidator(deps = {}) {
         if (maxWBuy < 300) {
           step.status = 'skipped';
           step.resultText = `ตัวรับ "${step.receiverCharName}" ไม่มีอาวุธว่างในตัว และมีเหรียญไม่พอซื้ออาวุธตลาด (${recInfo.freeGold.toLocaleString()}g)`;
+          await releaseClientToFarm(receiverProf).catch(() => {});
+          receiverMovedToCoco = false;
           return;
         }
         // Try higher-level cheap weapons first (lv0: 30), fallback to any level cheap weapon
@@ -1400,10 +1639,21 @@ function createStealthMarketConsolidator(deps = {}) {
       const estNet = Math.max(0, listPrice - estTax);
 
       // 6. Receiver posts JIT weapon listing on Central Market!
-      const listRes = await listReceiverWeapon(receiverProf, weapon, listPrice);
+      const listRes = await listReceiverWeapon(
+        receiverProf,
+        weapon,
+        listPrice,
+        Array.from(activeListings.keys()),
+        config.autoCancelFullReceiverSlots !== false
+      );
       // Receiver can immediately go back to farming right after posting!
       await releaseClientToFarm(receiverProf).catch(() => {});
+      receiverMovedToCoco = false;
       activeBurstProfiles.delete(step.receiverProfileId);
+
+      if (Array.isArray(listRes.autoCanceled) && listRes.autoCanceled.length > 0) {
+        addLog(`🗑️ [${step.receiverCharName}] ช่องตลาดเต็มระหว่างลงขาย — ยกเลิกของเก่า [${listRes.autoCanceled.join(', ')}] อัตโนมัติแล้ว`, 'info');
+      }
 
       if (!listRes.ok || !listRes.listingId) {
         step.status = 'skipped';
@@ -1531,6 +1781,10 @@ function createStealthMarketConsolidator(deps = {}) {
         activeListings.delete(createdListingId);
       }
     } finally {
+      if (receiverMovedToCoco) {
+        receiverMovedToCoco = false;
+        await releaseClientToFarm(receiverProf).catch(() => {});
+      }
       activeBurstProfiles.delete(cycle.senderProfileId);
       activeBurstProfiles.delete(step.receiverProfileId);
       const nextPending = cycle.steps.find(s => s.status === 'pending');
@@ -1687,9 +1941,13 @@ function createStealthMarketConsolidator(deps = {}) {
         activeCycleId,
         cooldownLeftSec,
         inBurst: activeBurstProfiles.has(snap.profileId),
-        meetsTrigger: !isReceiver && !isExcluded && snap.canMarket && snap.spendableCoins >= config.triggerCoins
+        meetsTrigger: !isReceiver && !isExcluded && snap.canMarket && (!config.requireStartBot || snap.isBotStarted) && snap.spendableCoins >= config.triggerCoins
       };
     });
+
+    const startedBotsCount = profiles.filter(p => p.isBotStarted).length;
+    const startedSendersCount = profiles.filter(p => !p.isReceiver && !p.isExcluded && p.isBotStarted).length;
+    const waitingStartBotCount = profiles.filter(p => !p.isReceiver && !p.isExcluded && p.canMarket && !p.isBotStarted && p.spendableCoins >= config.triggerCoins).length;
 
     const cyclesList = Array.from(activeCycles.values())
       .sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))
@@ -1739,6 +1997,9 @@ function createStealthMarketConsolidator(deps = {}) {
       activeListingsCount: activeListings.size,
       runningCyclesCount: cyclesList.filter(c => c.status === 'running').length,
       pendingMailClaimsCount: pendingMailClaims.length,
+      startedBotsCount,
+      startedSendersCount,
+      waitingStartBotCount,
       logs: logs.slice(0, 80),
       serverTime: now
     };
@@ -1746,7 +2007,19 @@ function createStealthMarketConsolidator(deps = {}) {
 
   function start() {
     if (tickTimer) return;
+    if (config.enabled) {
+      addLog(
+        `🟢 โหลดสถานะเปิดระบบ Newรวมเงิน (Beta) ออโต้ค้างไว้ (ตัวรับ ${config.receiverProfileIds.length} ตัว) — จะเริ่มทำงานอัตโนมัติทันทีเมื่อกด Start Bot`,
+        'success'
+      );
+    }
     tickTimer = setInterval(() => { tick().catch(() => {}); }, 4000);
+  }
+
+  function notifyBotStarted() {
+    if (config.enabled) {
+      setTimeout(() => { tick().catch(() => {}); }, 1200);
+    }
   }
 
   function stop() {
@@ -1811,7 +2084,7 @@ function createStealthMarketConsolidator(deps = {}) {
           return true;
         }
         savePersistedConfig();
-        addLog(`🟢 เปิดระบบ Newรวมเงิน (Beta) — ตัวรับ ${config.receiverProfileIds.length} ตัว · เงื่อนไขเริ่ม ${config.triggerCoins.toLocaleString()}g เหลือติดตัว ${config.keepCoins.toLocaleString()}g · ระยะเวลา ${config.durationMinMinutes}–${config.durationMaxMinutes} นาที`, 'success');
+        addLog(`🟢 เปิดระบบ Newรวมเงิน (Beta) ออโต้ค้างไว้จนกว่าจะปิด — ตัวรับ ${config.receiverProfileIds.length} ตัว · เงื่อนไขเริ่ม ${config.triggerCoins.toLocaleString()}g เหลือติดตัว ${config.keepCoins.toLocaleString()}g · ทำงานเมื่อกด Start Bot`, 'success');
         tick().catch(() => {});
         sendJSON({ success: true, state: buildUiState() });
         return true;
@@ -1835,8 +2108,8 @@ function createStealthMarketConsolidator(deps = {}) {
           sendJSON({
             success: false,
             error: profileId
-              ? 'ตัวละครนี้ยังไม่พร้อมเข้าคิว (อาจออฟไลน์ / เงินไม่พอ / ไม่มีตัวรับออนไลน์ในเซิร์ฟเดียวกัน / หรืออยู่ในคิวแล้ว)'
-              : 'ไม่พบตัวเด็กที่เข้าเงื่อนไขพร้อมเข้าคิวในขณะนี้ (เช็กว่าตัวรับและตัวเด็กออนไลน์อยู่เซิร์ฟเดียวกันและเงินถึงเงื่อนไข)'
+              ? 'ตัวละครนี้ยังไม่พร้อมเข้าคิว (ต้องกด Start Bot แล้ว · ออนไลน์ · เงินถึงเงื่อนไข · มีตัวรับออนไลน์ในเซิร์ฟเดียวกัน)'
+              : 'ไม่พบตัวเด็กที่กด Start Bot และเงินครบเงื่อนไขในขณะนี้ (ระบบจะเริ่มทำงานเมื่อกด Start Bot แล้วเท่านั้น)'
           }, 400);
           return true;
         }
@@ -1884,6 +2157,7 @@ function createStealthMarketConsolidator(deps = {}) {
   return {
     start,
     stop,
+    notifyBotStarted,
     hasActiveBurstLock,
     isProfileLocked,
     handleRoute,
