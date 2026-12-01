@@ -123,6 +123,7 @@ const { createRemoteFleetService } = require('./remote_fleet');
 const { createFleetZenyConsolidationService } = require('./fleet_zeny_consolidation');
 const { createStockMoneyClient } = require('./stock_money_client');
 const { createStealthMarketConsolidator } = require('./stealth_market_consolidator');
+const { createRedeemCodeApi } = require('./redeem_code_api');
 const { createEmbeddedHumanCheckBridge, buildClientCaptchaPolicyInstallSnippet } = require('./embedded_human_check_bridge');
 const PROFILES_BACKUP_FILE = path.join(__dirname, "data", "profiles.backup.json");
 const PLANS_BACKUP_FILE = path.join(__dirname, "data", "plans.backup.json");
@@ -12590,6 +12591,26 @@ const stealthConsolidator = createStealthMarketConsolidator({
 });
 stealthConsolidator.start();
 
+const redeemCodeApi = createRedeemCodeApi({
+  loadProfiles,
+  evalProfilePort,
+  isProfileRunning: (p) => {
+    if (!p || !p.id) return false;
+    const proc = runningProcesses && runningProcesses[p.id];
+    const isOpenBrowser = Boolean(browserMode && typeof browserMode.isOpen === 'function' && browserMode.isOpen(p.id));
+    const cached = (p.debugPort && clientStateCacheByPort) ? clientStateCacheByPort.get(p.debugPort) : null;
+    const freshState = (cached && cached.state && (Date.now() - Number(cached.ts || 0) < 60000)) ? cached.state : null;
+    return Boolean((proc && isProcessAlive && isProcessAlive(proc.pid)) || isOpenBrowser || (freshState && !freshState.error));
+  },
+  getClientLiveState: (p) => {
+    if (!p || !p.debugPort || !clientStateCacheByPort) return null;
+    const cached = clientStateCacheByPort.get(p.debugPort);
+    if (!cached || !cached.state || cached.state.error) return null;
+    if (Date.now() - Number(cached.ts || 0) > 90000) return null;
+    return cached.state;
+  }
+});
+
 const server = http.createServer(async (req, res) => {
   req.setEncoding('utf8');   // request bodies are built with += (Thai split across chunks -> U+FFFD)
   if (!allowLocalRequest(req, PORT)) {
@@ -12848,6 +12869,9 @@ const server = http.createServer(async (req, res) => {
 
   // Newรวมเงิน (Beta) — Stealth Market Consolidation Engine — see stealth_market_consolidator.js
   if (await stealthConsolidator.handleRoute(req, res, pathname, parsedUrl, sendJSON)) return;
+
+  // Bulk Redeem Code across all online game screens — see redeem_code_api.js
+  if (await redeemCodeApi.handleRoute(req, res, pathname, parsedUrl, sendJSON)) return;
 
   // Support Chat (Messenger synced by Username)
   if (pathname === '/api/support/poll' && req.method === 'GET') {

@@ -9,6 +9,39 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.82',
+      date: '2026-12-01 23:10',
+      type: 'feature',
+      title: 'หน้า Manager: เพิ่มปุ่ม Redeem Code ให้ทุกจอพร้อมกัน พร้อมหน้าต่างแยกเฉพาะจอที่ผิดพลาดสำหรับแก้ไขและกดส่งซ้ำได้ทันที',
+      badge: 'BULK REDEEM CODE · FAILED-ONLY RETRY DIALOG',
+      uiPreviews: [
+        {
+          label: 'ปุ่ม 🎁 Redeem Code ส่งโค้ดรับของรางวัลทุกจอ + Dialog แยกเฉพาะตัวที่ผิดพลาดให้ส่งซ้ำ',
+          title: 'ส่งโค้ดครั้งเดียวครบทุกจอ และกดส่งใหม่เฉพาะจอที่ไม่สำเร็จ',
+          desc: 'เพิ่มปุ่ม Redeem Code บนแถบเครื่องมือหน้า Manager เมื่อกดส่งโค้ดแล้วจะมีแถบสรุปผลรายจอแบบเรียลไทม์ หากมีจอใดกรอกไม่สำเร็จหรือติดปัญหา ระบบจะเด้งหน้าต่างเฉพาะจอที่ผิดพลาดขึ้นมาให้แก้โค้ดหรือติ๊กเลือกกดส่งใหม่ได้ทันที',
+          img: 'assets/updates/ui_v2382_bulk_redeem_code.svg',
+          mockupHtml: `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="background:rgba(112,26,117,0.32);border:1px solid rgba(217,70,239,0.55);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#f5d0fe;">🎁 Redeem Code ทุกจอ</div>
+                <div style="font-size:10px;color:#fae8ff;margin-top:3px;">พิมพ์โค้ดครั้งเดียวส่งทุกจอที่ออนไลน์ หรือเลือกเฉพาะบางจอ พร้อมสรุปผลสำเร็จ / ใช้แล้ว / ผิดพลาด</div>
+              </div>
+              <div style="background:rgba(127,29,29,0.34);border:1px solid rgba(248,113,113,0.55);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#fecaca;">⚠️ Dialog ส่งซ้ำเฉพาะจอที่ผิดพลาด</div>
+                <div style="font-size:10px;color:#fee2e2;margin-top:3px;">คัดเฉพาะจอที่ไม่สำเร็จขึ้นมาพร้อมเหตุผล แก้โค้ดหรือกดส่งกรอกใหม่เฉพาะตัวที่เลือกได้ทันที</div>
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        'เพิ่มปุ่ม "🎁 Redeem Code" บนแถบเครื่องมือหน้า Manager สำหรับกรอกและส่งโค้ดรับของรางวัลให้ทุกจอที่เปิดอยู่พร้อมกันได้ในคลิกเดียว (หรือเลือกเฉพาะบางจอก็ได้)',
+        'แสดงความคืบหน้าและผลลัพธ์ของแต่ละจอแบบเรียลไทม์ พร้อมเก็บประวัติโค้ดล่าสุดไว้กดเลือกใช้ซ้ำได้สะดวก',
+        'เมื่อส่งครบแล้วหากมีจอใดผิดพลาด จะเปิดหน้าต่างรวมเฉพาะจอที่กรอกไม่สำเร็จขึ้นมาให้อัตโนมัติ สามารถดูเหตุผล แก้โค้ดใหม่ หรือกดส่งซ้ำเฉพาะรายตัว/หลายจอที่เลือกได้ทันทีโดยไม่รบกวนจอที่รับสำเร็จแล้ว'
+      ],
+      fixes: []
+    },
+    {
       version: 'v2.3.81',
       date: '2026-12-01 22:50',
       type: 'bugfix',

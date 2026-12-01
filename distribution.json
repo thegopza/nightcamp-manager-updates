@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "e67ace48aeca9e316745148b62c8bd0150ac945f",
+  "sourceCommit": "d6d7d9b8f3461a0e68a5fba3aeb55cba0095b335",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -338,6 +338,11 @@
       "sha256": "965e7bb9bb7effe746ef3521792b0b04626d3b9ca66e9a0ac239e207d07cf768"
     },
     {
+      "path": "manager/public/assets/updates/ui_v2382_bulk_redeem_code.svg",
+      "sha": "7bdc15c1c473eaae512c07aed8937a9e1dfd4c45",
+      "sha256": "38762928c73e74150df48acf53448f2c2cec04259c52de9a7c9cf791849d0e3e"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -444,8 +449,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "c82c99262010247331ce04a1401e9353dde78668",
-      "sha256": "9e472c042be7901cdf913032c60631b8b52b71fda7fed8024d1e8752ceb33e11"
+      "sha": "b1dcdca50cf0cb6706405c5cd75c8bfd7e93ef73",
+      "sha256": "c73c26f1ac65d9afd6523668d2426ff1cda3f98dc458cd248e429a2ee2abd698"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -513,6 +518,11 @@
       "sha256": "3fbdc3552fe6110132ab10f84e928781d20d130f664b3a1c008ddb61c00cd303"
     },
     {
+      "path": "manager/public/redeem_code.js",
+      "sha": "f76b88fca44747a7a23581492eb3fa11a431650d",
+      "sha256": "46d4a8c255e742548a69a05bef5183cf32c9b563cb9018264fa8ab7d5aeb81f3"
+    },
+    {
       "path": "manager/public/script_status.html",
       "sha": "c6800ff3fa74eae7f4cc5276075b25e79df60bdc",
       "sha256": "ed5394673bd07cd9f162288c7e202726f64be5218c51c6c3f4d3b2820975a3aa"
@@ -569,8 +579,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "dfa8654b0e5187eaec87b1f411803084c5f45cfe",
-      "sha256": "253ffee47dc69d2db6b4db0eee1821beba012f3b0ff046e19567670ae019c744"
+      "sha": "65f7f8f16bef3b286793da3a7b238f411169246c",
+      "sha256": "3c2dd302d33d32961bd845d57b78c86f3fa002d146950d9331ab195076ed69f0"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -618,6 +628,11 @@
       "sha256": "28112c27e12670d94ac517b51ddde60a2c73274e9666bf5b4ff57ddc634ce12d"
     },
     {
+      "path": "manager/redeem_code_api.js",
+      "sha": "c3f4cdf23f295e745e5555174b733876a6653723",
+      "sha256": "d5091c88e3f8dcfe368865d67a02f3eb234503d7f06c1d33d04641850fde9ed7"
+    },
+    {
       "path": "manager/remote_fleet.js",
       "sha": "bc7a2aa717f35ae15591f429b645e684b303ee03",
       "sha256": "d0f5f1fb059074076ec7583c1383054fb8666e827d7be756da40b429aa0f224e"
@@ -654,8 +669,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "b0026a7cf3d4f6b1822e7c0fa91aa478cc7c5aa7",
-      "sha256": "b46fd9b02951752836355aa6f89333f82b497ec632d75864ee976fc8be8e9a5b"
+      "sha": "f2ae23c68a68ed12c0f474e0f14572a68ef5613b",
+      "sha256": "8c3697ef23b4584fe56ec54eeb43c0999bc71d288e91614810581d753cf485f7"
     },
     {
       "path": "manager/sim_api.js",

@@ -1094,6 +1094,9 @@
             <button id="btn-open-central-bot-menu" class="btn btn-ghost btn-sm" title="เปิดเมนูส่วนกลาง (Master Bot Menu) — คุม START/STOP ทุกจอ พักกราฟิก และตรวจสอบ Runtime" style="border: 1px solid rgba(250, 204, 21, 0.45); background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(245, 158, 11, 0.08)); color: #fde68a; font-weight: 700;">
               <span class="icon">🎛️</span> เมนูส่วนกลาง
             </button>
+            <button id="btn-open-redeem-code" class="btn btn-ghost btn-sm" title="กรอก Redeem Code ให้ทุกจอที่ออนไลน์พร้อมกัน (พร้อมแยกหน้าต่างส่งซ้ำเฉพาะจอที่ผิดพลาด)" style="border: 1px solid rgba(217, 70, 239, 0.5); background: linear-gradient(135deg, rgba(192, 38, 211, 0.2), rgba(245, 158, 11, 0.12)); color: #f5d0fe; font-weight: 700;">
+              <span class="icon">🎁</span> Redeem Code
+            </button>
             <button id="btn-global-plan-setup" class="btn btn-ghost btn-sm" title="ตั้งค่าแผนการเล่น & Smart Auto-Quest (Nightcamp Plan Script Builder)" style="border: 1px solid rgba(56, 189, 248, 0.45); background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(168, 85, 247, 0.1)); color: #bae6fd; font-weight: 700;">
               <span class="icon">📜</span> Plan Script
             </button>
@@ -2783,7 +2786,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.105"></script>
+  <script src="update_log.js?v=nc2.3.106"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -4502,6 +4505,130 @@
     <button type="button" id="sm-lb-close" class="sm-btn gold sm">✕ ปิดภาพขยาย</button>
   </div>
 
+  <!-- REDEEM CODE ALL SCREENS MODAL -->
+  <div id="modal-redeem-code" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.84); z-index: 10070; align-items: center; justify-content: center; backdrop-filter: blur(6px); padding: 14px;">
+    <div class="modal-card" style="width: 100%; max-width: 720px; max-height: 90vh; background: linear-gradient(155deg, #0f172a 0%, #171226 100%); border: 1px solid rgba(217, 70, 239, 0.45); border-radius: 14px; padding: 18px 20px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 36px rgba(192, 38, 211, 0.18); color: #f8fafc; display: flex; flex-direction: column; gap: 12px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 10px; flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 38px; height: 38px; border-radius: 10px; background: rgba(192, 38, 211, 0.2); border: 1px solid rgba(232, 121, 249, 0.5); display: flex; align-items: center; justify-content: center; font-size: 20px;">🎁</div>
+          <div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #f8fafc;">Redeem Code ทุกจอ</h3>
+              <span id="rc-online-pill" style="font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.4);">กำลังตรวจจอ...</span>
+            </div>
+            <p style="margin: 2px 0 0 0; font-size: 11.5px; color: #94a3b8;">ส่งโค้ดรับของรางวัลให้ทุกจอที่เปิดอยู่พร้อมกัน (ของรางวัลจะเข้ากล่องจดหมายในเกมอัตโนมัติ)</p>
+          </div>
+        </div>
+        <button type="button" id="btn-rc-close" class="btn-icon" style="background: transparent; border: none; color: #94a3b8; font-size: 18px; cursor: pointer; padding: 4px 8px;" aria-label="ปิด">✕</button>
+      </div>
+
+      <!-- Input Row -->
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex-shrink: 0;">
+        <input type="text" id="rc-code-input" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="พิมพ์หรือวาง Redeem Code ที่นี่..." style="flex: 1; min-width: 220px; background: #090d16; border: 1px solid rgba(217, 70, 239, 0.45); border-radius: 9px; color: #f8fafc; font-size: 14px; font-weight: 700; letter-spacing: 0.4px; padding: 9px 12px; outline: none;">
+        <button type="button" id="btn-rc-submit" class="btn btn-primary" style="background: linear-gradient(135deg, #c026d3, #7e22ce); border: 1px solid rgba(240, 171, 252, 0.45); color: #ffffff; font-weight: 800; font-size: 13px; padding: 9px 18px; border-radius: 9px; cursor: pointer; white-space: nowrap;">
+          🎁 ส่งโค้ดทุกจอ
+        </button>
+      </div>
+
+      <!-- Recent codes bar -->
+      <div id="rc-recent-bar" style="display: none; align-items: center; gap: 6px; flex-wrap: wrap; flex-shrink: 0;"></div>
+
+      <!-- Optional target selector -->
+      <div style="border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; background: rgba(9, 13, 22, 0.55); padding: 8px 11px; flex-shrink: 0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <button type="button" id="btn-rc-target-toggle" class="btn btn-ghost btn-sm" style="font-size: 11.5px; padding: 3px 9px; color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);">
+            🎯 <span id="rc-target-summary">ส่งให้ทุกจอที่ออนไลน์</span> ▾
+          </button>
+          <span style="font-size: 11px; color: #64748b;">เว้นว่างไว้ = ส่งให้ทุกจอที่กำลังเปิดอยู่ทั้งหมด</span>
+        </div>
+        <div id="rc-target-box" style="display: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.07);">
+          <div style="display: flex; gap: 6px; margin-bottom: 7px; flex-wrap: wrap;">
+            <button type="button" id="btn-rc-select-online" class="btn btn-ghost btn-sm" style="font-size: 11px; padding: 3px 9px; border: 1px solid rgba(52, 211, 153, 0.4); color: #6ee7b7;">☑️ เลือกทุกจอที่ออนไลน์</button>
+            <button type="button" id="btn-rc-select-none" class="btn btn-ghost btn-sm" style="font-size: 11px; padding: 3px 9px; border: 1px solid rgba(148, 163, 184, 0.3); color: #cbd5e1;">⬜ ล้างที่เลือก</button>
+          </div>
+          <div id="rc-target-list" style="max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;"></div>
+        </div>
+      </div>
+
+      <!-- Progress & Summary -->
+      <div id="rc-progress-box" style="display: none; flex-direction: column; gap: 8px; flex-shrink: 0;">
+        <div style="height: 8px; border-radius: 999px; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(255, 255, 255, 0.08); overflow: hidden;">
+          <div id="rc-progress-fill" style="height: 100%; width: 0%; background: linear-gradient(90deg, #c026d3, #10b981); transition: width 0.2s ease;"></div>
+        </div>
+        <div id="rc-counters" style="display: flex; gap: 8px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700;"></div>
+      </div>
+
+      <!-- Results List -->
+      <div id="rc-results-list" style="flex: 1; min-height: 130px; max-height: 310px; overflow-y: auto; background: rgba(9, 13, 22, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 5px;">
+        <div style="text-align: center; color: #64748b; padding: 26px 12px; font-size: 12px;">กรอกโค้ดด้านบนแล้วกด "🎁 ส่งโค้ดทุกจอ" ได้เลย — หากจอไหนผิดพลาดจะมีหน้าต่างแยกให้ส่งใหม่เฉพาะจอนั้น</div>
+      </div>
+
+      <!-- Footer -->
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 10px; flex-shrink: 0; flex-wrap: wrap;">
+        <button type="button" id="btn-rc-open-failed" class="btn btn-sm" style="display: none; background: rgba(239, 68, 68, 0.18); border: 1px solid rgba(248, 113, 113, 0.55); color: #fecaca; font-weight: 800; padding: 7px 14px; border-radius: 8px; cursor: pointer;">
+          ⚠️ ดู / ส่งซ้ำเฉพาะจอที่ผิดพลาด (<span id="rc-failed-btn-count">0</span> จอ)
+        </button>
+        <div style="margin-left: auto; display: flex; gap: 8px;">
+          <button type="button" id="btn-rc-footer-close" class="btn btn-secondary btn-sm" style="padding: 7px 16px;">ปิด</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- REDEEM CODE FAILED-ONLY RETRY DIALOG -->
+  <div id="modal-redeem-failed" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.88); z-index: 10085; align-items: center; justify-content: center; backdrop-filter: blur(7px); padding: 14px;">
+    <div class="modal-card" style="width: 100%; max-width: 680px; max-height: 88vh; background: linear-gradient(155deg, #160c14 0%, #0f172a 100%); border: 1px solid rgba(248, 113, 113, 0.55); border-radius: 14px; padding: 18px 20px; box-shadow: 0 26px 68px rgba(0, 0, 0, 0.9), 0 0 38px rgba(239, 68, 68, 0.22); color: #f8fafc; display: flex; flex-direction: column; gap: 11px;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 10px; flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 38px; height: 38px; border-radius: 10px; background: rgba(239, 68, 68, 0.18); border: 1px solid rgba(248, 113, 113, 0.55); display: flex; align-items: center; justify-content: center; font-size: 19px;">⚠️</div>
+          <div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <h3 style="margin: 0; font-size: 15.5px; font-weight: 800; color: #fecaca;">จอที่กรอก Redeem Code ผิดพลาด</h3>
+              <span id="rcf-count-badge" style="font-size: 11px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.5);">0 จอ</span>
+            </div>
+            <p style="margin: 2px 0 0 0; font-size: 11.5px; color: #cbd5e1;">แสดงเฉพาะจอที่กรอกโค้ดไม่สำเร็จ — แก้ไขโค้ดหรือกดส่งกรอกใหม่เฉพาะจอที่เลือกได้ทันที</p>
+          </div>
+        </div>
+        <button type="button" id="btn-rcf-close" class="btn-icon" style="background: transparent; border: none; color: #94a3b8; font-size: 18px; cursor: pointer; padding: 4px 8px;" aria-label="ปิด">✕</button>
+      </div>
+
+      <!-- Editable retry code input -->
+      <div style="display: flex; flex-direction: column; gap: 5px; flex-shrink: 0;">
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <label for="rcf-code-input" style="font-size: 12px; font-weight: 700; color: #fde68a; white-space: nowrap;">โค้ดสำหรับส่งใหม่:</label>
+          <input type="text" id="rcf-code-input" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="พิมพ์หรือแก้โค้ดที่ต้องการส่งใหม่..." style="flex: 1; min-width: 210px; background: #090d16; border: 1px solid rgba(251, 191, 36, 0.45); border-radius: 8px; color: #f8fafc; font-size: 13.5px; font-weight: 700; padding: 8px 11px; outline: none;">
+        </div>
+        <div id="rcf-retry-status-banner" style="display: none; font-size: 11.5px; padding: 6px 10px; border-radius: 8px;"></div>
+      </div>
+
+      <!-- Quick select controls -->
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0;">
+        <div style="display: flex; gap: 6px; align-items: center;">
+          <button type="button" id="btn-rcf-select-all" class="btn btn-ghost btn-sm" style="font-size: 11px; padding: 4px 10px; border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc;">☑️ เลือกทั้งหมด</button>
+          <button type="button" id="btn-rcf-clear-all" class="btn btn-ghost btn-sm" style="font-size: 11px; padding: 4px 10px; border: 1px solid rgba(148, 163, 184, 0.3); color: #cbd5e1;">⬜ ล้างที่เลือก</button>
+        </div>
+        <span style="font-size: 11.5px; color: #94a3b8;">เลือกส่งใหม่: <b id="rcf-selected-count" style="color: #fde68a;">0</b> จอ</span>
+      </div>
+
+      <!-- Retry progress bar -->
+      <div id="rcf-progress-bar-wrap" style="display: none; height: 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(255, 255, 255, 0.08); overflow: hidden; flex-shrink: 0;">
+        <div id="rcf-progress-fill" style="height: 100%; width: 0%; background: linear-gradient(90deg, #f59e0b, #10b981); transition: width 0.2s ease;"></div>
+      </div>
+
+      <!-- Failed-only rows list -->
+      <div id="rcf-list" style="flex: 1; min-height: 160px; max-height: 330px; overflow-y: auto; background: rgba(9, 13, 22, 0.72); border: 1px solid rgba(248, 113, 113, 0.22); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
+
+      <!-- Footer -->
+      <div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 10px; flex-shrink: 0; flex-wrap: wrap;">
+        <button type="button" id="btn-rcf-footer-close" class="btn btn-secondary btn-sm" style="padding: 8px 16px;">ปิด</button>
+        <button type="button" id="btn-rcf-retry-selected" class="btn btn-sm" style="background: linear-gradient(135deg, #f59e0b, #d97706); border: 1px solid rgba(253, 230, 138, 0.5); color: #0f172a; font-weight: 800; font-size: 13px; padding: 8px 18px; border-radius: 8px; cursor: pointer;">
+          🔁 ส่งกรอกใหม่เฉพาะจอที่เลือก (<span id="rcf-retry-btn-count">0</span> จอ)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="redeem_code.js?v=nc2.3.82"></script>
   <script src="stock_money.js?v=nc2.3.77"></script>
   <script src="stealth_consolidate.js?v=nc2.3.65"></script>
 
