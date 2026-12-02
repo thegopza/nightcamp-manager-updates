@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="device_manager.css?v=nc2.3.83">
   <link rel="stylesheet" href="fleet_dashboard.css?v=nc1.1.1">
   <link rel="stylesheet" href="support_chat.css?v=nc1.1.1">
-  <link rel="stylesheet" href="stock_money.css?v=nc2.3.76">
+  <link rel="stylesheet" href="stock_money.css?v=nc2.3.87">
   <link rel="stylesheet" href="stealth_consolidate.css?v=nc2.3.65">
   <style id="nc-cleanup-overrides">
     #hw-tab, #hw-scrim, #hw-drawer,
@@ -923,10 +923,13 @@
           <span class="icon">⚙️</span> <span>ตั้งค่าสมัครเมล</span>
           <span id="email-reg-mode-badge" class="badge" style="background: rgba(14, 165, 233, 0.28); color: #e0f2fe; border: 1px solid rgba(56, 189, 248, 0.45); padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 800;">Outlook</span>
         </button>
-        <button type="button" id="btn-auto-renew-settings" class="btn btn-ghost" onclick="if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal();}" title="ตั้งค่าระบบ Auto Renew & เงื่อนไขตรวจการตาย (ขยะ) พร้อมวน Plan เฉลี่ยอัตโนมัติ" style="border: 1px solid rgba(250, 204, 21, 0.5); background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(56, 189, 248, 0.12)); color: #fef08a; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+        <button type="button" id="btn-auto-renew-settings" class="btn btn-ghost" onclick="if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal();}" title="ตั้งค่าระบบ Auto Renew (เงื่อนไขตาย / เลเวลมากกว่ากำหนด) พร้อมวน Plan เฉลี่ยและดึงของคลัง Lv.31 อัตโนมัติ" style="border: 1px solid rgba(250, 204, 21, 0.5); background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(56, 189, 248, 0.12)); color: #fef08a; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
           <span class="icon">🕊️</span> <span>Auto Renew</span>
           <span id="auto-renew-status-badge" class="badge" style="background: rgba(148, 163, 184, 0.25); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.4); padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 800;">ปิด</span>
           <span id="auto-renew-trash-count-badge" class="badge" style="display: none; background: rgba(132, 204, 22, 0.28); color: #bef264; border: 1px solid rgba(163, 230, 53, 0.65); padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 800;">🗑️ 0</span>
+        </button>
+        <button type="button" id="btn-bulk-renew" class="btn btn-ghost" onclick="if(window.openBulkRenewModal){window.openBulkRenewModal();}" title="เลือกหลายโปรไฟล์พร้อมกันเพื่อสั่ง Renew ตัวละครพร้อมกัน (แสดงชื่อจอ อาชีพ และเงินในตัว)" style="border: 1px solid rgba(56, 189, 248, 0.5); background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(250, 204, 21, 0.12)); color: #bae6fd; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+          <span class="icon">🪽</span> <span>Renew หลายจอ</span>
         </button>
         <button id="btn-open-bulk-delete-profiles" class="btn btn-ghost" title="เลือกลบโปรไฟล์หลายรายการ หรือลบทุกโปรไฟล์" style="border: 1px solid rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.12); color: #fca5a5; font-weight: 600;">
           <span class="icon">🗑️</span> ลบโปรไฟล์
@@ -1097,6 +1100,9 @@
             <button id="btn-open-redeem-code" class="btn btn-ghost btn-sm" title="กรอก Redeem Code ให้ทุกจอที่ออนไลน์พร้อมกัน (พร้อมแยกหน้าต่างส่งซ้ำเฉพาะจอที่ผิดพลาด)" style="border: 1px solid rgba(217, 70, 239, 0.5); background: linear-gradient(135deg, rgba(192, 38, 211, 0.2), rgba(245, 158, 11, 0.12)); color: #f5d0fe; font-weight: 700;">
               <span class="icon">🎁</span> Redeem Code
             </button>
+            <button id="btn-open-invite-code" class="btn btn-ghost btn-sm" title="ตั้งค่าโค้ดเชิญเพื่อนสำหรับกรอกให้อัตโนมัติตอนสมัครไอดี (รองรับหลายโค้ด คละสมัครอัตโนมัติ)" style="border: 1px solid rgba(16, 185, 129, 0.5); background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(56, 189, 248, 0.12)); color: #a7f3d0; font-weight: 700;">
+              <span class="icon">🤝</span> โค้ดเชิญเพื่อน <span id="toolbar-invite-code-badge" style="margin-left: 3px; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.2); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35);">ปิด</span>
+            </button>
             <button id="btn-global-plan-setup" class="btn btn-ghost btn-sm" title="ตั้งค่าแผนการเล่น & Smart Auto-Quest (Nightcamp Plan Script Builder)" style="border: 1px solid rgba(56, 189, 248, 0.45); background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(168, 85, 247, 0.1)); color: #bae6fd; font-weight: 700;">
               <span class="icon">📜</span> Plan Script
             </button>
@@ -1192,6 +1198,16 @@
                   <span>🚪 เทรดเสร็จออกรอหน้าเลือกตัวละคร 5 นาที แล้วเลือก CH แยกเข้าเกมอัตโนมัติ</span>
                 </label>
                 <span style="font-size: 11px; color: #94a3b8;">💡 แก้ปัญหากลับฟาร์มแล้วติดคูลดาวน์ย้าย CH 5 นาทีทับจออื่น — ครบเวลาแล้วเลือก CH ว่างตั้งแต่หน้าเลือกตัวและกลับฟาร์มปกติ</span>
+              </div>
+
+              <!-- Central Market Fallback on Bidirectional CH Failure Toggle (Default OFF) -->
+              <div style="background: rgba(9, 14, 26, 0.72); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 8px; padding: 8px 11px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <label for="cb-consolidate-market-fallback" style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; color: #6ee7b7; font-weight: 700; margin: 0;">
+                  <input type="checkbox" id="cb-consolidate-market-fallback" style="accent-color: #10b981; width: 15px; height: 15px; cursor: pointer;">
+                  <span>🛒 หากย้าย CH ไม่ได้ทั้ง 2 ฝั่ง ➔ ดึงเงินผ่านตลาดกลางอัตโนมัติ (คำนวณภาษีให้)</span>
+                </label>
+                <span id="badge-consolidate-market-tax" style="font-size: 11px; color: #cbd5e1; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 999px; padding: 2px 9px; font-weight: 700;">ภาษีตลาด: 15%</span>
+                <span style="font-size: 11px; color: #94a3b8; width: 100%;">💡 ลองให้ตัวส่งย้าย CH ➜ ถ้าไม่ได้ลองให้ตัวรับย้ายแทน ➜ ถ้าไม่ได้ทั้งคู่: เปิด=ดึงผ่านตลาดทันที · ปิด=ข้ามแล้วสรุปให้กดดึงเฉพาะจอที่ Fail</span>
               </div>
 
               <div class="zeny-btn-group">
@@ -1297,7 +1313,12 @@
               <span class="zeny-step-pill" id="zeny-current-step-badge">ขั้นตอนที่ 1/5</span>
               <h4 id="zeny-current-step-title" style="margin: 0; font-size: 13.5px; color: #f8fafc; font-weight: 700;">เตรียมความพร้อมและหยุดบอททุกจอ...</h4>
             </div>
-            <span class="live-pill" id="zeny-live-indicator"><i></i> Realtime Progress</span>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <button type="button" id="btn-zeny-last-summary" class="btn btn-sm btn-ghost" style="display: none; border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; font-weight: 700;">
+                📊 ดูสรุปผล &amp; จอที่ Fail (<span id="zeny-last-summary-fail-count">0</span>)
+              </button>
+              <span class="live-pill" id="zeny-live-indicator"><i></i> Realtime Progress</span>
+            </div>
           </div>
 
           <!-- 5-STEP PIPELINE BAR -->
@@ -2769,7 +2790,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.89"></script>
+  <script src="app.js?v=nc2.3.93"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2786,7 +2807,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.107"></script>
+  <script src="update_log.js?v=nc2.3.90"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -4314,7 +4335,7 @@
               <span id="ar-modal-status-pill" style="font-size: 10.5px; padding: 2px 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.25); color: #cbd5e1; font-weight: 800;">ปิดอยู่</span>
             </div>
             <div style="font-size: 11.5px; color: #94a3b8; margin-top: 3px; line-height: 1.45;">
-              Auto Renew จะทำงาน <b style="color:#bef264;">เฉพาะเมื่อการ์ดเข้าเงื่อนไข "ขยะ"</b> เท่านั้น (เมื่อปิดอยู่ ระบบจะยังคงแปะแสตมป์ "ขยะ" ให้ดูบนการ์ดตามปกติ)
+              เลือกเปิดเฉพาะ <b style="color:#bef264;">เงื่อนไขการตาย ("ขยะ")</b>, <b style="color:#7dd3fc;">เงื่อนไขเลเวลมากกว่ากำหนด</b> หรือเปิด <b style="color:#fde68a;">ทั้ง 2 เงื่อนไขพร้อมกัน</b> (เข้าเงื่อนไขใดเงื่อนไขหนึ่ง ➔ สั่ง Renew ทันที)
             </div>
           </div>
           <label class="ar-switch" title="เปิด/ปิด ระบบ Auto Renew">
@@ -4323,10 +4344,13 @@
           </label>
         </div>
 
-        <!-- Section 1: Death-to-Trash Condition -->
-        <div style="background: rgba(20, 35, 16, 0.52); border: 1.5px solid rgba(132, 204, 22, 0.42); border-radius: 12px; padding: 13px 15px; display: flex; flex-direction: column; gap: 10px;">
+        <!-- Section 1: Condition 1 (Death-to-Trash Condition) -->
+        <div id="ar-death-condition-card" style="background: rgba(20, 35, 16, 0.52); border: 1.5px solid rgba(132, 204, 22, 0.42); border-radius: 12px; padding: 13px 15px; display: flex; flex-direction: column; gap: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
-            <div style="font-size: 13px; font-weight: 800; color: #bef264;">🗑️ เงื่อนไขการตรวจจับการตาย ➔ ติดแสตมป์ "ขยะ"</div>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; color: #bef264; cursor: pointer;">
+              <input type="checkbox" id="chk-ar-death-enabled" checked style="accent-color: #84cc16; width: 16px; height: 16px; cursor: pointer;">
+              <span>🗑️ เงื่อนไขที่ 1: ตรวจจับการตาย ➔ ติดแสตมป์ "ขยะ"</span>
+            </label>
             <span style="font-size: 10.5px; color: #a3e635; background: rgba(132, 204, 22, 0.16); border: 1px solid rgba(163, 230, 53, 0.35); padding: 2px 8px; border-radius: 999px; font-weight: 700;">ปรับค่าได้อิสระ</span>
           </div>
 
@@ -4344,6 +4368,34 @@
             <button type="button" class="ar-preset-chip" data-deaths="5" data-mins="5">🗑️ 5 นาที · ตาย 5 รอบ (แนะนำ)</button>
             <button type="button" class="ar-preset-chip" data-deaths="10" data-mins="10">💀 10 นาที · ตาย 10 รอบ</button>
             <button type="button" class="ar-preset-chip" data-deaths="5" data-mins="10">🔥 10 นาที · ตาย 5 รอบ</button>
+          </div>
+        </div>
+
+        <!-- Section 1B: Condition 2 (Level Threshold Condition) -->
+        <div id="ar-level-condition-card" style="background: rgba(12, 34, 58, 0.48); border: 1.5px solid rgba(56, 189, 248, 0.42); border-radius: 12px; padding: 13px 15px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; color: #7dd3fc; cursor: pointer;">
+              <input type="checkbox" id="chk-ar-level-enabled" style="accent-color: #38bdf8; width: 16px; height: 16px; cursor: pointer;">
+              <span>📈 เงื่อนไขที่ 2: เลเวลมากกว่าที่กำหนด ➔ สั่ง Auto Renew อัตโนมัติ</span>
+            </label>
+            <span style="font-size: 10.5px; color: #7dd3fc; background: rgba(14, 165, 233, 0.16); border: 1px solid rgba(56, 189, 248, 0.35); padding: 2px 8px; border-radius: 999px; font-weight: 700;">OR เงื่อนไข</span>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: rgba(7, 17, 32, 0.72); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 10px; padding: 10px 12px;">
+            <span style="font-size: 12.5px; font-weight: 700; color: #e2e8f0;">ถ้าเลเวลมากกว่า (&gt;)</span>
+            <input type="number" id="input-ar-level-threshold" class="form-input" min="2" max="120" value="40" style="width: 78px; text-align: center; font-size: 14px; font-weight: 800; color: #7dd3fc; padding: 5px 8px;">
+            <span style="font-size: 12.5px; font-weight: 700; color: #e2e8f0;">➔ สั่ง <b style="color:#fde68a;">Auto Renew</b> ทันที</span>
+          </div>
+          <div style="font-size: 11px; color: #94a3b8; margin-top: -4px;">
+            💡 เช่น ตั้งไว้มากกว่า <b>40</b> = เมื่อตัวละครอัปถึง <b>Lv.41</b> ขึ้นไป ระบบจะสั่ง Renew ให้อัตโนมัติทันที
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <span style="font-size: 11px; color: #94a3b8; font-weight: 700;">ตั้งค่าด่วน:</span>
+            <button type="button" class="ar-preset-chip ar-lvl-preset" data-level="30">⚡ &gt; 30</button>
+            <button type="button" class="ar-preset-chip ar-lvl-preset" data-level="40">🌟 &gt; 40 (แนะนำ)</button>
+            <button type="button" class="ar-preset-chip ar-lvl-preset" data-level="50">🔥 &gt; 50</button>
+            <button type="button" class="ar-preset-chip ar-lvl-preset" data-level="60">👑 &gt; 60</button>
           </div>
         </div>
 
@@ -4404,6 +4456,10 @@
               <input type="checkbox" id="chk-ar-vault-protect" checked style="accent-color: #f59e0b;">
               <span>🛡️ หากไอดีไม่มี Premium (ระบบเกมไม่ให้ฝากคลังร่วม) หรือคลังเต็ม และยังมีของแพงค้าง ห้ามลบตัวเก่าทิ้ง</span>
             </label>
+            <label style="display: flex; align-items: center; gap: 7px; cursor: pointer;">
+              <input type="checkbox" id="chk-ar-vault-withdraw-lv31" checked style="accent-color: #38bdf8;">
+              <span>📦 ดึงของที่ฝากคลังทั้งหมด + เงินคืนอัตโนมัติ เมื่อตัวละครใหม่ที่ Renew ครบ Lv.31</span>
+            </label>
           </div>
         </div>
       </div>
@@ -4460,13 +4516,16 @@
     <div id="sm-dock-notify-stack" aria-live="polite" hidden></div>
     <div id="sm-dock-toast" role="status" aria-live="polite"></div>
     <div class="sm-dock-launcher-row">
-      <button type="button" id="stock-money-dock-btn" title="เปิดระบบฝากขายเอม / ตลาดพ่อค้าแม่ค้า">
-        <span class="sm-dock-icon">💰</span>
-        <span>ฝากขายเอม</span>
-        <span id="sm-dock-role-chip" class="sm-dock-role-chip" hidden>🏪 พ่อค้า</span>
-        <span id="sm-dock-live-dot" class="sm-dock-live-dot" title="กำลังมีการเทรดข้ามเครื่องทำงานอยู่" hidden></span>
-        <span id="stock-money-notify-badge" hidden>0</span>
-      </button>
+      <div class="sm-dock-btn-wrap" id="sm-dock-btn-wrap">
+        <div id="sm-dock-server-flyout" class="sm-dock-server-flyout" role="menu" aria-label="รายการเซิร์ฟเวอร์ฝากขายเอม" hidden></div>
+        <button type="button" id="stock-money-dock-btn" title="เปิดระบบฝากขายเอม / ตลาดพ่อค้าแม่ค้า">
+          <span class="sm-dock-icon">💰</span>
+          <span>ฝากขายเอม</span>
+          <span id="sm-dock-role-chip" class="sm-dock-role-chip" hidden>🏪 พ่อค้า</span>
+          <span id="sm-dock-live-dot" class="sm-dock-live-dot" title="กำลังมีการเทรดข้ามเครื่องทำงานอยู่" hidden></span>
+          <span id="stock-money-notify-badge" hidden>0</span>
+        </button>
+      </div>
       <button type="button" id="sm-dock-broadcast-btn" title="ประกาศหารับเอม / อัดเสียงประกาศ (เฉพาะพ่อค้า)" hidden>
         <span class="sm-dock-bc-icon">📢</span>
       </button>
@@ -4628,8 +4687,226 @@
     </div>
   </div>
 
+  <!-- INVITE CODE MULTI-CODE MIXING MODAL -->
+  <div id="modal-invite-code" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(4, 7, 15, 0.82); backdrop-filter: blur(8px); z-index: 10000040; align-items: center; justify-content: center; padding: 16px;">
+    <div style="width: min(820px, 96vw); max-height: 90vh; background: linear-gradient(180deg, rgba(16, 22, 38, 0.99), rgba(11, 15, 27, 0.99)); border: 1px solid rgba(52, 211, 153, 0.45); border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,0.68); display: flex; flex-direction: column; overflow: hidden; padding: 18px 20px; gap: 12px;">
+      <!-- Header -->
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 10px; flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 22px;">🤝</span>
+          <div>
+            <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #f8fafc;">ระบบโค้ดเชิญเพื่อน (กรอกอัตโนมัติตอนสมัครไอดี)</h3>
+            <div style="font-size: 11.5px; color: #94a3b8; margin-top: 2px;">เพิ่มได้หลายโค้ด · ระบบจะคละโค้ดกรอกใส่ช่องโค้ดชวนตอนบอทสมัครสมาชิกให้อัตโนมัติ</div>
+          </div>
+        </div>
+        <button type="button" id="btn-ic-close" class="modal-close" style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); color: #e2e8f0; width: 30px; height: 30px; border-radius: 8px; cursor: pointer; font-size: 18px; line-height: 1;">&times;</button>
+      </div>
+
+      <!-- Master Toggle & Mixing Mode -->
+      <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(52, 211, 153, 0.28); border-radius: 11px; padding: 10px 12px; flex-shrink: 0; flex-wrap: wrap;">
+        <label style="display: flex; align-items: center; gap: 9px; cursor: pointer; font-size: 13px; font-weight: 800; color: #f8fafc;">
+          <input type="checkbox" id="ic-enabled" style="accent-color: #10b981; width: 17px; height: 17px; cursor: pointer;">
+          <span>เปิดใช้งานกรอกโค้ดเชิญเพื่อนอัตโนมัติตอนสมัคร</span>
+          <span id="ic-status-pill" style="font-size: 10.5px; padding: 2px 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.2); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); font-weight: 700;">ปิดอยู่</span>
+        </label>
+        <div style="display: flex; align-items: center; gap: 7px;">
+          <label for="ic-mode" style="font-size: 11.5px; color: #94a3b8; font-weight: 700;">วิธีคละโค้ด:</label>
+          <select id="ic-mode" class="form-input" style="font-size: 12px; padding: 6px 10px; min-width: 215px;">
+            <option value="random_balanced">🎲 สุ่มแบบเฉลี่ยเท่าๆ กัน (แนะนำ)</option>
+            <option value="round_robin">🔁 วนตามลำดับทีละโค้ด (Round-Robin)</option>
+            <option value="random">✨ สุ่มล้วน (Random)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Bulk Add Section -->
+      <div style="background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 11px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <label for="ic-bulk-input" style="font-size: 12px; font-weight: 800; color: #7dd3fc;">➕ เพิ่มโค้ดเชิญเพื่อน (วางได้หลายโค้ด หรือวางลิงก์ https://.../invite/CODE พร้อมกัน)</label>
+          <button type="button" id="btn-ic-pull-online" class="btn btn-ghost btn-sm" style="font-size: 11.5px; padding: 5px 10px; border: 1px solid rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.14); color: #7dd3fc; font-weight: 700; cursor: pointer;">
+            📥 ดึงโค้ดจากจอที่ออนไลน์
+          </button>
+        </div>
+        <textarea id="ic-bulk-input" rows="3" class="form-input" placeholder="วางโค้ดหรือลิงก์ชวนเพื่อน 1 บรรทัดต่อ 1 โค้ด หรือคั่นด้วยช่องว่าง/จุลภาค เช่น&#10;ABCD1234&#10;https://play.nightcamp.app/invite/XYZ98765" style="font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12.5px; resize: vertical; line-height: 1.45;"></textarea>
+        <div style="display: grid; grid-template-columns: 1fr 170px auto; gap: 8px; align-items: center;">
+          <input type="text" id="ic-label-input" class="form-input" maxlength="80" placeholder="ป้ายชื่อเจ้าของโค้ด (ไม่บังคับ เช่น ตัวหลัก 1)" style="font-size: 12px; padding: 7px 10px;">
+          <input type="number" id="ic-max-uses-input" class="form-input" min="0" value="0" title="จำกัดจำนวนครั้งต่อโค้ด (0 = ไม่จำกัด)" placeholder="จำกัดครั้ง (0=ไม่จำกัด)" style="font-size: 12px; padding: 7px 10px;">
+          <button type="button" id="btn-ic-add" class="btn btn-success btn-sm" style="padding: 8px 16px; font-weight: 800; font-size: 12.5px; cursor: pointer;">
+            ➕ เพิ่มโค้ด
+          </button>
+        </div>
+      </div>
+
+      <!-- Stats & Actions Bar -->
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0;">
+        <div id="ic-stats-line" style="font-size: 11.5px; color: #cbd5e1; font-weight: 600;">ทั้งหมด 0 โค้ด · เปิดใช้งาน 0 โค้ด · ใช้ไปรวม 0 ครั้ง</div>
+        <button type="button" id="btn-ic-reset-counts" class="btn btn-ghost btn-sm" style="font-size: 11.5px; padding: 4px 10px; border: 1px solid rgba(251, 191, 36, 0.4); color: #fde68a; background: rgba(245, 158, 11, 0.12); cursor: pointer;">
+          🔄 รีเซ็ตยอดนับทั้งหมด
+        </button>
+      </div>
+
+      <!-- Codes List -->
+      <div id="ic-codes-list" style="flex: 1; min-height: 170px; max-height: 310px; overflow-y: auto; background: rgba(8, 12, 22, 0.78); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
+
+      <!-- Footer -->
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px; flex-shrink: 0; flex-wrap: wrap;">
+        <div style="font-size: 11px; color: #94a3b8;">💡 บอทจะเลือก 1 โค้ดให้แต่ละจอตอนสมัคร (และสลับไปโค้ดอื่นอัตโนมัติหากโค้ดใดใช้ไม่ได้)</div>
+        <button type="button" id="btn-ic-footer-close" class="btn btn-secondary btn-sm" style="padding: 8px 16px;">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BULK RENEW MULTI-SCREEN MODAL -->
+  <div id="modal-bulk-renew" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(4, 7, 15, 0.82); backdrop-filter: blur(8px); z-index: 10000033; align-items: center; justify-content: center; padding: 16px;">
+    <div style="width: min(860px, 96vw); max-height: 90vh; background: linear-gradient(180deg, rgba(16, 22, 38, 0.99), rgba(11, 15, 27, 0.99)); border: 1.5px solid rgba(56, 189, 248, 0.45); border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,0.72); display: flex; flex-direction: column; overflow: hidden; padding: 18px 20px; gap: 11px;">
+      <!-- Header -->
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 10px; flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 22px;">🪽</span>
+          <div>
+            <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #bae6fd;">Renew หลายจอพร้อมกัน (เลือกจอ / อาชีพ / เงินในตัว)</h3>
+            <div style="font-size: 11.5px; color: #94a3b8; margin-top: 2px;">คลิกที่รายการใดก็ได้เพื่อเลือกหลายจอ แล้วกดสั่ง Renew พร้อมฝากคลัง + ดึงคืนอัตโนมัติเมื่อครบ Lv.31</div>
+          </div>
+        </div>
+        <button type="button" id="btn-br-close" class="modal-close" style="background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); color: #e2e8f0; width: 30px; height: 30px; border-radius: 8px; cursor: pointer; font-size: 18px; line-height: 1;">&times;</button>
+      </div>
+
+      <!-- Filter & Quick Select -->
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex-shrink: 0;">
+        <input type="text" id="br-search" class="form-input" placeholder="🔍 ค้นหาชื่อจอ / ตัวละคร / อาชีพ..." style="flex: 1; min-width: 200px; font-size: 12.5px; padding: 7px 10px;">
+        <button type="button" id="btn-br-sel-online" class="btn btn-ghost btn-sm" style="font-size: 11.5px; border: 1px solid rgba(52, 211, 153, 0.4); color: #6ee7b7; background: rgba(16, 185, 129, 0.12); cursor: pointer;">☑️ ออนไลน์ทั้งหมด</button>
+        <button type="button" id="btn-br-sel-trash" class="btn btn-ghost btn-sm" style="font-size: 11.5px; border: 1px solid rgba(163, 230, 53, 0.45); color: #bef264; background: rgba(132, 204, 22, 0.12); cursor: pointer;">🗑️ เฉพาะติด "ขยะ"</button>
+        <button type="button" id="btn-br-sel-level" class="btn btn-ghost btn-sm" style="font-size: 11.5px; border: 1px solid rgba(56, 189, 248, 0.45); color: #7dd3fc; background: rgba(14, 165, 233, 0.12); cursor: pointer;">📈 เฉพาะ Lv &gt; เกณฑ์</button>
+        <button type="button" id="btn-br-clear" class="btn btn-ghost btn-sm" style="font-size: 11.5px; border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1; cursor: pointer;">⬜ ล้าง</button>
+      </div>
+
+      <!-- Plan & Vault Options -->
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 9px 12px; flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <label for="br-plan-mode" style="font-size: 11.5px; color: #94a3b8; font-weight: 700;">Plan หลังสร้างตัว:</label>
+          <select id="br-plan-mode" class="form-input" style="font-size: 12px; padding: 5px 9px;">
+            <option value="keep">คง Plan เดิมของแต่ละจอ</option>
+            <option value="auto_rotate">🔄 วนตามคิว Plan ใน Auto Renew</option>
+            <option value="specific">📌 เลือก Plan เดียวกันทุกจอ</option>
+          </select>
+        </div>
+        <select id="br-plan-select" class="form-input" style="display: none; font-size: 12px; padding: 5px 9px; flex: 1; min-width: 190px;"></select>
+        <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #6ee7b7; font-weight: 700; cursor: pointer; margin-left: auto;">
+          <input type="checkbox" id="br-vault-save" checked style="accent-color: #10b981; width: 15px; height: 15px;">
+          <span>🏦 ฝากของแพง &amp; เงินเข้าคลังร่วมก่อน Renew (ดึงคืนอัตโนมัติตอน Lv.31)</span>
+        </label>
+      </div>
+
+      <!-- Result Banner -->
+      <div id="br-result-banner" style="display: none; font-size: 12px; padding: 9px 12px; border-radius: 9px; background: rgba(6, 78, 59, 0.28); border: 1px solid rgba(52, 211, 153, 0.45); color: #d1fae5; flex-shrink: 0;"></div>
+
+      <!-- List Header -->
+      <div style="display: grid; grid-template-columns: 32px 1.45fr 1fr 1.15fr; gap: 8px; padding: 4px 10px; font-size: 11px; font-weight: 800; color: #94a3b8; border-bottom: 1px solid rgba(148, 163, 184, 0.16); flex-shrink: 0;">
+        <div>เลือก</div>
+        <div>จอ / ตัวละคร (Lv)</div>
+        <div>อาชีพ</div>
+        <div style="text-align: right;">เงินในตัว (+ คลังร่วม)</div>
+      </div>
+
+      <!-- Scrollable Profile List -->
+      <div id="br-profile-list" style="flex: 1; min-height: 200px; max-height: 340px; overflow-y: auto; background: rgba(8, 12, 22, 0.78); border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 10px; padding: 7px; display: flex; flex-direction: column; gap: 5px;"></div>
+
+      <!-- Footer -->
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px; flex-shrink: 0; flex-wrap: wrap;">
+        <div id="br-summary-text" style="font-size: 12px; color: #cbd5e1;">เลือก 0 จอ</div>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="btn-br-cancel" class="btn btn-ghost">ยกเลิก</button>
+          <button type="button" id="btn-br-submit" class="btn btn-primary" style="padding: 8px 18px; font-weight: 800; background: linear-gradient(135deg, #0ea5e9, #f59e0b); border: none; color: #fff; cursor: pointer;">
+            🪽 สั่ง Renew ที่เลือก (<span id="br-selected-count">0</span> จอ)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONSOLIDATION POST-RUN SUMMARY & MARKET RETRY MODAL (v2.3.88) -->
+  <div id="modal-consolidation-summary" class="modal" style="display: none; align-items: center; justify-content: center; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82); z-index: 99999; backdrop-filter: blur(5px); padding: 16px;">
+    <div class="modal-content" style="background: linear-gradient(160deg, #0f172a, #0b1120); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 16px; width: 680px; max-width: 96vw; max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85); color: #f8fafc; overflow: hidden;">
+      <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding: 15px 20px; background: rgba(15, 23, 42, 0.96); flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 11px;">
+          <span style="font-size: 26px;">📊</span>
+          <div>
+            <h3 id="mcs-title" style="margin: 0; font-size: 16.5px; font-weight: 800; color: #f8fafc;">สรุปผลการรวมเงิน</h3>
+            <div id="mcs-subtitle" style="font-size: 11.5px; color: #94a3b8; margin-top: 2px;">ตรวจสอบยอดสำเร็จและจอที่ย้าย CH ไม่ได้</div>
+          </div>
+        </div>
+        <button type="button" id="btn-mcs-close" style="background: none; border: none; color: #94a3b8; font-size: 24px; line-height: 1; cursor: pointer;">&times;</button>
+      </div>
+
+      <div style="padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; flex: 1;">
+        <!-- Summary Metrics -->
+        <div id="mcs-metrics-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 9px;">
+          <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; padding: 10px 12px;">
+            <div style="font-size: 11px; color: #6ee7b7; font-weight: 600;">🤝 เทรดตรงสำเร็จ</div>
+            <div id="mcs-p2p-count" style="font-size: 18px; font-weight: 800; color: #ecfdf5; margin-top: 2px;">0 จอ</div>
+          </div>
+          <div style="background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px; padding: 10px 12px;">
+            <div style="font-size: 11px; color: #7dd3fc; font-weight: 600;">🛒 ดึงผ่านตลาดสำเร็จ</div>
+            <div id="mcs-market-count" style="font-size: 18px; font-weight: 800; color: #f0f9ff; margin-top: 2px;">0 จอ</div>
+          </div>
+          <div style="background: rgba(250, 204, 21, 0.1); border: 1px solid rgba(250, 204, 21, 0.3); border-radius: 10px; padding: 10px 12px;">
+            <div style="font-size: 11px; color: #fde047; font-weight: 600;">💰 ยอดเข้าตัวรับสุทธิ</div>
+            <div id="mcs-total-net" style="font-size: 18px; font-weight: 800; color: #fefce8; margin-top: 2px;">0 g</div>
+          </div>
+          <div id="mcs-failed-metric-card" style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 10px; padding: 10px 12px;">
+            <div style="font-size: 11px; color: #fca5a5; font-weight: 600;">⚠️ จอที่ Fail / ข้าม</div>
+            <div id="mcs-failed-count" style="font-size: 18px; font-weight: 800; color: #fef2f2; margin-top: 2px;">0 จอ</div>
+          </div>
+        </div>
+
+        <!-- Failed Senders Recommendation & Tax Calculator -->
+        <div id="mcs-failed-section" style="display: none; flex-direction: column; gap: 10px; background: rgba(239, 68, 68, 0.06); border: 1px solid rgba(239, 68, 68, 0.28); border-radius: 12px; padding: 13px 14px;">
+          <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+            <div>
+              <div style="font-size: 13px; font-weight: 800; color: #fca5a5;">⚠️ พบจอที่ไม่สามารถย้าย CH ไปหากันได้ (<span id="mcs-failed-inline-count">0</span> จอ)</div>
+              <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px;">💡 แนะนำให้ดึงเงินจากจอเหล่านี้ผ่าน <b>ตลาดกลาง (ลุงโกโก้)</b> ได้เลย โดยไม่ต้องรอคูลดาวน์ย้าย CH</div>
+            </div>
+            <span id="mcs-tax-rate-pill" style="font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.4); color: #fcd34d;">ภาษีตลาด 15%</span>
+          </div>
+
+          <div id="mcs-failed-list" style="max-height: 185px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px;"></div>
+
+          <div id="mcs-tax-preview" style="background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(16, 185, 129, 0.32); border-radius: 9px; padding: 10px 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px;">
+            <div>
+              <div style="font-size: 10.5px; color: #94a3b8;">💵 ตัวรับตั้งขาย / ตัวซื้อจ่ายรวม</div>
+              <div id="mcs-est-gross" style="font-size: 13.5px; font-weight: 800; color: #f8fafc;">0 g</div>
+            </div>
+            <div>
+              <div style="font-size: 10.5px; color: #94a3b8;">🏷️ ค่าธรรมเนียมตลาด (<span id="mcs-est-tax-pct">15</span>%)</div>
+              <div id="mcs-est-tax" style="font-size: 13.5px; font-weight: 800; color: #fbbf24;">-0 g</div>
+            </div>
+            <div>
+              <div style="font-size: 10.5px; color: #94a3b8;">✅ ยอดสุทธิเข้าตัวรับ (โดยประมาณ)</div>
+              <div id="mcs-est-net" style="font-size: 13.5px; font-weight: 800; color: #34d399;">0 g</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Completed Market Fallback Transfers List -->
+        <div id="mcs-market-section" style="display: none; flex-direction: column; gap: 8px; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 12px; padding: 12px 14px;">
+          <div style="font-size: 12.5px; font-weight: 800; color: #6ee7b7;">🛒 รายการที่ดึงเงินผ่านตลาดกลางสำเร็จในรอบนี้</div>
+          <div id="mcs-market-list" style="max-height: 145px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;"></div>
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 13px 20px; background: rgba(15, 23, 42, 0.96); flex-shrink: 0; flex-wrap: wrap;">
+        <button type="button" id="btn-mcs-dismiss" class="btn btn-ghost">ปิดหน้าต่าง</button>
+        <button type="button" id="btn-mcs-retry-market" class="btn btn-primary" style="display: none; background: linear-gradient(135deg, #059669, #0284c7); border: none; font-weight: 800; padding: 9px 16px;">
+          🛒 ยืนยันรวมเงินผ่านตลาดเฉพาะจอที่ Fail (<span id="mcs-retry-btn-count">0</span> จอ)
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script src="redeem_code.js?v=nc2.3.82"></script>
-  <script src="stock_money.js?v=nc2.3.77"></script>
+  <script src="invite_code.js?v=nc2.3.84"></script>
+  <script src="bulk_renew.js?v=nc2.3.85"></script>
+  <script src="stock_money.js?v=nc2.3.90"></script>
   <script src="stealth_consolidate.js?v=nc2.3.65"></script>
 
 </body>

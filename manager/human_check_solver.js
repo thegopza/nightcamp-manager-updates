@@ -1,7 +1,14 @@
 // PmheeAether CAPTCHA client. Wallet and redemption remain server-authoritative.
 // Never accept a local balance/signature as payment authorization.
 const https = require('https');
+const zlib = require('zlib');
 const fs = require('fs');
+const keepAliveAgent = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 30000,
+  maxSockets: 16,
+  maxFreeSockets: 8
+});
 const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
@@ -280,23 +287,31 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
     const activeDevName = String((typeof deviceNameProvider === 'function' ? deviceNameProvider() : '') || machineName || '').trim().slice(0, 80);
     const headers = {
       'Accept': 'application/json',
+      'Accept-Encoding': 'gzip, deflate',
       'X-Machine-Hwid': machineHwid,
       'X-Device-Name-B64': Buffer.from(activeDevName, 'utf8').toString('base64url')
     };
     if (token) headers.Authorization = 'Bearer ' + token;
     if (data) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = Buffer.byteLength(data); }
     const timeoutMs = Math.max(1000, Math.min(60000, Number(opts && opts.timeoutMs) || 15000));
-    const req = https.request(new URL(scopedRoute, base), { method: data ? 'POST' : 'GET', headers, timeout: timeoutMs }, res => {
-      let body = '';
-      res.setEncoding('utf8');
+    const req = https.request(new URL(scopedRoute, base), { method: data ? 'POST' : 'GET', headers, agent: keepAliveAgent, timeout: timeoutMs }, res => {
+      const chunks = [];
+      let rawBytes = 0;
       res.on('error', reject);
       res.on('data', c => {
-        body += c;
-        if (Buffer.byteLength(body) > responseLimit) res.destroy(new Error('Service response too large'));
+        chunks.push(c);
+        rawBytes += c.length;
+        if (rawBytes > responseLimit) res.destroy(new Error('Service response too large'));
       });
       res.on('end', () => {
         try {
-          const result = JSON.parse(body);
+          const rawBuf = Buffer.concat(chunks);
+          const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+          let plainBuf = rawBuf;
+          if (enc.includes('gzip')) plainBuf = zlib.gunzipSync(rawBuf);
+          else if (enc.includes('deflate')) plainBuf = zlib.inflateSync(rawBuf);
+          if (plainBuf.length > responseLimit) return reject(new Error('Service response too large'));
+          const result = JSON.parse(plainBuf.toString('utf8'));
           if (res.statusCode < 200 || res.statusCode >= 300) {
             const msg = (typeof result.message === 'string' && result.message) ? result.message : ((typeof result.error === 'string' && result.error) ? result.error : 'CAPTCHA service rejected request');
             const error = new Error(msg);

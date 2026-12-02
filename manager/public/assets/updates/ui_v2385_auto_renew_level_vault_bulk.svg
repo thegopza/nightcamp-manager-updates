@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070e1c"/>
+      <stop offset="100%" stop-color="#11192e"/>
+    </linearGradient>
+    <linearGradient id="cL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#0b1120" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="cR" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0c4a6e" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#0b1120" stop-opacity="0.96"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="320" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="758" height="318" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <text x="24" y="34" fill="#fef08a" font-family="Prompt, sans-serif" font-size="16" font-weight="700">Nightcamp v2.3.85 · Auto Renew เงื่อนไขเลเวล + ดึงคลัง Lv.31 + Renew หลายจอ</text>
+  <text x="24" y="54" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="12">เลือกเปิด Auto Renew ตามเงื่อนไขตาย / เลเวลมากกว่าที่ตั้งไว้, ดึงของที่ฝากคลัง+เงินคืนอัตโนมัติตอน Lv.31, และสั่ง Renew หลายจอพร้อมกัน</text>
+
+  <!-- Left Card: Auto Renew Conditions + Lv.31 Withdraw -->
+  <rect x="20" y="72" width="356" height="228" rx="12" fill="url(#cL)" stroke="#facc15" stroke-opacity="0.58" stroke-width="1.4"/>
+  <text x="34" y="96" fill="#fef08a" font-family="Prompt, sans-serif" font-size="12.5" font-weight="700">🕊️ ตั้งค่า Auto Renew (เปิดเลือกได้ทั้ง 2 เงื่อนไข)</text>
+
+  <rect x="34" y="108" width="328" height="44" rx="8" fill="#142310" stroke="#84cc16" stroke-opacity="0.55"/>
+  <text x="44" y="127" fill="#bef264" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">☑ เงื่อนไขที่ 1: ตายครบ 5 รอบใน 5 นาที ➔ ขยะ</text>
+  <text x="44" y="143" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="10">เปิด/ปิดแยกอิสระได้</text>
+
+  <rect x="34" y="159" width="328" height="52" rx="8" fill="#0c223a" stroke="#38bdf8" stroke-opacity="0.65"/>
+  <text x="44" y="179" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">☑ เงื่อนไขที่ 2: ถ้าเลเวลมากกว่า &gt; [ 40 ] ➔ Renew ทันที</text>
+  <text x="44" y="198" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="10">อัปถึง Lv.41 ขึ้นไป สั่ง Renew อัตโนมัติ (หรือเปิดคู่กัน)</text>
+
+  <rect x="34" y="219" width="328" height="68" rx="8" fill="#064e3b" fill-opacity="0.4" stroke="#34d399" stroke-opacity="0.6"/>
+  <text x="44" y="239" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">📦 ดึงของที่ฝากคลัง + เงินคืนอัตโนมัติเมื่อครบ Lv.31</text>
+  <text x="44" y="257" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="10">1) ก่อน Renew ➔ ฝากของแพง + เงินเข้าคลังร่วม</text>
+  <text x="44" y="274" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="10">2) ตัวใหม่ถึง Lv.31 ➔ กลับค่ายดึงของทั้งหมดและเงินคืน</text>
+
+  <!-- Right Card: Bulk Renew Multi-Select Modal -->
+  <rect x="390" y="72" width="350" height="228" rx="12" fill="url(#cR)" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.4"/>
+  <rect x="404" y="84" width="150" height="22" rx="7" fill="#0284c7" fill-opacity="0.28" stroke="#7dd3fc" stroke-opacity="0.6"/>
+  <text x="414" y="99" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">🪽 ปุ่ม Renew หลายจอ</text>
+
+  <text x="406" y="124" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">จอ / ตัวละคร (Lv)             อาชีพ                  เงินในตัว</text>
+
+  <rect x="404" y="132" width="322" height="36" rx="7" fill="#0e2a47" stroke="#38bdf8" stroke-opacity="0.7"/>
+  <text x="414" y="154" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">☑ จอที่ 1 · Pao01 (Lv.44)</text>
+  <text x="556" y="154" fill="#c7d2fe" font-family="Prompt, sans-serif" font-size="11">เรนเจอร์</text>
+  <text x="646" y="154" fill="#fde68a" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">245,000 g</text>
+
+  <rect x="404" y="174" width="322" height="36" rx="7" fill="#0e2a47" stroke="#38bdf8" stroke-opacity="0.7"/>
+  <text x="414" y="196" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">☑ จอที่ 3 · Kham99 (Lv.41)</text>
+  <text x="556" y="196" fill="#c7d2fe" font-family="Prompt, sans-serif" font-size="11">นักบุญ</text>
+  <text x="646" y="196" fill="#fde68a" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">118,500 g</text>
+
+  <rect x="404" y="216" width="322" height="36" rx="7" fill="#0f172a" stroke="#475569"/>
+  <text x="414" y="238" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11.5">☐ จอที่ 4 · SoloX (Lv.18)</text>
+  <text x="556" y="238" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="11">นักธนู</text>
+  <text x="652" y="238" fill="#fde68a" font-family="Prompt, sans-serif" font-size="11">14,200 g</text>
+
+  <rect x="526" y="261" width="200" height="28" rx="7" fill="#0284c7"/>
+  <text x="546" y="279" fill="#ffffff" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800">🪽 สั่ง Renew ที่เลือก (2 จอ)</text>
+</svg>

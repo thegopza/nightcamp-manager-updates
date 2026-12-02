@@ -3247,7 +3247,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           const pfx = 'pelican_' + pid + '__';
           if (k === 'aetheria.device') return pfx + 'aetheria_device';
           if (k === 'aetheria.machine') return pfx + 'aetheria_machine';
-          if (k === 'nightcamp.online.device' || k === 'nightcamp.uid' || k === 'nightcamp.online.server' || k === 'nightcamp.online.lastPlayed' || k.startsWith('nightcamp.online.acct:') || k.startsWith('nightcamp.online.heroes:')) {
+          if (k === 'nightcamp.online.device' || k === 'nightcamp.uid' || k === 'nightcamp.online.server' || k === 'nightcamp.online.lastPlayed' || k === 'nc_invite_link' || k === 'nc_signup_box' || k.startsWith('nightcamp.online.acct:') || k.startsWith('nightcamp.online.heroes:')) {
             return pfx + 'nc__' + k;
           }
           if (k.startsWith('pelican_') && !k.startsWith(pfx) && k.indexOf('__') === -1 && k !== 'pelican_icon_manifest' && k !== 'pelican_item_catalog') {

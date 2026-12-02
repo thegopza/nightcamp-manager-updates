@@ -549,6 +549,8 @@ const READ_JS = `(() => {
     register: !!c.register,
     registerDone: !!c.registerDone,
     registerError: c.registerError || '',
+    inviteCode: String(c.inviteCode || '').trim(),
+    usedInviteCode: String(c.usedInviteCode || '').trim(),
     takenEmail: String(c.takenEmail || '').trim(),
     generatedUser: !!c.generatedUser,
     outlookReady: !!c.outlookReady,
@@ -836,6 +838,50 @@ const pushJs = cfg => `(() => {
       c.email = patch.email.trim().toLowerCase();
       delete patch.email;
     }
+    if (typeof patch.inviteCode === 'string') {
+      const nextInv = patch.inviteCode.trim().toUpperCase();
+      const invChanged = String(c.inviteCode || '').trim().toUpperCase() !== nextInv;
+      c.inviteCode = nextInv;
+      delete patch.inviteCode;
+      if (invChanged) {
+        window.__ncLastFailedAuthKey = '';
+        if (c.registerError && String(c.registerError).startsWith('INVITE_CODE_INVALID:')) {
+          c.registerError = '';
+        }
+      }
+      if (window.NC?.OnlineLobby?.formMode === 'signup' && !window.NC?.OnlineLobby?.codeSent) {
+        const sqInv = document.querySelector('#sq [data-p="door"] input[data-i="invite"]');
+        const csInv = document.querySelector('body > .cs-root .cs-form .cs-invite');
+        if (nextInv) {
+          if (csInv && csInv.readOnly && csInv.value.trim().toUpperCase() !== nextInv) {
+            csInv.readOnly = false;
+            csInv.classList.remove('cs-locked');
+            try { localStorage.removeItem('nc_invite_link'); } catch (_) {}
+          }
+          if (sqInv && sqInv.readOnly && sqInv.value.trim().toUpperCase() !== nextInv) {
+            sqInv.readOnly = false;
+            sqInv.classList.remove('locked');
+          }
+          if (sqInv && sqInv.value !== nextInv) {
+            sqInv.value = nextInv;
+            sqInv.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          if (csInv && csInv.value !== nextInv) {
+            csInv.value = nextInv;
+            csInv.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        } else {
+          if (sqInv && sqInv.value) {
+            sqInv.value = '';
+            sqInv.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          if (csInv && csInv.value) {
+            csInv.value = '';
+            csInv.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        }
+      }
+    }
     if (typeof patch.forceEmailChangeFromSmailPro === 'boolean') {
       window.__ncForceEmailChangeFromSmailPro = patch.forceEmailChangeFromSmailPro;
       if (patch.forceEmailChangeFromSmailPro) {
@@ -1023,6 +1069,7 @@ function createAuthSync({
   credentials,
   proxyRegister,
   smailproService,
+  inviteCodeService = null,
   isScreenProxyEnabled,
   ensureScreenProxyForRegister,
   isProfileOpen = null,
@@ -1567,17 +1614,19 @@ function createAuthSync({
     return c;
   }
 
-  function commitSuccessfulRegistration(profile, username, password) {
+  function commitSuccessfulRegistration(profile, username, password, { usedInviteCode = '' } = {}) {
     const cred = pendingCreds.get(profile.id);
     const emailSysEnabled = Boolean(smailproService && typeof smailproService.loadSettings === 'function' && smailproService.loadSettings()?.enabled);
     const isSmailModeNow = Boolean(emailSysEnabled && smailproService && smailproService.getMode() === 'smailpro');
     const isSmailAccount = Boolean(cred?.isSmailPro || (isSmailModeNow && smailproService?.isKnownManagedEmail?.(username)));
     const isRealBuiltinOutlook = Boolean(emailSysEnabled && !isSmailAccount && /@(outlook|hotmail|live)\.com$/i.test(username || ''));
     const resolvedEmail = String(profile.email || (String(username || '').includes('@') ? username : '')).trim();
+    const finalInviteCode = String(usedInviteCode || cred?.inviteCode || '').trim().toUpperCase();
     credentials.setPassword(profile.id, password);
     const updated = updateProfile(profile.id, {
       account: username,
       ...(resolvedEmail ? { email: resolvedEmail } : {}),
+      ...(finalInviteCode ? { inviteCodeUsed: finalInviteCode } : {}),
       autoRegister: false,
       generatedAccount: true,
       outlookCreated: Boolean(isSmailAccount || isRealBuiltinOutlook),
@@ -1588,6 +1637,17 @@ function createAuthSync({
       loginSyncPending: true,
       lastAuthSyncPushAt: Date.now()
     });
+    if (finalInviteCode && inviteCodeService && typeof inviteCodeService.recordUsage === 'function') {
+      try {
+        inviteCodeService.recordUsage(finalInviteCode, {
+          profileId: profile.id,
+          profileName: profile.name || profile.id,
+          username
+        });
+      } catch (_) {}
+    } else if (inviteCodeService && typeof inviteCodeService.releaseAssignment === 'function') {
+      inviteCodeService.releaseAssignment(profile.id);
+    }
     if (smailproService && typeof smailproService.recordRegisteredAccount === 'function') {
       const provTag = isSmailAccount
         ? `smailpro_${cred?.smailproFamily || 'auto'}`
@@ -1948,6 +2008,40 @@ function createAuthSync({
         await syncProxyRegistration(profile, { clientOnline: true });
         return;
       }
+      const invMatch = String(cur.registerError || '').match(/^INVITE_CODE_INVALID:([^:]+):(.*)$/i);
+      if (invMatch && inviteCodeService) {
+        const badCode = String(invMatch[1] || '').trim().toUpperCase();
+        const reason = String(invMatch[2] || 'โค้ดนี้ใช้ไม่ได้').trim();
+        inviteCodeService.markCodeRejected(profile.id, badCode, reason);
+        const nextCode = inviteCodeService.assignCodeForProfile(profile.id, { forceRotate: true });
+        const cred = getCandidateCreds(profile);
+        if (nextCode && nextCode !== badCode) {
+          cred.inviteCode = nextCode;
+          pendingCreds.set(profile.id, cred);
+          if (profile.registerError) updateProfile(profile.id, { registerError: '' });
+          await evalProfilePort(profile.debugPort, `(() => {
+            const c = window.__authConfig || {};
+            c.registerError = '';
+            const f1 = document.querySelector('body > .cs-root .cs-form .cs-err');
+            if (f1) f1.textContent = '';
+            const f2 = document.querySelector('#sq [data-p="door"] [data-f="err"]');
+            if (f2) f2.textContent = '';
+          })()`, 2000).catch(() => {});
+          await evalProfilePort(profile.debugPort, pushJs({
+            inviteCode: nextCode,
+            register: true,
+            registerError: ''
+          }), 2500).catch(() => {});
+          console.log(`[AuthSync] ♻️🤝 ${profile.name}: โค้ดเชิญ "${badCode}" ใช้ไม่ได้ (${reason}) -> สลับไปใช้โค้ด "${nextCode}" อัตโนมัติ`);
+          scheduleReadyWakeup(profile.id, nowFn() + 1800);
+          return;
+        }
+        const invErrMsg = `⚠️ โค้ดเชิญเพื่อน "${badCode}" ใช้ไม่ได้ (${reason}) — กรุณาแก้ไขในปุ่ม 🤝 โค้ดเชิญเพื่อน`;
+        if (profile.registerError !== invErrMsg) {
+          updateProfile(profile.id, { registerError: invErrMsg });
+        }
+        return;
+      }
       const isEmailTakenOnServer = Boolean(
         cur.takenEmail ||
         /^EMAIL_TAKEN:/i.test(String(cur.registerError || ''))
@@ -1991,7 +2085,9 @@ function createAuthSync({
           lastPushedQueueDigest.delete(profile.id);
         }
         const cred = getCandidateCreds(profile);
-        commitSuccessfulRegistration(profile, cur.username, cur.password || cred.password);
+        commitSuccessfulRegistration(profile, cur.username, cur.password || cred.password, {
+          usedInviteCode: cur.usedInviteCode || cur.inviteCode || cred.inviteCode || ''
+        });
         await callClientOutlookFlow(profile.debugPort, { action: 'close-tab' }, 3000).catch(() => {});
         console.log(`[AuthSync] ✅ ${profile.name}: สมัครบัญชีผ่านหน้าเกม "${cur.username}" สำเร็จ`);
         return;
@@ -2196,6 +2292,10 @@ function createAuthSync({
       }
 
       let cred = getCandidateCreds(profile);
+      const assignedInviteCode = inviteCodeService && typeof inviteCodeService.assignCodeForProfile === 'function'
+        ? inviteCodeService.assignCodeForProfile(profile.id, { preferredCode: cred.inviteCode || '' })
+        : '';
+      cred.inviteCode = assignedInviteCode;
       const emailSettingsNow = smailproService && typeof smailproService.loadSettings === 'function'
         ? smailproService.loadSettings()
         : { enabled: false };
@@ -2343,6 +2443,7 @@ function createAuthSync({
               autoResumeBot: Boolean(profile.autoResumeBot),
               username: cred.username,
               password: cred.password,
+              inviteCode: assignedInviteCode,
               serverName: profile.serverName || '',
               charName: profile.charName || '',
               suggestedCharName: profile.charName ? '' : (cred.charName || ''),
@@ -2372,7 +2473,7 @@ function createAuthSync({
 
       const pushRes = await evalProfilePort(profile.debugPort, pushJs({
         enabled: true, autoResumeBot: Boolean(profile.autoResumeBot), emailVerifySystemEnabled: isEmailSysEnabled,
-        username: cred.username, email: cred.username, password: cred.password,
+        username: cred.username, email: cred.username, password: cred.password, inviteCode: assignedInviteCode,
         serverName: profile.serverName || '', charName: profile.charName || '', suggestedCharName: profile.charName ? '' : (cred.charName || ''),
         register: true, registerDone: false, outlookReady: true, outlookStatusMsg: '', autoCreateChar: true, generatedUser: !!cred.generatedUser,
         ...(identityChangedAt > 0 ? { forceResetAuth: true } : {})
@@ -2396,7 +2497,7 @@ function createAuthSync({
           ...(profile.registerError && profile.registerError.startsWith('🛡️') ? { registerError: '' } : {}),
           lastAuthSyncPushAt: Date.now()
         });
-        console.log(`[AuthSync] ${screenProxyRegisterIp ? '🛡️📝' : '📝'} ${profile.name}: ส่งคำสั่งสมัครบัญชี "${cred.username}" ไปที่จอ${screenProxyRegisterIp ? ` (ผ่าน Proxy แยกจอ ${screenProxyRegisterIp})` : ''}`);
+        console.log(`[AuthSync] ${screenProxyRegisterIp ? '🛡️📝' : '📝'} ${profile.name}: ส่งคำสั่งสมัครบัญชี "${cred.username}"${assignedInviteCode ? ` (โค้ดชวน: ${assignedInviteCode})` : ''} ไปที่จอ${screenProxyRegisterIp ? ` (ผ่าน Proxy แยกจอ ${screenProxyRegisterIp})` : ''}`);
       }
       return;
     }
@@ -3234,6 +3335,9 @@ function createAuthSync({
   function resetProfileRegistration(profileId) {
     if (!profileId) return;
     pendingCreds.delete(profileId);
+    if (inviteCodeService && typeof inviteCodeService.releaseAssignment === 'function') {
+      inviteCodeService.releaseAssignment(profileId);
+    }
     lastPushedQueueDigest.delete(profileId);
     forceBypassQueueIds.delete(profileId);
     forceRetryCounts.delete(profileId);
@@ -3393,6 +3497,9 @@ function createAuthSync({
 
   function resetAllPendingRegistrations() {
     pendingCreds.clear();
+    if (inviteCodeService && typeof inviteCodeService.releaseAllAssignments === 'function') {
+      inviteCodeService.releaseAllAssignments();
+    }
     forceBypassQueueIds.clear();
     forceRetryCounts.clear();
     smailproRetryNotBefore.clear();

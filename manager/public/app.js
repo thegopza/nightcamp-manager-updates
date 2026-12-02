@@ -412,7 +412,13 @@ async function fetchProfiles() {
   if (fetchProfilesInFlight) return fetchProfilesInFlight;
   fetchProfilesInFlight = (async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/profiles`);
+      const openHudIds = typeof activeWebHuds === 'object' && activeWebHuds
+        ? Object.keys(activeWebHuds).filter(Boolean)
+        : [];
+      const profilesUrl = openHudIds.length > 0
+        ? `${API_BASE}/api/profiles?openHuds=${encodeURIComponent(openHudIds.join(','))}`
+        : `${API_BASE}/api/profiles`;
+      const res = await fetch(profilesUrl);
       const data = await res.json();
       if (data.success) {
         currentProfiles = data.profiles;
@@ -1405,10 +1411,12 @@ function buildNightcampClassSvgDataUrl(clsName) {
 function getPortraitSrc(p, state) {
   const pid = p?.id || '';
   const livePortrait = state?.portrait || p?.liveState?.portrait || '';
-  if (livePortrait && livePortrait.startsWith('data:image/')) {
-    if (pid) {
+  if (livePortrait && (livePortrait.startsWith('data:image/') || livePortrait.startsWith('/api/profiles/'))) {
+    if (pid && livePortrait.startsWith('data:image/')) {
       nightcampPortraitCache[pid] = livePortrait;
       try { localStorage.setItem('nc_portrait_' + pid, livePortrait); } catch (_) {}
+    } else if (pid && livePortrait.startsWith('/api/profiles/')) {
+      nightcampPortraitCache[pid] = livePortrait;
     }
     return livePortrait;
   }
@@ -7756,6 +7764,28 @@ function setConsolidateLobbyWaitAfterTrade(val) {
   } catch (e) {}
 }
 
+function isConsolidateMarketFallback() {
+  const cb = document.getElementById("cb-consolidate-market-fallback");
+  if (cb) return Boolean(cb.checked);
+  try {
+    return localStorage.getItem("pm_consolidate_market_fallback") === "true";
+  } catch (e) {
+    return false;
+  }
+}
+
+function setConsolidateMarketFallback(val) {
+  const b = Boolean(val);
+  const cb = document.getElementById("cb-consolidate-market-fallback");
+  if (cb) cb.checked = b;
+  try {
+    localStorage.setItem("pm_consolidate_market_fallback", b ? "true" : "false");
+  } catch (e) {}
+}
+
+let latestConsolidationSummaryData = null;
+let lastHandledConsolidationSummaryAt = 0;
+
 async function cancelPostTradeLobbyHold(profileId, ev, btn) {
   if (ev) ev.stopPropagation();
   if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังเข้า...'; }
@@ -8156,6 +8186,18 @@ function updateZenyConsolidationView() {
     receiverServerBadge.textContent = activeReceiverProfile
       ? `${activeReceiverServerMeta.icon} เซิร์ฟตัวรับ: ${activeReceiverServerMeta.shortLabel} (เลือกส่งได้เฉพาะเซิร์ฟเดียวกัน)`
       : "🌐 เซิร์ฟตัวรับ: -";
+  }
+  const marketTaxBadge = document.getElementById("badge-consolidate-market-tax");
+  if (marketTaxBadge) {
+    const taxRate = (activeReceiverProfile && isProfilePremium(activeReceiverProfile)) ? 10 : 15;
+    marketTaxBadge.textContent = activeReceiverProfile
+      ? `ภาษีตลาดตัวรับ: ${taxRate}%`
+      : "ภาษีตลาด: 15%";
+  }
+  const marketFallbackCb = document.getElementById("cb-consolidate-market-fallback");
+  if (marketFallbackCb) {
+    const wantMarketFallback = isConsolidateMarketFallback();
+    if (marketFallbackCb.checked !== wantMarketFallback) marketFallbackCb.checked = wantMarketFallback;
   }
   const tableServerFilterBadge = document.getElementById("zeny-table-server-filter-badge");
   if (tableServerFilterBadge) {
@@ -9353,6 +9395,92 @@ function initZenyConsolidationEvents() {
     };
   }
 
+  const marketFallbackCb = document.getElementById("cb-consolidate-market-fallback");
+  if (marketFallbackCb) {
+    try {
+      marketFallbackCb.checked = localStorage.getItem("pm_consolidate_market_fallback") === "true";
+    } catch (e) {
+      marketFallbackCb.checked = false;
+    }
+    marketFallbackCb.onchange = (e) => {
+      const enabled = Boolean(e.target.checked);
+      setConsolidateMarketFallback(enabled);
+      showToast(
+        enabled
+          ? "🛒 เปิดโหมดดึงเงินผ่านตลาดกลางอัตโนมัติ เมื่อย้าย CH ไม่สำเร็จทั้ง 2 ฝั่ง (คำนวณภาษีให้อัตโนมัติ)"
+          : "⏭️ ปิดโหมดดึงผ่านตลาดอัตโนมัติ (หากย้าย CH ไม่ได้จะข้ามแล้วสรุปให้กดยืนยันรวมผ่านตลาดเอง)",
+        "info"
+      );
+    };
+  }
+
+  const btnLastSummary = document.getElementById("btn-zeny-last-summary");
+  if (btnLastSummary) {
+    btnLastSummary.onclick = () => {
+      if (latestConsolidationSummaryData) {
+        openConsolidationSummaryModal(latestConsolidationSummaryData);
+      }
+    };
+  }
+  const btnMcsClose = document.getElementById("btn-mcs-close");
+  const btnMcsDismiss = document.getElementById("btn-mcs-dismiss");
+  const modalSummary = document.getElementById("modal-consolidation-summary");
+  const closeSummaryModal = () => { if (modalSummary) modalSummary.style.display = "none"; };
+  if (btnMcsClose) btnMcsClose.onclick = closeSummaryModal;
+  if (btnMcsDismiss) btnMcsDismiss.onclick = closeSummaryModal;
+  if (modalSummary) {
+    modalSummary.addEventListener("click", (ev) => {
+      if (ev.target === modalSummary) closeSummaryModal();
+    });
+  }
+  const btnMcsRetry = document.getElementById("btn-mcs-retry-market");
+  if (btnMcsRetry) {
+    btnMcsRetry.onclick = () => {
+      const summary = latestConsolidationSummaryData;
+      const failedList = Array.isArray(summary?.failedSenders) ? summary.failedSenders : [];
+      if (failedList.length === 0) return;
+      const keepZeny = Number(summary?.keepZeny ?? getConsolidationKeepZeny()) || 0;
+      closeSummaryModal();
+
+      const byRec = new Map();
+      for (const f of failedList) {
+        const rid = f.receiverProfileId || selectedReceiverProfileId;
+        if (!rid || !f.profileId) continue;
+        if (!byRec.has(rid)) byRec.set(rid, []);
+        byRec.get(rid).push(f.profileId);
+      }
+      const entries = Array.from(byRec.entries());
+      if (entries.length === 1) {
+        const [receiverProfileId, senderProfileIds] = entries[0];
+        triggerConsolidationApi(
+          {
+            receiverProfileId,
+            senderProfileIds,
+            keepZeny,
+            sameIpOnly: false,
+            marketFallbackOnChFail: true,
+            marketOnlyMode: true
+          },
+          `กำลังเริ่มรวมเงินผ่านตลาดกลางเฉพาะจอที่ Fail (${senderProfileIds.length} จอ)...`
+        );
+      } else if (entries.length > 1) {
+        const ipGroups = entries.map(([receiverProfileId, senderProfileIds]) => ({
+          receiverProfileId,
+          senderProfileIds
+        }));
+        triggerConsolidationApi(
+          {
+            ipGroups,
+            keepZeny,
+            marketFallbackOnChFail: true,
+            marketOnlyMode: true
+          },
+          `กำลังเริ่มรวมเงินผ่านตลาดกลางเฉพาะจอที่ Fail (${failedList.length} จอ · ${ipGroups.length} กลุ่ม)...`
+        );
+      }
+    };
+  }
+
   const minSelectInput = document.getElementById("zeny-min-select-input");
   const btnSelectMin = document.getElementById("btn-zeny-select-min");
   if (minSelectInput) {
@@ -9659,7 +9787,11 @@ function initZenyConsolidationEvents() {
         body: JSON.stringify({
           ...payload,
           roundHundredK: isConsolidateRound100k(),
-          lobbyWaitAfterTrade: isConsolidateLobbyWaitAfterTrade()
+          lobbyWaitAfterTrade: isConsolidateLobbyWaitAfterTrade(),
+          marketFallbackOnChFail: payload.marketFallbackOnChFail !== undefined
+            ? Boolean(payload.marketFallbackOnChFail)
+            : isConsolidateMarketFallback(),
+          marketOnlyMode: Boolean(payload.marketOnlyMode)
         })
       });
       const text = await res.text();
@@ -10091,6 +10223,104 @@ async function initConsolidationItemTradeUI() {
   } catch (e) {}
 }
 
+function openConsolidationSummaryModal(summary) {
+  const modal = document.getElementById("modal-consolidation-summary");
+  if (!modal || !summary) return;
+  latestConsolidationSummaryData = summary;
+
+  const p2pEl = document.getElementById("mcs-p2p-count");
+  const mktEl = document.getElementById("mcs-market-count");
+  const netEl = document.getElementById("mcs-total-net");
+  const failEl = document.getElementById("mcs-failed-count");
+  const failSec = document.getElementById("mcs-failed-section");
+  const failListEl = document.getElementById("mcs-failed-list");
+  const failInlineEl = document.getElementById("mcs-failed-inline-count");
+  const taxPillEl = document.getElementById("mcs-tax-rate-pill");
+  const estGrossEl = document.getElementById("mcs-est-gross");
+  const estTaxPctEl = document.getElementById("mcs-est-tax-pct");
+  const estTaxEl = document.getElementById("mcs-est-tax");
+  const estNetEl = document.getElementById("mcs-est-net");
+  const mktSec = document.getElementById("mcs-market-section");
+  const mktListEl = document.getElementById("mcs-market-list");
+  const btnRetry = document.getElementById("btn-mcs-retry-market");
+  const retryCntEl = document.getElementById("mcs-retry-btn-count");
+
+  const failedList = Array.isArray(summary.failedSenders) ? summary.failedSenders : [];
+  const marketList = Array.isArray(summary.marketTransfers) ? summary.marketTransfers : [];
+  const taxPct = Number(summary.taxPct) || 15;
+
+  if (p2pEl) p2pEl.textContent = `${Number(summary.p2pSucceededCount || 0).toLocaleString()} จอ`;
+  if (mktEl) mktEl.textContent = `${Number(summary.marketSucceededCount || 0).toLocaleString()} จอ`;
+  if (netEl) netEl.textContent = `${Number(summary.totalTransferredZeny || 0).toLocaleString()} g`;
+  if (failEl) failEl.textContent = `${failedList.length.toLocaleString()} จอ`;
+
+  if (failSec && failListEl) {
+    if (failedList.length > 0) {
+      failSec.style.display = "flex";
+      if (failInlineEl) failInlineEl.textContent = String(failedList.length);
+      if (taxPillEl) taxPillEl.textContent = `ภาษีตลาดตัวรับ ${taxPct}%`;
+
+      const est = summary.failedEstimate || {};
+      const grossCoins = Number(est.grossCoins ?? failedList.reduce((s, f) => s + Math.max(0, Number(f.transferCoins || 0)), 0));
+      const estTax = Number(est.taxCoins ?? Math.round((grossCoins * taxPct) / 100));
+      const estNet = Number(est.netCoins ?? Math.max(0, grossCoins - estTax));
+
+      if (estGrossEl) estGrossEl.textContent = `${grossCoins.toLocaleString()} g`;
+      if (estTaxPctEl) estTaxPctEl.textContent = String(taxPct);
+      if (estTaxEl) estTaxEl.textContent = `-${estTax.toLocaleString()} g`;
+      if (estNetEl) estNetEl.textContent = `${estNet.toLocaleString()} g`;
+
+      failListEl.innerHTML = failedList.map(f => {
+        const amt = Math.max(0, Number(f.transferCoins || 0));
+        const rowTax = Math.round((amt * taxPct) / 100);
+        const rowNet = Math.max(0, amt - rowTax);
+        return `
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 8px; padding: 8px 10px; flex-wrap: wrap;">
+            <div style="min-width: 170px;">
+              <div style="font-size: 12.5px; font-weight: 800; color: #f8fafc;">${escapeHTML(f.charName || f.name || '-')} <span style="font-weight: 500; color: #94a3b8; font-size: 11px;">(${escapeHTML(f.name || '')}${f.channel ? ` · CH ${f.channel}` : ''})</span></div>
+              <div style="font-size: 11px; color: #fca5a5; margin-top: 2px;">${escapeHTML(f.reason || 'ย้าย CH ไม่สำเร็จ')}</div>
+            </div>
+            <div style="text-align: right; font-size: 11.5px;">
+              <div style="color: #fef08a; font-weight: 700;">ตัวซื้อจ่าย ${amt.toLocaleString()} g ➜ รับสุทธิ ~${rowNet.toLocaleString()} g</div>
+              <div style="color: #94a3b8; font-size: 10.5px;">ภาษี ${taxPct}% (-${rowTax.toLocaleString()} g) · ตัวรับ: ${escapeHTML(f.receiverCharName || f.receiverName || summary.receiverName || '-')}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    } else {
+      failSec.style.display = "none";
+      failListEl.innerHTML = "";
+    }
+  }
+
+  if (mktSec && mktListEl) {
+    if (marketList.length > 0) {
+      mktSec.style.display = "flex";
+      mktListEl.innerHTML = marketList.map(m => `
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 7px 10px; flex-wrap: wrap;">
+          <div style="font-size: 12px; font-weight: 700; color: #ecfdf5;">🛒 ${escapeHTML(m.senderCharName || m.senderName || '-')} ➔ ${escapeHTML(m.receiverCharName || m.receiverName || '-')}</div>
+          <div style="font-size: 11.5px; color: #6ee7b7; font-weight: 700;">ซื้อ ${Number(m.grossCoins || 0).toLocaleString()} g · ภาษี ${Number(m.taxPct || 15)}% (-${Number(m.taxCoins || 0).toLocaleString()} g) · สุทธิ +${Number(m.netCoins || 0).toLocaleString()} g</div>
+        </div>
+      `).join("");
+    } else {
+      mktSec.style.display = "none";
+      mktListEl.innerHTML = "";
+    }
+  }
+
+  if (btnRetry) {
+    if (failedList.length > 0) {
+      btnRetry.style.display = "inline-flex";
+      if (retryCntEl) retryCntEl.textContent = String(failedList.length);
+    } else {
+      btnRetry.style.display = "none";
+    }
+  }
+
+  modal.style.display = "flex";
+}
+window.openConsolidationSummaryModal = openConsolidationSummaryModal;
+
 function startConsolidationPolling() {
   if (consolidationPollTimer) clearInterval(consolidationPollTimer);
   consolidationPollTimer = setInterval(pollConsolidationStatus, 900);
@@ -10198,12 +10428,31 @@ async function pollConsolidationStatus() {
       if (btnStart) btnStart.style.display = "inline-flex";
       if (btnStop) btnStop.style.display = "none";
       if (wasRunning) updateZenyConsolidationView();
+      if (state.lastRunSummary) {
+        latestConsolidationSummaryData = state.lastRunSummary;
+      }
+      const btnSummary = document.getElementById("btn-zeny-last-summary");
+      const summaryFailSpan = document.getElementById("zeny-last-summary-fail-count");
+      if (btnSummary) {
+        const sData = state.lastRunSummary;
+        const hasUsefulSummary = Boolean(sData && ((sData.failedCount || 0) > 0 || (sData.marketSucceededCount || 0) > 0));
+        btnSummary.style.display = hasUsefulSummary ? "inline-flex" : "none";
+        if (summaryFailSpan) summaryFailSpan.textContent = String(sData?.failedCount || 0);
+      }
       if (state.status === "completed") {
         if (consolidationPollTimer) {
           clearInterval(consolidationPollTimer);
           consolidationPollTimer = null;
         }
-        if (wasRunning) showToast("🎉 รวมเงินเสร็จสิ้นสมบูรณ์!", "success");
+        if (wasRunning) {
+          showToast("🎉 รวมเงินเสร็จสิ้นสมบูรณ์!", "success");
+          const sData = state.lastRunSummary;
+          const completedAt = Number(sData?.completedAt || state.endTime || 0);
+          if (sData && completedAt > lastHandledConsolidationSummaryAt && ((sData.failedCount || 0) > 0 || (sData.marketSucceededCount || 0) > 0)) {
+            lastHandledConsolidationSummaryAt = completedAt;
+            openConsolidationSummaryModal(sData);
+          }
+        }
         fetchProfiles();
       } else if (state.status === "stopped" || state.status === "error") {
         if (consolidationPollTimer) {
@@ -11133,9 +11382,9 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
       </div>
 
       <div style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px; font-size:9.5px; color:#cbd5e1; min-width:0;">
-        <label style="display:flex; align-items:center; gap:4px; cursor:pointer;" title="รูนเทียบเฉพาะ % ใกล้เคียง/สูงกว่า · อุปกรณ์เทียบเฉพาะเกรด/ตีบวกเดียวกัน ไม่เอาของดีไปตัดราคาของต่ำ">
+        <label style="display:flex; align-items:center; gap:4px; cursor:pointer;" title="รูนเทียบเฉพาะ % ใกล้เคียง/สูงกว่า · ของสวมใส่ขายอิงราคาถูกสุดในตลาดเสมอ (ไม่บวกตามเกรด)">
           <input type="checkbox" id="p-nc-cm-smart-quality" ${state?.cmarketAutoSellConfig?.smartQualityPricing !== false ? 'checked' : ''} style="accent-color:#f59e0b;">
-          <span>🎯 เทียบตาม % รูน/เกรด</span>
+          <span>🎯 เทียบราคาตาม % รูน</span>
         </label>
         <div style="display:flex; align-items:center; gap:3px; min-width:0;" title="กันไม่ขายรูนท็อปอัตโนมัติถ้าคะแนนสุ่มถึงเกณฑ์ที่ตั้งไว้">
           <span style="white-space:nowrap;">🔒 รูนท็อป:</span>
@@ -25068,9 +25317,9 @@ function renderNightcampCMarketTabHtml(d) {
           </div>
 
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:10.5px;">
-            <label style="display:inline-flex; align-items:center; gap:4px; color:#fde68a; cursor:pointer; font-weight:700;" title="รูนเทียบเฉพาะ % คุณภาพใกล้เคียงหรือสูงกว่า · อุปกรณ์เทียบเฉพาะเกรดและระดับตีบวกเดียวกัน">
+            <label style="display:inline-flex; align-items:center; gap:4px; color:#fde68a; cursor:pointer; font-weight:700;" title="รูนเทียบเฉพาะ % ใกล้เคียง/สูงกว่า · ของสวมใส่ขายอิงราคาถูกสุดในตลาดเสมอ (ไม่บวกตามเกรด)">
               <input type="checkbox" ${cfg.smartQualityPricing !== false ? 'checked' : ''} onchange="updateNightcampCMarketMasterSetting('smartQualityPricing', this.checked)" style="accent-color:#f59e0b;">
-              <span>🎯 เทียบตาม % รูน/เกรด</span>
+              <span>🎯 เทียบราคาตาม % รูน</span>
             </label>
             <div style="display:inline-flex; align-items:center; gap:4px; color:#fde68a; font-weight:700;">
               <span>🔒 กันรูนท็อป:</span>
@@ -27114,10 +27363,14 @@ let activeRenewModalProfileId = null;
 let selectedRenewPlanId = '__keep__';
 let arDraftSettings = {
   enabled: false,
+  deathTriggerEnabled: true,
   deathCountThreshold: 5,
   deathWindowMinutes: 5,
+  levelTriggerEnabled: false,
+  levelTriggerMinLevel: 40,
   planIds: [],
-  rotationIndex: 0
+  rotationIndex: 0,
+  vaultWithdrawAtLv31Enabled: true
 };
 let arUiInitialized = false;
 
@@ -27129,7 +27382,11 @@ function updateAutoRenewToolbarBadge(summary) {
   if (statusBadge) {
     if (summary.enabled) {
       const planCount = Array.isArray(summary.planIds) ? summary.planIds.length : 0;
-      statusBadge.textContent = planCount > 0 ? `เปิด (${planCount} แผน)` : 'เปิดอยู่';
+      const condParts = [];
+      if (summary.deathTriggerEnabled !== false) condParts.push('ขยะ');
+      if (summary.levelTriggerEnabled) condParts.push(`Lv>${Number(summary.levelTriggerMinLevel) || 40}`);
+      const condTxt = condParts.length > 0 ? condParts.join('+') : 'ไม่เปิดเงื่อนไข';
+      statusBadge.textContent = planCount > 0 ? `เปิด (${condTxt} · ${planCount} แผน)` : `เปิด (${condTxt})`;
       statusBadge.style.background = 'rgba(34, 197, 94, 0.28)';
       statusBadge.style.color = '#86efac';
       statusBadge.style.borderColor = 'rgba(74, 222, 128, 0.65)';
@@ -27473,15 +27730,19 @@ async function openAutoRenewSettingsModal() {
     if (data && data.success && data.settings) {
       arDraftSettings = {
         enabled: Boolean(data.settings.enabled),
+        deathTriggerEnabled: data.settings.deathTriggerEnabled !== false,
         deathCountThreshold: Number(data.settings.deathCountThreshold) || 5,
         deathWindowMinutes: Number(data.settings.deathWindowMinutes) || 5,
+        levelTriggerEnabled: Boolean(data.settings.levelTriggerEnabled),
+        levelTriggerMinLevel: Number(data.settings.levelTriggerMinLevel) || 40,
         planIds: Array.isArray(data.settings.planIds) ? data.settings.planIds.slice() : [],
         rotationIndex: Number(data.settings.rotationIndex) || 0,
         vaultSaveEnabled: data.settings.vaultSaveEnabled !== false,
         vaultMinPrice: Number(data.settings.vaultMinPrice ?? 10000),
         vaultSaveAllCardsAndRareRunes: data.settings.vaultSaveAllCardsAndRareRunes !== false,
         vaultSaveCoins: data.settings.vaultSaveCoins !== false,
-        vaultProtectFreeValuables: data.settings.vaultProtectFreeValuables !== false
+        vaultProtectFreeValuables: data.settings.vaultProtectFreeValuables !== false,
+        vaultWithdrawAtLv31Enabled: data.settings.vaultWithdrawAtLv31Enabled !== false
       };
     }
   } catch (_) {}
@@ -27489,21 +27750,54 @@ async function openAutoRenewSettingsModal() {
   const chkEnabled = document.getElementById('chk-auto-renew-enabled');
   const pillStatus = document.getElementById('ar-modal-status-pill');
   const toggleCard = document.getElementById('ar-master-toggle-card');
+  const chkDeathEnabled = document.getElementById('chk-ar-death-enabled');
+  const deathCard = document.getElementById('ar-death-condition-card');
   const inpWindow = document.getElementById('input-ar-death-window');
   const inpCount = document.getElementById('input-ar-death-count');
+  const chkLevelEnabled = document.getElementById('chk-ar-level-enabled');
+  const levelCard = document.getElementById('ar-level-condition-card');
+  const inpLevelThreshold = document.getElementById('input-ar-level-threshold');
   const chkArVaultSave = document.getElementById('chk-ar-vault-save');
   const inpArVaultMin = document.getElementById('input-ar-vault-min-price');
   const chkArVaultCards = document.getElementById('chk-ar-vault-cards');
   const chkArVaultCoins = document.getElementById('chk-ar-vault-coins');
   const chkArVaultProtect = document.getElementById('chk-ar-vault-protect');
+  const chkArVaultWithdrawLv31 = document.getElementById('chk-ar-vault-withdraw-lv31');
+  if (chkDeathEnabled) chkDeathEnabled.checked = arDraftSettings.deathTriggerEnabled !== false;
+  if (chkLevelEnabled) chkLevelEnabled.checked = Boolean(arDraftSettings.levelTriggerEnabled);
+  if (inpLevelThreshold) inpLevelThreshold.value = String(arDraftSettings.levelTriggerMinLevel || 40);
   if (chkArVaultSave) chkArVaultSave.checked = arDraftSettings.vaultSaveEnabled !== false;
   if (inpArVaultMin) inpArVaultMin.value = String(arDraftSettings.vaultMinPrice ?? 10000);
   if (chkArVaultCards) chkArVaultCards.checked = arDraftSettings.vaultSaveAllCardsAndRareRunes !== false;
   if (chkArVaultCoins) chkArVaultCoins.checked = arDraftSettings.vaultSaveCoins !== false;
   if (chkArVaultProtect) chkArVaultProtect.checked = arDraftSettings.vaultProtectFreeValuables !== false;
+  if (chkArVaultWithdrawLv31) chkArVaultWithdrawLv31.checked = arDraftSettings.vaultWithdrawAtLv31Enabled !== false;
+  const syncConditionCardVisuals = () => {
+    const deathOn = !chkDeathEnabled || chkDeathEnabled.checked;
+    const lvlOn = Boolean(chkLevelEnabled && chkLevelEnabled.checked);
+    if (deathCard) {
+      deathCard.style.opacity = deathOn ? '1' : '0.62';
+      deathCard.style.borderColor = deathOn ? 'rgba(132, 204, 22, 0.55)' : 'rgba(148, 163, 184, 0.25)';
+    }
+    if (levelCard) {
+      levelCard.style.opacity = lvlOn ? '1' : '0.62';
+      levelCard.style.borderColor = lvlOn ? 'rgba(56, 189, 248, 0.65)' : 'rgba(148, 163, 184, 0.25)';
+    }
+  };
+  if (chkDeathEnabled) chkDeathEnabled.onchange = syncConditionCardVisuals;
+  if (chkLevelEnabled) chkLevelEnabled.onchange = syncConditionCardVisuals;
+  syncConditionCardVisuals();
   modal.querySelectorAll('.ar-vmin-preset').forEach(btn => {
     btn.onclick = () => {
       if (inpArVaultMin) inpArVaultMin.value = btn.getAttribute('data-minprice') || '10000';
+    };
+  });
+  modal.querySelectorAll('.ar-lvl-preset').forEach(btn => {
+    btn.onclick = () => {
+      const lvVal = Number(btn.getAttribute('data-level')) || 40;
+      if (inpLevelThreshold) inpLevelThreshold.value = String(lvVal);
+      if (chkLevelEnabled) chkLevelEnabled.checked = true;
+      syncConditionCardVisuals();
     };
   });
   const selAddPlan = document.getElementById('select-ar-add-plan');
@@ -27539,7 +27833,7 @@ async function openAutoRenewSettingsModal() {
   if (inpWindow) inpWindow.value = arDraftSettings.deathWindowMinutes;
   if (inpCount) inpCount.value = arDraftSettings.deathCountThreshold;
 
-  modal.querySelectorAll('.ar-preset-chip').forEach(btn => {
+  modal.querySelectorAll('.ar-preset-chip:not(.ar-vmin-preset):not(.ar-lvl-preset)').forEach(btn => {
     btn.onclick = () => {
       const d = Number(btn.getAttribute('data-deaths')) || 5;
       const m = Number(btn.getAttribute('data-mins')) || 5;
@@ -27669,8 +27963,12 @@ async function openAutoRenewSettingsModal() {
     saveBtn.disabled = false;
     saveBtn.textContent = '💾 บันทึกการตั้งค่า Auto Renew';
     saveBtn.onclick = async () => {
+      const deathTriggerEnabled = chkDeathEnabled ? chkDeathEnabled.checked : true;
       const deathWindowMinutes = Math.max(1, Math.min(180, Math.round(Number(inpWindow?.value) || 5)));
       const deathCountThreshold = Math.max(1, Math.min(100, Math.round(Number(inpCount?.value) || 5)));
+      const levelTriggerEnabled = Boolean(chkLevelEnabled && chkLevelEnabled.checked);
+      const levelTriggerMinLevel = Math.max(2, Math.min(120, Math.round(Number(inpLevelThreshold?.value) || 40)));
+      const vaultWithdrawAtLv31Enabled = chkArVaultWithdrawLv31 ? chkArVaultWithdrawLv31.checked : true;
       const enabled = Boolean(chkEnabled && chkEnabled.checked);
       saveBtn.disabled = true;
       saveBtn.textContent = '⏳ กำลังบันทึก...';
@@ -27680,15 +27978,19 @@ async function openAutoRenewSettingsModal() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             enabled,
+            deathTriggerEnabled,
             deathCountThreshold,
             deathWindowMinutes,
+            levelTriggerEnabled,
+            levelTriggerMinLevel,
             planIds: arDraftSettings.planIds,
             rotationIndex: arDraftSettings.rotationIndex,
             vaultSaveEnabled: chkArVaultSave ? chkArVaultSave.checked : true,
             vaultMinPrice: Math.max(0, Math.floor(Number(inpArVaultMin?.value ?? 10000) || 0)),
             vaultSaveAllCardsAndRareRunes: chkArVaultCards ? chkArVaultCards.checked : true,
             vaultSaveCoins: chkArVaultCoins ? chkArVaultCoins.checked : true,
-            vaultProtectFreeValuables: chkArVaultProtect ? chkArVaultProtect.checked : true
+            vaultProtectFreeValuables: chkArVaultProtect ? chkArVaultProtect.checked : true,
+            vaultWithdrawAtLv31Enabled
           })
         });
         const data = await res.json();
@@ -27696,10 +27998,13 @@ async function openAutoRenewSettingsModal() {
           window.__autoRenewSummary = data.settings;
           updateAutoRenewToolbarBadge(data.settings);
           if (typeof showToast === 'function') {
+            const cList = [];
+            if (deathTriggerEnabled) cList.push(`ตาย ${deathCountThreshold} รอบ/${deathWindowMinutes} นาที`);
+            if (levelTriggerEnabled) cList.push(`Lv > ${levelTriggerMinLevel}`);
             showToast(
               enabled
-                ? `🕊️ บันทึก Auto Renew (เปิดใช้งาน · ตาย ${deathCountThreshold} รอบใน ${deathWindowMinutes} นาที · วน ${arDraftSettings.planIds.length} Plan)`
-                : `💾 บันทึกการตั้งค่าแล้ว (Auto Renew ปิดอยู่ · แสตมป์ขยะเมื่อตาย ${deathCountThreshold} รอบใน ${deathWindowMinutes} นาที)`,
+                ? `🕊️ บันทึก Auto Renew (เปิดใช้งาน · ${cList.join(' หรือ ') || 'ยังไม่เปิดเงื่อนไข'} · วน ${arDraftSettings.planIds.length} Plan)`
+                : `💾 บันทึกการตั้งค่า Auto Renew แล้ว (ปิดอยู่)`,
               'success'
             );
           }

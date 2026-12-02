@@ -80,6 +80,17 @@ function createStockMoneyClient(deps = {}) {
 
   const activeJobs = new Map(); // jobId -> { jobId, tradeId, action, profileId, status, result, error, startedAt, finishedAt, cancelled }
   const lockedProfiles = new Map(); // profileId -> { tradeId, role, lockedAt }
+  const inFlightGetCache = new Map();
+  function dedupStockMoneyGet(key, fn) {
+    const k = String(key || '');
+    const existing = inFlightGetCache.get(k);
+    if (existing) return existing;
+    const p = Promise.resolve().then(fn).finally(() => {
+      if (inFlightGetCache.get(k) === p) inFlightGetCache.delete(k);
+    });
+    inFlightGetCache.set(k, p);
+    return p;
+  }
   const playedBroadcastsFile = deps.playedBroadcastsFile || path.join(__dirname, 'data', 'stock_money_played_broadcasts.json');
   const playedBroadcastIds = (() => {
     try {
@@ -1077,7 +1088,18 @@ function createStockMoneyClient(deps = {}) {
           }
           if (a === 0) await sleep(1200);
         }
-        if (!mv || !mv.ok) throw new Error(`ย้ายตัวรับไป CH ${wantCh} ไม่สำเร็จ: ${mv?.error || 'unknown'}`);
+        if (!mv || !mv.ok) {
+          const mvErrStr = String(mv?.error || 'unknown');
+          return {
+            ok: false,
+            channelMoveFailed: true,
+            blockedCooldown: Boolean(mv?.blockedCooldown || /รออีก|คูลดาวน์|cooldown|cooling/i.test(mvErrStr)),
+            blockedFull: Boolean(mv?.blockedFull || /เต็ม|full/i.test(mvErrStr)),
+            cooldownLeftSec: Number(mv?.cooldownLeftSec || 0),
+            channel: Number(mv?.channel || curCh) || curCh,
+            error: `ย้ายตัวรับไป CH ${wantCh} ไม่สำเร็จ: ${mvErrStr}`
+          };
+        }
         curCh = Number(mv.channel) || wantCh;
         movedChannel = true;
       }
@@ -1519,11 +1541,13 @@ function createStockMoneyClient(deps = {}) {
 
     try {
       if (sub === '/me' && req.method === 'GET') {
-        // Sync latest balances first (fast best-effort) so Consignor sees up-to-date numbers immediately
-        if (Date.now() - lastSyncAt > 4000) {
-          await syncListingsNow().catch(() => {});
+        // Trigger balance/listing sync in background so UI responds immediately in 1 RTT
+        if (Date.now() - lastSyncAt > 8000) {
+          syncListingsNow().catch(() => {});
         }
-        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/me', null, { timeoutMs: 15000 });
+        const data = await dedupStockMoneyGet('GET:/me', () =>
+          humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/me', null, { timeoutMs: 15000 })
+        );
         sendJSON({
           ...data,
           localProfiles: buildLocalProfilesSnapshot(),
@@ -1539,7 +1563,9 @@ function createStockMoneyClient(deps = {}) {
           sendJSON({ success: true, loggedIn: false, isMerchant: false, unreadNotifyCount: 0, activeTradeCount: 0 });
           return true;
         }
-        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/notify-badge', null, { timeoutMs: 10000 });
+        const data = await dedupStockMoneyGet('GET:/notify-badge', () =>
+          humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/notify-badge', null, { timeoutMs: 10000 })
+        );
         const activeBroadcasts = annotateBroadcastAutoPlayOnce(data?.activeBroadcasts);
         sendJSON({ ...data, activeBroadcasts, loggedIn: true });
         return true;
@@ -1632,14 +1658,22 @@ function createStockMoneyClient(deps = {}) {
       }
 
       if (sub === '/market/servers' && req.method === 'GET') {
-        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/market/servers', null, { timeoutMs: 15000 });
-        sendJSON(data);
+        const data = await dedupStockMoneyGet('GET:/market/servers', () =>
+          humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/market/servers', null, { timeoutMs: 15000 })
+        );
+        sendJSON({
+          ...data,
+          localProfiles: buildLocalProfilesSnapshot(),
+          currentMachineKey: getMachineKey()
+        });
         return true;
       }
 
       if (sub === '/market/server' && req.method === 'GET') {
         const srv = String(parsedUrl?.searchParams?.get('server') || '').trim();
-        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/market/server?server=' + encodeURIComponent(srv), null, { timeoutMs: 15000 });
+        const data = await dedupStockMoneyGet('GET:/market/server:' + srv, () =>
+          humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/market/server?server=' + encodeURIComponent(srv), null, { timeoutMs: 15000 })
+        );
         sendJSON({
           ...data,
           localProfiles: buildLocalProfilesSnapshot(),
@@ -1698,6 +1732,17 @@ function createStockMoneyClient(deps = {}) {
       if (sub === '/consolidate/start' && req.method === 'POST') {
         const body = await readJsonBody(req, 32768);
         const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/consolidate/start', body, { timeoutMs: 20000 });
+        sendJSON(data);
+        return true;
+      }
+
+      if (sub === '/server-consolidate/start' && req.method === 'POST') {
+        const body = await readJsonBody(req, 65536);
+        const payload = {
+          ...body,
+          receiverMachineKey: String(body?.receiverMachineKey || getMachineKey())
+        };
+        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/server-consolidate/start', payload, { timeoutMs: 20000 });
         sendJSON(data);
         return true;
       }

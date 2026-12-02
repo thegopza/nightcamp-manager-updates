@@ -63,6 +63,8 @@ process.on("uncaughtException", (err) => {
 
 const http = require("http");
 const https = require("https");
+const zlib = require("zlib");
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -124,6 +126,8 @@ const { createFleetZenyConsolidationService } = require('./fleet_zeny_consolidat
 const { createStockMoneyClient } = require('./stock_money_client');
 const { createStealthMarketConsolidator } = require('./stealth_market_consolidator');
 const { createRedeemCodeApi } = require('./redeem_code_api');
+const { createInviteCodeService } = require('./invite_code_service');
+const { createVaultWithdrawService } = require('./vault_withdraw_api');
 const { createEmbeddedHumanCheckBridge, buildClientCaptchaPolicyInstallSnippet } = require('./embedded_human_check_bridge');
 const PROFILES_BACKUP_FILE = path.join(__dirname, "data", "profiles.backup.json");
 const PLANS_BACKUP_FILE = path.join(__dirname, "data", "plans.backup.json");
@@ -2904,6 +2908,9 @@ function loadProfiles() {
   return parsed;
 }
 
+let lastTelemetryProfileDiskWriteAt = 0;
+let hasPendingTelemetryDiskFlush = false;
+
 function saveProfiles(profiles, options = {}) {
   if (!Array.isArray(profiles)) return;
   const allowEmpty = Boolean(options && options.allowEmpty);
@@ -2916,8 +2923,10 @@ function saveProfiles(profiles, options = {}) {
   profilesDiskMtimeMs = getProfilesFileMtimeMs();
   if (!isUntouchedDefaultMockProfiles(profiles)) {
     lastValidProfilesCache = profiles.map(p => ({ ...p }));
-    try { writeJsonAtomic(PROFILES_BACKUP_FILE, profiles); profilesBackupExistsKnown = true; } catch (_) {}
-    if (typeof scheduleCentralProfileBackupSync === "function") {
+    if (!options?.skipBackupFile) {
+      try { writeJsonAtomic(PROFILES_BACKUP_FILE, profiles); profilesBackupExistsKnown = true; } catch (_) {}
+    }
+    if (!options?.skipCloudBackup && typeof scheduleCentralProfileBackupSync === "function") {
       scheduleCentralProfileBackupSync();
     }
   } else if (allowEmpty && profiles.length === 0) {
@@ -4068,6 +4077,10 @@ const NIGHTCAMP_LIVE_STATE_EVAL = `(() => {
   }
   try {
     const ncp = window.NC && window.NC.game && window.NC.game.player;
+    if (ncp && typeof ncp.lv === 'number') {
+      s.baseLv = ncp.lv;
+      s.lv = ncp.lv;
+    }
     if (ncp && typeof ncp.coins === 'number') {
       s.zeny = ncp.coins;
       s.coins = ncp.coins;
@@ -6095,6 +6108,19 @@ let consolidationState = {
   completedSenders: [],
   totalTransferredZeny: 0,
   totalTransferredItems: 0,
+  marketFallbackOnChFail: false,
+  marketOnlyMode: false,
+  keepZeny: 0,
+  roundHundredK: false,
+  receiverTaxPct: 15,
+  p2pSucceededCount: 0,
+  marketSucceededCount: 0,
+  totalMarketGrossZeny: 0,
+  totalMarketTaxZeny: 0,
+  totalMarketNetZeny: 0,
+  failedSenders: [],
+  marketTransfers: [],
+  lastRunSummary: null,
   tradeItemsEnabled: false,
   tradeItemsList: [],
   logs: [],
@@ -6169,6 +6195,8 @@ async function runConsolidationWorkflow(receiverProfileId, senderProfileIds, kee
   const sameIpOnly = Boolean((tradeItemsOpts && tradeItemsOpts.sameIpOnly) || (batchCtx && batchCtx.sameIpOnly));
   const roundHundredK = Boolean(tradeItemsOpts && tradeItemsOpts.roundHundredK);
   const lobbyWaitAfterTrade = tradeItemsOpts ? (tradeItemsOpts.lobbyWaitAfterTrade !== false) : true;
+  const marketFallbackOnChFail = Boolean(tradeItemsOpts && tradeItemsOpts.marketFallbackOnChFail);
+  const marketOnlyMode = Boolean(tradeItemsOpts && tradeItemsOpts.marketOnlyMode);
   const calcSenderTransferZeny = (z) => {
     const cur = Math.max(0, Number(z) || 0);
     const keep = Math.max(0, Number(keepZeny) || 0);
@@ -6240,11 +6268,22 @@ async function runConsolidationWorkflow(receiverProfileId, senderProfileIds, kee
     return { ok: false, error: 'ไม่มีจอผู้โอนที่พร้อมโอน (จอที่เลือกอาจกำลังรันระบบฟาร์มเพชรอยู่)', groupTransferredZeny: 0, groupTransferredItems: 0 };
   }
 
+  const ourCharNamesLowerSet = new Set(
+    allProfiles
+      .flatMap(p => [p?.lastCharName, p?.name])
+      .map(n => String(n || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
   const wasIdle = activeConsolidationTasks.size === 0;
   if (wasIdle && !(batchCtx && batchCtx.isSubBatch)) {
     consolidationAborted = false;
     consolidationState.isPremiumConsolidation = Boolean(premiumGoal);
     consolidationState.sameIpOnly = sameIpOnly;
+    consolidationState.marketFallbackOnChFail = marketFallbackOnChFail;
+    consolidationState.marketOnlyMode = marketOnlyMode;
+    consolidationState.keepZeny = Number(keepZeny) || 0;
+    consolidationState.roundHundredK = roundHundredK;
+    consolidationState.receiverTaxPct = Number(receiverProfile.lastPremiumUntil || 0) > Date.now() ? 10 : 15;
     consolidationState.ipGroupMode = Boolean(batchCtx && batchCtx.isSubBatch);
     consolidationState.ipGroupSummaries = [];
     consolidationState.premiumGoal = premiumGoal ? {
@@ -6258,6 +6297,14 @@ async function runConsolidationWorkflow(receiverProfileId, senderProfileIds, kee
     consolidationState.completedSenders = [];
     consolidationState.totalTransferredZeny = 0;
     consolidationState.totalTransferredItems = 0;
+    consolidationState.p2pSucceededCount = 0;
+    consolidationState.marketSucceededCount = 0;
+    consolidationState.totalMarketGrossZeny = 0;
+    consolidationState.totalMarketTaxZeny = 0;
+    consolidationState.totalMarketNetZeny = 0;
+    consolidationState.failedSenders = [];
+    consolidationState.marketTransfers = [];
+    consolidationState.lastRunSummary = null;
     consolidationState.tradeItemsEnabled = tradeItemsEnabled;
     consolidationState.tradeItemsList = tradeItemsList;
     consolidationState.logs = [];
@@ -6372,7 +6419,10 @@ async function runConsolidationWorkflow(receiverProfileId, senderProfileIds, kee
       logTask,
       consolidationState,
       activeConsolidationChannels,
-      ipGroupBadgeText
+      ipGroupBadgeText,
+      marketFallbackOnChFail,
+      marketOnlyMode,
+      ourCharNamesLowerSet
     });
     groupTransferredZeny = ncResult.groupTransferredZeny || 0;
     groupTransferredItems = ncResult.groupTransferredItems || 0;
@@ -7403,6 +7453,37 @@ async function runConsolidationWorkflow(receiverProfileId, senderProfileIds, kee
         consolidationState.status = 'completed';
         consolidationState.stepIndex = 5;
         consolidationState.step = `เสร็จสิ้นการรวมเงินและเริ่มบอทกลับฟาร์มเรียบร้อย! (รวม ${consolidationState.totalTransferredZeny.toLocaleString()} z)`;
+        const failedList = Array.isArray(consolidationState.failedSenders) ? [...consolidationState.failedSenders] : [];
+        const marketList = Array.isArray(consolidationState.marketTransfers) ? [...consolidationState.marketTransfers] : [];
+        const estTaxPct = Number(consolidationState.receiverTaxPct) || 15;
+        const failedGrossTotal = failedList.reduce((s, f) => s + Math.max(0, Number(f.transferCoins || 0)), 0);
+        const failedEstTax = Math.round((failedGrossTotal * estTaxPct) / 100);
+        const failedEstNet = Math.max(0, failedGrossTotal - failedEstTax);
+        consolidationState.lastRunSummary = {
+          completedAt: consolidationState.endTime,
+          receiverName: consolidationState.receiver || '',
+          marketFallbackOnChFail: Boolean(consolidationState.marketFallbackOnChFail),
+          marketOnlyMode: Boolean(consolidationState.marketOnlyMode),
+          keepZeny: Number(consolidationState.keepZeny || 0),
+          roundHundredK: Boolean(consolidationState.roundHundredK),
+          p2pSucceededCount: Number(consolidationState.p2pSucceededCount || 0),
+          marketSucceededCount: Number(consolidationState.marketSucceededCount || 0),
+          totalTransferredZeny: Number(consolidationState.totalTransferredZeny || 0),
+          totalTransferredItems: Number(consolidationState.totalTransferredItems || 0),
+          totalMarketGrossZeny: Number(consolidationState.totalMarketGrossZeny || 0),
+          totalMarketTaxZeny: Number(consolidationState.totalMarketTaxZeny || 0),
+          totalMarketNetZeny: Number(consolidationState.totalMarketNetZeny || 0),
+          failedCount: failedList.length,
+          failedSenders: failedList,
+          marketTransfers: marketList,
+          taxPct: estTaxPct,
+          failedEstimate: {
+            grossCoins: failedGrossTotal,
+            taxPct: estTaxPct,
+            taxCoins: failedEstTax,
+            netCoins: failedEstNet
+          }
+        };
       }
     }
   }
@@ -7427,19 +7508,37 @@ async function runIpGroupsConsolidationWorkflow(groups, keepZeny = 0, tradeItems
   const tradeItemsList = (tradeItemsOpts && Array.isArray(tradeItemsOpts.items) && tradeItemsOpts.items.length > 0)
     ? sanitizeConsolidationItemsList(tradeItemsOpts.items)
     : sanitizeConsolidationItemsList(savedItemCfg.items);
+  const marketFallbackOnChFail = Boolean(tradeItemsOpts && tradeItemsOpts.marketFallbackOnChFail);
+  const marketOnlyMode = Boolean(tradeItemsOpts && tradeItemsOpts.marketOnlyMode);
+  const roundHundredK = Boolean(tradeItemsOpts && tradeItemsOpts.roundHundredK);
 
   consolidationAborted = false;
   if (activeConsolidationTasks.size === 0) {
+    const allProfs = loadProfiles();
+    const firstRec = allProfs.find(p => p.id === validGroups[0]?.receiverProfileId);
     consolidationState.completedSenders = [];
     consolidationState.totalTransferredZeny = 0;
     consolidationState.totalTransferredItems = 0;
+    consolidationState.p2pSucceededCount = 0;
+    consolidationState.marketSucceededCount = 0;
+    consolidationState.totalMarketGrossZeny = 0;
+    consolidationState.totalMarketTaxZeny = 0;
+    consolidationState.totalMarketNetZeny = 0;
+    consolidationState.failedSenders = [];
+    consolidationState.marketTransfers = [];
+    consolidationState.lastRunSummary = null;
     consolidationState.ipGroupSummaries = [];
     consolidationState.logs = [];
     consolidationState.startTime = Date.now();
+    consolidationState.receiverTaxPct = Number(firstRec?.lastPremiumUntil || 0) > Date.now() ? 10 : 15;
   }
   consolidationState.running = true;
   consolidationState.sameIpOnly = true;
   consolidationState.ipGroupMode = true;
+  consolidationState.marketFallbackOnChFail = marketFallbackOnChFail;
+  consolidationState.marketOnlyMode = marketOnlyMode;
+  consolidationState.keepZeny = Number(keepZeny) || 0;
+  consolidationState.roundHundredK = roundHundredK;
   consolidationState.totalIpGroups = validGroups.length + activeConsolidationTasks.size;
   consolidationState.status = 'running';
   consolidationState.tradeItemsEnabled = tradeItemsEnabled;
@@ -7457,8 +7556,10 @@ async function runIpGroupsConsolidationWorkflow(groups, keepZeny = 0, tradeItems
       enabled: tradeItemsEnabled,
       items: tradeItemsList,
       sameIpOnly: true,
-      roundHundredK: Boolean(tradeItemsOpts && tradeItemsOpts.roundHundredK),
+      roundHundredK,
       lobbyWaitAfterTrade: tradeItemsOpts ? (tradeItemsOpts.lobbyWaitAfterTrade !== false) : true,
+      marketFallbackOnChFail,
+      marketOnlyMode,
       batchContext: {
         isSubBatch: true,
         sameIpOnly: true,
@@ -7486,6 +7587,30 @@ const mimeTypes = {
 // ==========================================
 const PORTRAIT_HOST = "play.nightcamp.app";
 const PORTRAIT_DIR = path.join(__dirname, "data", "portraits");
+const livePortraitCacheByProfileId = new Map();
+
+function cacheLivePortraitForProfile(profileId, src) {
+  if (typeof src !== "string" || !src) return src;
+  if (!src.startsWith("data:image/")) return src;
+  const match = src.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/);
+  if (!match || !profileId) return src;
+  const contentType = match[1];
+  const b64 = match[2];
+  const hash = crypto.createHash("sha1").update(b64).digest("hex").slice(0, 12);
+  const existing = livePortraitCacheByProfileId.get(profileId);
+  if (!existing || existing.hash !== hash) {
+    if (livePortraitCacheByProfileId.size >= 500 && !existing) {
+      livePortraitCacheByProfileId.delete(livePortraitCacheByProfileId.keys().next().value);
+    }
+    livePortraitCacheByProfileId.set(profileId, {
+      hash,
+      contentType,
+      buf: Buffer.from(b64, "base64"),
+      updatedAt: Date.now()
+    });
+  }
+  return `/api/profiles/${encodeURIComponent(profileId)}/portrait?v=${hash}`;
+}
 
 // Only allow game class art: /art/classes/<name>.webp
 function portraitPathFromSrc(src) {
@@ -8327,6 +8452,23 @@ function saveRegisterQueueSettings(patch) {
 }
 
 const initialRegQueueCfg = loadRegisterQueueSettings();
+const inviteCodeService = createInviteCodeService({
+  dataDir: path.join(__dirname, 'data'),
+  loadProfiles: loadAllRuntimeProfiles,
+  evalProfilePort,
+  isProfileRunning: (p) => {
+    if (!p || !p.id) return false;
+    const proc = typeof runningProcesses !== 'undefined' && runningProcesses ? runningProcesses[p.id] : null;
+    if (proc && typeof isProcessAlive === 'function' && isProcessAlive(proc.pid)) return true;
+    if (typeof browserMode !== 'undefined' && browserMode && typeof browserMode.isOpen === 'function' && browserMode.isOpen(p.id)) return true;
+    return false;
+  },
+  onSettingsChanged: () => {
+    if (typeof authSync !== 'undefined' && authSync && typeof authSync.tick === 'function') {
+      setImmediate(() => authSync.tick().catch(() => {}));
+    }
+  }
+});
 const authSync = createAuthSync({
   loadProfiles: loadAllRuntimeProfiles,
   saveProfiles: saveAllRuntimeProfiles,
@@ -8334,6 +8476,7 @@ const authSync = createAuthSync({
   credentials,
   proxyRegister,
   smailproService,
+  inviteCodeService,
   isScreenProxyEnabled: () => Boolean(typeof screenProxy !== "undefined" && screenProxy && screenProxy.isEnabled()),
   ensureScreenProxyForRegister,
   isProfileOpen: (p) => {
@@ -8713,15 +8856,20 @@ async function stopAllProfiles() {
 const AUTO_RENEW_SETTINGS_FILE = path.join(DATA_DIR, "auto_renew_settings.json");
 const DEFAULT_AUTO_RENEW_SETTINGS = {
   enabled: false,
+  deathTriggerEnabled: true,
   deathCountThreshold: 5,
   deathWindowMinutes: 5,
+  levelTriggerEnabled: false,
+  levelTriggerMinLevel: 40,
   planIds: [],
   rotationIndex: 0,
   vaultSaveEnabled: true,
   vaultMinPrice: 10000,
   vaultSaveAllCardsAndRareRunes: true,
   vaultSaveCoins: true,
-  vaultProtectFreeValuables: true
+  vaultProtectFreeValuables: true,
+  vaultWithdrawAtLv31Enabled: true,
+  vaultWithdrawLevel: 31
 };
 let cachedAutoRenewSettings = null;
 const deathTrackerByProfile = new Map();
@@ -8732,6 +8880,14 @@ function sanitizeAutoRenewSettings(raw) {
   const src = (raw && typeof raw === "object") ? raw : {};
   const deathCountThreshold = Math.max(1, Math.min(100, Math.round(Number(src.deathCountThreshold) || DEFAULT_AUTO_RENEW_SETTINGS.deathCountThreshold)));
   const deathWindowMinutes = Math.max(1, Math.min(180, Math.round(Number(src.deathWindowMinutes) || DEFAULT_AUTO_RENEW_SETTINGS.deathWindowMinutes)));
+  const rawMinLv = Number(src.levelTriggerMinLevel);
+  const levelTriggerMinLevel = Number.isFinite(rawMinLv)
+    ? Math.max(2, Math.min(120, Math.round(rawMinLv)))
+    : DEFAULT_AUTO_RENEW_SETTINGS.levelTriggerMinLevel;
+  const rawWithdrawLv = Number(src.vaultWithdrawLevel);
+  const vaultWithdrawLevel = Number.isFinite(rawWithdrawLv)
+    ? Math.max(1, Math.min(120, Math.round(rawWithdrawLv)))
+    : DEFAULT_AUTO_RENEW_SETTINGS.vaultWithdrawLevel;
   const planIds = Array.isArray(src.planIds)
     ? src.planIds.map(x => String(x || "").trim()).filter(Boolean).slice(0, 50)
     : [];
@@ -8743,17 +8899,28 @@ function sanitizeAutoRenewSettings(raw) {
     : DEFAULT_AUTO_RENEW_SETTINGS.vaultMinPrice;
   return {
     enabled: Boolean(src.enabled),
+    deathTriggerEnabled: src.deathTriggerEnabled !== undefined ? Boolean(src.deathTriggerEnabled) : DEFAULT_AUTO_RENEW_SETTINGS.deathTriggerEnabled,
     deathCountThreshold,
     deathWindowMinutes,
+    levelTriggerEnabled: src.levelTriggerEnabled !== undefined ? Boolean(src.levelTriggerEnabled) : DEFAULT_AUTO_RENEW_SETTINGS.levelTriggerEnabled,
+    levelTriggerMinLevel,
     planIds,
     rotationIndex,
     vaultSaveEnabled: src.vaultSaveEnabled !== undefined ? Boolean(src.vaultSaveEnabled) : DEFAULT_AUTO_RENEW_SETTINGS.vaultSaveEnabled,
     vaultMinPrice,
     vaultSaveAllCardsAndRareRunes: src.vaultSaveAllCardsAndRareRunes !== undefined ? Boolean(src.vaultSaveAllCardsAndRareRunes) : DEFAULT_AUTO_RENEW_SETTINGS.vaultSaveAllCardsAndRareRunes,
     vaultSaveCoins: src.vaultSaveCoins !== undefined ? Boolean(src.vaultSaveCoins) : DEFAULT_AUTO_RENEW_SETTINGS.vaultSaveCoins,
-    vaultProtectFreeValuables: src.vaultProtectFreeValuables !== undefined ? Boolean(src.vaultProtectFreeValuables) : DEFAULT_AUTO_RENEW_SETTINGS.vaultProtectFreeValuables
+    vaultProtectFreeValuables: src.vaultProtectFreeValuables !== undefined ? Boolean(src.vaultProtectFreeValuables) : DEFAULT_AUTO_RENEW_SETTINGS.vaultProtectFreeValuables,
+    vaultWithdrawAtLv31Enabled: src.vaultWithdrawAtLv31Enabled !== undefined ? Boolean(src.vaultWithdrawAtLv31Enabled) : DEFAULT_AUTO_RENEW_SETTINGS.vaultWithdrawAtLv31Enabled,
+    vaultWithdrawLevel
   };
 }
+
+const vaultWithdrawService = createVaultWithdrawService({
+  loadProfiles,
+  saveProfiles,
+  evalProfilePort
+});
 
 function loadAutoRenewSettings() {
   if (cachedAutoRenewSettings) return cachedAutoRenewSettings;
@@ -9013,7 +9180,10 @@ async function triggerProfileRenew(profileId, opts = {}) {
     const isOpen = Boolean((proc && isProcessAlive(proc.pid)) || (browserMode && typeof browserMode.isOpen === "function" && browserMode.isOpen(profile.id)));
     if (!isOpen) return { success: false, error: "จอเกมนี้ปิดอยู่ กรุณาเปิดจอเกมก่อนกด Renew" };
 
-    const source = opts.source === "auto_renew" ? "auto_renew" : "manual";
+    const source = opts.source === "auto_renew"
+      ? "auto_renew"
+      : (opts.source === "bulk_manual" ? "bulk_manual" : "manual");
+    const triggerReason = String(opts.triggerReason || "").trim();
     const customName = String(opts.customName || "").trim();
     const rawPlanId = String(opts.planId || "").trim();
     let assignedPlan = null;
@@ -9071,8 +9241,10 @@ async function triggerProfileRenew(profileId, opts = {}) {
       deletedOldChar: false,
       deleteNote: "",
       statusText: source === "auto_renew"
-        ? `✨ Auto Renew เริ่มทำงาน (Plan: ${planName || "เดิม"})...`
-        : `🕊️ กำลัง Renew ตัวละครใหม่ (Plan: ${planName || "เดิม"})...`,
+        ? `✨ Auto Renew เริ่มทำงาน${triggerReason ? ` [${triggerReason}]` : ""} (Plan: ${planName || "เดิม"})...`
+        : (source === "bulk_manual"
+            ? `🪽 Bulk Renew เริ่มทำงาน (Plan: ${planName || "เดิม"})...`
+            : `🕊️ กำลัง Renew ตัวละครใหม่ (Plan: ${planName || "เดิม"})...`),
       error: "",
       startedAt: now,
       completedAt: 0,
@@ -9570,6 +9742,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
           newCharName: cr.newCharName || "",
           deletedOldChar: Boolean(cr.deletedOldChar),
           deleteNote: cr.deleteNote || "",
+          vaultDepositSummary: cr.vaultDepositSummary || "",
           statusText: cr.statusText || "🕊️ กำลัง Renew ตัวละคร...",
           error: "",
           startedAt: cr.startedAt || now,
@@ -9590,6 +9763,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
         if (cr.newCharName) rs.newCharName = cr.newCharName;
         rs.deletedOldChar = Boolean(cr.deletedOldChar);
         if (cr.deleteNote) rs.deleteNote = cr.deleteNote;
+        if (cr.vaultDepositSummary) rs.vaultDepositSummary = cr.vaultDepositSummary;
         if (cr.statusText) rs.statusText = cr.statusText;
         rs.error = cr.error || "";
       }
@@ -9618,6 +9792,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
         rs.newCharName = cr.newCharName || rs.newCharName || "";
         rs.deletedOldChar = Boolean(cr.deletedOldChar);
         rs.deleteNote = cr.deleteNote || "";
+        if (cr.vaultDepositSummary) rs.vaultDepositSummary = cr.vaultDepositSummary;
         rs.statusText = cr.statusText || `✨ Renew สำเร็จ! สร้างตัว "${rs.newCharName}"`;
         rs.error = "";
         rs.completedAt = Number(cr.completedAt);
@@ -9634,6 +9809,14 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
             rs.syncedNewCharName = rs.newCharName;
             syncRenewedCharNameToProfile(pid, rs.newCharName);
           }
+        }
+        if (settings.vaultWithdrawAtLv31Enabled !== false) {
+          vaultWithdrawService.armPendingWithdraw(pid, {
+            targetLevel: settings.vaultWithdrawLevel || 31,
+            newCharName: rs.newCharName || "",
+            oldCharName: rs.oldCharName || "",
+            depositedSummary: cr.vaultDepositSummary || rs.vaultDepositSummary || ""
+          });
         }
 
         // Re-push assigned Plan once the new character is in-world so Plan Script definitely starts fresh!
@@ -9669,6 +9852,14 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
       tr.trashMarked = false;
       tr.charName = liveChar;
       syncRenewedCharNameToProfile(pid, liveChar);
+      if (settings.vaultWithdrawAtLv31Enabled !== false) {
+        vaultWithdrawService.armPendingWithdraw(pid, {
+          targetLevel: settings.vaultWithdrawLevel || 31,
+          newCharName: liveChar,
+          oldCharName: rs.oldCharName || "",
+          depositedSummary: rs.vaultDepositSummary || ""
+        });
+      }
       if (rs.planId && !rs.planPushedForNewChar) {
         rs.planPushedForNewChar = true;
         const planToPush = (loadPlans().profiles || []).find(pl => pl && String(pl.id) === String(rs.planId));
@@ -9738,25 +9929,50 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
       tr.trashReason = `ตาย ${tr.timestamps.length}/${threshold} รอบ ภายใน ${windowMinutes} นาที`;
     }
 
-    // 3. Auto Renew trigger: ONLY fires when profile is marked "ขยะ" AND Auto Renew is ON!
+    // 2.5 Auto Withdraw from Shared Vault when a renewed character reaches Lv.31+
+    vaultWithdrawService.maybeTriggerVaultWithdraw(profile, liveState, isOnline, settings);
+
+    // 3. Auto Renew trigger: OR logic across enabled conditions (Death-to-Trash and/or Level > N)
     const lastRenewAt = Number(rs?.lastRenewAt) || 0;
+    const curLevel = Number(liveState?.baseLv ?? liveState?.lv ?? liveState?.level ?? 0) || 0;
+    const deathTriggerHit = Boolean(settings.deathTriggerEnabled && tr.trashMarked);
+    const sameOldCharGuard = Boolean(
+      rs?.oldCharName &&
+      curChar &&
+      curChar.toLowerCase() === String(rs.oldCharName).trim().toLowerCase() &&
+      rs.completedAt > 0 &&
+      (now - rs.completedAt < 180000)
+    );
+    const levelTriggerHit = Boolean(
+      settings.levelTriggerEnabled &&
+      curLevel > 0 &&
+      curLevel > settings.levelTriggerMinLevel &&
+      !sameOldCharGuard
+    );
     const canAutoRenew = Boolean(
       settings.enabled &&
-      tr.trashMarked &&
+      (deathTriggerHit || levelTriggerHit) &&
       !renewSnap.active &&
       !renewTriggerInFlight.has(pid) &&
+      !vaultWithdrawService.isWithdrawing(pid) &&
       !profile.isBanned &&
       !profile.isJailed &&
       !profile.isIpDeviceBlocked &&
       !liveState?.gemRush?.enabled &&
+      !liveState?.consolidationReceiverMode &&
+      !liveState?.stealthMarketBusy &&
       (now - lastRenewAt >= 60000)
     );
     if (canAutoRenew) {
       const nextPlan = pickNextAutoRenewPlan();
+      const triggerReason = (levelTriggerHit && deathTriggerHit)
+        ? `ขยะ + Lv.${curLevel} > ${settings.levelTriggerMinLevel}`
+        : (levelTriggerHit ? `Lv.${curLevel} > ${settings.levelTriggerMinLevel}` : 'ขยะ');
       setImmediate(() => {
         triggerProfileRenew(pid, {
           planId: nextPlan.planId,
           source: "auto_renew",
+          triggerReason,
           oldCharName: curChar || profile.lastCharName || ""
         }).catch(() => {});
       });
@@ -9774,7 +9990,14 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
       markedAt: tr.trashMarkedAt || 0,
       reason: tr.trashReason || (tr.timestamps.length > 0 ? `ตาย ${tr.timestamps.length}/${threshold} รอบ ใน ${windowMinutes} นาที` : "")
     },
-    renewState: renewSnap
+    renewState: renewSnap,
+    vaultWithdrawState: {
+      pending: Boolean(profile.pendingVaultWithdrawAfterRenew?.enabled),
+      active: vaultWithdrawService.isWithdrawing(pid),
+      targetLevel: Number(profile.pendingVaultWithdrawAfterRenew?.targetLevel || settings.vaultWithdrawLevel || 31),
+      lastStatus: String(profile.pendingVaultWithdrawAfterRenew?.lastStatus || ''),
+      lastSummary: profile.lastVaultWithdrawSummary || null
+    }
   };
 }
 
@@ -12631,8 +12854,22 @@ const server = http.createServer(async (req, res) => {
   // JSON helper
   const sendJSON = (data, code = 200) => {
     if (res.headersSent || res.writableEnded) return true;
+    const jsonStr = JSON.stringify(data);
+    const rawBuf = Buffer.from(jsonStr, "utf8");
+    const acceptEnc = String(req.headers["accept-encoding"] || "").toLowerCase();
+    if (code === 200 && req.method !== "HEAD" && rawBuf.length >= 4096 && /\bgzip\b/.test(acceptEnc)) {
+      const gzBuf = zlib.gzipSync(rawBuf, { level: 1 });
+      res.writeHead(code, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Encoding": "gzip",
+        "Vary": "Accept-Encoding",
+        "Content-Length": String(gzBuf.length)
+      });
+      res.end(gzBuf);
+      return true;
+    }
     res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify(data));
+    res.end(rawBuf);
     return true;
   };
 
@@ -12872,6 +13109,9 @@ const server = http.createServer(async (req, res) => {
 
   // Bulk Redeem Code across all online game screens — see redeem_code_api.js
   if (await redeemCodeApi.handleRoute(req, res, pathname, parsedUrl, sendJSON)) return;
+
+  // Multi-Code Friend Invite / Referral Auto-Fill & Mixing — see invite_code_service.js
+  if (await inviteCodeService.handleRoute(req, res, pathname, parsedUrl, sendJSON)) return;
 
   // Support Chat (Messenger synced by Username)
   if (pathname === '/api/support/poll' && req.method === 'GET') {
@@ -14688,6 +14928,12 @@ const server = http.createServer(async (req, res) => {
   // 1. GET /api/profiles
   if (req.method === "GET" && pathname === "/api/profiles") {
     lastProfilesZenyPollAt = Date.now();
+    const openHudSet = new Set(
+      String(parsedUrl.searchParams.get("openHuds") || "")
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean)
+    );
     const profiles = loadProfiles();
     const isBrowserLaunchMode = (installer.loadSettings()?.launchMode || "browser") === "browser";
     try { browserMode?.rebalanceDeviceGroups?.(null, false); } catch (_) {}
@@ -14995,6 +15241,7 @@ const server = http.createServer(async (req, res) => {
           bandwidth,
           trashState: deathRenewRes.trashState,
           renewState: deathRenewRes.renewState,
+          vaultWithdrawState: deathRenewRes.vaultWithdrawState,
           screenProxy: screenProxy.getProfileLeaseSnapshot(p.id),
           ipIsolation: getProfileIpIsolationInfo(p.id),
           windowState: windowStates[p.id] || { isHidden: false, zeroRender: false }
@@ -15103,20 +15350,38 @@ const server = http.createServer(async (req, res) => {
 
     // Remember last-seen portrait / character / premiumUntil so offline cards still show them.
     // Re-read the file here: other requests may have saved profiles while we awaited.
+    let hasCriticalProfileChange = false;
+    let hasTelemetryProfileChange = false;
     const changed = enriched.filter(p => {
-      if (p._adoptedAuthFromClient) return true;
+      if (p._adoptedAuthFromClient) {
+        hasCriticalProfileChange = true;
+        return true;
+      }
       const s = p.liveState;
       if (!s || s.error || s._syntheticLoading || s._cachedFallback) return false;
       const inGamePhase = !s.screenPhase || s.screenPhase === 'in_game';
       const hasChar = Boolean(s.charName && !isPlaceholderCharName(s.charName) && (inGamePhase || Boolean(p.account)));
       const portrait = hasChar && s.portrait && portraitPathFromSrc(s.portrait);
-      const premChanged = (Number(s.premiumUntil) > 0 && Number(s.premiumUntil) !== Number(p.lastPremiumUntil || 0)) ||
-                          (inGamePhase && hasChar && s.hasPremium === false && Number(p.lastPremiumUntil || 0) > Date.now());
+      const prevPremUntil = Number(p.lastPremiumUntil || 0);
+      const livePremUntil = Number(s.premiumUntil || 0);
+      const prevHadPrem = prevPremUntil > Date.now();
+      const liveHasPrem = (livePremUntil > Date.now()) || s.hasPremium === true;
+      const premChanged = (inGamePhase && hasChar && prevHadPrem !== liveHasPrem) ||
+                          (livePremUntil > 0 && Math.abs(livePremUntil - prevPremUntil) > 6 * 3600000);
       const zenyChanged = inGamePhase && typeof s.zeny === 'number' && s.zeny !== p.lastZeny;
       const vaultChanged = inGamePhase && typeof s.vaultCoins === 'number' && s.vaultCoins !== p.lastVaultCoins;
       const liveSrvClean = (inGamePhase && s.serverName) ? String(s.serverName).trim() : '';
       const srvLastChanged = Boolean(liveSrvClean && liveSrvClean !== String(p.lastServerName || '').trim());
-      return (portrait && portrait !== p.lastPortrait) || (hasChar && s.charName !== p.lastCharName) || (hasChar && s.charClass && s.charClass !== p.lastCharClass) || premChanged || zenyChanged || vaultChanged || srvLastChanged;
+      const critical = Boolean(
+        (portrait && portrait !== p.lastPortrait) ||
+        (hasChar && s.charName !== p.lastCharName) ||
+        (hasChar && s.charClass && s.charClass !== p.lastCharClass) ||
+        premChanged ||
+        srvLastChanged
+      );
+      if (critical) hasCriticalProfileChange = true;
+      if (zenyChanged || vaultChanged) hasTelemetryProfileChange = true;
+      return critical || zenyChanged || vaultChanged;
     });
     if (changed.length > 0) {
       const fresh = loadProfiles();
@@ -15152,15 +15417,39 @@ const server = http.createServer(async (req, res) => {
             if (liveSrvClean) {
               target.lastServerName = p.lastServerName = liveSrvClean;
             }
-            if (Number(p.liveState.premiumUntil) > 0) {
-              target.lastPremiumUntil = p.lastPremiumUntil = Number(p.liveState.premiumUntil);
+            const livePremUntil = Number(p.liveState.premiumUntil || 0);
+            if (livePremUntil > 0 && (
+              Math.abs(livePremUntil - Number(target.lastPremiumUntil || 0)) > 6 * 3600000 ||
+              (Number(target.lastPremiumUntil || 0) <= Date.now()) !== (livePremUntil > Date.now())
+            )) {
+              target.lastPremiumUntil = p.lastPremiumUntil = livePremUntil;
             } else if (inGamePhase && hasChar && p.liveState.hasPremium === false && Number(target.lastPremiumUntil || 0) > Date.now()) {
               target.lastPremiumUntil = p.lastPremiumUntil = 0;
             }
           }
         }
       });
-      saveProfiles(fresh);
+      const nowMs = Date.now();
+      if (hasCriticalProfileChange) {
+        lastTelemetryProfileDiskWriteAt = nowMs;
+        hasPendingTelemetryDiskFlush = false;
+        saveProfiles(fresh);
+      } else if (hasTelemetryProfileChange && (nowMs - lastTelemetryProfileDiskWriteAt >= 60000)) {
+        lastTelemetryProfileDiskWriteAt = nowMs;
+        hasPendingTelemetryDiskFlush = false;
+        saveProfiles(fresh, { skipBackupFile: true, skipCloudBackup: true });
+      } else {
+        // Keep in-memory cache fresh without hammering synchronous disk I/O every 2s
+        if (hasTelemetryProfileChange) hasPendingTelemetryDiskFlush = true;
+        profilesDiskCache = fresh.map(f => ({ ...f }));
+        if (!isUntouchedDefaultMockProfiles(fresh)) {
+          lastValidProfilesCache = fresh.map(f => ({ ...f }));
+        }
+      }
+    } else if (hasPendingTelemetryDiskFlush && (Date.now() - lastTelemetryProfileDiskWriteAt >= 60000)) {
+      lastTelemetryProfileDiskWriteAt = Date.now();
+      hasPendingTelemetryDiskFlush = false;
+      saveProfiles(loadProfiles(), { skipBackupFile: true, skipCloudBackup: true });
     }
     enriched.forEach(p => { delete p._adoptedAuthFromClient; });
 
@@ -15187,9 +15476,28 @@ const server = http.createServer(async (req, res) => {
       evaluateMassDisconnectAndTriggerDelayLaunch(enriched);
     } catch (_) {}
 
+    const responseProfiles = enriched.map(p => {
+      if (!p || !p.liveState || typeof p.liveState !== "object") return p;
+      const hudOpen = openHudSet.has(String(p.id || ""));
+      const ls = { ...p.liveState };
+      if (typeof ls.portrait === "string" && ls.portrait.startsWith("data:image/")) {
+        ls.portrait = cacheLivePortraitForProfile(String(p.id || ""), ls.portrait);
+      }
+      if (!hudOpen) {
+        if (ls.cmarketSummary && typeof ls.cmarketSummary === "object" && Array.isArray(ls.cmarketSummary.ruleStates)) {
+          const { ruleStates: _dropRuleStates, ...restCm } = ls.cmarketSummary;
+          ls.cmarketSummary = restCm;
+        }
+        if ("cmarketAutoSellConfig" in ls) {
+          delete ls.cmarketAutoSellConfig;
+        }
+      }
+      return { ...p, liveState: ls };
+    });
+
     return sendJSON({
       success: true,
-      profiles: enriched,
+      profiles: responseProfiles,
       deviceGroups: typeof browserMode.getDeviceGroupsSnapshot === "function" ? browserMode.getDeviceGroupsSnapshot() : [],
       customIpConfig: typeof browserMode.getCustomIpDeviceConfig === "function" ? browserMode.getCustomIpDeviceConfig() : { ipGroups: [] },
       customGroupLeases: typeof screenProxy.getCustomGroupLeases === "function" ? screenProxy.getCustomGroupLeases() : [],
@@ -15207,6 +15515,30 @@ const server = http.createServer(async (req, res) => {
       delayLaunchQueue: getDelayLaunchQueueSnapshot(),
       autoRenewSummary: getAutoRenewPublicSummary(enriched)
     });
+  }
+
+  // 1b. GET /api/profiles/:id/portrait — cached binary PNG endpoint (avoids sending 687 KB base64 every 2s poll)
+  const portraitMatch = req.method === "GET" ? pathname.match(/^\/api\/profiles\/([^/]+)\/portrait$/) : null;
+  if (portraitMatch) {
+    let pid = portraitMatch[1] || "";
+    try { pid = decodeURIComponent(pid); } catch (_) {}
+    const entry = livePortraitCacheByProfileId.get(pid);
+    if (!entry || !entry.buf) {
+      res.writeHead(404);
+      return res.end();
+    }
+    const etag = `"${entry.hash}"`;
+    if (String(req.headers["if-none-match"] || "") === etag) {
+      res.writeHead(304, { "ETag": etag, "Cache-Control": "public, max-age=86400" });
+      return res.end();
+    }
+    res.writeHead(200, {
+      "Content-Type": entry.contentType || "image/png",
+      "Content-Length": String(entry.buf.length),
+      "ETag": etag,
+      "Cache-Control": "public, max-age=86400"
+    });
+    return res.end(entry.buf);
   }
 
   // GET /api/auto-renew/settings
@@ -15266,6 +15598,95 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       return sendJSON({ success: false, error: e.message || String(e) }, 500);
     }
+  }
+
+  // POST /api/profiles/bulk-renew — Trigger Renew sequentially across multiple selected screens
+  if (req.method === "POST" && pathname === "/api/profiles/bulk-renew") {
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 65536) req.destroy();
+    });
+    req.on("end", async () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        const rawIds = Array.isArray(payload.profileIds) ? payload.profileIds : [];
+        const uniqueIds = [];
+        const seenIds = new Set();
+        for (const r of rawIds) {
+          const clean = String(r || "").trim();
+          if (clean && !seenIds.has(clean)) {
+            seenIds.add(clean);
+            uniqueIds.push(clean);
+          }
+        }
+        if (uniqueIds.length === 0) {
+          return sendJSON({ success: false, error: "กรุณาเลือกอย่างน้อย 1 จอที่ต้องการ Renew" }, 400);
+        }
+        const planMode = ["keep", "auto_rotate", "specific"].includes(payload.planMode)
+          ? payload.planMode
+          : "keep";
+        const specificPlanId = String(payload.planId || "").trim();
+        const vaultOpts = {};
+        if (payload.vaultSaveEnabled !== undefined) vaultOpts.vaultSaveEnabled = Boolean(payload.vaultSaveEnabled);
+        if (payload.vaultMinPrice !== undefined) vaultOpts.vaultMinPrice = Number(payload.vaultMinPrice);
+        if (payload.vaultSaveAllCardsAndRareRunes !== undefined) vaultOpts.vaultSaveAllCardsAndRareRunes = Boolean(payload.vaultSaveAllCardsAndRareRunes);
+        if (payload.vaultSaveCoins !== undefined) vaultOpts.vaultSaveCoins = Boolean(payload.vaultSaveCoins);
+        if (payload.vaultProtectFreeValuables !== undefined) vaultOpts.vaultProtectFreeValuables = Boolean(payload.vaultProtectFreeValuables);
+
+        const allProfiles = loadProfiles() || [];
+        const profileMap = new Map(allProfiles.map(p => [String(p?.id || ""), p]));
+        const results = [];
+        let triggeredCount = 0;
+        let failedCount = 0;
+
+        for (let i = 0; i < uniqueIds.length; i++) {
+          const pid = uniqueIds[i];
+          const prof = profileMap.get(pid);
+          let targetPid = "__keep__";
+          if (planMode === "auto_rotate") {
+            const nextP = pickNextAutoRenewPlan();
+            targetPid = nextP.planId || "__keep__";
+          } else if (planMode === "specific" && specificPlanId) {
+            targetPid = specificPlanId;
+          }
+          const r = await triggerProfileRenew(pid, {
+            planId: targetPid,
+            source: "bulk_manual",
+            ...vaultOpts
+          });
+          if (r && r.success) triggeredCount++;
+          else failedCount++;
+          results.push({
+            profileId: pid,
+            profileName: prof?.name || pid,
+            success: Boolean(r && r.success),
+            planName: r?.planName || "",
+            error: r?.error || ""
+          });
+          if (i < uniqueIds.length - 1) {
+            await new Promise(resolve => setTimeout(resolve, 350));
+          }
+        }
+        return sendJSON({
+          success: true,
+          total: uniqueIds.length,
+          triggeredCount,
+          failedCount,
+          results
+        });
+      } catch (e) {
+        return sendJSON({ success: false, error: e.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // POST /api/profiles/:id/withdraw-vault — Manually trigger Shared Vault item+coin withdrawal
+  if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/withdraw-vault$/)) {
+    const id = pathname.split("/")[3];
+    const r = await vaultWithdrawService.triggerVaultWithdraw(id, { force: true });
+    return sendJSON(r, r.success ? 200 : 400);
   }
 
   // POST /api/profiles/:id/renew
@@ -16263,7 +16684,7 @@ const server = http.createServer(async (req, res) => {
           autoResumeBot: data.autoResumeBot !== undefined ? Boolean(data.autoResumeBot) : Boolean(profiles[idx].autoResumeBot),
           autoRegister: nextAutoRegister,
           ...(wantsNewAutoRegister
-            ? { generatedAccount: false, outlookCreated: false, registerError: "", loginSyncPending: false, proxyFallbackBrowser: undefined, proxyRegistrationState: undefined, ...(authFlagsChanged ? { lastAuthSyncPushAt: Date.now() } : {}) }
+            ? { generatedAccount: false, outlookCreated: false, inviteCodeUsed: "", registerError: "", loginSyncPending: false, proxyFallbackBrowser: undefined, proxyRegistrationState: undefined, ...(authFlagsChanged ? { lastAuthSyncPushAt: Date.now() } : {}) }
             : ((accountChanged || passwordChanged)
                 ? { generatedAccount: false, outlookCreated: false, registerError: "", loginSyncPending: true, lastAuthSyncPushAt: Date.now() }
                 : (authFlagsChanged ? { lastAuthSyncPushAt: Date.now() } : {}))),
@@ -18208,6 +18629,8 @@ function invalidateClientStateCachePort(port) {
         const sameIpOnly = Boolean(payload.sameIpOnly);
         const roundHundredK = Boolean(payload.roundHundredK);
         const lobbyWaitAfterTrade = payload.lobbyWaitAfterTrade !== false;
+        const marketFallbackOnChFail = Boolean(payload.marketFallbackOnChFail);
+        const marketOnlyMode = Boolean(payload.marketOnlyMode);
         const ipGroupsInput = Array.isArray(payload.ipGroups) ? payload.ipGroups : null;
 
         const zenyOnly = Boolean(payload.zenyOnly);
@@ -18316,7 +18739,7 @@ function invalidateClientStateCachePort(port) {
             if (Array.from(activeConsolidationTasks.values()).some(t => t.ip === recCheck.ip)) continue;
             const sChecks = await Promise.all(g.senderProfileIds.map(async sid => ({ sid, ...(await checkProfileTradeEligible(sid)) })));
             const validSenders = sChecks
-              .filter(sc => sc.ok && sc.sid !== g.receiverProfileId && sc.ip === recCheck.ip && isSameServerCheck(sc, recCheck) && !activeConsolidationProfiles.has(sc.sid))
+              .filter(sc => sc.ok && sc.sid !== g.receiverProfileId && (marketOnlyMode || sc.ip === recCheck.ip) && isSameServerCheck(sc, recCheck) && !activeConsolidationProfiles.has(sc.sid))
               .map(sc => sc.sid);
             if (validSenders.length > 0) {
               validatedGroups.push({
@@ -18338,7 +18761,9 @@ function invalidateClientStateCachePort(port) {
             enabled: zenyOnly ? false : Boolean(itemCfg.tradeOnConsolidate),
             items: zenyOnly ? [] : itemCfg.items,
             roundHundredK,
-            lobbyWaitAfterTrade
+            lobbyWaitAfterTrade,
+            marketFallbackOnChFail,
+            marketOnlyMode
           });
           return sendJSON({
             success: true,
@@ -18420,8 +18845,11 @@ function invalidateClientStateCachePort(port) {
           items: itemCfg.items,
           sameIpOnly,
           roundHundredK,
-          lobbyWaitAfterTrade
+          lobbyWaitAfterTrade,
+          marketFallbackOnChFail,
+          marketOnlyMode
         });
+        consolidationState.receiverTaxPct = recCheck.hasPremium ? 10 : 15;
         return sendJSON({
           success: true,
           sameIpOnly,
