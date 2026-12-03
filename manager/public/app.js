@@ -27476,6 +27476,7 @@ async function openProfileRenewModal(profileId, ev) {
   const chkVaultCards = document.getElementById('renew-vault-cards-chk');
   const chkVaultCoins = document.getElementById('renew-vault-coins-chk');
   const chkVaultProtect = document.getElementById('renew-vault-protect-chk');
+  const chkNoPremMarket = document.getElementById('renew-noprem-market-chk');
   const vaultOptsWrap = document.getElementById('renew-vault-opts-wrap');
   const previewBox = document.getElementById('renew-valuables-preview-box');
   const btnRescan = document.getElementById('btn-renew-rescan-valuables');
@@ -27486,6 +27487,7 @@ async function openProfileRenewModal(profileId, ev) {
   if (chkVaultCards) chkVaultCards.checked = curArDef.vaultSaveAllCardsAndRareRunes !== false;
   if (chkVaultCoins) chkVaultCoins.checked = curArDef.vaultSaveCoins !== false;
   if (chkVaultProtect) chkVaultProtect.checked = curArDef.vaultProtectFreeValuables !== false;
+  if (chkNoPremMarket) chkNoPremMarket.checked = curArDef.noPremMarketTransferEnabled !== false;
 
   const syncVaultOptsVis = () => {
     if (vaultOptsWrap) vaultOptsWrap.style.display = (chkVaultSave && !chkVaultSave.checked) ? 'none' : 'flex';
@@ -27511,14 +27513,28 @@ async function openProfileRenewModal(profileId, ev) {
         ? `<span style="color:#6ee7b7;font-weight:800;">👑 มี Premium · พร้อมฝากเข้าคลังร่วมอัตโนมัติ</span>`
         : `<span style="color:#fcd34d;font-weight:800;">⚠️ ไม่มี Premium (ฝากคลังไม่ได้ · จะเก็บตัวเก่าไว้ไม่ลบหากมีของแพง)</span>`;
       const items = Array.isArray(pv.valuables) ? pv.valuables : [];
+      const minNoPremCoins = Math.max(500, Number(pv.noPremMarketMinCoins || curArDef.noPremMarketMinCoins || 2000));
+      let noPremLine = '';
+      if (!pv.hasPremium) {
+        const rec = pv.noPremMarketReceiver;
+        if (Number(pv.lv || 1) < 31) {
+          noPremLine = `<div style="margin-top:4px;color:#94a3b8;">🛒 ตัวไม่มีกองไฟ (Lv.${Number(pv.lv || 1)} &lt; 31): ระบบเกมยังไม่เปิดตลาดกลาง ข้ามการโอนเงินผ่านตลาด</div>`;
+        } else if (Number(pv.freeGold || 0) < minNoPremCoins) {
+          noPremLine = `<div style="margin-top:4px;color:#94a3b8;">🛒 ตัวไม่มีกองไฟ: เงินไม่ผูกตัว (${Math.floor(pv.freeGold || 0).toLocaleString()}g) ต่ำกว่าขั้นต่ำ ${minNoPremCoins.toLocaleString()}g</div>`;
+        } else if (rec && rec.charName) {
+          noPremLine = `<div style="margin-top:5px;padding:6px 8px;border-radius:7px;background:rgba(14,116,144,0.28);border:1px solid rgba(56,189,248,0.42);color:#bae6fd;">🛒 <b>ไม่มีกองไฟ — ระบบโอนเงินผ่านตลาดพร้อมทำงาน:</b> จะให้ <b>${escapeHTML(rec.charName)}</b> (${escapeHTML(rec.profileName)} · เงินรวม ${Math.floor(rec.totalWealth || 0).toLocaleString()}g · ภาษี ${rec.taxPct}%) ตั้งขายของ แล้วตัวนี้ซื้อก่อน Renew</div>`;
+        } else {
+          noPremLine = `<div style="margin-top:5px;padding:6px 8px;border-radius:7px;background:rgba(127,29,29,0.28);border:1px solid rgba(248,113,113,0.42);color:#fecaca;">⚠️ <b>ไม่มีกองไฟ:</b> ยังไม่พบจออื่นบนเซิร์ฟเดียวกัน (Lv.31+) ที่ออนไลน์เพื่อตั้งขายของตลาดรับเงิน</div>`;
+        }
+      }
       const coinsLine = (pv.saveCoins && pv.freeGold >= 500)
-        ? `<div style="margin-top:4px;color:#fde68a;">💰 เหรียญไม่ผูกตัวที่จะฝากคลัง: <b>${Math.floor(pv.freeGold).toLocaleString()} g</b></div>`
+        ? `<div style="margin-top:4px;color:#fde68a;">💰 เหรียญไม่ผูกตัว${pv.hasPremium ? 'ที่จะฝากคลัง' : 'ในตัว'}: <b>${Math.floor(pv.freeGold).toLocaleString()} g</b></div>`
         : '';
       if (items.length === 0) {
         previewBox.innerHTML = `
           <div>${premBadge}</div>
           <div style="margin-top:4px;color:#94a3b8;">✅ ไม่พบของราคาแพง (≥ ${mp.toLocaleString()}g) ในตัวละครปัจจุบัน${coinsLine ? '' : ' — พร้อม Renew ทันที'}</div>
-          ${coinsLine}
+          ${coinsLine}${noPremLine}
         `;
         return;
       }
@@ -27534,7 +27550,7 @@ async function openProfileRenewModal(profileId, ev) {
           <span style="color:#fde68a;font-weight:800;">💎 พบ ${items.length} รายการ (มูลค่ารวม ~${Math.floor(pv.totalEstValue || 0).toLocaleString()} g)</span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;">${chips}${moreTxt}</div>
-        ${coinsLine}
+        ${coinsLine}${noPremLine}
       `;
     } catch (err) {
       previewBox.innerHTML = `<span style="color:#fca5a5;">⚠️ สแกนไม่สำเร็จ: ${escapeHTML(err.message)}</span>`;
@@ -27658,7 +27674,8 @@ async function openProfileRenewModal(profileId, ev) {
             vaultMinPrice: Math.max(0, Math.floor(Number(inpVaultMin?.value ?? 10000) || 0)),
             vaultSaveAllCardsAndRareRunes: chkVaultCards ? chkVaultCards.checked : true,
             vaultSaveCoins: chkVaultCoins ? chkVaultCoins.checked : true,
-            vaultProtectFreeValuables: chkVaultProtect ? chkVaultProtect.checked : true
+            vaultProtectFreeValuables: chkVaultProtect ? chkVaultProtect.checked : true,
+            noPremMarketTransferEnabled: chkNoPremMarket ? chkNoPremMarket.checked : true
           })
         });
         const data = await res.json();
@@ -27742,7 +27759,9 @@ async function openAutoRenewSettingsModal() {
         vaultSaveAllCardsAndRareRunes: data.settings.vaultSaveAllCardsAndRareRunes !== false,
         vaultSaveCoins: data.settings.vaultSaveCoins !== false,
         vaultProtectFreeValuables: data.settings.vaultProtectFreeValuables !== false,
-        vaultWithdrawAtLv31Enabled: data.settings.vaultWithdrawAtLv31Enabled !== false
+        vaultWithdrawAtLv31Enabled: data.settings.vaultWithdrawAtLv31Enabled !== false,
+        noPremMarketTransferEnabled: data.settings.noPremMarketTransferEnabled !== false,
+        noPremMarketMinCoins: Number(data.settings.noPremMarketMinCoins ?? 2000)
       };
     }
   } catch (_) {}
@@ -27762,6 +27781,8 @@ async function openAutoRenewSettingsModal() {
   const chkArVaultCards = document.getElementById('chk-ar-vault-cards');
   const chkArVaultCoins = document.getElementById('chk-ar-vault-coins');
   const chkArVaultProtect = document.getElementById('chk-ar-vault-protect');
+  const chkArNoPremMarket = document.getElementById('chk-ar-noprem-market');
+  const inpArNoPremMin = document.getElementById('input-ar-noprem-market-min');
   const chkArVaultWithdrawLv31 = document.getElementById('chk-ar-vault-withdraw-lv31');
   if (chkDeathEnabled) chkDeathEnabled.checked = arDraftSettings.deathTriggerEnabled !== false;
   if (chkLevelEnabled) chkLevelEnabled.checked = Boolean(arDraftSettings.levelTriggerEnabled);
@@ -27771,6 +27792,8 @@ async function openAutoRenewSettingsModal() {
   if (chkArVaultCards) chkArVaultCards.checked = arDraftSettings.vaultSaveAllCardsAndRareRunes !== false;
   if (chkArVaultCoins) chkArVaultCoins.checked = arDraftSettings.vaultSaveCoins !== false;
   if (chkArVaultProtect) chkArVaultProtect.checked = arDraftSettings.vaultProtectFreeValuables !== false;
+  if (chkArNoPremMarket) chkArNoPremMarket.checked = arDraftSettings.noPremMarketTransferEnabled !== false;
+  if (inpArNoPremMin) inpArNoPremMin.value = String(arDraftSettings.noPremMarketMinCoins ?? 2000);
   if (chkArVaultWithdrawLv31) chkArVaultWithdrawLv31.checked = arDraftSettings.vaultWithdrawAtLv31Enabled !== false;
   const syncConditionCardVisuals = () => {
     const deathOn = !chkDeathEnabled || chkDeathEnabled.checked;
@@ -27790,6 +27813,12 @@ async function openAutoRenewSettingsModal() {
   modal.querySelectorAll('.ar-vmin-preset').forEach(btn => {
     btn.onclick = () => {
       if (inpArVaultMin) inpArVaultMin.value = btn.getAttribute('data-minprice') || '10000';
+    };
+  });
+  modal.querySelectorAll('.ar-noprem-min-preset').forEach(btn => {
+    btn.onclick = () => {
+      if (inpArNoPremMin) inpArNoPremMin.value = btn.getAttribute('data-mincoins') || '2000';
+      if (chkArNoPremMarket) chkArNoPremMarket.checked = true;
     };
   });
   modal.querySelectorAll('.ar-lvl-preset').forEach(btn => {
@@ -27990,6 +28019,8 @@ async function openAutoRenewSettingsModal() {
             vaultSaveAllCardsAndRareRunes: chkArVaultCards ? chkArVaultCards.checked : true,
             vaultSaveCoins: chkArVaultCoins ? chkArVaultCoins.checked : true,
             vaultProtectFreeValuables: chkArVaultProtect ? chkArVaultProtect.checked : true,
+            noPremMarketTransferEnabled: chkArNoPremMarket ? chkArNoPremMarket.checked : true,
+            noPremMarketMinCoins: Math.max(500, Math.floor(Number(inpArNoPremMin?.value ?? 2000) || 2000)),
             vaultWithdrawAtLv31Enabled
           })
         });

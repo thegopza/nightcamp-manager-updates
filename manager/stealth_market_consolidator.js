@@ -222,6 +222,8 @@ function createStealthMarketConsolidator(deps = {}) {
   const activeBurstProfiles = new Set(); // profileIds currently in an active 10-35s Coco market burst
   const activeListings = new Map(); // listingId -> { listingId, receiverProfileId, itemId, itemName, price, cycleId, createdAt }
   const senderCooldownUntil = new Map(); // profileId -> timestamp
+  const receiverCooldownUntil = new Map(); // receiverProfileId -> timestamp
+  const receiverFailStreak = new Map(); // receiverProfileId -> consecutive failures
   const receiverLastUsedAt = new Map();  // profileId -> timestamp (load-balancing across receivers)
   const trackedReceiverWeapons = new Map(); // receiverProfileId -> Set<uid>
   const trackedSenderBoughtWeapons = new Map(); // senderProfileId -> Set<uid>
@@ -311,6 +313,24 @@ function createStealthMarketConsolidator(deps = {}) {
     const entry = { time: Date.now(), level, text: String(text || '') };
     logs.unshift(entry);
     if (logs.length > 160) logs.length = 160;
+  }
+
+  function recordReceiverFailure(receiverProfileId, charName, reason, immediateCooldown = false) {
+    const rid = String(receiverProfileId || '').trim();
+    if (!rid) return;
+    const streak = Number(receiverFailStreak.get(rid) || 0) + 1;
+    receiverFailStreak.set(rid, streak);
+    if (immediateCooldown || streak >= 2) {
+      receiverCooldownUntil.set(rid, Date.now() + 5 * 60 * 1000);
+      addLog(`🚫 [ตัวรับ ${charName || rid}] พักคิวชั่วคราว 5 นาที เนื่องจาก: ${reason}`, 'warn');
+    }
+  }
+
+  function clearReceiverFailure(receiverProfileId) {
+    const rid = String(receiverProfileId || '').trim();
+    if (!rid) return;
+    receiverFailStreak.delete(rid);
+    receiverCooldownUntil.delete(rid);
   }
 
   function getProfilesList() {
@@ -553,6 +573,17 @@ function createStealthMarketConsolidator(deps = {}) {
         }
         window.__stealthMarketBusy = true;
 
+        const restoreControl = () => {
+          try {
+            window.__stealthMarketBusy = false;
+            const shouldResume = Boolean(window.__stealthSavedBotRunning);
+            window.__stealthSavedBotRunning = undefined;
+            if (shouldResume && !window.__isBotRunning && typeof window.startMasterBot === 'function') {
+              window.startMasterBot('resume');
+            }
+          } catch (_) {}
+        };
+
         // Pause auto-farm cleanly while shopping at Uncle Coco
         try {
           if (NC.QuestAuto?.on) NC.QuestAuto.stop?.('ตลาดกลาง');
@@ -588,9 +619,17 @@ function createStealthMarketConsolidator(deps = {}) {
           let warpSentAt = 0;
           let warpAttempts = 0;
           while (game.mapId !== 'camp' && Date.now() < dl) {
-            if (p.dead > 0) {
-              try { W.send({ action: 'respawn' }); } catch (_) {}
-              await new Promise(r => setTimeout(r, 1200));
+            const snapDead = Boolean(W?.snap?.self && W.snap.self.dead > 0);
+            const fallenOpen = Boolean(NC.P3Fallen?.isOpen && NC.P3Fallen.isOpen());
+            const goBtn = document.querySelector('#p3f-go:not([disabled])');
+            if (p.dead > 0 || snapDead || fallenOpen || (goBtn && goBtn.offsetWidth > 0)) {
+              try {
+                if (typeof NC.P3Fallen?.go === 'function') NC.P3Fallen.go();
+                else if (goBtn) goBtn.click();
+                else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
+                else W.send({ action: 'revive' });
+              } catch (_) {}
+              await new Promise(r => setTimeout(r, 1500));
               continue;
             }
             if (warpAttempts < 3 && Date.now() - warpSentAt > 2000 && typeof NC.Econ?.warp === 'function') {
@@ -606,7 +645,9 @@ function createStealthMarketConsolidator(deps = {}) {
         }
 
         if (game.mapId !== 'camp') {
-          return { ok: false, error: 'วาร์ปกลับค่ายไม่สำเร็จ (ค้างที่แมพ ' + game.mapId + ')' };
+          const stuckMap = game.mapId;
+          restoreControl();
+          return { ok: false, error: 'วาร์ปกลับค่ายไม่สำเร็จ (ค้างที่แมพ ' + stuckMap + ')' };
         }
 
         // Walk next to Uncle Coco (server requires <= ~200px)
@@ -627,11 +668,20 @@ function createStealthMarketConsolidator(deps = {}) {
 
         const finalDist = Math.hypot((p.x || 0) - coco.x, (p.y || 0) - coco.y);
         if (finalDist > 215) {
+          restoreControl();
           return { ok: false, error: 'เดินเข้าไปใกล้ลุงโกโก้ไม่สำเร็จ (ระยะ ' + Math.round(finalDist) + 'px)' };
         }
 
         return { ok: true, mapId: game.mapId, dist: Math.round(finalDist) };
       } catch (e) {
+        try {
+          window.__stealthMarketBusy = false;
+          const shouldResume = Boolean(window.__stealthSavedBotRunning);
+          window.__stealthSavedBotRunning = undefined;
+          if (shouldResume && !window.__isBotRunning && typeof window.startMasterBot === 'function') {
+            window.startMasterBot('resume');
+          }
+        } catch (_) {}
         return { ok: false, error: String(e?.message || e) };
       }
     })()`, 35000);
@@ -868,43 +918,67 @@ function createStealthMarketConsolidator(deps = {}) {
           return { ok: false, error: 'ช่องตลาดกลางเต็มด้วยรายการที่ระบบกำลังรอซื้ออยู่ตอนนี้ (' + open0.length + '/' + maxSlots + ')' };
         }
 
-        // Prioritize expired listings first (0 extra deposit loss), then CHEAPEST total value first (minimizes 2% deposit loss), tie-break by oldest!
+        // Prioritize expired listings first (0 extra deposit loss), then non-fresh (<60s old kept for other queue steps), then CHEAPEST total value first, tie-break by oldest!
         cancelable.sort((a, b) => {
           const expA = Number(a.expires || a.expiresAt) || 0;
           const expB = Number(b.expires || b.expiresAt) || 0;
           const isExpA = (expA > 0 && expA <= nowMs) ? 1 : 0;
           const isExpB = (expB > 0 && expB <= nowMs) ? 1 : 0;
           if (isExpA !== isExpB) return isExpB - isExpA;
+          const atA = Number(a.at || a.createdAt) || 0;
+          const atB = Number(b.at || b.createdAt) || 0;
+          const isFreshA = (atA > 0 && (nowMs - atA) < 60000) ? 1 : 0;
+          const isFreshB = (atB > 0 && (nowMs - atB) < 60000) ? 1 : 0;
+          if (isFreshA !== isFreshB) return isFreshA - isFreshB;
           const valA = (Number(a.price) || 0) * Math.max(1, Number(a.n) || 1);
           const valB = (Number(b.price) || 0) * Math.max(1, Number(b.n) || 1);
           if (valA !== valB) return valA - valB;
-          const atA = Number(a.at || a.createdAt) || 0;
-          const atB = Number(b.at || b.createdAt) || 0;
           if (atA > 0 && atB > 0 && atA !== atB) return atA - atB;
           if (expA > 0 && expB > 0 && expA !== expB) return expA - expB;
           return 0;
         });
 
-        const needToCancel = Math.max(1, (open0.length - maxSlots) + 1);
-        const targets = cancelable.slice(0, needToCancel);
+        const maxAttempts = Math.min(4, cancelable.length);
         const canceledItems = [];
-        for (const t of targets) {
+        let openAfter = open0.length;
+        let lastUnlistErr = '';
+
+        for (let attempt = 0; attempt < maxAttempts && openAfter >= maxSlots; attempt++) {
+          const t = cancelable[attempt];
           const it = NC.ITEMS?.[t.itemId] || NC.MATERIALS?.[t.itemId] || {};
           const label = (t.copy && typeof NC.copyName === 'function') ? NC.copyName(t.copy) : String(it.name || t.itemId || t.id);
           const expT = Number(t.expires || t.expiresAt) || 0;
           const wasExpired = Boolean(expT > 0 && expT <= nowMs);
           const totalVal = (Number(t.price) || 0) * Math.max(1, Number(t.n) || 1);
-          canceledItems.push({ id: String(t.id), name: label, price: Number(t.price) || 0, totalVal, wasExpired });
-          try { W.send({ action: 'cmarket', kind: 'unlist', listingId: t.id }); } catch (_) {}
-          if (targets.length > 1) await new Promise(r => setTimeout(r, 260));
-        }
 
-        let openAfter = open0.length;
-        for (let i = 0; i < 10; i++) {
-          await new Promise(r => setTimeout(r, 450));
-          const mineNow = await fetchMineRows();
-          openAfter = mineNow.filter(l => l && l.id && l.state === 'open').length;
-          if (openAfter < maxSlots) break;
+          let unlistErr = '';
+          const errHook = (ev) => {
+            if (!ev || ev.type !== 'cmarket') return;
+            if (ev.ok === false || ev.error) {
+              unlistErr = String(ev.error || ev.msg || 'unlist rejected');
+            }
+          };
+          if (Array.isArray(W.eventHooks)) W.eventHooks.push(errHook);
+          try { W.send({ action: 'cmarket', kind: 'unlist', listingId: t.id }); } catch (e) { unlistErr = String(e?.message || e); }
+
+          const prevOpen = openAfter;
+          for (let poll = 0; poll < 5; poll++) {
+            await new Promise(r => setTimeout(r, 450));
+            const mineNow = await fetchMineRows();
+            openAfter = mineNow.filter(l => l && l.id && l.state === 'open').length;
+            const stillPresent = mineNow.some(l => l && String(l.id) === String(t.id) && l.state === 'open');
+            if (openAfter < maxSlots || openAfter < prevOpen || !stillPresent || unlistErr) break;
+          }
+          if (Array.isArray(W.eventHooks)) {
+            const hi = W.eventHooks.indexOf(errHook);
+            if (hi >= 0) W.eventHooks.splice(hi, 1);
+          }
+
+          if (openAfter < prevOpen) {
+            canceledItems.push({ id: String(t.id), name: label, price: Number(t.price) || 0, totalVal, wasExpired });
+          } else if (unlistErr) {
+            lastUnlistErr = unlistErr;
+          }
         }
 
         const freeSlots = Math.max(0, maxSlots - openAfter);
@@ -915,7 +989,7 @@ function createStealthMarketConsolidator(deps = {}) {
           openSlotCount: openAfter,
           freeSlots,
           maxSlots,
-          error: freeSlots > 0 ? '' : ('ยกเลิกรายการเก่าแล้วยังไม่มีช่องว่าง (' + openAfter + '/' + maxSlots + ')')
+          error: freeSlots > 0 ? '' : ('ยกเลิกรายการเก่าแล้วยังไม่มีช่องว่าง (' + openAfter + '/' + maxSlots + (lastUnlistErr ? ': ' + lastUnlistErr : '') + ')')
         };
       } catch (e) {
         return { ok: false, error: String(e?.message || e) };
@@ -1174,9 +1248,11 @@ function createStealthMarketConsolidator(deps = {}) {
 
   function getEligibleReceiversForServer(serverKey) {
     const recSet = new Set(config.receiverProfileIds);
+    const now = Date.now();
     const out = [];
     for (const p of getProfilesList()) {
       if (!p || !recSet.has(String(p.id))) continue;
+      if (now < (receiverCooldownUntil.get(String(p.id)) || 0)) continue;
       if (!isProfileAvailableForStealth(p)) continue;
       const snap = getProfileSnapshot(p);
       if (snap.serverKey !== serverKey) continue;
@@ -1306,9 +1382,11 @@ function createStealthMarketConsolidator(deps = {}) {
     }
 
     // Interleave decoys and receiver weapon buys organically:
-    // Start with 1 decoy first (if any decoys exist), then shuffle the rest cleanly so routes look completely natural!
+    // Cap pre-transfer decoys to at most 1 before the first receiver_buy so an unreachable receiver never triggers repeated decoy purchases!
+    const totalWeaponStepsCount = weaponSteps.length;
     const combined = [];
     if (decoySteps.length > 0) combined.push(decoySteps.shift());
+    if (weaponSteps.length > 0) combined.push(weaponSteps.shift());
     const middlePool = shuffleArray([...decoySteps, ...weaponSteps]);
     combined.push(...middlePool);
 
@@ -1369,7 +1447,7 @@ function createStealthMarketConsolidator(deps = {}) {
 
     const recNames = pickedReceivers.map(r => r.snap.charName).join(', ');
     addLog(
-      `🚀 เริ่มคิวเนียน "${senderSnap.charName}" (${senderSnap.serverLabel}) ➔ แบ่งไปตัวรับ [${recNames}] · ซื้อสุ่ม ${numDecoys} ชิ้น + อาวุธ ${weaponSteps.length} ชิ้น · จบใน ~${durationMinutes} นาที`,
+      `🚀 เริ่มคิวเนียน "${senderSnap.charName}" (${senderSnap.serverLabel}) ➔ แบ่งไปตัวรับ [${recNames}] · ซื้อสุ่ม ${numDecoys} ชิ้น + อาวุธ ${totalWeaponStepsCount} ชิ้น · จบใน ~${durationMinutes} นาที`,
       'info'
     );
     return cycle;
@@ -1377,7 +1455,29 @@ function createStealthMarketConsolidator(deps = {}) {
 
   // ==================== STEP EXECUTOR (DECOY BUY & JIT RECEIVER WEAPON BUY) ====================
 
+  function deferStepIfRetryable(step, reason, maxRetries = 3) {
+    const usedRetries = Number(step.retries || 0);
+    if (usedRetries >= maxRetries) return false;
+    step.retries = usedRetries + 1;
+    step.status = 'pending';
+    step.scheduledAt = Date.now() + randInt(18000, 32000);
+    step.resultText = `⏳ ${reason} — เลื่อนลองใหม่ครั้งที่ ${step.retries}/${maxRetries}`;
+    return true;
+  }
+
   async function executeDecoyStep(cycle, step) {
+    const now = Date.now();
+    const hasPendingOrDoneWeapon = cycle.totalGrossSent > 0 || cycle.steps.some(
+      s => s.type === 'receiver_buy' &&
+        (s.status === 'running' || s.status === 'done' ||
+          (s.status === 'pending' && now >= (receiverCooldownUntil.get(String(s.receiverProfileId || '')) || 0)))
+    );
+    if (!hasPendingOrDoneWeapon) {
+      step.status = 'skipped';
+      step.resultText = 'ข้ามซื้อสุ่ม (ตัวรับกำลังพักคิวหรือไม่มีรายการโยกเงิน)';
+      return;
+    }
+
     const senderProf = findProfile(cycle.senderProfileId);
     if (!senderProf || !isProfileAvailableForStealth(senderProf)) {
       step.status = 'skipped';
@@ -1393,6 +1493,7 @@ function createStealthMarketConsolidator(deps = {}) {
       return;
     }
 
+    let senderMoveFailed = false;
     activeBurstProfiles.add(cycle.senderProfileId);
     try {
       const inspect0 = await inspectClientMarketReady(senderProf);
@@ -1416,8 +1517,10 @@ function createStealthMarketConsolidator(deps = {}) {
 
       const near = await moveClientNearCoco(senderProf);
       if (!near.ok) {
+        senderMoveFailed = true;
         step.status = 'skipped';
         step.resultText = near.error || 'เดินไปหาลุงโกโก้ไม่สำเร็จ';
+        addLog(`⚠️ [${cycle.senderCharName}] ซื้อสุ่มไม่สำเร็จ: ${step.resultText}`, 'warn');
         return;
       }
 
@@ -1523,7 +1626,7 @@ function createStealthMarketConsolidator(deps = {}) {
       activeBurstProfiles.delete(cycle.senderProfileId);
       const nextPending = cycle.steps.find(s => s.status === 'pending');
       const gapToNextMs = nextPending ? (nextPending.scheduledAt - Date.now()) : Infinity;
-      if (!nextPending || gapToNextMs > 75000 || cycle.aborted) {
+      if (senderMoveFailed || !nextPending || gapToNextMs > 75000 || cycle.aborted) {
         cycle.stayingInCamp = false;
         await releaseClientToFarm(senderProf).catch(() => {});
       } else {
@@ -1536,11 +1639,21 @@ function createStealthMarketConsolidator(deps = {}) {
     const senderProf = findProfile(cycle.senderProfileId);
     const receiverProf = findProfile(step.receiverProfileId);
     if (!senderProf || !isProfileAvailableForStealth(senderProf)) {
+      if (senderProf && typeof isProfileRunning === 'function' && isProfileRunning(senderProf) &&
+          deferStepIfRetryable(step, 'ตัวเด็กรีโหลดหรือติดภารกิจชั่วคราว')) {
+        addLog(`⏳ [${cycle.senderCharName}] เลื่อนโยกเงินให้ "${step.receiverCharName}": ${step.resultText}`, 'info');
+        return;
+      }
       step.status = 'failed';
       step.resultText = 'ตัวเด็กออฟไลน์หรือติดภารกิจอื่น';
       return;
     }
     if (!receiverProf || !isProfileAvailableForStealth(receiverProf)) {
+      if (receiverProf && typeof isProfileRunning === 'function' && isProfileRunning(receiverProf) &&
+          deferStepIfRetryable(step, `ตัวรับ "${step.receiverCharName}" ไม่ว่างหรือกำลังโหลดชั่วคราว`)) {
+        addLog(`⏳ [${cycle.senderCharName}] ${step.resultText}`, 'info');
+        return;
+      }
       step.status = 'skipped';
       step.resultText = `ตัวรับ "${step.receiverCharName}" ออฟไลน์หรือติดภารกิจอื่น`;
       return;
@@ -1559,12 +1672,15 @@ function createStealthMarketConsolidator(deps = {}) {
 
     let createdListingId = '';
     let receiverMovedToCoco = false;
+    let senderMoveFailed = false;
     try {
       // 1. Move Sender to Uncle Coco (and withdraw Sender vault if enabled)
       const senderNear = await moveClientNearCoco(senderProf);
       if (!senderNear.ok) {
+        senderMoveFailed = true;
         step.status = 'failed';
         step.resultText = `ตัวเด็กไปลุงโกโก้ไม่สำเร็จ: ${senderNear.error}`;
+        addLog(`⚠️ [${cycle.senderCharName}] ${step.resultText}`, 'warn');
         return;
       }
       if (config.withdrawSenderVault) {
@@ -1592,6 +1708,8 @@ function createStealthMarketConsolidator(deps = {}) {
       if (!recInfo.ok) {
         step.status = 'skipped';
         step.resultText = `ตัวรับ "${step.receiverCharName}" ไม่พร้อม: ${recInfo.error}`;
+        addLog(`⚠️ [${cycle.senderCharName}] ${step.resultText}`, 'warn');
+        recordReceiverFailure(step.receiverProfileId, step.receiverCharName, recInfo.error || 'ตัวรับไม่พร้อม', false);
         return;
       }
 
@@ -1611,14 +1729,16 @@ function createStealthMarketConsolidator(deps = {}) {
         ? availSpend
         : Math.round(availSpend * ((Number(step.weight) || 0.5) / remWeightSum));
 
-      // 4. Move Receiver to Uncle Coco — if market slots are full, automatically cancel old listing(s) FIRST!
+      // 4. Move Receiver to Uncle Coco — arm receiverMovedToCoco BEFORE moving so finally ALWAYS restores Receiver bot!
+      receiverMovedToCoco = true;
       const recNear = await moveClientNearCoco(receiverProf);
       if (!recNear.ok) {
         step.status = 'skipped';
         step.resultText = `ตัวรับ "${step.receiverCharName}" ไปลุงโกโก้ไม่สำเร็จ: ${recNear.error}`;
+        addLog(`⚠️ [${cycle.senderCharName}] ${step.resultText}`, 'warn');
+        recordReceiverFailure(step.receiverProfileId, step.receiverCharName, recNear.error || 'ไปลุงโกโก้ไม่สำเร็จ', true);
         return;
       }
-      receiverMovedToCoco = true;
 
       if (recInfo.freeSlots <= 0) {
         if (!config.autoCancelFullReceiverSlots) {
@@ -1630,11 +1750,15 @@ function createStealthMarketConsolidator(deps = {}) {
         }
         const freeRes = await ensureReceiverFreeMarketSlot(receiverProf, Array.from(activeListings.keys()));
         if (!freeRes.ok || !(freeRes.freeSlots > 0)) {
+          await releaseClientToFarm(receiverProf).catch(() => {});
+          receiverMovedToCoco = false;
+          if (deferStepIfRetryable(step, `ตัวรับ "${step.receiverCharName}" ช่องเต็ม/เคลียร์ไม่สำเร็จ`)) {
+            addLog(`⏳ [${cycle.senderCharName}] ${step.resultText}`, 'warn');
+            return;
+          }
           step.status = 'skipped';
           step.resultText = `ตัวรับ "${step.receiverCharName}" ช่องเต็มและเคลียร์ไม่สำเร็จ: ${freeRes.error || 'unknown'}`;
           addLog(`⚠️ [${step.receiverCharName}] ช่องวางขายตลาดเต็ม (${recInfo.openSlotCount}/${recInfo.maxSlots}) แต่ยกเลิกของเก่าไม่สำเร็จ: ${freeRes.error || ''}`, 'warn');
-          await releaseClientToFarm(receiverProf).catch(() => {});
-          receiverMovedToCoco = false;
           return;
         }
         const namesTxt = (freeRes.canceledItems || []).map(x => `${x.name}${x.price ? ' (' + x.price.toLocaleString() + 'g)' : ''}`).join(', ');
@@ -1663,6 +1787,8 @@ function createStealthMarketConsolidator(deps = {}) {
         if (maxWBuy < 300) {
           step.status = 'skipped';
           step.resultText = `ตัวรับ "${step.receiverCharName}" ไม่มีอาวุธว่างในตัว และมีเหรียญไม่พอซื้ออาวุธตลาด (${recInfo.freeGold.toLocaleString()}g)`;
+          addLog(`⚠️ [${cycle.senderCharName}] ${step.resultText}`, 'warn');
+          recordReceiverFailure(step.receiverProfileId, step.receiverCharName, step.resultText, false);
           await releaseClientToFarm(receiverProf).catch(() => {});
           receiverMovedToCoco = false;
           return;
@@ -1702,6 +1828,8 @@ function createStealthMarketConsolidator(deps = {}) {
         if (!bestWListing) {
           step.status = 'skipped';
           step.resultText = `ไม่พบอาวุธราคา <= ${maxWBuy.toLocaleString()}g ให้ตัวรับซื้อในตลาดตอนนี้`;
+          addLog(`⚠️ [${cycle.senderCharName}] ${step.resultText}`, 'warn');
+          recordReceiverFailure(step.receiverProfileId, step.receiverCharName, step.resultText, false);
           await releaseClientToFarm(receiverProf).catch(() => {});
           return;
         }
@@ -1772,6 +1900,8 @@ function createStealthMarketConsolidator(deps = {}) {
       if (!listRes.ok || !listRes.listingId) {
         step.status = 'skipped';
         step.resultText = listRes.error || 'ตัวรับวางขายอาวุธไม่สำเร็จ';
+        addLog(`⚠️ [${cycle.senderCharName}] ${step.resultText}`, 'warn');
+        recordReceiverFailure(step.receiverProfileId, step.receiverCharName, step.resultText, false);
         return;
       }
 
@@ -1876,6 +2006,7 @@ function createStealthMarketConsolidator(deps = {}) {
         step.actualNet = actualNet;
         step.resultText = `✅ ซื้อ "${weapon.name}" จาก ${step.receiverCharName} (${actualGross.toLocaleString()}g ➔ สุทธิ ${actualNet.toLocaleString()}g)`;
 
+        clearReceiverFailure(step.receiverProfileId);
         addLog(
           `✅ [${cycle.senderCharName}] ➔ [${step.receiverCharName}] สำเร็จ! "${weapon.name}" ${actualGross.toLocaleString()}g (ภาษี ${recInfo.taxPct}% = -${actualTax.toLocaleString()}g · รับสุทธิ ${actualNet.toLocaleString()}g)`,
           'success'
@@ -1914,7 +2045,7 @@ function createStealthMarketConsolidator(deps = {}) {
       activeBurstProfiles.delete(step.receiverProfileId);
       const nextPending = cycle.steps.find(s => s.status === 'pending');
       const gapToNextMs = nextPending ? (nextPending.scheduledAt - Date.now()) : Infinity;
-      if (!nextPending || gapToNextMs > 75000 || cycle.aborted) {
+      if (senderMoveFailed || !nextPending || gapToNextMs > 75000 || cycle.aborted) {
         cycle.stayingInCamp = false;
         await releaseClientToFarm(senderProf).catch(() => {});
       } else {
@@ -1993,15 +2124,24 @@ function createStealthMarketConsolidator(deps = {}) {
         if (!nextStep) {
           cycle.status = 'completed';
           cycle.finishedAt = now;
-          senderCooldownUntil.set(cycle.senderProfileId, now + config.senderCooldownMinutes * 60 * 1000);
+          const noTransfer = Number(cycle.totalGrossSent || 0) <= 0;
+          const retryCooldownMin = noTransfer ? Math.min(3, config.senderCooldownMinutes) : config.senderCooldownMinutes;
+          senderCooldownUntil.set(cycle.senderProfileId, now + retryCooldownMin * 60 * 1000);
           stats.totalCyclesCompleted++;
           savePersistedStats();
           const sp = findProfile(cycle.senderProfileId);
           if (sp) await releaseClientToFarm(sp).catch(() => {});
-          addLog(
-            `🏁 จบรอบเนียน "${cycle.senderCharName}" · โยก Gross ${cycle.totalGrossSent.toLocaleString()}g (สุทธิ ${cycle.totalNetReceived.toLocaleString()}g) · ซื้อสุ่ม ${cycle.decoysBought} ชิ้น (${cycle.totalDecoySpent.toLocaleString()}g) · พักคูลดาวน์ ${config.senderCooldownMinutes} นาที`,
-            'success'
-          );
+          if (noTransfer) {
+            addLog(
+              `⚠️ จบรอบเนียน "${cycle.senderCharName}" แต่ยังโยกเงินไม่สำเร็จ (0g) · ซื้อสุ่ม ${cycle.decoysBought} ชิ้น (${cycle.totalDecoySpent.toLocaleString()}g) · จะลองใหม่อีกครั้งใน ${retryCooldownMin} นาที`,
+              'warn'
+            );
+          } else {
+            addLog(
+              `🏁 จบรอบเนียน "${cycle.senderCharName}" · โยก Gross ${cycle.totalGrossSent.toLocaleString()}g (สุทธิ ${cycle.totalNetReceived.toLocaleString()}g) · ซื้อสุ่ม ${cycle.decoysBought} ชิ้น (${cycle.totalDecoySpent.toLocaleString()}g) · พักคูลดาวน์ ${retryCooldownMin} นาที`,
+              'success'
+            );
+          }
           continue;
         }
 
@@ -2226,6 +2366,8 @@ function createStealthMarketConsolidator(deps = {}) {
           sendJSON({ success: false, error: 'กรุณาเลือก "ตัวรับเงิน" อย่างน้อย 1 ตัวละครก่อนเปิดระบบ' }, 400);
           return true;
         }
+        receiverCooldownUntil.clear();
+        receiverFailStreak.clear();
         savePersistedConfig();
         addLog(`🟢 เปิดระบบ Newรวมเงิน (Beta) ออโต้ค้างไว้จนกว่าจะปิด — ตัวรับ ${config.receiverProfileIds.length} ตัว · เงื่อนไขเริ่ม ${config.triggerCoins.toLocaleString()}g เหลือติดตัว ${config.keepCoins.toLocaleString()}g · ทำงานเมื่อกด Start Bot`, 'success');
         tick().catch(() => {});
@@ -2246,6 +2388,8 @@ function createStealthMarketConsolidator(deps = {}) {
           sendJSON({ success: false, error: 'กรุณาเลือก "ตัวรับเงิน" อย่างน้อย 1 ตัวละครก่อนเพิ่มเข้าคิว' }, 400);
           return true;
         }
+        receiverCooldownUntil.clear();
+        receiverFailStreak.clear();
         const added = enqueueEligibleSenders(profileId);
         if (added === 0) {
           sendJSON({
@@ -2326,7 +2470,10 @@ function createStealthMarketConsolidator(deps = {}) {
     hasActiveBurstLock,
     isProfileLocked,
     handleRoute,
-    getState: buildUiState
+    getState: buildUiState,
+    _tickForTest: tick,
+    _getCycleForTest: (cid) => activeCycles.get(cid),
+    _getCooldownUntil: (pid) => senderCooldownUntil.get(String(pid || '')) || 0
   };
 }
 

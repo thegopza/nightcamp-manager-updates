@@ -208,6 +208,8 @@
         STATE.autoRenewSettings = arRes.settings;
         const chkVault = $('br-vault-save');
         if (chkVault) chkVault.checked = arRes.settings.vaultSaveEnabled !== false;
+        const chkNoPrem = $('br-noprem-market');
+        if (chkNoPrem) chkNoPrem.checked = arRes.settings.noPremMarketTransferEnabled !== false;
       }
       if (planRes && planRes.success && Array.isArray(planRes.profiles)) {
         STATE.plans = planRes.profiles.filter(pl => pl && !pl.hiddenInMainList && !pl.isPartyGroup);
@@ -321,6 +323,7 @@
       const planMode = $('br-plan-mode')?.value || 'keep';
       const planId = $('br-plan-select')?.value || '';
       const vaultSaveEnabled = Boolean($('br-vault-save')?.checked);
+      const noPremMarketTransferEnabled = Boolean($('br-noprem-market')?.checked ?? true);
       const banner = $('br-result-banner');
 
       STATE.submitting = true;
@@ -337,7 +340,8 @@
             profileIds: ids,
             planMode,
             planId,
-            vaultSaveEnabled
+            vaultSaveEnabled,
+            noPremMarketTransferEnabled
           })
         });
         const data = await res.json();

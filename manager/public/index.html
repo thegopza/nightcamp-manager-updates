@@ -2790,7 +2790,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.93"></script>
+  <script src="app.js?v=nc2.3.94"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2807,7 +2807,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.90"></script>
+  <script src="update_log.js?v=nc2.3.93"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -4275,6 +4275,10 @@
                 <input type="checkbox" id="renew-vault-protect-chk" checked style="accent-color: #f59e0b;">
                 <span>🛡️ ห้ามลบตัวเก่าถ้าฝากคลังไม่ได้และมีของแพง</span>
               </label>
+              <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: #bae6fd;">
+                <input type="checkbox" id="renew-noprem-market-chk" checked style="accent-color: #38bdf8;">
+                <span>🛒 ไม่มีกองไฟ: ให้ตัวที่รวยสุดบนเซิร์ฟตั้งขายของตลาดรับเงินก่อน Renew</span>
+              </label>
             </div>
             <div id="renew-valuables-preview-box" style="background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; color: #cbd5e1;">
               ⏳ กำลังสแกนเช็กราคาตลาดของในกระเป๋าตัวละครปัจจุบัน...
@@ -4456,6 +4460,21 @@
               <input type="checkbox" id="chk-ar-vault-protect" checked style="accent-color: #f59e0b;">
               <span>🛡️ หากไอดีไม่มี Premium (ระบบเกมไม่ให้ฝากคลังร่วม) หรือคลังเต็ม และยังมีของแพงค้าง ห้ามลบตัวเก่าทิ้ง</span>
             </label>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: rgba(14, 116, 144, 0.2); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 7px 10px;">
+              <label style="display: flex; align-items: center; gap: 7px; cursor: pointer; color: #bae6fd; font-weight: 700;">
+                <input type="checkbox" id="chk-ar-noprem-market" checked style="accent-color: #38bdf8;">
+                <span>🛒 ตัวไม่มีกองไฟ (Premium): ให้ตัวที่มีเงินเยอะสุดบนเซิร์ฟเดียวกัน (Lv.31+) ตั้งขายของตลาดรับเงินก่อน Renew</span>
+              </label>
+              <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11px; color: #cbd5e1; margin-left: 20px;">
+                <span>เมื่อมีเงินติดตัว ≥</span>
+                <input type="number" id="input-ar-noprem-market-min" class="form-input" min="500" step="500" value="2000" style="width: 88px; text-align: right; font-size: 12px; font-weight: 800; color: #fde68a; padding: 3px 6px;">
+                <span>g</span>
+                <button type="button" class="ar-preset-chip ar-noprem-min-preset" data-mincoins="1000">1K</button>
+                <button type="button" class="ar-preset-chip ar-noprem-min-preset" data-mincoins="2000">2K (แนะนำ)</button>
+                <button type="button" class="ar-preset-chip ar-noprem-min-preset" data-mincoins="5000">5K</button>
+                <button type="button" class="ar-preset-chip ar-noprem-min-preset" data-mincoins="10000">10K</button>
+              </div>
+            </div>
             <label style="display: flex; align-items: center; gap: 7px; cursor: pointer;">
               <input type="checkbox" id="chk-ar-vault-withdraw-lv31" checked style="accent-color: #38bdf8;">
               <span>📦 ดึงของที่ฝากคลังทั้งหมด + เงินคืนอัตโนมัติ เมื่อตัวละครใหม่ที่ Renew ครบ Lv.31</span>
@@ -4791,10 +4810,16 @@
           </select>
         </div>
         <select id="br-plan-select" class="form-input" style="display: none; font-size: 12px; padding: 5px 9px; flex: 1; min-width: 190px;"></select>
-        <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #6ee7b7; font-weight: 700; cursor: pointer; margin-left: auto;">
-          <input type="checkbox" id="br-vault-save" checked style="accent-color: #10b981; width: 15px; height: 15px;">
-          <span>🏦 ฝากของแพง &amp; เงินเข้าคลังร่วมก่อน Renew (ดึงคืนอัตโนมัติตอน Lv.31)</span>
-        </label>
+        <div style="display: flex; flex-direction: column; gap: 4px; margin-left: auto;">
+          <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #6ee7b7; font-weight: 700; cursor: pointer;">
+            <input type="checkbox" id="br-vault-save" checked style="accent-color: #10b981; width: 15px; height: 15px;">
+            <span>🏦 ฝากของแพง &amp; เงินเข้าคลังร่วมก่อน Renew (ดึงคืนอัตโนมัติตอน Lv.31)</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #bae6fd; font-weight: 700; cursor: pointer;">
+            <input type="checkbox" id="br-noprem-market" checked style="accent-color: #38bdf8; width: 14px; height: 14px;">
+            <span>🛒 จอที่ไม่มีกองไฟ: ให้ตัวที่มีเงินเยอะสุดบนเซิร์ฟตั้งขายของตลาดรับเงินก่อน Renew</span>
+          </label>
+        </div>
       </div>
 
       <!-- Result Banner -->
@@ -4905,7 +4930,7 @@
 
   <script src="redeem_code.js?v=nc2.3.82"></script>
   <script src="invite_code.js?v=nc2.3.84"></script>
-  <script src="bulk_renew.js?v=nc2.3.85"></script>
+  <script src="bulk_renew.js?v=nc2.3.91"></script>
   <script src="stock_money.js?v=nc2.3.90"></script>
   <script src="stealth_consolidate.js?v=nc2.3.65"></script>
 

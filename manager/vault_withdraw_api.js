@@ -40,10 +40,17 @@ function buildVaultWithdrawEvalExpr({ targetLevel = 31 } = {}) {
       // Wait up to 16s to respawn or exit combat before warping to camp
       const safeWaitEnd = Date.now() + 16000;
       while (Date.now() < safeWaitEnd) {
-        if ((p.dead || 0) > 0) {
-          try { if (NC.OnlineFlow && NC.OnlineFlow.respawn) NC.OnlineFlow.respawn(); else W.send({ action: 'respawn' }); } catch (_) {}
-          try { document.querySelector('.dead-btn, [data-a="respawn"]')?.click?.(); } catch (_) {}
-          await sleep(1100);
+        const snapDead = Boolean(W?.snap?.self && W.snap.self.dead > 0);
+        const fallenOpen = Boolean(NC.P3Fallen?.isOpen && NC.P3Fallen.isOpen());
+        const goBtn = document.querySelector('#p3f-go:not([disabled])');
+        if ((p.dead || 0) > 0 || snapDead || fallenOpen || (goBtn && goBtn.offsetWidth > 0)) {
+          try {
+            if (typeof NC.P3Fallen?.go === 'function') NC.P3Fallen.go();
+            else if (goBtn) goBtn.click();
+            else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
+            else W.send({ action: 'revive' });
+          } catch (_) {}
+          await sleep(1300);
           continue;
         }
         const fightLeft = (NC.OnlineFlow && typeof NC.OnlineFlow.fightLeft === 'function') ? Number(NC.OnlineFlow.fightLeft() || 0) : 0;
@@ -63,9 +70,17 @@ function buildVaultWithdrawEvalExpr({ targetLevel = 31 } = {}) {
         let lastWarpAt = 0;
         let warpTries = 0;
         while (game.mapId !== 'camp' && Date.now() < warpDeadline) {
-          if ((p.dead || 0) > 0) {
-            try { W.send({ action: 'respawn' }); } catch (_) {}
-            await sleep(1100);
+          const snapDead = Boolean(W?.snap?.self && W.snap.self.dead > 0);
+          const fallenOpen = Boolean(NC.P3Fallen?.isOpen && NC.P3Fallen.isOpen());
+          const goBtn = document.querySelector('#p3f-go:not([disabled])');
+          if ((p.dead || 0) > 0 || snapDead || fallenOpen || (goBtn && goBtn.offsetWidth > 0)) {
+            try {
+              if (typeof NC.P3Fallen?.go === 'function') NC.P3Fallen.go();
+              else if (goBtn) goBtn.click();
+              else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
+              else W.send({ action: 'revive' });
+            } catch (_) {}
+            await sleep(1300);
             continue;
           }
           if (warpTries < 3 && Date.now() - lastWarpAt > 2000 && NC.Econ && typeof NC.Econ.warp === 'function') {

@@ -1518,6 +1518,11 @@ function createStockMoneyClient(deps = {}) {
     return lockedProfiles.size > 0;
   }
 
+  function isProfileLocked(profileId) {
+    pruneOldJobs();
+    return lockedProfiles.has(String(profileId || ''));
+  }
+
   async function handleRoute(req, res, pathname, parsedUrl, sendJSON) {
     if (!pathname.startsWith('/api/stock-money/')) return false;
 
@@ -1839,6 +1844,7 @@ function createStockMoneyClient(deps = {}) {
     stop,
     syncListingsNow,
     hasActiveTradeLock,
+    isProfileLocked,
     handleRoute
   };
 }

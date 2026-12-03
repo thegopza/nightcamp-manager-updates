@@ -348,9 +348,17 @@ function createMarketClientHelpers({ evalProfilePort, unpackEvalResult = default
           let warpSentAt = 0;
           let warpAttempts = 0;
           while (game.mapId !== 'camp' && Date.now() < dl) {
-            if (p.dead > 0) {
-              try { W.send({ action: 'respawn' }); } catch (_) {}
-              await new Promise(r => setTimeout(r, 1200));
+            const snapDead = Boolean(W?.snap?.self && W.snap.self.dead > 0);
+            const fallenOpen = Boolean(NC.P3Fallen?.isOpen && NC.P3Fallen.isOpen());
+            const goBtn = document.querySelector('#p3f-go:not([disabled])');
+            if (p.dead > 0 || snapDead || fallenOpen || (goBtn && goBtn.offsetWidth > 0)) {
+              try {
+                if (typeof NC.P3Fallen?.go === 'function') NC.P3Fallen.go();
+                else if (goBtn) goBtn.click();
+                else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
+                else W.send({ action: 'revive' });
+              } catch (_) {}
+              await new Promise(r => setTimeout(r, 1400));
               continue;
             }
             if (warpAttempts < 3 && Date.now() - warpSentAt > 2000 && typeof NC.Econ?.warp === 'function') {

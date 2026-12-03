@@ -567,7 +567,9 @@ function createBotAutoUpdater({ loadProfiles, evalProfilePort, getGameDir, dataD
     return false;
   }
 
-  return { start, handleRoute, status, isBusy: () => refreshInFlight, checkNow, retryFailed, updateCycle, _failedTargets: failedTargets };
+  const isProfileBusy = (pid) => Boolean(refreshInFlight && status.clients && status.clients[String(pid || '')]?.state === 'reloading');
+
+  return { start, handleRoute, status, isBusy: () => refreshInFlight, isProfileBusy, checkNow, retryFailed, updateCycle, _failedTargets: failedTargets };
 }
 
 module.exports = { createBotAutoUpdater };
