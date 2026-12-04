@@ -32,10 +32,10 @@
     const mLv = Number(monLv) || 1;
     if (!mLv) return 1;
     const diff = Math.abs(pLv - mLv);
-    if (diff <= 4) return 1.0;
-    if (diff <= 7) return 0.7;
+    if (diff <= 3) return 1.0;
+    if (diff <= 8) return 0.7;
     if (diff <= 14) return 0.4;
-    if (diff <= 23) return 0.2;
+    if (diff <= 20) return 0.2;
     return 0.05;
   }
 
@@ -57,12 +57,16 @@
 
   const modeStates = {
     card: {
-      items: [], clients: [], overrides: {}, summary: {}, scanning: false, lastFullSweepAt: 0,
+      items: [], mapIndex: [], mapById: new Map(), runeBoxOn: false,
+      clients: [], overrides: {}, summary: {}, scanning: false, lastFullSweepAt: 0,
+      viewMode: 'items', mapSort: 'turnover_desc',
       search: '', sort: 'turnover_desc', filter: 'traded', minLv: null, maxLv: null,
       selectedIds: new Set(), selectedMaps: new Map(), selectedProfileIds: new Set(), profilesInit: false
     },
     rune: {
-      items: [], clients: [], overrides: {}, summary: {}, scanning: false, lastFullSweepAt: 0,
+      items: [], mapIndex: [], mapById: new Map(), runeBoxOn: false,
+      clients: [], overrides: {}, summary: {}, scanning: false, lastFullSweepAt: 0,
+      viewMode: 'items', mapSort: 'turnover_desc',
       search: '', sort: 'turnover_desc', filter: 'tier1', minLv: null, maxLv: null,
       selectedIds: new Set(), selectedMaps: new Map(), selectedProfileIds: new Set(), profilesInit: false
     }
@@ -71,16 +75,35 @@
   let activeMode = 'card'; // 'card' | 'rune'
   let isOpen = false;
   let farmPanelOpen = false;
+  let mapDropsPanelOpen = false;
+  let activeMapId = null;
+  let activeMapHighlightItemId = null;
+  let activeMapSubTab = 'runes'; // 'runes' | 'cards'
+  let activeMapSourceFilter = 'all';
   let pollTimer = null;
   let iconCatalog = null;
   let iconCatalogLoading = false;
   const cardIconMap = new Map();
   const runeIconMap = new Map();
 
+  const RUNE_SOURCE_META = {
+    family: { label: 'มอนประจำแมพ', cls: 'src-family', group: 'core' },
+    boss: { label: 'บอสแมพ (8%)', cls: 'src-boss', group: 'core' },
+    elite: { label: 'อีลีท', cls: 'src-elite', group: 'core' },
+    daily: { label: 'ดันโพรงเนื้อหนาม', cls: 'src-daily', group: 'core' },
+    gun: { label: 'รูนปืน (แมงป่อง)', cls: 'src-special', group: 'special' },
+    fire: { label: 'รูนไฟ (ซาลาแมนเดอร์)', cls: 'src-special', group: 'special' },
+    lowhp: { label: 'รูนเลือดน้อย', cls: 'src-special', group: 'special' },
+    proj: { label: 'รูนยิงไกล', cls: 'src-special', group: 'special' },
+    basic: { label: 'รูนตีปกติ (อีลีท)', cls: 'src-basic', group: 'special' },
+    spell: { label: 'รูนธาตุ (Lv70+)', cls: 'src-spell', group: 'spell' },
+    wiki: { label: 'ข้อมูล Wiki', cls: 'src-family', group: 'core' }
+  };
+
   function ensureIconCatalog() {
     if (iconCatalog || iconCatalogLoading) return;
     iconCatalogLoading = true;
-    fetch('nightcamp_gear_catalog.json?v=nc2.3.38', { cache: 'no-cache' })
+    fetch('nightcamp_gear_catalog.json?v=nc2.3.100', { cache: 'no-cache' })
       .then(r => (r.ok ? r.json() : null))
       .then(cat => {
         if (!cat || !cat.atlas) return;
@@ -206,6 +229,10 @@
         </div>
         <div class="cd-body">
           <div class="cd-kpi-grid" id="cd-kpi-grid"></div>
+          <div class="cd-view-tabs" id="cd-view-tabs">
+            <button type="button" class="cd-view-tab active" data-view="items" id="cd-tab-items">🔮 รายการรูน</button>
+            <button type="button" class="cd-view-tab" data-view="maps" id="cd-tab-maps">🗺️ ดูตามแมพ (คลิกดูรูนที่ดรอป)</button>
+          </div>
           <div class="cd-toolbar">
             <input type="text" class="cd-search" id="cd-search-input" placeholder="🔍 ค้นหาชื่อการ์ด/รูน, มอนสเตอร์, แมพ, หรือความสามารถ..." autocomplete="off">
             <select class="cd-sort" id="cd-sort-select">
@@ -243,7 +270,20 @@
       searchEl.addEventListener('input', () => { curState().search = searchEl.value; renderList(); });
 
       const sortEl = document.getElementById('cd-sort-select');
-      sortEl.addEventListener('change', () => { curState().sort = sortEl.value; renderList(); });
+      sortEl.addEventListener('change', () => {
+        const st = curState();
+        if (st.viewMode === 'maps') st.mapSort = sortEl.value;
+        else st.sort = sortEl.value;
+        renderList();
+      });
+
+      document.getElementById('cd-view-tabs').querySelectorAll('.cd-view-tab').forEach(btn => {
+        btn.onclick = () => {
+          const st = curState();
+          st.viewMode = btn.dataset.view === 'maps' ? 'maps' : 'items';
+          renderAll();
+        };
+      });
 
       const minEl = document.getElementById('cd-lv-min');
       const maxEl = document.getElementById('cd-lv-max');
@@ -320,6 +360,40 @@
       document.getElementById('cd-fm-apply').onclick = applyFarmDistribution;
       document.getElementById('cd-fm-restore').onclick = () => restorePlan(Array.from(curState().selectedProfileIds));
     }
+
+    if (!document.getElementById('cd-map-drops-modal')) {
+      const mdModal = document.createElement('div');
+      mdModal.id = 'cd-map-drops-modal';
+      mdModal.className = 'cd-map-drops-modal';
+      mdModal.innerHTML = `
+        <div class="cd-md-head">
+          <div style="min-width:0;flex:1;">
+            <h4 id="cd-md-title">🗺️ รายการรูนที่ดรอปในแมพ</h4>
+            <p id="cd-md-sub">คลิกเลือกรูนหรือกดปุ่มฟาร์มแมพนี้ได้ทันที</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-shrink:0;">
+            <button type="button" class="cd-btn-farm-multi" id="cd-md-farm-map">🚀 ฟาร์มแมพนี้</button>
+            <button type="button" class="cd-btn-close" id="cd-md-close" title="ปิด">✕</button>
+          </div>
+        </div>
+        <div class="cd-md-tabs" id="cd-md-tabs">
+          <button type="button" class="cd-md-tab active" data-mdtab="runes" id="cd-md-tab-runes">🔮 รูนที่ดรอป (0)</button>
+          <button type="button" class="cd-md-tab" data-mdtab="cards" id="cd-md-tab-cards">🃏 การ์ดที่ดรอป (0)</button>
+        </div>
+        <div class="cd-md-src-filters" id="cd-md-src-filters"></div>
+        <div class="cd-md-body" id="cd-md-body"></div>
+      `;
+      document.body.appendChild(mdModal);
+
+      document.getElementById('cd-md-close').onclick = closeMapDropsPanel;
+      document.getElementById('cd-md-tabs').querySelectorAll('.cd-md-tab').forEach(btn => {
+        btn.onclick = () => {
+          activeMapSubTab = btn.dataset.mdtab === 'cards' ? 'cards' : 'runes';
+          renderMapDropsPanel();
+        };
+      });
+      document.getElementById('cd-md-farm-map').onclick = () => farmCurrentInspectedMap();
+    }
   }
 
   function updateTabBadges() {
@@ -346,6 +420,9 @@
       if (!res || !res.success) return;
       const st = modeStates[mode];
       st.items = Array.isArray(res.items) ? res.items : [];
+      st.mapIndex = Array.isArray(res.mapIndex) ? res.mapIndex : [];
+      st.mapById = new Map(st.mapIndex.map(m => [m.mapId, m]));
+      st.runeBoxOn = Boolean(res.runeBoxOn);
       st.clients = Array.isArray(res.clients) ? res.clients : [];
       st.overrides = res.overrides || {};
       st.summary = res.summary || {};
@@ -382,6 +459,10 @@
       }).then(r => r.json());
       if (res && res.success) {
         st.items = Array.isArray(res.items) ? res.items : st.items;
+        if (Array.isArray(res.mapIndex)) {
+          st.mapIndex = res.mapIndex;
+          st.mapById = new Map(st.mapIndex.map(m => [m.mapId, m]));
+        }
         st.clients = Array.isArray(res.clients) ? res.clients : st.clients;
         st.overrides = res.overrides || st.overrides;
         st.summary = res.summary || st.summary;
@@ -441,7 +522,8 @@
   function closeDrawer() {
     isOpen = false;
     farmPanelOpen = false;
-    document.body.classList.remove('cd-open', 'rn-mode', 'cd-farm-open');
+    mapDropsPanelOpen = false;
+    document.body.classList.remove('cd-open', 'rn-mode', 'cd-farm-open', 'cd-map-drops-open');
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
 
@@ -455,6 +537,8 @@
       toast('กรุณาติ๊กเลือกอย่างน้อย 1 รายการก่อนครับ', 'warning');
       return;
     }
+    mapDropsPanelOpen = false;
+    document.body.classList.remove('cd-map-drops-open');
     farmPanelOpen = true;
     document.body.classList.add('cd-farm-open');
     renderFarmPanel();
@@ -463,6 +547,84 @@
   function closeFarmPanel() {
     farmPanelOpen = false;
     document.body.classList.remove('cd-farm-open');
+  }
+
+  function buildClientMapFallback(mapId) {
+    const st = curState();
+    const runeList = [];
+    const cardList = [];
+    let mapMeta = null;
+    for (const r of (modeStates.rune.items || [])) {
+      if (r.tier !== 1) continue;
+      const mp = (r.maps || []).find(m => m.mapId === mapId);
+      if (!mp) continue;
+      if (!mapMeta) mapMeta = mp;
+      runeList.push({ ...r, sharePct: mp.sharePct, monsters: mp.monsters || [], sources: mp.sources || ['family'] });
+    }
+    for (const c of (modeStates.card.items || [])) {
+      const mp = (c.maps || []).find(m => m.mapId === mapId);
+      if (!mp) continue;
+      if (!mapMeta) mapMeta = mp;
+      cardList.push({ ...c, sharePct: mp.sharePct });
+    }
+    if (!mapMeta) return null;
+    return {
+      mapId,
+      mapName: mapMeta.mapName || mapId,
+      lvText: mapMeta.lvText || '',
+      minLv: mapMeta.mapMinLv || mapMeta.minLv || 1,
+      maxLv: mapMeta.mapMaxLv || mapMeta.maxLv || 1,
+      hasBoss: Boolean(mapMeta.hasBoss),
+      runes: runeList.sort((a, b) => (b.turnover24h || 0) - (a.turnover24h || 0) || (b.displayPrice || 0) - (a.displayPrice || 0)),
+      cards: cardList.sort((a, b) => (b.turnover24h || 0) - (a.turnover24h || 0) || (b.displayPrice || 0) - (a.displayPrice || 0)),
+      runeCount: runeList.length,
+      cardCount: cardList.length,
+      totalRuneTurnover24h: runeList.reduce((s, x) => s + (x.turnover24h || 0), 0)
+    };
+  }
+
+  function openMapDropsPanel(mapId, highlightItemId = null) {
+    if (!mapId) return;
+    ensureDom();
+    const st = curState();
+    const mapEntry = st.mapById?.get(mapId) || buildClientMapFallback(mapId);
+    if (!mapEntry) {
+      toast('ไม่พบข้อมูลรูนดรอปของแมพนี้ (ลองกด 🔄 เช็คราคา เพื่ออัปเดตแคตตาล็อก)', 'warning');
+      return;
+    }
+    farmPanelOpen = false;
+    document.body.classList.remove('cd-farm-open');
+    activeMapId = mapId;
+    activeMapHighlightItemId = highlightItemId;
+    activeMapSubTab = (activeMode === 'card' && !String(highlightItemId || '').startsWith('bl_rune_') && mapEntry.cards?.length > 0 && !(mapEntry.runes?.length > 0)) ? 'cards' : 'runes';
+    activeMapSourceFilter = 'all';
+    mapDropsPanelOpen = true;
+    document.body.classList.add('cd-map-drops-open');
+    renderMapDropsPanel();
+  }
+
+  function closeMapDropsPanel() {
+    mapDropsPanelOpen = false;
+    document.body.classList.remove('cd-map-drops-open');
+  }
+
+  function farmCurrentInspectedMap() {
+    const st = curState();
+    const mapEntry = st.mapById?.get(activeMapId) || buildClientMapFallback(activeMapId);
+    if (!mapEntry) return;
+    const pool = activeMode === 'card' ? (mapEntry.cards?.length ? mapEntry.cards : mapEntry.runes) : (mapEntry.runes?.length ? mapEntry.runes : mapEntry.cards);
+    let pickId = activeMapHighlightItemId;
+    if (!pickId || !st.items.some(x => x.id === pickId)) {
+      const matchInCurrent = (pool || []).find(x => st.items.some(it => it.id === x.id));
+      pickId = matchInCurrent ? matchInCurrent.id : (st.items[0]?.id || null);
+    }
+    if (!pickId) {
+      toast('ไม่พบไอเทมในโหมดนี้สำหรับสั่งฟาร์มแมพ', 'warning');
+      return;
+    }
+    openFarmPanel(pickId, activeMapId);
+    renderFilters();
+    renderList();
   }
 
   function getFilteredItems() {
@@ -523,11 +685,45 @@
   }
 
   function renderAll() {
+    const st = curState();
+    const itemTab = document.getElementById('cd-tab-items');
+    const mapTab = document.getElementById('cd-tab-maps');
+    if (itemTab) {
+      itemTab.textContent = activeMode === 'rune' ? '🔮 รายการรูน' : '🃏 รายการการ์ด';
+      itemTab.classList.toggle('active', st.viewMode !== 'maps');
+    }
+    if (mapTab) {
+      const mCount = st.mapIndex?.length || 0;
+      mapTab.textContent = `🗺️ ดูตามแมพ (${mCount})`;
+      mapTab.classList.toggle('active', st.viewMode === 'maps');
+    }
+    const sortEl = document.getElementById('cd-sort-select');
+    if (sortEl) {
+      if (st.viewMode === 'maps') {
+        sortEl.innerHTML = `
+          <option value="turnover_desc">💰 มูลค่ารูนรวมในแมพ 24ชม.</option>
+          <option value="top_price_desc">💎 รูนแพงสุดในแมพ</option>
+          <option value="rune_count_desc">🔮 จำนวนรูนที่ดรอปมากสุด</option>
+          <option value="lv_asc">📊 เลเวลน้อย → มาก</option>
+        `;
+        sortEl.value = st.mapSort || 'turnover_desc';
+      } else {
+        sortEl.innerHTML = `
+          <option value="turnover_desc">💰 มูลค่าขายรวม 24ชม. (ราคา × ยอด/วัน)</option>
+          <option value="velocity_desc">🔥 ขายออกถี่สุด (เฉลี่ย/ชม. · 24ชม.)</option>
+          <option value="price_desc">💎 ราคาเฉลี่ย 24ชม. สูงสุด</option>
+          <option value="last_desc">⚡ ราคาขายล่าสุดสูงสุด</option>
+          <option value="lv_asc">📊 เลเวลน้อย → มาก</option>
+        `;
+        sortEl.value = st.sort || 'turnover_desc';
+      }
+    }
     renderKpi();
     renderFilters();
     renderActiveBanner();
     renderList();
     if (farmPanelOpen) renderFarmPanel();
+    if (mapDropsPanelOpen) renderMapDropsPanel();
   }
 
   function renderKpi() {
@@ -572,6 +768,15 @@
     const st = curState();
     const chipsEl = document.getElementById('cd-filter-chips');
     if (!chipsEl) return;
+    if (st.viewMode === 'maps') {
+      const selCount = st.selectedIds.size;
+      chipsEl.innerHTML = `<span style="font-size:11.5px;color:#94a3b8;">💡 คลิกที่ชื่อแมพด้านล่างเพื่อเปิดดูรูนทั้งหมดที่ดรอปในแมพนั้น พร้อมเรทดรอปและราคาตลาดสด</span>` +
+        (selCount > 0 ? `<button type="button" class="cd-chip cd-chip-clear" id="cd-clear-sel">✕ ล้างที่เลือก (${selCount})</button>` : '');
+      const clr = document.getElementById('cd-clear-sel');
+      if (clr) clr.onclick = () => { st.selectedIds.clear(); renderFilters(); renderList(); updateMultiBtn(); };
+      updateMultiBtn();
+      return;
+    }
     const defs = activeMode === 'rune' ? RUNE_FILTERS : CARD_FILTERS;
     const selCount = st.selectedIds.size;
     chipsEl.innerHTML = defs.map(f =>
@@ -620,11 +825,232 @@
     document.getElementById('cd-btn-restore-all').onclick = () => restorePlan([]);
   }
 
+  function getFilteredMaps() {
+    const st = curState();
+    const q = String(st.search || '').trim().toLowerCase();
+    const minLv = st.minLv;
+    const maxLv = st.maxLv;
+    const list = (st.mapIndex || []).filter(mp => {
+      if (activeMode === 'card' && !(mp.cardCount > 0 || mp.cards?.length > 0)) return false;
+      if (activeMode === 'rune' && !(mp.runeCount > 0 || mp.runes?.length > 0)) return false;
+      if (minLv != null && (mp.maxLv || mp.minLv || 1) < minLv) return false;
+      if (maxLv != null && (mp.minLv || 1) > maxLv) return false;
+      if (q) {
+        const hay = [
+          mp.mapName, mp.mapId, mp.lvText,
+          ...(mp.runes || []).map(r => `${r.name} ${r.baseName} ${r.runeKey} ${(r.monsters || []).map(m => m.name).join(' ')}`),
+          ...(mp.cards || []).map(c => `${c.name} ${c.monsterName}`)
+        ].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const sort = st.mapSort || 'turnover_desc';
+    list.sort((a, b) => {
+      if (sort === 'top_price_desc') return ((b.topRunePrice || 0) - (a.topRunePrice || 0)) || ((b.totalRuneTurnover24h || 0) - (a.totalRuneTurnover24h || 0));
+      if (sort === 'rune_count_desc') return ((b.runeCount || 0) - (a.runeCount || 0)) || ((b.totalRuneTurnover24h || 0) - (a.totalRuneTurnover24h || 0));
+      if (sort === 'lv_asc') return ((a.minLv || 1) - (b.minLv || 1)) || ((b.totalRuneTurnover24h || 0) - (a.totalRuneTurnover24h || 0));
+      return ((b.totalRuneTurnover24h || 0) - (a.totalRuneTurnover24h || 0)) || ((b.topRunePrice || 0) - (a.topRunePrice || 0));
+    });
+    return list;
+  }
+
+  function renderMapDropsPanel() {
+    const st = curState();
+    const mapEntry = st.mapById?.get(activeMapId) || buildClientMapFallback(activeMapId);
+    const bodyEl = document.getElementById('cd-md-body');
+    const filtersEl = document.getElementById('cd-md-src-filters');
+    if (!bodyEl || !mapEntry) return;
+
+    document.getElementById('cd-md-title').innerHTML = `🗺️ ${esc(mapEntry.mapName)} <span class="cd-md-lv-tag">${esc(mapEntry.lvText || ('Lv.' + mapEntry.minLv + '–' + mapEntry.maxLv))}</span>${mapEntry.hasBoss ? ' <span class="cd-hot-pill">👑 มีบอส</span>' : ''}`;
+    document.getElementById('cd-md-sub').textContent = `ดรอป ${mapEntry.runeCount || mapEntry.runes?.length || 0} รูน · ${mapEntry.cardCount || mapEntry.cards?.length || 0} การ์ด · มูลค่าตลาดรูน 24ชม. ${fmt(mapEntry.totalRuneTurnover24h || 0)} g`;
+
+    document.getElementById('cd-md-tab-runes').textContent = `🔮 รูนที่ดรอปในแมพ (${mapEntry.runes?.length || 0})`;
+    document.getElementById('cd-md-tab-cards').textContent = `🃏 การ์ดที่ดรอปในแมพ (${mapEntry.cards?.length || 0})`;
+    document.getElementById('cd-md-tab-runes').classList.toggle('active', activeMapSubTab === 'runes');
+    document.getElementById('cd-md-tab-cards').classList.toggle('active', activeMapSubTab === 'cards');
+
+    if (activeMapSubTab === 'runes') {
+      const runes = mapEntry.runes || [];
+      const coreRunes = runes.filter(r => (r.sources || []).some(s => (RUNE_SOURCE_META[s]?.group || 'core') === 'core'));
+      const specialRunes = runes.filter(r => (r.sources || []).some(s => RUNE_SOURCE_META[s]?.group === 'special'));
+      const spellRunes = runes.filter(r => (r.sources || []).some(s => RUNE_SOURCE_META[s]?.group === 'spell'));
+
+      filtersEl.style.display = 'flex';
+      filtersEl.innerHTML = [
+        { k: 'all', label: `ทั้งหมด (${runes.length})` },
+        { k: 'core', label: `🎯 ประจำแมพ/บอส/อีลีท (${coreRunes.length})` },
+        { k: 'special', label: `⚡ รูนพิเศษ ยิงไกล/ตีปกติ/เลือดน้อย (${specialRunes.length})` },
+        { k: 'spell', label: `🌟 รูนธาตุ Lv70+ (${spellRunes.length})` }
+      ].map(f => `<button type="button" class="cd-chip ${activeMapSourceFilter === f.k ? 'active' : ''}" data-mdsrc="${f.k}">${esc(f.label)}</button>`).join('');
+
+      filtersEl.querySelectorAll('.cd-chip[data-mdsrc]').forEach(btn => {
+        btn.onclick = () => { activeMapSourceFilter = btn.dataset.mdsrc; renderMapDropsPanel(); };
+      });
+
+      const visibleRunes = runes.filter(r => {
+        if (activeMapSourceFilter === 'all') return true;
+        return (r.sources || []).some(s => (RUNE_SOURCE_META[s]?.group || 'core') === activeMapSourceFilter);
+      });
+
+      if (visibleRunes.length === 0) {
+        bodyEl.innerHTML = `<div class="cd-empty">ไม่มีรูนในหมวดนี้สำหรับแมพนี้</div>`;
+        return;
+      }
+
+      bodyEl.innerHTML = visibleRunes.map(r => {
+        const isHl = r.id === activeMapHighlightItemId;
+        const checked = modeStates.rune.selectedIds.has(r.id);
+        const spr = getItemSpriteHtml(r);
+        const priceVal = Number(r.avgPrice24h || r.displayPrice || r.medianPrice || 0);
+        const q24 = Number(r.soldQty24h || 0);
+        const srcBadges = (r.sources || []).map(s => {
+          const meta = RUNE_SOURCE_META[s] || { label: s, cls: 'src-family' };
+          return `<span class="cd-md-src-pill ${meta.cls}">${esc(meta.label)}</span>`;
+        }).join('');
+        const monsTxt = (r.monsters || []).slice(0, 4).map(m => `${esc(m.name)} (${m.sharePct}%)`).join(' · ') + ((r.monsters || []).length > 4 ? ` +${r.monsters.length - 4}` : '');
+        return `
+          <div class="cd-md-row ${isHl ? 'highlight' : ''} ${checked ? 'selected' : ''}">
+            <label class="cd-row-check">
+              <input type="checkbox" class="cd-md-cb" data-id="${esc(r.id)}" ${checked ? 'checked' : ''}>
+            </label>
+            <div class="cd-md-icon">${spr || '<span class="cd-type-badge rune-tier-1">T1</span>'}</div>
+            <div class="cd-md-info">
+              <div class="cd-row-title">
+                <span class="cd-item-name">${esc(r.name)}</span>
+                ${srcBadges}
+                ${r.isHot ? '<span class="cd-hot-pill">🔥 HOT</span>' : ''}
+                ${priceVal >= 100000 ? '<span class="cd-100k-pill">💎 แสน+</span>' : ''}
+              </div>
+              <div class="cd-row-desc">${esc(r.categoryLabel || '')} · ${esc(r.effectText || '')}</div>
+              <div class="cd-md-mons">👾 ${monsTxt || 'ทุกมอนที่เข้าเงื่อนไขในแมพนี้'}</div>
+            </div>
+            <div class="cd-md-price">
+              <div class="cd-med-box">
+                <span>${r.avgPrice24h > 0 ? 'เฉลี่ย 24ชม.' : 'ราคากลาง'}</span>
+                <b>${priceVal > 0 ? fmt(priceVal) + ' g' : '—'}</b>
+              </div>
+              <div class="cd-open-price">${r.lowestPrice > 0 ? `ต่ำสุด ${fmt(r.lowestPrice)}g · ` : ''}${q24 > 0 ? `ขาย ${q24}/วัน` : '0/วัน'}</div>
+              <button type="button" class="cd-md-farm-one" data-id="${esc(r.id)}">🚀 ฟาร์ม</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      bodyEl.querySelectorAll('.cd-md-cb').forEach(cb => {
+        cb.onchange = () => {
+          const rid = cb.dataset.id;
+          if (cb.checked) {
+            modeStates.rune.selectedIds.add(rid);
+            modeStates.rune.selectedMaps.set(rid, activeMapId);
+          } else {
+            modeStates.rune.selectedIds.delete(rid);
+          }
+          cb.closest('.cd-md-row')?.classList.toggle('selected', cb.checked);
+          updateMultiBtn();
+          renderFilters();
+        };
+      });
+      bodyEl.querySelectorAll('.cd-md-farm-one').forEach(btn => {
+        btn.onclick = () => {
+          if (activeMode !== 'rune') activeMode = 'rune';
+          openFarmPanel(btn.dataset.id, activeMapId);
+          renderAll();
+        };
+      });
+    } else {
+      filtersEl.style.display = 'none';
+      const cards = mapEntry.cards || [];
+      if (cards.length === 0) {
+        bodyEl.innerHTML = `<div class="cd-empty">ยังไม่มีการ์ดดรอปในแมพนี้</div>`;
+        return;
+      }
+      bodyEl.innerHTML = cards.map(c => {
+        const isHl = c.id === activeMapHighlightItemId;
+        const checked = modeStates.card.selectedIds.has(c.id);
+        const spr = getItemSpriteHtml({ ...c, kind: 'card' });
+        const priceVal = Number(c.avgPrice24h || c.displayPrice || c.medianPrice || 0);
+        const q24 = Number(c.soldQty24h || 0);
+        return `
+          <div class="cd-md-row ${isHl ? 'highlight' : ''} ${checked ? 'selected' : ''}">
+            <div class="cd-md-icon">${spr || '<span class="cd-type-badge card-el">🃏</span>'}</div>
+            <div class="cd-md-info">
+              <div class="cd-row-title">
+                <span class="cd-item-name">${esc(c.name)}</span>
+                <span class="cd-md-src-pill src-family">สัดส่วนเกิด ${c.sharePct}%</span>
+                ${c.isHot ? '<span class="cd-hot-pill">🔥 HOT</span>' : ''}
+              </div>
+              <div class="cd-row-desc">⚡ ${esc(c.artName || '')} · มอน: ${esc(c.monsterName)} (${esc(c.elementLabel || '')})</div>
+            </div>
+            <div class="cd-md-price">
+              <div class="cd-med-box">
+                <span>${c.avgPrice24h > 0 ? 'เฉลี่ย 24ชม.' : 'ราคากลาง'}</span>
+                <b>${priceVal > 0 ? fmt(priceVal) + ' g' : '—'}</b>
+              </div>
+              <div class="cd-open-price">${q24 > 0 ? `ขาย ${q24}/วัน` : '0/วัน'}</div>
+              <button type="button" class="cd-md-farm-card" data-id="${esc(c.id)}">🚀 ฟาร์ม</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      bodyEl.querySelectorAll('.cd-md-farm-card').forEach(btn => {
+        btn.onclick = () => {
+          activeMode = 'card';
+          document.body.classList.toggle('rn-mode', false);
+          openFarmPanel(btn.dataset.id, activeMapId);
+          renderAll();
+        };
+      });
+    }
+  }
+
   function renderList() {
     const st = curState();
     const listEl = document.getElementById('cd-items-list');
     const countEl = document.getElementById('cd-filtered-count');
     if (!listEl) return;
+
+    if (st.viewMode === 'maps') {
+      const maps = getFilteredMaps();
+      if (countEl) countEl.textContent = `${maps.length} / ${st.mapIndex.length} แมพ`;
+      if (maps.length === 0) {
+        listEl.innerHTML = `<div class="cd-empty">ไม่พบแมพที่ตรงเงื่อนไข — ลองล้างตัวกรองหรือกด <b>🔄 เช็คราคา</b></div>`;
+        return;
+      }
+      listEl.innerHTML = maps.slice(0, 120).map(mp => {
+        const previewRunes = (mp.runes || []).slice(0, 5);
+        const extraRunes = Math.max(0, (mp.runes || []).length - 5);
+        const topPrice = mp.topRunePrice || mp.topCardPrice || 0;
+        return `
+          <div class="cd-map-browse-card ${mp.mapId === activeMapId && mapDropsPanelOpen ? 'active' : ''}" data-map-id="${esc(mp.mapId)}">
+            <div class="cd-mb-top">
+              <div style="min-width:0;flex:1;">
+                <div class="cd-mb-name">🗺️ ${esc(mp.mapName)} <span class="cd-map-lv">${esc(mp.lvText || ('Lv.' + mp.minLv + '–' + mp.maxLv))}</span>${mp.hasBoss ? ' <span class="cd-hot-pill">👑 บอส</span>' : ''}</div>
+                <div class="cd-mb-meta">🔮 ดรอป <b>${mp.runeCount || 0}</b> รูน · 🃏 <b>${mp.cardCount || 0}</b> การ์ด${mp.farmingCount > 0 ? ` · <span style="color:#6ee7b7;">🟢 ฟาร์มอยู่ ${mp.farmingCount} จอ</span>` : ''}</div>
+              </div>
+              <div class="cd-mb-stats">
+                <div class="cd-mb-val">มูลค่ารูน 24ชม.: <b>${mp.totalRuneTurnover24h > 0 ? fmt(mp.totalRuneTurnover24h) + ' g' : '—'}</b></div>
+                <div class="cd-mb-top-r">${mp.topRuneName ? `สูงสุด: ${esc(mp.topRuneName)} (${fmt(topPrice)}g)` : 'คลิกดูรายการดรอป ➜'}</div>
+              </div>
+            </div>
+            <div class="cd-mb-pills">
+              ${previewRunes.map(r => {
+                const p = Number(r.avgPrice24h || r.displayPrice || r.medianPrice || 0);
+                return `<span class="cd-mb-rune-chip">${esc(r.baseName || r.name)}${p > 0 ? ` <b>${fmt(p)}g</b>` : ''}</span>`;
+              }).join('')}
+              ${extraRunes > 0 ? `<span class="cd-mb-rune-more">+${extraRunes} รูน (คลิกดูทั้งหมด)</span>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+      listEl.querySelectorAll('.cd-map-browse-card').forEach(card => {
+        card.onclick = () => {
+          openMapDropsPanel(card.dataset.mapId);
+          renderList();
+        };
+      });
+      return;
+    }
 
     const items = getFilteredItems();
     const unit = activeMode === 'rune' ? 'ชิ้น' : 'ใบ';
@@ -646,7 +1072,7 @@
         ? `⚡ ${perHr} ${unit}/ชม. (${q24}/วัน)`
         : (it.soldQty7d > 0 ? `⚡ 0/ชม. (0/วัน)` : `⚡ 0 ${unit}/ชม. (0/วัน)`);
       const mapsHtml = (it.maps || []).slice(0, 4).map(m =>
-        `<button type="button" class="cd-map-pill" data-item-id="${esc(it.id)}" data-map-id="${esc(m.mapId)}" title="คลิกเพื่อฟาร์มแมพนี้">
+        `<button type="button" class="cd-map-pill" data-item-id="${esc(it.id)}" data-map-id="${esc(m.mapId)}" title="คลิกเพื่อดูรูนทั้งหมดที่ดรอปในแมพนี้">
           🗺️ ${esc(m.mapName)} <span class="cd-map-lv">Lv.${m.minLv}-${m.maxLv}</span> <span class="cd-map-share">${m.sharePct}%</span>${m.hasBoss ? ' 👑' : ''}
         </button>`
       ).join('') || `<span class="cd-no-map">ไม่พบแมพดรอปปกติ</span>`;
@@ -706,9 +1132,7 @@
 
     listEl.querySelectorAll('.cd-map-pill').forEach(btn => {
       btn.onclick = () => {
-        openFarmPanel(btn.dataset.itemId, btn.dataset.mapId);
-        renderFilters();
-        renderList();
+        openMapDropsPanel(btn.dataset.mapId, btn.dataset.itemId);
       };
     });
   }

@@ -19,6 +19,7 @@ const DATA_DIR = path.join(__dirname, 'data');
 const CATALOG_FILE = path.join(DATA_DIR, 'nc_card_rune_catalog.json');
 const MARKET_CACHE_FILE = path.join(DATA_DIR, 'nc_card_rune_market_cache.json');
 const OVERRIDES_FILE = path.join(DATA_DIR, 'nc_farm_overrides.json');
+const CATALOG_SCHEMA_VERSION = 3;
 
 function safeReadJson(file, fallback) {
   try {
@@ -76,16 +77,48 @@ const EXTRACT_CATALOG_JS = `(() => {
     any: '🔮 ทั่วไป'
   };
 
-  const LOW_LIFE_RUNES = ['boil', 'lastgasp', 'bloodsip', 'bloodward', 'bloodseal'];
-  const LOW_LIFE_TYPES = new Set([
-    'bat', 'bat_crimson', 'bat_king', 'echo_bat', 'fire_bat', 'kite_bat', 'kite_bat_crimson', 'mother_bat',
-    'mosquito', 'mud_leech', 'mud_leech_red', 'root_crawler_crimson', 'fire_imp', 'imp_blue', 'lava_imp',
-    'blast_imp', 'vial_imp', 'vial_imp_gold', 'baphomet', 'baphomet_root'
-  ]);
-  const PROJ_NEW_RUNES = ['farshot', 'focusfire', 'cluster', 'boomerang', 'rapidbounce'];
-  const PROJ_NEW_FAMS = new Set(['shoot', 'split', 'wave']);
-  const BASIC_AA_RUNES = ['tempo', 'rend', 'splash', 'charge', 'skillrhythm', 'leech'];
-  const DAILY_DUN_RUNES = ['thornstab', 'deepcut', 'woundburst', 'bloodspread', 'woundsip', 'thornmantle'];
+  const LOW_LIFE_RUNES = Array.isArray(NC.BL?.LOW_DROP?.runes) && NC.BL.LOW_DROP.runes.length
+    ? NC.BL.LOW_DROP.runes
+    : ['boil', 'lastgasp', 'bloodsip', 'bloodward', 'bloodseal'];
+  const LOW_LIFE_TYPES = new Set(Array.isArray(NC.BL?.LOW_DROP?.types) && NC.BL.LOW_DROP.types.length
+    ? NC.BL.LOW_DROP.types
+    : [
+      'bat', 'bat_crimson', 'bat_king', 'echo_bat', 'fire_bat', 'kite_bat', 'kite_bat_crimson', 'mother_bat',
+      'mosquito', 'mud_leech', 'mud_leech_red', 'root_crawler_crimson', 'fire_imp', 'imp_blue', 'lava_imp',
+      'blast_imp', 'vial_imp', 'vial_imp_gold', 'baphomet', 'baphomet_root'
+    ]);
+  const PROJ_NEW_RUNES = Array.isArray(NC.BL?.PROJ_DROP?.runes) && NC.BL.PROJ_DROP.runes.length
+    ? NC.BL.PROJ_DROP.runes
+    : ['farshot', 'focusfire', 'cluster', 'boomerang', 'rapidbounce'];
+  const PROJ_NEW_FAMS = new Set(Array.isArray(NC.BL?.PROJ_DROP?.fams) && NC.BL.PROJ_DROP.fams.length
+    ? NC.BL.PROJ_DROP.fams
+    : ['shoot', 'split', 'wave']);
+  const BASIC_AA_RUNES = Array.isArray(NC.BL?.AA_DROP?.runes) && NC.BL.AA_DROP.runes.length
+    ? NC.BL.AA_DROP.runes
+    : ['tempo', 'rend', 'splash', 'charge', 'skillrhythm', 'leech'];
+  const DAILY_DUN_RUNES = Array.isArray(NC.BL?.DD_DROP?.runes) && NC.BL.DD_DROP.runes.length
+    ? NC.BL.DD_DROP.runes
+    : ['thornstab', 'deepcut', 'woundburst', 'bloodspread', 'woundsip', 'thornmantle'];
+  const GUN_DROP_MAP = {
+    scorpion: ['grenade', 'ricochet', 'hollow', 'duel'],
+    spit_scorpion: ['grenade', 'ricochet', 'dragon', 'barrel', 'recoil']
+  };
+  const FIRE_DROP_MAP = {
+    salamander: ['lavapool', 'flarejump', 'minimeteor', 'firefan']
+  };
+  const SPELL_LV = 70;
+  const SPELL_BY_EL = {
+    fire: ['spmeteor'],
+    wind: ['spthunder', 'splord'],
+    water: ['spfrost'],
+    earth: ['spquake'],
+    holy: ['spmagnus'],
+    undead: ['spmagnus'],
+    shadow: ['spshadow'],
+    ghost: ['spshadow'],
+    neutral: ['spwhirl'],
+    poison: ['spwhirl']
+  };
 
   const PAS_LABELS = {
     leech: (v) => 'ดูดเลือด +' + v + '%',
@@ -151,9 +184,10 @@ const EXTRACT_CATALOG_JS = `(() => {
     return out;
   }
 
-  // 1. Scan all farmable maps via NC.mapInfo(mid) -> speciesMaps & runeMaps
+  // 1. Scan all farmable maps via NC.mapInfo(mid) -> speciesMaps, runeMaps & allMaps
   const speciesMaps = {}; // sp -> [ { mapId, mapName, lvText, minLv, maxLv, sharePct, hasBoss, monsterLv } ]
-  const runeMaps = {};    // rk -> Map<mapId, { mapId, mapName, lvText, minLv, maxLv, sharePct, hasBoss, monsters: [] }>
+  const runeMaps = {};    // rk -> [ { mapId, mapName, lvText, minLv, maxLv, sharePct, hasBoss, sources, monsters: [] } ]
+  const allMaps = [];     // { mapId, mapName, lvText, minLv, maxLv, hasBoss }
 
   for (const [mid, M] of Object.entries(NC.MAPS)) {
     if (!M || mid === 'camp' || mid === 'homefarm' || mid === 'puppetroom' || M.safe || M.town || M.camp || M.test || M.pvp || M.arena || M.gwar || M.secret) continue;
@@ -184,9 +218,23 @@ const EXTRACT_CATALOG_JS = `(() => {
       entries.push({ sp, w, lo, hi, midLv: Math.round((lo + hi) / 2) });
     }
     if (totalW <= 0 && bossEntries.length === 0) continue;
+    if (mapMinLv === 999) {
+      mapMinLv = bossEntries[0]?.lv || 1;
+      mapMaxLv = bossEntries[0]?.lv || mapMinLv;
+    }
+
+    allMaps.push({
+      mapId: mid,
+      mapName: M.name || mid,
+      lvText: M.lvText || ('Lv ' + mapMinLv + '–' + mapMaxLv),
+      minLv: mapMinLv,
+      maxLv: mapMaxLv,
+      hasBoss
+    });
 
     const perMapRune = {};
-    const addRuneRec = (rk, e, sharePct) => {
+    const addRuneRec = (rk, e, sharePct, sourceTag = 'family') => {
+      if (!rk) return;
       if (!perMapRune[rk]) {
         perMapRune[rk] = {
           mapId: mid,
@@ -199,25 +247,43 @@ const EXTRACT_CATALOG_JS = `(() => {
           monsterLv: e.midLv,
           sharePct: 0,
           hasBoss,
+          sources: [],
           monsters: []
         };
       }
       const rec = perMapRune[rk];
-      rec.sharePct = Math.round((rec.sharePct + sharePct) * 10) / 10;
+      if (!rec.sources.includes(sourceTag)) rec.sources.push(sourceTag);
       if (e.lo < rec.minLv) rec.minLv = e.lo;
       if (e.hi > rec.maxLv) rec.maxLv = e.hi;
       rec.monsterLv = Math.round((rec.minLv + rec.maxLv) / 2);
-      rec.monsters.push({ sp: e.sp, name: NC.MONSTERS?.[e.sp]?.name || e.sp, lv: e.midLv, sharePct });
+      const existingMon = rec.monsters.find(m => m.sp === e.sp);
+      if (!existingMon) {
+        rec.sharePct = Math.round((rec.sharePct + sharePct) * 10) / 10;
+        rec.monsters.push({ sp: e.sp, name: NC.MONSTERS?.[e.sp]?.name || e.sp, lv: e.midLv, sharePct, source: sourceTag });
+      } else {
+        if (sharePct > existingMon.sharePct) existingMon.sharePct = sharePct;
+      }
     };
 
-    // Map Bosses drop 'heavy' (รูนหนัก) at 8% rate!
+    const addElementSpellRunes = (sp, lv, e, sharePct) => {
+      if (lv < SPELL_LV) return;
+      const monDef = NC.MONSTERS?.[sp] || NC.SPECIES?.[sp] || {};
+      const el = monDef.element || 'neutral';
+      for (const srk of (SPELL_BY_EL[el] || [])) {
+        addRuneRec(srk, e, sharePct, 'spell');
+      }
+    };
+
+    // Map Bosses drop 'heavy' (รูนหนัก) at 8% rate + special rules if matching
     for (const b of bossEntries) {
-      addRuneRec('heavy', { sp: b.sp, lo: b.lv, hi: b.lv, midLv: b.lv }, 8);
+      const be = { sp: b.sp, lo: b.lv, hi: b.lv, midLv: b.lv };
+      addRuneRec('heavy', be, 8, 'boss');
       if (LOW_LIFE_TYPES.has(b.sp)) {
         for (const lrk of LOW_LIFE_RUNES) {
-          addRuneRec(lrk, { sp: b.sp, lo: b.lv, hi: b.lv, midLv: b.lv }, 8);
+          addRuneRec(lrk, be, 8, 'lowhp');
         }
       }
+      addElementSpellRunes(b.sp, b.lv, be, 8);
     }
 
     for (const e of entries) {
@@ -238,12 +304,13 @@ const EXTRACT_CATALOG_JS = `(() => {
 
       const monSpec = NC.SPECIES?.[e.sp] || NC.MONSTERS?.[e.sp] || {};
       const famKey = (typeof NC.BL.familyOf === 'function') ? NC.BL.familyOf(e.sp) : '';
+      const baseType = monSpec.eliteOf || e.sp;
       if (monSpec.eliteOf) {
         // Elites drop 'focus' & 'execute' AND the 6 Basic Attack Runes (AA_DROP)!
-        addRuneRec('focus', e, sharePct);
-        addRuneRec('execute', e, sharePct);
+        addRuneRec('focus', e, sharePct, 'elite');
+        addRuneRec('execute', e, sharePct, 'elite');
         for (const aark of BASIC_AA_RUNES) {
-          addRuneRec(aark, e, sharePct);
+          addRuneRec(aark, e, sharePct, 'basic');
         }
       } else {
         let rk = null;
@@ -251,21 +318,30 @@ const EXTRACT_CATALOG_JS = `(() => {
           const rf = NC.BL.runeFor({ type: e.sp });
           if (Array.isArray(rf) && rf[0]) rk = rf[0];
         } catch (_) {}
-        if (rk) addRuneRec(rk, e, sharePct);
+        if (rk) addRuneRec(rk, e, sharePct, 'family');
+      }
+      // Gunner & Fire unique drops (GUN_DROP & FIRE_DROP)
+      for (const grk of (GUN_DROP_MAP[e.sp] || GUN_DROP_MAP[baseType] || [])) {
+        addRuneRec(grk, e, sharePct, 'gun');
+      }
+      for (const frk of (FIRE_DROP_MAP[e.sp] || FIRE_DROP_MAP[baseType] || [])) {
+        addRuneRec(frk, e, sharePct, 'fire');
       }
       // Low-life runes drop from blood/demon monsters (LOW_DROP)
       if (LOW_LIFE_TYPES.has(e.sp) || (monSpec.eliteOf && LOW_LIFE_TYPES.has(monSpec.eliteOf))) {
         for (const lrk of LOW_LIFE_RUNES) {
-          addRuneRec(lrk, e, sharePct);
+          addRuneRec(lrk, e, sharePct, 'lowhp');
         }
       }
       // Projectile runes drop from shoot / split / wave monster families (PROJ_DROP)
       const baseFam = famKey || ((monSpec.eliteOf && typeof NC.BL.familyOf === 'function') ? NC.BL.familyOf(monSpec.eliteOf) : '');
       if (PROJ_NEW_FAMS.has(baseFam)) {
         for (const prk of PROJ_NEW_RUNES) {
-          addRuneRec(prk, e, sharePct);
+          addRuneRec(prk, e, sharePct, 'proj');
         }
       }
+      // Lv 70+ element-matched spell runes
+      addElementSpellRunes(e.sp, e.midLv, e, sharePct);
     }
 
     for (const [rk, rec] of Object.entries(perMapRune)) {
@@ -311,25 +387,28 @@ const EXTRACT_CATALOG_JS = `(() => {
   }
 
   // Daily Dungeon Runes (โพรงเนื้อหนาม flesh_d)
+  const fleshMapEntry = {
+    mapId: 'flesh_d',
+    mapName: 'โพรงเนื้อหนาม (ดันเจี้ยนรายวัน)',
+    lvText: 'Lv 60–99',
+    minLv: 60,
+    maxLv: 99,
+    mapMinLv: 60,
+    mapMaxLv: 99,
+    monsterLv: 75,
+    sharePct: 100,
+    hasBoss: true,
+    sources: ['daily'],
+    monsters: [
+      { sp: 'fl_eye', name: 'ตาเนื้อหนาม', lv: 65, sharePct: 35, source: 'daily' },
+      { sp: 'fl_sac', name: 'ถุงน้ำดีหนาม', lv: 75, sharePct: 35, source: 'daily' },
+      { sp: 'fl_crawler', name: 'หนอนเอ็นกระดูก', lv: 85, sharePct: 30, source: 'daily' }
+    ]
+  };
+  allMaps.push({ mapId: 'flesh_d', mapName: fleshMapEntry.mapName, lvText: fleshMapEntry.lvText, minLv: 60, maxLv: 99, hasBoss: true });
   for (const ddrk of DAILY_DUN_RUNES) {
     if (!runeMaps[ddrk]) {
-      runeMaps[ddrk] = [{
-        mapId: 'flesh_d',
-        mapName: 'โพรงเนื้อหนาม (ดันเจี้ยนรายวัน)',
-        lvText: 'Lv 60–99',
-        minLv: 60,
-        maxLv: 99,
-        mapMinLv: 60,
-        mapMaxLv: 99,
-        monsterLv: 75,
-        sharePct: 100,
-        hasBoss: true,
-        monsters: [
-          { sp: 'fl_eye', name: 'ตาเนื้อหนาม', lv: 65, sharePct: 35 },
-          { sp: 'fl_sac', name: 'ถุงน้ำดีหนาม', lv: 75, sharePct: 35 },
-          { sp: 'fl_crawler', name: 'หนอนเอ็นกระดูก', lv: 85, sharePct: 30 }
-        ]
-      }];
+      runeMaps[ddrk] = [JSON.parse(JSON.stringify(fleshMapEntry))];
     }
   }
 
@@ -370,7 +449,14 @@ const EXTRACT_CATALOG_JS = `(() => {
     }
   }
 
-  return { ok: true, cards, runes, extractedAt: Date.now() };
+  return {
+    ok: true,
+    cards,
+    runes,
+    allMaps,
+    runeBoxOn: Boolean(typeof NC.RuneBox?.on === 'function' && NC.RuneBox.on()),
+    extractedAt: Date.now()
+  };
 })()`;
 
 // In-page market RPC sweep (hot + batched 7d prices + REAL 24h chart D/H stats for every active item)
@@ -544,47 +630,90 @@ function createCardMarketService(deps = {}) {
       if (!fs.existsSync(wikiPath)) return runesList;
       const wiki = JSON.parse(fs.readFileSync(wikiPath, 'utf8'));
       const mapByTh = new Map();
+      const mapById = new Map();
+      const monById = new Map();
+      for (const mon of (wiki.monsters || [])) {
+        if (mon?.id) monById.set(mon.id, mon);
+      }
       for (const mp of (wiki.maps || [])) {
+        if (mp?.id) mapById.set(mp.id, mp);
         const thName = mp?.n?.th || mp?.n?.en || mp?.id;
         if (thName) mapByTh.set(thName, mp);
       }
       const wikiRuneByKey = new Map((wiki.runes || []).map(r => [r.k, r]));
+      const parseLvNums = (lvText) => {
+        const nums = String(lvText || '').match(/\d+/g);
+        if (!nums || !nums.length) return [1, 1];
+        return [Number(nums[0]) || 1, Number(nums[nums.length - 1]) || Number(nums[0]) || 1];
+      };
       for (const r of runesList) {
         if (Array.isArray(r.maps) && r.maps.length > 0) continue;
-        const wr = wikiRuneByKey.get(r.runeKey);
-        if (!wr || !Array.isArray(wr.drops) || wr.drops.length === 0) continue;
         const perMap = new Map();
-        for (const d of wr.drops) {
-          // d = [monId, chance, lv, monNameObj, mapNameObjs]
-          const monId = d[0];
-          const monLv = Number(d[2]) || 1;
-          const monName = d[3]?.th || d[3]?.en || monId;
-          const mapNames = Array.isArray(d[4]) ? d[4] : [];
-          for (const mnObj of mapNames) {
-            const mName = mnObj?.th || mnObj?.en || '';
-            if (!mName) continue;
-            const wMap = mapByTh.get(mName);
-            const mapId = wMap?.id || mName;
-            let rec = perMap.get(mapId);
-            if (!rec) {
-              rec = {
-                mapId,
-                mapName: mName,
-                lvText: wMap?.lv ? `Lv ${wMap.lv}` : `Lv ${monLv}`,
-                minLv: monLv,
-                maxLv: monLv,
-                mapMinLv: monLv,
-                mapMaxLv: monLv,
-                monsterLv: monLv,
-                sharePct: 25,
-                hasBoss: false,
-                monsters: []
-              };
-              perMap.set(mapId, rec);
+        // Prefer precomputed map.runes if present
+        for (const mp of (wiki.maps || [])) {
+          const hit = (mp.runes || []).find(mr => mr && mr.k === r.runeKey);
+          if (!hit) continue;
+          const [loLv, hiLv] = parseLvNums(mp.lv);
+          const mList = (hit.mons || []).slice(0, 6).map(mid => {
+            const m = monById.get(mid);
+            return {
+              sp: mid,
+              name: m?.n?.th || m?.n?.en || mid,
+              lv: Number(m?.lv || loLv),
+              sharePct: Math.max(10, Math.round(100 / Math.max(1, (hit.mons || []).length))),
+              source: hit.src || 'base'
+            };
+          });
+          perMap.set(mp.id, {
+            mapId: mp.id,
+            mapName: mp?.n?.th || mp?.n?.en || mp.id,
+            lvText: mp.lv ? (String(mp.lv).startsWith('Lv') ? mp.lv : `Lv ${mp.lv}`) : `Lv ${loLv}–${hiLv}`,
+            minLv: loLv,
+            maxLv: hiLv,
+            mapMinLv: loLv,
+            mapMaxLv: hiLv,
+            monsterLv: mList[0]?.lv || loLv,
+            sharePct: mList.length ? Math.min(100, mList.reduce((s, x) => s + x.sharePct, 0)) : 25,
+            hasBoss: Boolean(mList.some(x => monById.get(x.sp)?.boss)),
+            sources: [hit.src || 'base'],
+            monsters: mList
+          });
+        }
+        // Fallback to wiki.runes[].drops if needed
+        if (perMap.size === 0) {
+          const wr = wikiRuneByKey.get(r.runeKey);
+          for (const d of (wr?.drops || [])) {
+            const monId = d[0];
+            const monLv = Number(d[2]) || 1;
+            const monName = d[3]?.th || d[3]?.en || monId;
+            const mapNames = Array.isArray(d[4]) ? d[4] : [];
+            for (const mnObj of mapNames) {
+              const mName = mnObj?.th || mnObj?.en || '';
+              if (!mName) continue;
+              const wMap = mapByTh.get(mName);
+              const mapId = wMap?.id || mName;
+              let rec = perMap.get(mapId);
+              if (!rec) {
+                rec = {
+                  mapId,
+                  mapName: mName,
+                  lvText: wMap?.lv ? `Lv ${wMap.lv}` : `Lv ${monLv}`,
+                  minLv: monLv,
+                  maxLv: monLv,
+                  mapMinLv: monLv,
+                  mapMaxLv: monLv,
+                  monsterLv: monLv,
+                  sharePct: 25,
+                  hasBoss: false,
+                  sources: ['wiki'],
+                  monsters: []
+                };
+                perMap.set(mapId, rec);
+              }
+              if (monLv < rec.minLv) rec.minLv = monLv;
+              if (monLv > rec.maxLv) rec.maxLv = monLv;
+              rec.monsters.push({ sp: monId, name: monName, lv: monLv, sharePct: 25, source: 'wiki' });
             }
-            if (monLv < rec.minLv) rec.minLv = monLv;
-            if (monLv > rec.maxLv) rec.maxLv = monLv;
-            rec.monsters.push({ sp: monId, name: monName, lv: monLv, sharePct: 25 });
           }
         }
         const builtMaps = Array.from(perMap.values()).sort((a, b) => a.minLv - b.minLv);
@@ -599,15 +728,27 @@ function createCardMarketService(deps = {}) {
   }
 
   async function ensureCatalog(force = false) {
-    if (!force && catalog.cards?.length >= 338 && catalog.runes?.length >= 231) return catalog;
+    if (!force && catalog.schemaVersion === CATALOG_SCHEMA_VERSION && catalog.cards?.length >= 338 && catalog.runes?.length >= 231) return catalog;
     const port = await pickHealthyPort();
-    if (!port) return catalog;
+    if (!port) {
+      if (catalog.runes?.length > 0) {
+        catalog.runes = enrichRuneMapsFromWiki(catalog.runes);
+      }
+      return catalog;
+    }
     try {
       const res = await evalProfilePort(port, EXTRACT_CATALOG_JS, 15000);
       const data = res?.result || res;
       if (data && data.ok && Array.isArray(data.cards) && Array.isArray(data.runes)) {
         const enrichedRunes = enrichRuneMapsFromWiki(data.runes);
-        catalog = { cards: data.cards, runes: enrichedRunes, extractedAt: data.extractedAt || Date.now() };
+        catalog = {
+          schemaVersion: CATALOG_SCHEMA_VERSION,
+          cards: data.cards,
+          runes: enrichedRunes,
+          allMaps: Array.isArray(data.allMaps) ? data.allMaps : (catalog.allMaps || []),
+          runeBoxOn: Boolean(data.runeBoxOn),
+          extractedAt: data.extractedAt || Date.now()
+        };
         safeWriteJson(CATALOG_FILE, catalog);
       }
     } catch (_) {}
@@ -1290,6 +1431,130 @@ function createCardMarketService(deps = {}) {
     return { success: true, restoredCount: restored.length, restored };
   }
 
+  function buildMapIndex(enrichedRunes, enrichedCards) {
+    const mapFarmerCount = {};
+    for (const ov of Object.values(overrides || {})) {
+      if (ov && ov.mapId) mapFarmerCount[ov.mapId] = (mapFarmerCount[ov.mapId] || 0) + 1;
+    }
+
+    const byId = new Map();
+    const ensureMapEntry = (src) => {
+      if (!src || !src.mapId) return null;
+      let ent = byId.get(src.mapId);
+      if (!ent) {
+        ent = {
+          mapId: src.mapId,
+          mapName: src.mapName || src.mapId,
+          lvText: src.lvText || '',
+          minLv: Number(src.mapMinLv || src.minLv || 1),
+          maxLv: Number(src.mapMaxLv || src.maxLv || 1),
+          hasBoss: Boolean(src.hasBoss),
+          farmingCount: mapFarmerCount[src.mapId] || 0,
+          runes: [],
+          cards: [],
+          _seenRunes: new Set(),
+          _seenCards: new Set()
+        };
+        byId.set(src.mapId, ent);
+      } else {
+        if (src.hasBoss) ent.hasBoss = true;
+        const sMin = Number(src.mapMinLv || src.minLv || 0);
+        const sMax = Number(src.mapMaxLv || src.maxLv || 0);
+        if (sMin > 0 && sMin < ent.minLv) ent.minLv = sMin;
+        if (sMax > ent.maxLv) ent.maxLv = sMax;
+      }
+      return ent;
+    };
+
+    for (const mp of (catalog.allMaps || [])) {
+      ensureMapEntry(mp);
+    }
+
+    for (const r of (enrichedRunes || [])) {
+      if (r.tier !== 1) continue;
+      for (const mp of (r.maps || [])) {
+        const ent = ensureMapEntry(mp);
+        if (!ent || ent._seenRunes.has(r.id)) continue;
+        ent._seenRunes.add(r.id);
+        ent.runes.push({
+          id: r.id,
+          runeKey: r.runeKey,
+          name: r.name,
+          baseName: r.baseName,
+          category: r.category,
+          categoryLabel: r.categoryLabel,
+          effectText: r.effectText,
+          sources: Array.isArray(mp.sources) && mp.sources.length ? mp.sources : ['family'],
+          sharePct: Number(mp.sharePct || 0),
+          monsterLv: Number(mp.monsterLv || ent.minLv || 1),
+          monsters: Array.isArray(mp.monsters) ? mp.monsters : [],
+          displayPrice: Number(r.displayPrice || 0),
+          avgPrice24h: Number(r.avgPrice24h || 0),
+          medianPrice: Number(r.medianPrice || 0),
+          lowestPrice: Number(r.lowestPrice || 0),
+          soldQty24h: Number(r.soldQty24h || 0),
+          avgSoldPerHour: Number(r.avgSoldPerHour || 0),
+          turnover24h: Number(r.turnover24h || 0),
+          isHot: Boolean(r.isHot),
+          farmingCount: Number(r.farmingCount || 0)
+        });
+      }
+    }
+
+    for (const c of (enrichedCards || [])) {
+      for (const mp of (c.maps || [])) {
+        const ent = ensureMapEntry(mp);
+        if (!ent || ent._seenCards.has(c.id)) continue;
+        ent._seenCards.add(c.id);
+        ent.cards.push({
+          id: c.id,
+          species: c.species,
+          name: c.name,
+          monsterName: c.monsterName,
+          elementLabel: c.elementLabel,
+          artName: c.artName,
+          sharePct: Number(mp.sharePct || 0),
+          monsterLv: Number(mp.monsterLv || ent.minLv || 1),
+          displayPrice: Number(c.displayPrice || 0),
+          avgPrice24h: Number(c.avgPrice24h || 0),
+          medianPrice: Number(c.medianPrice || 0),
+          lowestPrice: Number(c.lowestPrice || 0),
+          soldQty24h: Number(c.soldQty24h || 0),
+          avgSoldPerHour: Number(c.avgSoldPerHour || 0),
+          turnover24h: Number(c.turnover24h || 0),
+          isHot: Boolean(c.isHot),
+          farmingCount: Number(c.farmingCount || 0)
+        });
+      }
+    }
+
+    const out = [];
+    for (const ent of byId.values()) {
+      delete ent._seenRunes;
+      delete ent._seenCards;
+      ent.runes.sort((a, b) => (b.turnover24h - a.turnover24h) || (b.displayPrice - a.displayPrice) || (b.sharePct - a.sharePct));
+      ent.cards.sort((a, b) => (b.turnover24h - a.turnover24h) || (b.displayPrice - a.displayPrice) || (b.sharePct - a.sharePct));
+      ent.runeCount = ent.runes.length;
+      ent.cardCount = ent.cards.length;
+      ent.totalRuneTurnover24h = ent.runes.reduce((s, x) => s + (x.turnover24h || 0), 0);
+      ent.totalCardTurnover24h = ent.cards.reduce((s, x) => s + (x.turnover24h || 0), 0);
+      const topR = ent.runes.slice().sort((a, b) => (b.displayPrice - a.displayPrice) || (b.turnover24h - a.turnover24h))[0] || null;
+      const topC = ent.cards.slice().sort((a, b) => (b.displayPrice - a.displayPrice) || (b.turnover24h - a.turnover24h))[0] || null;
+      ent.topRunePrice = topR ? topR.displayPrice : 0;
+      ent.topRuneName = topR ? topR.name : '';
+      ent.topRuneId = topR ? topR.id : '';
+      ent.topCardPrice = topC ? topC.displayPrice : 0;
+      ent.topCardName = topC ? topC.name : '';
+      ent.topCardId = topC ? topC.id : '';
+      ent.maxSharePct = Math.max(0, ...ent.runes.map(x => x.sharePct || 0));
+      if (ent.runeCount > 0 || ent.cardCount > 0) {
+        out.push(ent);
+      }
+    }
+    out.sort((a, b) => (b.totalRuneTurnover24h - a.totalRuneTurnover24h) || (a.minLv - b.minLv));
+    return out;
+  }
+
   async function buildListResponse(kind) {
     await ensureCatalog(false);
     // If never scanned yet OR cache doesn't have 24h chart metrics yet, trigger live sweep!
@@ -1298,7 +1563,10 @@ function createCardMarketService(deps = {}) {
       const port = await pickHealthyPort();
       if (port) await scanMarket({ kind: 'all' });
     }
-    const items = enrichItems(kind);
+    const enrichedRunes = enrichItems('rune');
+    const enrichedCards = enrichItems('card');
+    const items = kind === 'rune' ? enrichedRunes : enrichedCards;
+    const mapIndex = buildMapIndex(enrichedRunes, enrichedCards);
     const clients = await buildClientsSnapshot();
     const activeOverrides = Object.entries(overrides || {}).filter(([, ov]) => ov && ov.kind === kind);
 
@@ -1314,6 +1582,8 @@ function createCardMarketService(deps = {}) {
       items,
       cards: kind === 'card' ? items : [],
       runes: kind === 'rune' ? items : [],
+      mapIndex,
+      runeBoxOn: Boolean(catalog.runeBoxOn),
       clients,
       overrides,
       scanning,

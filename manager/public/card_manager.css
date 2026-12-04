@@ -574,3 +574,194 @@ body.rn-mode .cd-fm-go { background: linear-gradient(135deg, #a855f7, #7c3aed); 
   cursor: pointer;
 }
 .cd-fm-restore:hover { border-color: #38bdf8; color: #7dd3fc; }
+
+/* ---------- View Mode Tabs (Items vs Maps) ---------- */
+.cd-view-tabs {
+  display: flex;
+  gap: 6px;
+}
+.cd-view-tab {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s, color 0.18s;
+}
+.cd-view-tab.active {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fef08a;
+}
+body.rn-mode .cd-view-tab.active {
+  background: rgba(168, 85, 247, 0.28);
+  border-color: rgba(192, 132, 252, 0.72);
+  color: #f3e8ff;
+}
+
+/* ---------- Browse-by-Map Cards ---------- */
+.cd-map-browse-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s, transform 0.15s;
+}
+.cd-map-browse-card:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.12);
+}
+.cd-map-browse-card.active {
+  border-color: #c084fc;
+  background: rgba(168, 85, 247, 0.16);
+}
+.cd-mb-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cd-mb-name { font-size: 13.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cd-mb-meta { font-size: 11.5px; color: #94a3b8; margin-top: 2px; }
+.cd-mb-stats { text-align: right; flex-shrink: 0; }
+.cd-mb-val { font-size: 11.5px; color: #fde68a; }
+.cd-mb-top-r { font-size: 10.5px; color: #7dd3fc; margin-top: 2px; }
+.cd-mb-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.cd-mb-rune-chip {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(192, 132, 252, 0.34);
+  color: #e9d5ff;
+}
+.cd-mb-rune-chip b { color: #fef08a; }
+.cd-mb-rune-more { font-size: 10.5px; color: #38bdf8; font-weight: 700; padding: 2px 5px; }
+
+/* ---------- Right Split Map Drops Inspector Modal ---------- */
+.cd-map-drops-modal {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  left: min(736px, calc(96vw + 8px));
+  z-index: 1205;
+  display: none;
+  flex-direction: column;
+  border-radius: 14px;
+  background: linear-gradient(165deg, rgba(16, 22, 42, 0.98), rgba(8, 12, 26, 0.99));
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.72);
+  color: #f1f5f9;
+  font-family: var(--font-sans, 'IBM Plex Sans Thai', sans-serif);
+  overflow: hidden;
+}
+body.cd-open.cd-map-drops-open .cd-map-drops-modal { display: flex; }
+@media (max-width: 1180px) {
+  .cd-map-drops-modal { left: 16px; right: 16px; }
+}
+.cd-md-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 16px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+  background: radial-gradient(120% 140% at 0% 0%, rgba(14, 165, 233, 0.18), transparent 65%);
+}
+.cd-md-head h4 { margin: 0; font-size: 14.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cd-md-head p { margin: 3px 0 0; font-size: 11px; color: #94a3b8; }
+.cd-md-lv-tag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(234, 179, 8, 0.2);
+  border: 1px solid rgba(250, 204, 21, 0.4);
+  color: #fde68a;
+}
+.cd-md-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 9px 14px 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+.cd-md-tab {
+  padding: 6px 12px;
+  border-radius: 8px 8px 0 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cd-md-tab.active {
+  background: rgba(168, 85, 247, 0.2);
+  border-color: rgba(192, 132, 252, 0.45);
+  border-bottom-color: transparent;
+  color: #f3e8ff;
+}
+.cd-md-src-filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 14px 4px;
+}
+.cd-md-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cd-md-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.cd-md-row.highlight {
+  border-color: rgba(250, 204, 21, 0.72);
+  background: rgba(234, 179, 8, 0.12);
+}
+.cd-md-row.selected {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(16, 185, 129, 0.12);
+}
+.cd-md-icon { display: flex; align-items: center; flex-shrink: 0; }
+.cd-md-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cd-md-mons { font-size: 11px; color: #7dd3fc; }
+.cd-md-price { min-width: 145px; display: flex; flex-direction: column; gap: 4px; text-align: right; flex-shrink: 0; }
+.cd-md-src-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #bae6fd;
+}
+.cd-md-src-pill.src-boss { background: rgba(239, 68, 68, 0.22); border-color: rgba(248, 113, 113, 0.5); color: #fecaca; }
+.cd-md-src-pill.src-elite, .cd-md-src-pill.src-basic { background: rgba(245, 158, 11, 0.2); border-color: rgba(251, 191, 36, 0.45); color: #fde68a; }
+.cd-md-src-pill.src-special { background: rgba(168, 85, 247, 0.2); border-color: rgba(192, 132, 252, 0.45); color: #e9d5ff; }
+.cd-md-src-pill.src-spell { background: rgba(14, 165, 233, 0.18); border-color: rgba(56, 189, 248, 0.42); color: #7dd3fc; }
+.cd-md-src-pill.src-daily { background: rgba(236, 72, 153, 0.2); border-color: rgba(244, 114, 182, 0.45); color: #fbcfe8; }
+.cd-md-farm-one, .cd-md-farm-card {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cd-md-farm-one:hover, .cd-md-farm-card:hover { background: rgba(16, 185, 129, 0.35); color: #ffffff; }

@@ -1158,7 +1158,7 @@ const fresh = () => ({
   calc: (S && S.calc) || CALC0(),
 });
 
-fetch('data.json?v=20261126180659246', { cache: 'no-cache' }).then((r) => r.json()).then((j) => {
+fetch('data.json?v=20261130132859244', { cache: 'no-cache' }).then((r) => r.json()).then((j) => {
   D = j;
   D.monsters = D.monsters || [];
   D.maps = D.maps || [];
@@ -2060,12 +2060,39 @@ function mapCardHtml(mp) {
     const lvTxt = Array.isArray(mlvArr) ? `${mlvArr[0]}–${mlvArr[1]}` : m.lv;
     return monPillHtml(m.id, null, lvTxt);
   }).join('');
-  // Collect notable equipment & runes dropped on this map
   const mapEquipIds = [...new Set(mons.flatMap((m) => (m.drops || []).map((d) => d[0])))];
-  const mapRunes = [...new Set(mons.map((m) => m.rune && m.rune[0]).filter(Boolean))];
   const equipPills = mapEquipIds.slice(0, 8).map((iid) => itemPillHtml(iid)).join('') +
     (mapEquipIds.length > 8 ? `<span class="s"> +${mapEquipIds.length - 8} ชิ้น</span>` : '');
-  const runePills = mapRunes.map((rk) => runePillHtml(rk)).join('');
+  const srcLabels = {
+    base: 'ประจำมอน',
+    daily: 'ดันรายวัน',
+    gun: 'เฉพาะปืน',
+    fire: 'เฉพาะไฟ',
+    low: 'เลือดน้อย',
+    proj: 'ยิงไกล',
+    aa: 'ตีปกติ/อีลีท',
+    spell: 'ร่ายธาตุ Lv70+'
+  };
+  let runeEntries = Array.isArray(mp.runes) && mp.runes.length ? mp.runes : null;
+  if (!runeEntries) {
+    const seen = new Set();
+    runeEntries = [];
+    for (const m of mons) {
+      if (m.rune && m.rune[0] && !seen.has(m.rune[0])) {
+        seen.add(m.rune[0]);
+        runeEntries.push({ k: m.rune[0], src: 'base', rate: m.rune[1] || 0, mons: [m.id] });
+      }
+    }
+  }
+  const runePills = runeEntries.map((re) => {
+    const rk = re.k || re;
+    const tag = re.src && re.src !== 'base' ? `<span style="font-size:10px;opacity:.82;margin-left:3px;">[${esc(srcLabels[re.src] || re.src)}]</span>` : '';
+    const mNames = Array.isArray(re.mons) && re.mons.length ? re.mons.slice(0, 2).map((mid) => (D.M[mid] ? L(D.M[mid].n) : mid)).join(', ') : '';
+    const extraM = Array.isArray(re.mons) && re.mons.length > 2 ? ` +${re.mons.length - 2}` : '';
+    const pct = re.rate ? ` ${(re.rate * 100).toFixed(3).replace(/\.?0+$/, '')}%` : '';
+    const hint = mNames ? ` <span class="s" style="font-size:10.5px;">(${esc(mNames + extraM + pct)})</span>` : '';
+    return `<span style="display:inline-flex;align-items:center;gap:2px;">${runePillHtml(rk)}${tag}${hint}</span>`;
+  }).join('');
   return `<div class="c" data-entity="map:${esc(mp.id)}">
     <div class="top">
       <div class="brand-badge" style="width:48px;height:48px;font-size:22px;">🗺️</div>
@@ -2084,7 +2111,8 @@ function mapCardHtml(mp) {
       <div class="drop-lbl">👾 มอนสเตอร์ในแมพนี้ (${mons.length}):</div>
       <div class="drop-pills">${monPills || '<span class="s">ไม่มีมอนสเตอร์ (เขตปลอดภัย)</span>'}</div>
     </div>
-    ${(equipPills || runePills) ? `<div class="drop-sec"><div class="drop-lbl">🎁 ของดรอปเด่นในแมพนี้:</div><div class="drop-pills">${runePills}${equipPills}</div></div>` : ''}
+    ${runeEntries.length ? `<div class="drop-sec"><div class="drop-lbl">🔮 รูนที่ดรอปในแมพนี้ (${runeEntries.length} ชนิด):</div><div class="drop-pills">${runePills}</div></div>` : ''}
+    ${equipPills ? `<div class="drop-sec"><div class="drop-lbl">🎁 อุปกรณ์เด่นในแมพนี้:</div><div class="drop-pills">${equipPills}</div></div>` : ''}
   </div>`;
 }
 

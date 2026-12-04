@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "691a91ff3a713c4f6e8b1282bb0167430dfcd8e8",
+  "sourceCommit": "8621f5277b3108d7d6b873a7590c04aee1e4dc6f",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -29,8 +29,8 @@
     },
     {
       "path": "manager/card_market_api.js",
-      "sha": "305b3fc376fe3924eabec557af9a1cfe4305c4e3",
-      "sha256": "7262c620b02f531eae93e0d27c424dec3c4a502f95d24def105c64f2cb082f21"
+      "sha": "7662c3ff43e09f16a550f7c876d71dad52e8f02d",
+      "sha256": "4529268207562c1e88162d1ac3c9e56ff0f7e56f3f4ed389951c566237354799"
     },
     {
       "path": "manager/char_name_pool.js",
@@ -438,6 +438,11 @@
       "sha256": "bc4ab1b8a09cbad46cb1263beda52b566904f34745878bd8f16e49d4c819cde9"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23100_wiki_and_map_rune_drops.svg",
+      "sha": "c51ebd406083c3c2f044df2a52b65085eb9e8f8e",
+      "sha256": "92ebf3b47e80cd1f219caf9d4d470c68519aaa9e512773c4b921772b6feebf67"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -479,13 +484,13 @@
     },
     {
       "path": "manager/public/card_manager.css",
-      "sha": "e93fa7ec7f70087110008ebd95b01cff6e194aa9",
-      "sha256": "c0bd5fc5e45d12e2e56832d8cfa05698c2446c7383bf14ec9bd7b82f54a3ea31"
+      "sha": "7a529c5e3f36e7992756981abea2213f56bd7c4c",
+      "sha256": "3648e623a7b2cb1bcdd0b05003d5601186e4923d2699429f4d463e949ce1eff4"
     },
     {
       "path": "manager/public/card_manager.js",
-      "sha": "379d92ca412ed1443079ee38816b10ee58e7db5a",
-      "sha256": "5358b7da40534948c02e4f9342de60d7f905772cddf5713a69674552b38d3ee8"
+      "sha": "66602be599ae1593bd5ea4e5a808818ba406059c",
+      "sha256": "a9d9f9bdc0d3f8041f4dc67660f9583af75b26d2edacfdbf6c2f688efb6f8780"
     },
     {
       "path": "manager/public/config_copy.js",
@@ -529,8 +534,8 @@
     },
     {
       "path": "manager/public/nightcamp_gear_catalog.json",
-      "sha": "c8bf3a93a85ce66dfff1ce067209f749fdbf7b15",
-      "sha256": "fc41e9170b25d354bdb6f066ac0fb47b989fcd9987e0a97a0aa7035631bdec10"
+      "sha": "535c50895dc18c7348f4c6422c8b4bb43bb676c3",
+      "sha256": "f9274a695bd75c88d8c151fad8da03320563ed3de5b65ebfbfb87cd2ede3d057"
     },
     {
       "path": "manager/public/guild_manager.css",
@@ -549,8 +554,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "3f17e2dc3d1a172f2d58d0646ee2b71a4821d426",
-      "sha256": "6fe0fef2934a93c587fb94919c6069814b2af7f5966664b107531886fe043071"
+      "sha": "9547204b0cab8eb2314b39e574cbe58d440eb8b1",
+      "sha256": "0813257f5d61709ea1fd122cfd1fdfcf3c9d966d1407f516c71277188873d9e0"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -684,18 +689,18 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "488dcd2ce0343e0d8f0e7043804b3130919b7f1d",
-      "sha256": "7eaa0cb4dabb2c79e0a3982f35a43e16da513ac54e94da3fcd0815397ff38e5a"
+      "sha": "dd46b0c365701d9ce247d61e65131ac9b30b9549",
+      "sha256": "12807e89490255888e3d48932bc7b3980734d5def670100a660a7e5d62529ef6"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
-      "sha": "1131a2c8361ccf63b52167faec2c256a1c5910df",
-      "sha256": "3617c305f73ea62313df1450735294b8898215cee386beccc6a327de5b0f8c97"
+      "sha": "3314984812125df5f356fb62a01bdd5b7a222f8a",
+      "sha256": "d37cb1dce3d2b5f7cf663a13b744aa5e5ab734724c7e19703565fff9494c4600"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_items.webp",
-      "sha": "4ed980f0b4a2e4a5ba850238a2b432a947483860",
-      "sha256": "55616f979d3556cb0d8d289fafb0bd5bd1cf32fd7159ce4be9c37a89acfa8048"
+      "sha": "309ab2483e51d126011e8be0dd3aaaf34031b8d2",
+      "sha256": "82e8bbb740191a36875d32b965024e0daac8ea9469fedf8a134899c110a6aaef"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_jobs.webp",
@@ -704,8 +709,8 @@
     },
     {
       "path": "manager/public/wiki/atlases/wiki_mats.webp",
-      "sha": "17ac17bd228e87abc2fbec4a0996e3972ede2473",
-      "sha256": "0c3e53d7cef08291a3947aa3fd097f358f9b91fef49be1095b2f77ccc7c51bb6"
+      "sha": "266b152e04c6ab90835d8f5b50961c6f8baa57a1",
+      "sha256": "6c2b9cd0d2b97369431331b8e203ec31e69d7ea00c254be54fd745d99d560767"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_mons.webp",
@@ -724,13 +729,13 @@
     },
     {
       "path": "manager/public/wiki/data.json",
-      "sha": "362bff811e5d871f8c00042bb2f1e1594338ae9d",
-      "sha256": "e1e72eb0b1f5493335343fc81515f1b0423e6c92289c8f6f1db2800bf8b15965"
+      "sha": "f8f429bda546140c89192649266a2f1634b0de82",
+      "sha256": "5e39f501a0d7e024cfd71cd8995c81b0b501682fdeff4729ed5c847192d2037f"
     },
     {
       "path": "manager/public/wiki/index.html",
-      "sha": "c27914bcb05bd7b4cbb8f79281c2457b74e993d4",
-      "sha256": "28112c27e12670d94ac517b51ddde60a2c73274e9666bf5b4ff57ddc634ce12d"
+      "sha": "04271ab2930f50232bb14d44c7fce541bd1486eb",
+      "sha256": "da515c752c7524649281fb1ed7bf7eb1c0e9f47d85be3745558556031acd2b72"
     },
     {
       "path": "manager/redeem_code_api.js",
