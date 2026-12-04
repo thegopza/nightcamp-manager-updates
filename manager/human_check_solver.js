@@ -311,20 +311,40 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
           if (enc.includes('gzip')) plainBuf = zlib.gunzipSync(rawBuf);
           else if (enc.includes('deflate')) plainBuf = zlib.inflateSync(rawBuf);
           if (plainBuf.length > responseLimit) return reject(new Error('Service response too large'));
-          const result = JSON.parse(plainBuf.toString('utf8'));
+          const isCaptchaRoute = /captcha|solve|humancheck/i.test(String(route || ''));
+          let result;
+          try {
+            result = JSON.parse(plainBuf.toString('utf8'));
+          } catch (_) {
+            if (!isCaptchaRoute) {
+              return reject(new Error(res.statusCode >= 500
+                ? `เซิร์ฟเวอร์กลางไม่พร้อมใช้งานชั่วคราว (HTTP ${res.statusCode})`
+                : `การตอบกลับจากเซิร์ฟเวอร์กลางผิดพลาด (HTTP ${res.statusCode})`));
+            }
+            return reject(new Error('Invalid CAPTCHA service response'));
+          }
           if (res.statusCode < 200 || res.statusCode >= 300) {
-            const msg = (typeof result.message === 'string' && result.message) ? result.message : ((typeof result.error === 'string' && result.error) ? result.error : 'CAPTCHA service rejected request');
+            const msg = (typeof result.message === 'string' && result.message)
+              ? result.message
+              : ((typeof result.error === 'string' && result.error)
+                ? result.error
+                : (isCaptchaRoute ? 'CAPTCHA service rejected request' : `เซิร์ฟเวอร์กลางปฏิเสธคำขอ (HTTP ${res.statusCode})`));
             const error = new Error(msg);
             error.status = res.statusCode;
             error.code = typeof result.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(result.code) ? result.code : 'SERVICE_REJECTED';
             return reject(error);
           }
           resolve(result);
-        } catch (_) { reject(new Error('Invalid CAPTCHA service response')); }
+        } catch (parseErr) {
+          reject(parseErr instanceof Error ? parseErr : new Error('Invalid service response'));
+        }
       });
     });
     req.on('error', reject);
-    req.on('timeout', () => req.destroy(new Error('CAPTCHA service timeout')));
+    req.on('timeout', () => {
+      const isCaptchaRoute = /captcha|solve|humancheck/i.test(String(route || ''));
+      req.destroy(new Error(isCaptchaRoute ? 'CAPTCHA service timeout' : 'เชื่อมต่อเซิร์ฟเวอร์กลางหมดเวลา (Owner API timeout)'));
+    });
     req.end(data || undefined);
   }));
   const requestJSON = (route, payload, token, opts) => rawRequestJSON(toPmheencRoute(route), payload, token, opts);

@@ -1959,6 +1959,11 @@ function buildProfileCard(p) {
   const deathCountNow = Number(trashState?.deathCount) || 0;
   const deathThresholdNow = Number(trashState?.threshold) || 5;
   const deathWindowNow = Number(trashState?.windowMinutes) || 5;
+  const deathResetInSecNow = Number(trashState?.resetInSec) || 0;
+  const deathLimitReachedNow = Boolean(trashState?.limitReached);
+  const deathResetTxt = deathResetInSecNow > 0
+    ? (deathResetInSecNow >= 60 ? `รีเซ็ตใน ${Math.ceil(deathResetInSecNow / 60)}น.` : `รีเซ็ตใน ${deathResetInSecNow}วิ`)
+    : '';
 
   const rawSavedClass = (p.charClass === 'Hunter' && !p.lastCharClass) ? '' : (p.lastCharClass || p.charClass || '');
   const isCleanCharName = v => {
@@ -2206,7 +2211,7 @@ function buildProfileCard(p) {
               ${isIpDeviceBlocked ? `<span class="jail-card-badge" title="ปิดจออัตโนมัติเพราะอยู่ในวง IP/Device เดียวกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}">☣️ มะเร็ง</span>` : ''}
               ${isJailed ? `<span class="jail-card-badge" title="ตัวละครนี้อยู่ในแมพคุก">⛓️ ติดคุก</span>` : ''}
               ${isPostSellOverweightStop ? `<span class="jail-card-badge" style="background:rgba(239,68,68,0.24);color:#fecaca;border-color:#ef4444;" title="${escapeHTML(postSellStopDetail)}">⚠️ ${escapeHTML(postSellStopReason)}</span>` : ''}
-              ${(isOnline && deathCountNow > 0 && !isTrashMarked && !isAngelRenew) ? `<span class="death-warn-chip" title="ตัวละครตายไปแล้ว ${deathCountNow}/${deathThresholdNow} รอบ ภายใน ${deathWindowNow} นาที (ครบ ${deathThresholdNow} รอบจะติดแสตมป์ขยะ)">💀 ${deathCountNow}/${deathThresholdNow}</span>` : ''}
+              ${(isOnline && (deathCountNow > 0 || deathLimitReachedNow) && !isTrashMarked && !isAngelRenew) ? `<span class="death-warn-chip ${deathLimitReachedNow ? 'is-limit' : ''}" title="${escapeHTML(trashState?.reason || `ตัวละครตายไปแล้ว ${deathCountNow}/${deathThresholdNow} รอบ ภายใน ${deathWindowNow} นาที${deathResetTxt ? ' · ' + deathResetTxt : ''}`)}">${deathLimitReachedNow ? '🚨' : '💀'} ${deathCountNow}/${deathThresholdNow}${deathResetTxt ? ` (${deathResetTxt})` : ''}<button type="button" class="btn-reset-death-chip" onclick="resetProfileDeathCount('${p.id}', event)" title="รีเซ็ตตัวนับตายของจอนี้เป็น 0">↺</button></span>` : ''}
               ${hasPremium ? `<span class="premium-card-badge" title="ตัวละครนี้มีสถานะ Premium">👑 PREMIUM</span>` : ''}
               ${p.isMain ? `<span class="chip chip-main">★ MAIN</span>` : ''}
             </div>
@@ -11339,7 +11344,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
       <div style="display:flex; align-items:center; justify-content:space-between; gap:5px; background:rgba(2,6,23,0.45); border:1px solid rgba(52,211,153,0.3); border-radius:5px; padding:4px 6px;">
         <label style="display:flex; align-items:center; gap:5px; color:#fde68a; font-weight:700; cursor:pointer;" title="เมื่อกลับเมืองทำทุกอย่างเสร็จ (คราฟยา + ขายของ + ซ่อมของ) จะฝากเงินส่วนเกินเข้าคลังร่วมจนเหลือติดตัวตามที่ตั้งไว้">
           <input type="checkbox" id="p-nc-sell-store-coins" ${sc.storeCoinsEnabled ? 'checked' : ''} style="accent-color:#f59e0b;">
-          <span>🏦 ฝากเงินเข้าคลัง (เหลือติดตัว):</span>
+          <span>🏦 ฝากเงินเข้าคลัง (เหลือติดตัว · ค่าเริ่มต้น: ปิด):</span>
         </label>
         <div style="display:flex; align-items:center; gap:3px;">
           <input type="number" id="p-nc-sell-keep-coins" value="${sc.keepCoinsOnHand ?? 1000}" min="0" step="100" style="width:66px; background:#090d16; border:1px solid rgba(251,191,36,0.5); color:#fde68a; border-radius:4px; font-size:10px; font-weight:700; padding:2px 4px; text-align:right;">
@@ -21138,9 +21143,23 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// Global Poll interval
-fetchProfiles();
-setInterval(fetchProfiles, 2000);
+// Non-overlapping adaptive poll loop (3s active tab / 8s background tab + immediate wake on visibility)
+let profilePollTimer = null;
+function scheduleNextProfilePoll(immediate = false) {
+  if (profilePollTimer) {
+    clearTimeout(profilePollTimer);
+    profilePollTimer = null;
+  }
+  const delayMs = immediate ? 0 : (document.hidden ? 8000 : 3000);
+  profilePollTimer = setTimeout(async () => {
+    await fetchProfiles();
+    scheduleNextProfilePoll(false);
+  }, delayMs);
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) scheduleNextProfilePoll(true);
+});
+scheduleNextProfilePoll(true);
 
 // ==========================================
 // PRESETS & SAVE LIST SYSTEM (CENTRAL PROFILE LIBRARY)
@@ -28199,6 +28218,23 @@ async function openProfileRenewModal(profileId, ev) {
 }
 window.openProfileRenewModal = openProfileRenewModal;
 
+async function resetProfileDeathCount(profileId, ev) {
+  if (ev) ev.stopPropagation();
+  try {
+    const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(profileId)}/reset-death-count`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    const data = await res.json();
+    if (data && data.success) {
+      if (typeof showToast === 'function') showToast('🔄 รีเซ็ตตัวนับการตายของจอนี้เป็น 0 แล้ว', 'success');
+      fetchProfiles();
+    }
+  } catch (_) {}
+}
+window.resetProfileDeathCount = resetProfileDeathCount;
+
 async function dismissProfileTrash(profileId, ev) {
   if (ev) ev.stopPropagation();
   try {
@@ -28247,6 +28283,10 @@ async function openAutoRenewSettingsModal() {
         deathTriggerEnabled: data.settings.deathTriggerEnabled !== false,
         deathCountThreshold: Number(data.settings.deathCountThreshold) || 5,
         deathWindowMinutes: Number(data.settings.deathWindowMinutes) || 5,
+        deathWindowMode: data.settings.deathWindowMode === 'sliding' ? 'sliding' : 'fixed',
+        deathAction: (data.settings.deathAction === 'stop_bot_camp' || data.settings.deathAction === 'alert_only')
+          ? data.settings.deathAction
+          : 'trash_and_renew',
         levelTriggerEnabled: Boolean(data.settings.levelTriggerEnabled),
         levelTriggerMinLevel: Number(data.settings.levelTriggerMinLevel) || 40,
         planIds: Array.isArray(data.settings.planIds) ? data.settings.planIds.slice() : [],
@@ -28270,6 +28310,8 @@ async function openAutoRenewSettingsModal() {
   const deathCard = document.getElementById('ar-death-condition-card');
   const inpWindow = document.getElementById('input-ar-death-window');
   const inpCount = document.getElementById('input-ar-death-count');
+  const selDeathWindowMode = document.getElementById('select-ar-death-window-mode');
+  const selDeathAction = document.getElementById('select-ar-death-action');
   const chkLevelEnabled = document.getElementById('chk-ar-level-enabled');
   const levelCard = document.getElementById('ar-level-condition-card');
   const inpLevelThreshold = document.getElementById('input-ar-level-threshold');
@@ -28358,6 +28400,8 @@ async function openAutoRenewSettingsModal() {
 
   if (inpWindow) inpWindow.value = arDraftSettings.deathWindowMinutes;
   if (inpCount) inpCount.value = arDraftSettings.deathCountThreshold;
+  if (selDeathWindowMode) selDeathWindowMode.value = arDraftSettings.deathWindowMode || 'fixed';
+  if (selDeathAction) selDeathAction.value = arDraftSettings.deathAction || 'trash_and_renew';
 
   modal.querySelectorAll('.ar-preset-chip:not(.ar-vmin-preset):not(.ar-lvl-preset)').forEach(btn => {
     btn.onclick = () => {
@@ -28492,6 +28536,10 @@ async function openAutoRenewSettingsModal() {
       const deathTriggerEnabled = chkDeathEnabled ? chkDeathEnabled.checked : true;
       const deathWindowMinutes = Math.max(1, Math.min(180, Math.round(Number(inpWindow?.value) || 5)));
       const deathCountThreshold = Math.max(1, Math.min(100, Math.round(Number(inpCount?.value) || 5)));
+      const deathWindowMode = selDeathWindowMode && selDeathWindowMode.value === 'sliding' ? 'sliding' : 'fixed';
+      const deathAction = (selDeathAction && (selDeathAction.value === 'stop_bot_camp' || selDeathAction.value === 'alert_only'))
+        ? selDeathAction.value
+        : 'trash_and_renew';
       const levelTriggerEnabled = Boolean(chkLevelEnabled && chkLevelEnabled.checked);
       const levelTriggerMinLevel = Math.max(2, Math.min(120, Math.round(Number(inpLevelThreshold?.value) || 40)));
       const vaultWithdrawAtLv31Enabled = chkArVaultWithdrawLv31 ? chkArVaultWithdrawLv31.checked : true;
@@ -28507,6 +28555,8 @@ async function openAutoRenewSettingsModal() {
             deathTriggerEnabled,
             deathCountThreshold,
             deathWindowMinutes,
+            deathWindowMode,
+            deathAction,
             levelTriggerEnabled,
             levelTriggerMinLevel,
             planIds: arDraftSettings.planIds,

@@ -7070,7 +7070,7 @@ body {
 .death-warn-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   font-size: 10px;
   font-weight: 800;
   padding: 1.5px 6px;
@@ -7079,6 +7079,26 @@ body {
   color: #bef264;
   border: 1px solid rgba(163, 230, 53, 0.45);
   white-space: nowrap;
+}
+.death-warn-chip.is-limit {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.72);
+}
+.btn-reset-death-chip {
+  background: rgba(15, 23, 42, 0.55);
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 9.5px;
+  line-height: 1;
+  padding: 1px 4px;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.btn-reset-death-chip:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.16);
 }
 
 /* ---------- 1. TOXIC GREEN "ขยะ" TRASH STAMP OVERLAY ---------- */

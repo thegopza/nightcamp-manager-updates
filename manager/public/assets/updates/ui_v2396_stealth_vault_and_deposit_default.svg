@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 280" width="840" height="280">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#07111f"/>
+      <stop offset="60%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0f2544"/>
+      <stop offset="100%" stop-color="#0a162b"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="840" height="280" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="838" height="278" rx="15" fill="none" stroke="#fbbf24" stroke-opacity="0.38" stroke-width="1.5"/>
+
+  <text x="28" y="36" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="16" font-weight="800">🏦 Newรวมเงิน (Beta) นับ &amp; เบิกเงินในคลังร่วมอัตโนมัติ + ปิดฝากเงินเข้าคลังเป็นค่าเริ่มต้น</text>
+  <text x="28" y="56" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="11.5">แก้ปัญหาตัวเด็กเก็บเงินเข้าคลังร่วมจนยอดหน้าจอแสดงแค่เงินติดตัวแล้วไม่ยอมรวมเงิน</text>
+
+  <!-- Left Card: Newรวมเงิน Senders + Vault Breakdown -->
+  <rect x="28" y="74" width="484" height="176" rx="12" fill="url(#cardGrad)" stroke="#38bdf8" stroke-opacity="0.45"/>
+  <text x="44" y="98" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="12.5" font-weight="800">🚜 รายชื่อ "ตัวเด็ก" (นับรวม ติดตัว + 🏦 คลังร่วม ให้ทันที)</text>
+
+  <!-- Row 1 -->
+  <rect x="44" y="110" width="452" height="48" rx="8" fill="#0b1b33" stroke="#10b981" stroke-opacity="0.55"/>
+  <text x="58" y="130" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">🟢 Nasuk  Lv.65  · S3 Nightfall</text>
+  <text x="58" y="147" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="10">✓ เบิกเงินคลังร่วมอัตโนมัติก่อนซื้อของตลาดกลาง</text>
+  <text x="280" y="131" fill="#fde68a" font-family="monospace" font-size="12.5" font-weight="800">544,833 g</text>
+  <text x="280" y="147" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="9.5">ติดตัว 962g + 🏦 คลัง 543,871g</text>
+  <rect x="410" y="120" width="76" height="24" rx="12" fill="#422006" stroke="#f59e0b" stroke-opacity="0.7"/>
+  <text x="421" y="136" fill="#fde68a" font-family="Prompt, sans-serif" font-size="9.5" font-weight="700">✨ พร้อมเข้าคิว</text>
+
+  <!-- Row 2 -->
+  <rect x="44" y="166" width="452" height="44" rx="8" fill="#0b1b33" stroke="#38bdf8" stroke-opacity="0.35"/>
+  <text x="58" y="185" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">🟢 Viking35  Lv.64  · S3 Nightfall</text>
+  <text x="280" y="186" fill="#fde68a" font-family="monospace" font-size="12.5" font-weight="800">534,371 g</text>
+  <text x="280" y="201" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="9.5">ติดตัว 986g + 🏦 คลัง 533,385g</text>
+  <rect x="410" y="175" width="76" height="24" rx="12" fill="#064e3b" stroke="#10b981" stroke-opacity="0.7"/>
+  <text x="418" y="191" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="9.5" font-weight="700">🏦 กำลังเบิก/โยก</text>
+
+  <rect x="44" y="218" width="452" height="22" rx="6" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-opacity="0.45"/>
+  <text x="56" y="233" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="10" font-weight="700">☑️ นับรวมและเบิกเงินจากคลังร่วมของตัวเด็กด้วย (เฉพาะ Premium · ค่าเริ่มต้น: เปิด)</text>
+
+  <!-- Right Card: Auto Deposit Vault Default OFF -->
+  <rect x="528" y="74" width="284" height="176" rx="12" fill="url(#cardGrad)" stroke="#fbbf24" stroke-opacity="0.5"/>
+  <text x="544" y="98" fill="#fde68a" font-family="Prompt, sans-serif" font-size="12.5" font-weight="800">🛒 การตั้งค่าขายของกลับค่าย</text>
+
+  <rect x="544" y="114" width="252" height="58" rx="8" fill="#090d16" stroke="#475569"/>
+  <rect x="556" y="128" width="16" height="16" rx="3" fill="#1e293b" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="580" y="140" fill="#fde68a" font-family="Prompt, sans-serif" font-size="11" font-weight="700">🏦 ฝากเงินเข้าคลัง (เหลือติดตัว)</text>
+  <rect x="580" y="148" width="128" height="17" rx="8" fill="#334155"/>
+  <text x="590" y="160" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="9.5" font-weight="700">ค่าเริ่มต้นใหม่: ปิด (ไม่ติ๊ก)</text>
+
+  <text x="544" y="194" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="10.5">• เงินจากการฟาร์มและขายของจะอยู่</text>
+  <text x="554" y="210" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="10.5">ติดตัวละครไว้พร้อมใช้งานทันที</text>
+  <text x="544" y="232" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="10">• หากต้องการฝากคลังสามารถติ๊กเปิดได้เอง</text>
+</svg>

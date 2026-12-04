@@ -327,8 +327,8 @@
                   <span>🧹 เคลียร์อาวุธที่ตัวเด็กซื้อรับมาขายร้านอัตโนมัติเมื่อกระเป๋าตัวเด็กใกล้เต็ม (เฉพาะชิ้นที่ระบบนี้ซื้อเท่านั้น)</span>
                 </label>
                 <label class="sz-check-item">
-                  <input type="checkbox" id="sz-cfg-vault">
-                  <span>🏦 นับรวมและเบิกเงินจากคลังร่วมของตัวเด็กด้วย (เฉพาะตัวเด็กที่มี Premium)</span>
+                  <input type="checkbox" id="sz-cfg-vault" checked>
+                  <span>🏦 นับรวมและเบิกเงินจากคลังร่วมของตัวเด็กด้วย (เฉพาะ Premium · ค่าเริ่มต้น: เปิด)</span>
                 </label>
               </div>
 
@@ -510,7 +510,7 @@
     setChk('sz-cfg-highlv', cfg.preferHighLvWeapon);
     setChk('sz-cfg-claim', cfg.autoClaimReceiverMail);
     setChk('sz-cfg-clean', cfg.autoCleanSenderWeapons);
-    setChk('sz-cfg-vault', cfg.withdrawSenderVault);
+    setChk('sz-cfg-vault', cfg.withdrawSenderVault !== false);
   }
 
   function renderSimulatorPreview() {
@@ -716,6 +716,13 @@
                   </td>
                   <td>
                     <div style="font-family:monospace;font-weight:800;color:${p.meetsTrigger ? '#fde68a' : '#e2e8f0'};">${fmtNum(p.spendableCoins)} g</div>
+                    ${p.vaultCoins > 0
+                      ? (cfg.withdrawSenderVault !== false && p.hasPremium
+                        ? `<div class="sz-muted" style="font-size:10px;">ติดตัว ${fmtNum(p.freeGold)}g + 🏦 คลัง ${fmtNum(p.vaultCoins)}g</div>`
+                        : (!cfg.withdrawSenderVault
+                          ? `<div style="font-size:10px;color:#fbbf24;">🏦 คลัง ${fmtNum(p.vaultCoins)}g (ยังไม่เปิดเบิกคลัง)</div>`
+                          : `<div class="sz-muted" style="font-size:10px;">🏦 คลัง ${fmtNum(p.vaultCoins)}g (ไม่มี Premium)</div>`))
+                      : ''}
                     <div class="sz-prog-bar"><div class="sz-prog-fill ${pct >= 100 ? 'is-ready' : ''}" style="width:${pct}%;"></div></div>
                   </td>
                   <td>${stHtml}</td>
@@ -827,7 +834,7 @@
                 <span class="sz-pill sky" style="padding:1px 7px;font-size:10px;">${esc(p.serverLabel)}</span>
               </div>
               <div class="sz-top-rec-card-meta">
-                <span style="color:#fde68a;font-family:monospace;font-weight:800;">${fmtNum(p.freeGold)} g</span>
+                <span style="color:#fde68a;font-family:monospace;font-weight:800;">${fmtNum(p.freeGold)} g${p.vaultCoins > 0 ? ` <span class="sz-muted" style="font-size:10px;font-weight:500;">(🏦 +${fmtNum(p.vaultCoins)}g)</span>` : ''}</span>
                 <span class="sz-pill ${p.hasPremium ? 'gold' : 'muted'}" style="padding:1px 6px;font-size:10px;">${p.hasPremium ? `VIP 10% · ${p.maxMarketSlots} ช่อง` : `Free 15% · ${p.maxMarketSlots} ช่อง`}</span>
                 ${!p.canMarket && p.isOnline ? `<span class="sz-pill red" style="padding:1px 6px;font-size:10px;">🔒 ${esc(p.tradeLockMsg)}</span>` : ''}
               </div>

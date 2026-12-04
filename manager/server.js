@@ -4145,7 +4145,7 @@ function queryClientState(port) {
   if (!port) return Promise.resolve(null);
   const now = Date.now();
   const cached = clientStateCacheByPort.get(port);
-  if (cached && now - cached.ts < 1750) {
+  if (cached && now - cached.ts < 2800) {
     return Promise.resolve(cached.state);
   }
   const lastFail = clientStateLastFailureByPort.get(port);
@@ -8861,6 +8861,8 @@ const DEFAULT_AUTO_RENEW_SETTINGS = {
   deathTriggerEnabled: true,
   deathCountThreshold: 5,
   deathWindowMinutes: 5,
+  deathWindowMode: "fixed",
+  deathAction: "trash_and_renew",
   levelTriggerEnabled: false,
   levelTriggerMinLevel: 40,
   planIds: [],
@@ -8885,6 +8887,10 @@ function sanitizeAutoRenewSettings(raw) {
   const src = (raw && typeof raw === "object") ? raw : {};
   const deathCountThreshold = Math.max(1, Math.min(100, Math.round(Number(src.deathCountThreshold) || DEFAULT_AUTO_RENEW_SETTINGS.deathCountThreshold)));
   const deathWindowMinutes = Math.max(1, Math.min(180, Math.round(Number(src.deathWindowMinutes) || DEFAULT_AUTO_RENEW_SETTINGS.deathWindowMinutes)));
+  const deathWindowMode = src.deathWindowMode === "sliding" ? "sliding" : "fixed";
+  const deathAction = (src.deathAction === "stop_bot_camp" || src.deathAction === "alert_only")
+    ? src.deathAction
+    : "trash_and_renew";
   const rawMinLv = Number(src.levelTriggerMinLevel);
   const levelTriggerMinLevel = Number.isFinite(rawMinLv)
     ? Math.max(2, Math.min(120, Math.round(rawMinLv)))
@@ -8911,6 +8917,8 @@ function sanitizeAutoRenewSettings(raw) {
     deathTriggerEnabled: src.deathTriggerEnabled !== undefined ? Boolean(src.deathTriggerEnabled) : DEFAULT_AUTO_RENEW_SETTINGS.deathTriggerEnabled,
     deathCountThreshold,
     deathWindowMinutes,
+    deathWindowMode,
+    deathAction,
     levelTriggerEnabled: src.levelTriggerEnabled !== undefined ? Boolean(src.levelTriggerEnabled) : DEFAULT_AUTO_RENEW_SETTINGS.levelTriggerEnabled,
     levelTriggerMinLevel,
     planIds,
@@ -8982,6 +8990,11 @@ function getOrCreateDeathTracker(profileId) {
       timestamps: [],
       wasDead: false,
       lastDeathAt: 0,
+      windowStartedAt: 0,
+      windowResetAt: 0,
+      actionFiredAt: 0,
+      limitReached: false,
+      limitReachedAt: 0,
       trashMarked: false,
       trashMarkedAt: 0,
       trashReason: "",
@@ -9821,6 +9834,11 @@ async function dismissProfileTrash(profileId) {
   const pid = String(profileId || "");
   const tr = getOrCreateDeathTracker(pid);
   tr.timestamps = [];
+  tr.windowStartedAt = 0;
+  tr.windowResetAt = 0;
+  tr.actionFiredAt = 0;
+  tr.limitReached = false;
+  tr.limitReachedAt = 0;
   tr.trashMarked = false;
   tr.trashMarkedAt = 0;
   tr.trashReason = "";
@@ -9855,15 +9873,33 @@ async function cancelProfileRenew(profileId) {
   return { success: true };
 }
 
-function processProfileDeathAndRenew(profile, liveState, isOnline) {
+function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride = null) {
   const pid = String(profile.id || "");
   const settings = loadAutoRenewSettings();
   const threshold = settings.deathCountThreshold;
   const windowMinutes = settings.deathWindowMinutes;
+  const windowMode = settings.deathWindowMode === "sliding" ? "sliding" : "fixed";
+  const deathAction = (settings.deathAction === "stop_bot_camp" || settings.deathAction === "alert_only")
+    ? settings.deathAction
+    : "trash_and_renew";
   const windowMs = windowMinutes * 60 * 1000;
-  const now = Date.now();
+  const now = (typeof nowOverride === "number" && Number.isFinite(nowOverride)) ? nowOverride : Date.now();
 
   const tr = getOrCreateDeathTracker(pid);
+  if (windowMode === "fixed" && tr.windowResetAt > 0 && now >= tr.windowResetAt) {
+    tr.dismissedAt = Math.max(tr.dismissedAt || 0, tr.windowResetAt);
+    tr.timestamps = [];
+    tr.windowStartedAt = 0;
+    tr.windowResetAt = 0;
+    tr.actionFiredAt = 0;
+    tr.limitReached = false;
+    tr.limitReachedAt = 0;
+    if (deathAction !== "trash_and_renew") {
+      tr.trashMarked = false;
+      tr.trashMarkedAt = 0;
+      tr.trashReason = "";
+    }
+  }
   let rs = renewStateByProfile.get(pid) || null;
 
   // 1. Sync Renew state from client liveState.charRenew (do not clobber pre-Renew market_transfer phase)
@@ -10035,6 +10071,11 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
     if (curChar && curChar !== "…") {
       if (tr.charName && tr.charName !== curChar) {
         tr.timestamps = [];
+        tr.windowStartedAt = 0;
+        tr.windowResetAt = 0;
+        tr.actionFiredAt = 0;
+        tr.limitReached = false;
+        tr.limitReachedAt = 0;
         tr.trashMarked = false;
         tr.trashMarkedAt = 0;
         tr.trashReason = "";
@@ -10044,10 +10085,14 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
     }
 
     // Merge client-side rising-edge death timestamps (works accurately even between 2s server polls!)
+    const windowCutoff = windowMode === "fixed"
+      ? Math.max(tr.dismissedAt || 0, tr.windowStartedAt || (now - windowMs))
+      : Math.max(tr.dismissedAt || 0, now - windowMs);
     if (Array.isArray(liveState.recentDeathTimestamps)) {
       for (const rawTs of liveState.recentDeathTimestamps) {
         const ts = Number(rawTs);
-        if (!Number.isFinite(ts) || ts <= tr.dismissedAt || (now - ts) > windowMs) continue;
+        if (!Number.isFinite(ts) || ts <= windowCutoff) continue;
+        if (windowMode === "fixed" && tr.windowResetAt > 0 && ts > tr.windowResetAt) continue;
         if (!tr.timestamps.some(existing => Math.abs(existing - ts) < 3500)) {
           tr.timestamps.push(ts);
           if (ts > tr.lastDeathAt) tr.lastDeathAt = ts;
@@ -10068,16 +10113,83 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
     }
     tr.wasDead = isDeadNow;
 
-    // Prune timestamps outside the configured sliding window
-    tr.timestamps = tr.timestamps
-      .filter(ts => (now - ts) <= windowMs && ts > tr.dismissedAt)
-      .sort((a, b) => a - b);
+    if (windowMode === "fixed") {
+      tr.timestamps = tr.timestamps
+        .filter(ts => ts > tr.dismissedAt && (!tr.windowStartedAt || ts >= tr.windowStartedAt) && (now - ts) <= windowMs)
+        .sort((a, b) => a - b);
+      if (tr.timestamps.length > 0 && !tr.windowStartedAt) {
+        tr.windowStartedAt = tr.timestamps[0];
+        tr.windowResetAt = tr.windowStartedAt + windowMs;
+      }
+      if (tr.windowResetAt > 0 && now >= tr.windowResetAt) {
+        tr.dismissedAt = Math.max(tr.dismissedAt || 0, tr.windowResetAt);
+        tr.timestamps = [];
+        tr.windowStartedAt = 0;
+        tr.windowResetAt = 0;
+        tr.actionFiredAt = 0;
+        tr.limitReached = false;
+        tr.limitReachedAt = 0;
+      }
+    } else {
+      // Prune timestamps outside the configured sliding window
+      tr.timestamps = tr.timestamps
+        .filter(ts => (now - ts) <= windowMs && ts > tr.dismissedAt)
+        .sort((a, b) => a - b);
+      tr.windowStartedAt = tr.timestamps.length > 0 ? tr.timestamps[0] : 0;
+      tr.windowResetAt = tr.timestamps.length > 0 ? tr.timestamps[0] + windowMs : 0;
+    }
 
-    // Check Trash threshold (e.g. 5 deaths in 5 minutes)
-    if (!tr.trashMarked && tr.timestamps.length >= threshold) {
-      tr.trashMarked = true;
-      tr.trashMarkedAt = now;
-      tr.trashReason = `ตาย ${tr.timestamps.length}/${threshold} รอบ ภายใน ${windowMinutes} นาที`;
+    // Check configured threshold & execute chosen action
+    if (tr.timestamps.length >= threshold) {
+      tr.limitReached = true;
+      tr.limitReachedAt = tr.limitReachedAt || now;
+      if (deathAction === "trash_and_renew") {
+        if (!tr.trashMarked) {
+          tr.trashMarked = true;
+          tr.trashMarkedAt = now;
+        }
+        tr.trashReason = `ตาย ${tr.timestamps.length}/${threshold} รอบ ภายใน ${windowMinutes} นาที`;
+      } else if (deathAction === "stop_bot_camp") {
+        tr.trashMarked = false;
+        tr.trashReason = `🛑 หยุดบอทกลับค่าย (ตาย ${tr.timestamps.length}/${threshold} รอบ ใน ${windowMinutes} นาที)`;
+        if (!tr.actionFiredAt && profile.debugPort) {
+          tr.actionFiredAt = now;
+          evalProfilePort(
+            profile.debugPort,
+            `(async () => {
+              try {
+                if (typeof window.stopMasterBot === 'function') window.stopMasterBot();
+                const NC = window.NC;
+                const p = NC?.game?.player;
+                const W = NC?.OnlineWorld;
+                if (NC && NC.game && p && W && W.ready) {
+                  if (Number(p.dead || 0) > 0 || (W?.snap?.self && W.snap.self.dead > 0)) {
+                    try {
+                      if (typeof NC.P3Fallen?.go === 'function') NC.P3Fallen.go();
+                      else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
+                      else W.send({ action: 'revive' });
+                    } catch (_) {}
+                    await new Promise(r => setTimeout(r, 900));
+                  }
+                  if (NC.game.mapId !== 'camp') {
+                    if (typeof NC.Econ?.warp === 'function') NC.Econ.warp(NC.game, 'camp', { auto: true });
+                    else if (typeof NC.Travel?.go === 'function') NC.Travel.go(NC.game, { map: 'camp', x: 0, y: 0, r: 40, name: 'camp' });
+                  }
+                }
+              } catch (_) {}
+              return true;
+            })()`,
+            5500
+          ).catch(() => {});
+        }
+      } else {
+        tr.trashMarked = false;
+        tr.trashReason = `⚠️ ตายครบ ${tr.timestamps.length}/${threshold} รอบ ใน ${windowMinutes} นาที`;
+      }
+    } else if (deathAction !== "trash_and_renew") {
+      tr.limitReached = false;
+      tr.limitReachedAt = 0;
+      tr.trashReason = "";
     }
 
     // 2.5 Auto Withdraw from Shared Vault when a renewed character reaches Lv.31+
@@ -10086,7 +10198,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
     // 3. Auto Renew trigger: OR logic across enabled conditions (Death-to-Trash and/or Level > N)
     const lastRenewAt = Number(rs?.lastRenewAt) || 0;
     const curLevel = Number(liveState?.baseLv ?? liveState?.lv ?? liveState?.level ?? 0) || 0;
-    const deathTriggerHit = Boolean(settings.deathTriggerEnabled && tr.trashMarked);
+    const deathTriggerHit = Boolean(settings.deathTriggerEnabled && deathAction === "trash_and_renew" && tr.trashMarked);
     const sameOldCharGuard = Boolean(
       rs?.oldCharName &&
       curChar &&
@@ -10138,7 +10250,13 @@ function processProfileDeathAndRenew(profile, liveState, isOnline) {
       deathCount: tr.timestamps.length,
       threshold,
       windowMinutes,
-      markedAt: tr.trashMarkedAt || 0,
+      windowMode,
+      deathAction,
+      limitReached: Boolean(tr.limitReached),
+      windowStartedAt: tr.windowStartedAt || 0,
+      windowResetAt: tr.windowResetAt || 0,
+      resetInSec: tr.windowResetAt > now ? Math.ceil((tr.windowResetAt - now) / 1000) : 0,
+      markedAt: tr.trashMarkedAt || tr.limitReachedAt || 0,
       reason: tr.trashReason || (tr.timestamps.length > 0 ? `ตาย ${tr.timestamps.length}/${threshold} รอบ ใน ${windowMinutes} นาที` : "")
     },
     renewState: renewSnap,
@@ -12999,6 +13117,8 @@ const redeemCodeApi = createRedeemCodeApi({
   }
 });
 
+let profilesListInFlight = null;
+
 const server = http.createServer(async (req, res) => {
   req.setEncoding('utf8');   // request bodies are built with += (Thai split across chunks -> U+FFFD)
   if (!allowLocalRequest(req, PORT)) {
@@ -15099,6 +15219,14 @@ const server = http.createServer(async (req, res) => {
         .map(s => s.trim())
         .filter(Boolean)
     );
+    const includeFull = parsedUrl.searchParams.get("full") === "1" || parsedUrl.searchParams.get("full") === "true";
+    const canCoalesce = openHudSet.size === 0 && !includeFull;
+    if (canCoalesce && profilesListInFlight) {
+      const coalescedPayload = await profilesListInFlight;
+      return sendJSON(coalescedPayload);
+    }
+
+    const computeProfilesPayload = async () => {
     const profiles = loadProfiles();
     const isBrowserLaunchMode = (installer.loadSettings()?.launchMode || "browser") === "browser";
     try { browserMode?.rebalanceDeviceGroups?.(null, false); } catch (_) {}
@@ -15642,13 +15770,20 @@ const server = http.createServer(async (req, res) => {
     } catch (_) {}
 
     const responseProfiles = enriched.map(p => {
-      if (!p || !p.liveState || typeof p.liveState !== "object") return p;
-      const hudOpen = openHudSet.has(String(p.id || ""));
+      if (!p || typeof p !== "object") return p;
+      const pidStr = String(p.id || "");
+      const hudOpen = openHudSet.has(pidStr);
+      let outP = p;
+      if (!includeFull && !hudOpen && p.cmarketAutoSellConfig && typeof p.cmarketAutoSellConfig === "object" && Array.isArray(p.cmarketAutoSellConfig.rules)) {
+        const { rules: _dropTopRules, ...restTopCm } = p.cmarketAutoSellConfig;
+        outP = { ...outP, cmarketAutoSellConfig: { ...restTopCm, rulesCount: _dropTopRules.length } };
+      }
+      if (!p.liveState || typeof p.liveState !== "object") return outP;
       const ls = { ...p.liveState };
       if (typeof ls.portrait === "string" && ls.portrait.startsWith("data:image/")) {
-        ls.portrait = cacheLivePortraitForProfile(String(p.id || ""), ls.portrait);
+        ls.portrait = cacheLivePortraitForProfile(pidStr, ls.portrait);
       }
-      if (!hudOpen) {
+      if (!includeFull && !hudOpen) {
         if (ls.cmarketSummary && typeof ls.cmarketSummary === "object" && Array.isArray(ls.cmarketSummary.ruleStates)) {
           const { ruleStates: _dropRuleStates, ...restCm } = ls.cmarketSummary;
           ls.cmarketSummary = restCm;
@@ -15657,10 +15792,10 @@ const server = http.createServer(async (req, res) => {
           delete ls.cmarketAutoSellConfig;
         }
       }
-      return { ...p, liveState: ls };
+      return { ...outP, liveState: ls };
     });
 
-    return sendJSON({
+    return {
       success: true,
       profiles: responseProfiles,
       deviceGroups: typeof browserMode.getDeviceGroupsSnapshot === "function" ? browserMode.getDeviceGroupsSnapshot() : [],
@@ -15679,7 +15814,18 @@ const server = http.createServer(async (req, res) => {
       delayLaunchConfig: loadDelayLaunchConfig(),
       delayLaunchQueue: getDelayLaunchQueueSnapshot(),
       autoRenewSummary: getAutoRenewPublicSummary(enriched)
-    });
+    };
+    };
+
+    if (canCoalesce) {
+      profilesListInFlight = computeProfilesPayload().finally(() => {
+        profilesListInFlight = null;
+      });
+      const payload = await profilesListInFlight;
+      return sendJSON(payload);
+    }
+    const payload = await computeProfilesPayload();
+    return sendJSON(payload);
   }
 
   // 1b. GET /api/profiles/:id/portrait — cached binary PNG endpoint (avoids sending 687 KB base64 every 2s poll)
@@ -15900,6 +16046,13 @@ const server = http.createServer(async (req, res) => {
   // POST /api/profiles/:id/dismiss-trash
   if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/dismiss-trash$/)) {
     const id = pathname.split("/")[3];
+    const result = await dismissProfileTrash(id);
+    return sendJSON(result);
+  }
+
+  // POST /api/profiles/:id/reset-death-count
+  if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/reset-death-count$/)) {
+    const id = decodeURIComponent(pathname.split("/")[3] || "");
     const result = await dismissProfileTrash(id);
     return sendJSON(result);
   }

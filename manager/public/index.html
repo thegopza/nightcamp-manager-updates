@@ -2797,7 +2797,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.96"></script>
+  <script src="app.js?v=nc2.3.98"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2814,7 +2814,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.95"></script>
+  <script src="update_log.js?v=nc2.3.97"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -4470,7 +4470,27 @@
             <button type="button" class="ar-preset-chip" data-deaths="3" data-mins="3">⚡ 3 นาที · ตาย 3 รอบ</button>
             <button type="button" class="ar-preset-chip" data-deaths="5" data-mins="5">🗑️ 5 นาที · ตาย 5 รอบ (แนะนำ)</button>
             <button type="button" class="ar-preset-chip" data-deaths="10" data-mins="10">💀 10 นาที · ตาย 10 รอบ</button>
-            <button type="button" class="ar-preset-chip" data-deaths="5" data-mins="10">🔥 10 นาที · ตาย 5 รอบ</button>
+            <button type="button" class="ar-preset-chip" data-deaths="3" data-mins="60">⏱️ 1 ชม. (60น.) · ตาย 3 รอบ</button>
+            <button type="button" class="ar-preset-chip" data-deaths="5" data-mins="60">⏱️ 1 ชม. (60น.) · ตาย 5 รอบ</button>
+            <button type="button" class="ar-preset-chip" data-deaths="10" data-mins="60">⏱️ 1 ชม. (60น.) · ตาย 10 รอบ</button>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; margin-top: 2px;">
+            <div style="display: flex; flex-direction: column; gap: 4px; background: rgba(9, 16, 10, 0.55); border: 1px solid rgba(132, 204, 22, 0.22); border-radius: 9px; padding: 8px 10px;">
+              <label for="select-ar-death-window-mode" style="font-size: 11px; font-weight: 800; color: #bef264;">🔄 รูปแบบการนับ &amp; Re-count:</label>
+              <select id="select-ar-death-window-mode" class="form-input" style="font-size: 11.5px; font-weight: 700; padding: 5px 8px;">
+                <option value="fixed">🔄 รีเซ็ตเป็น 0 เมื่อครบเวลา (Fixed Window / Re-count)</option>
+                <option value="sliding">📈 นับย้อนหลังต่อเนื่อง (Sliding Window)</option>
+              </select>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 4px; background: rgba(9, 16, 10, 0.55); border: 1px solid rgba(132, 204, 22, 0.22); border-radius: 9px; padding: 8px 10px;">
+              <label for="select-ar-death-action" style="font-size: 11px; font-weight: 800; color: #bef264;">🎯 เมื่อตายครบจำนวนรอบที่ตั้งไว้:</label>
+              <select id="select-ar-death-action" class="form-input" style="font-size: 11.5px; font-weight: 700; padding: 5px 8px;">
+                <option value="trash_and_renew">🗑️ ติดแสตมป์ &quot;ขยะ&quot; &amp; Auto Renew (ค่าเริ่มต้น)</option>
+                <option value="stop_bot_camp">🛑 หยุดบอท &amp; วาร์ปกลับค่ายปลอดภัย</option>
+                <option value="alert_only">⚠️ แจ้งเตือนสีแดงบนการ์ดอย่างเดียว</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -5031,7 +5051,7 @@
   <script src="invite_code.js?v=nc2.3.84"></script>
   <script src="bulk_renew.js?v=nc2.3.91"></script>
   <script src="stock_money.js?v=nc2.3.90"></script>
-  <script src="stealth_consolidate.js?v=nc2.3.65"></script>
+  <script src="stealth_consolidate.js?v=nc2.3.96"></script>
 
 </body>
 </html>

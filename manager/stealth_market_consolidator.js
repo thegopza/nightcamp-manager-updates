@@ -124,7 +124,8 @@ const DEFAULT_CONFIG = {
   excludedSenderProfileIds: [],
   triggerCoins: 200000,
   keepCoins: 30000,
-  withdrawSenderVault: false,
+  withdrawSenderVault: true,
+  vaultDefaultMigratedV2: true,
   durationMinMinutes: 5,
   durationMaxMinutes: 15,
   decoysMin: 3,
@@ -179,6 +180,7 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
     triggerCoins,
     keepCoins,
     withdrawSenderVault: src.withdrawSenderVault !== undefined ? Boolean(src.withdrawSenderVault) : Boolean(b.withdrawSenderVault),
+    vaultDefaultMigratedV2: src.vaultDefaultMigratedV2 !== undefined ? Boolean(src.vaultDefaultMigratedV2) : Boolean(b.vaultDefaultMigratedV2),
     durationMinMinutes: durMin,
     durationMaxMinutes: durMax,
     decoysMin: decMin,
@@ -236,8 +238,18 @@ function createStealthMarketConsolidator(deps = {}) {
     try {
       if (fs.existsSync(CONFIG_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+        const sanitized = sanitizeConfig(parsed, DEFAULT_CONFIG);
+        // One-time migration: turn ON withdrawSenderVault by default for existing configs so vault-stored Zeny isn't invisible
+        if (!parsed || parsed.vaultDefaultMigratedV2 !== true) {
+          sanitized.withdrawSenderVault = true;
+          sanitized.vaultDefaultMigratedV2 = true;
+          try {
+            fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
+            fs.writeFileSync(CONFIG_FILE, JSON.stringify(sanitized, null, 2), 'utf8');
+          } catch (_) {}
+        }
         // Persist enabled state across restarts: once turned ON, keep working automatically until user explicitly turns it OFF!
-        return sanitizeConfig(parsed, DEFAULT_CONFIG);
+        return sanitized;
       }
     } catch (_) {}
     return sanitizeConfig({}, DEFAULT_CONFIG);
@@ -379,6 +391,7 @@ function createStealthMarketConsolidator(deps = {}) {
     const vaultCoins = Math.max(0, Math.floor(Number(st?.vaultCoins ?? p.lastVaultCoins ?? 0) || 0));
     const baseLv = Math.max(1, Math.floor(Number(st?.baseLv ?? p.lastBaseLv ?? 1) || 1));
     const hasPremium = Boolean(st?.hasPremium || Number(p.lastPremiumUntil) > Date.now());
+    const usableVaultCoins = hasPremium ? vaultCoins : 0;
     const reqLv = Number(st?.tradeLevel || 31) === 45 ? 31 : Number(st?.tradeLevel || 31);
     const tradeLockMsg = String(st?.tradeLockMsg || '').trim() || (baseLv < reqLv ? `ต้อง Lv.${reqLv}+ (ตอนนี้ Lv.${baseLv})` : '');
     const canMarket = Boolean(isOnline && !tradeLockMsg && !st?.isJailed && !st?.isBanned);
@@ -403,7 +416,8 @@ function createStealthMarketConsolidator(deps = {}) {
       baseLv,
       freeGold,
       vaultCoins,
-      spendableCoins: config.withdrawSenderVault ? (freeGold + vaultCoins) : freeGold,
+      usableVaultCoins,
+      spendableCoins: config.withdrawSenderVault ? (freeGold + usableVaultCoins) : freeGold,
       hasPremium,
       taxPct: hasPremium ? 10 : 15,
       maxMarketSlots: hasPremium ? 20 : 3,
@@ -1189,21 +1203,43 @@ function createStealthMarketConsolidator(deps = {}) {
         const p = NC?.game?.player;
         const W = NC?.OnlineWorld;
         if (!NC || !p || !W || !W.ready) return { ok: false };
-        if (!Boolean(NC.PremiumOnline?.has?.() || NC.FreeTrade?.premium?.())) return { ok: true, withdrew: 0 };
+        if (!Boolean(NC.PremiumOnline?.has?.() || NC.FreeTrade?.premium?.())) {
+          const fg = (typeof NC.Bound?.free === 'function') ? (NC.Bound.free(p, 'gold') | 0) : (p.coins | 0);
+          return { ok: true, withdrew: 0, freeGold: Math.max(0, fg) };
+        }
+        const readFree = () => Math.max(0, (typeof NC.Bound?.free === 'function') ? (NC.Bound.free(p, 'gold') | 0) : (p.coins | 0));
+        const freeBefore = readFree();
         W.send({ action: 'vault', kind: 'open' });
-        await new Promise(r => setTimeout(r, 700));
+        const openDl = Date.now() + 2400;
+        while (Date.now() < openDl) {
+          await new Promise(r => setTimeout(r, 150));
+          const st = NC.PremiumOnline?.state?.();
+          if (st && st.vault && typeof st.vault.coins === 'number') break;
+        }
         const vault = NC.PremiumOnline?.state?.()?.vault;
         const vCoins = Math.max(0, Number(vault?.coins || 0));
-        let withdrew = 0;
         if (vCoins > 0) {
           W.send({ action: 'vault', kind: 'coinsOut', coins: vCoins });
-          await new Promise(r => setTimeout(r, 850));
-          withdrew = vCoins;
+          const outDl = Date.now() + 2400;
+          while (Date.now() < outDl) {
+            await new Promise(r => setTimeout(r, 150));
+            const curVault = NC.PremiumOnline?.state?.()?.vault;
+            const curFree = readFree();
+            if (curFree > freeBefore || (curVault && typeof curVault.coins === 'number' && curVault.coins < vCoins)) break;
+          }
+          await new Promise(r => setTimeout(r, 200));
         }
+        const freeAfter = readFree();
+        const vaultAfterObj = NC.PremiumOnline?.state?.()?.vault;
+        const vaultAfter = (vaultAfterObj && typeof vaultAfterObj.coins === 'number')
+          ? Math.max(0, Number(vaultAfterObj.coins))
+          : (vCoins > 0 && freeAfter > freeBefore ? Math.max(0, vCoins - (freeAfter - freeBefore)) : vCoins);
+        window.__lastKnownVaultCoins = vaultAfter;
+        const withdrew = Math.max(0, freeAfter - freeBefore) || (vaultAfter < vCoins ? (vCoins - vaultAfter) : 0);
         try { W.send({ action: 'vault', kind: 'close' }); } catch (_) {}
-        return { ok: true, withdrew };
+        return { ok: true, withdrew, freeGold: freeAfter, vaultCoins: vaultAfter };
       } catch (e) { return { ok: false, error: String(e?.message || e) }; }
-    })()`, 10000);
+    })()`, 12000);
   }
 
   // Optional safe bag cleanup: sell ONLY tracked bought sacrificial weapon UIDs to Uncle Coco if bag is getting full (> 32 gear pieces)
@@ -1509,7 +1545,8 @@ function createStealthMarketConsolidator(deps = {}) {
         addLog(`⏸️ [${cycle.senderCharName}] ถูกกด Stop Bot — หยุดคิวเนียนของตัวนี้อัตโนมัติ`, 'warn');
         return;
       }
-      if (inspect0.freeGold - config.keepCoins < 150) {
+      const spendable0 = inspect0.freeGold + ((config.withdrawSenderVault && inspect0.isPrem) ? (inspect0.vaultCoins || 0) : 0);
+      if (spendable0 - config.keepCoins < 150) {
         step.status = 'skipped';
         step.resultText = `เงินส่วนเกินไม่พอซื้อสุ่ม (มี ${inspect0.freeGold.toLocaleString()}g)`;
         return;
@@ -1522,6 +1559,19 @@ function createStealthMarketConsolidator(deps = {}) {
         step.resultText = near.error || 'เดินไปหาลุงโกโก้ไม่สำเร็จ';
         addLog(`⚠️ [${cycle.senderCharName}] ซื้อสุ่มไม่สำเร็จ: ${step.resultText}`, 'warn');
         return;
+      }
+
+      if (config.withdrawSenderVault && inspect0.isPrem && (inspect0.vaultCoins || 0) > 0 && (inspect0.freeGold - config.keepCoins < Math.max(config.decoyMaxPrice, 1500))) {
+        const wd = await withdrawSenderVaultIfNeeded(senderProf, config.keepCoins).catch(() => null);
+        if (wd && wd.ok && wd.withdrew > 0) {
+          addLog(`🏦 [ตัวเด็ก ${cycle.senderCharName}] เบิกเงินจากคลังร่วม +${wd.withdrew.toLocaleString()}g ก่อนซื้อสุ่มตลาดกลาง`, 'info');
+        }
+        if (wd && typeof wd.freeGold === 'number') {
+          inspect0.freeGold = wd.freeGold;
+        } else {
+          const ref0 = await inspectClientMarketReady(senderProf);
+          if (ref0 && ref0.ok) inspect0.freeGold = ref0.freeGold;
+        }
       }
 
       const ourNames = getOurCharNamesLowerSet();
@@ -1683,8 +1733,12 @@ function createStealthMarketConsolidator(deps = {}) {
         addLog(`⚠️ [${cycle.senderCharName}] ${step.resultText}`, 'warn');
         return;
       }
-      if (config.withdrawSenderVault) {
-        await withdrawSenderVaultIfNeeded(senderProf, config.keepCoins).catch(() => {});
+      const senderSnapPre = getProfileSnapshot(senderProf);
+      if (config.withdrawSenderVault && senderSnapPre.hasPremium && senderSnapPre.vaultCoins > 0) {
+        const wd = await withdrawSenderVaultIfNeeded(senderProf, config.keepCoins).catch(() => null);
+        if (wd && wd.ok && wd.withdrew > 0) {
+          addLog(`🏦 [ตัวเด็ก ${cycle.senderCharName}] เบิกเงินจากคลังร่วม +${wd.withdrew.toLocaleString()}g พร้อมโยกตลาดกลาง`, 'info');
+        }
       }
 
       // 2. Inspect BOTH Sender & Receiver live right before JIT pricing!
@@ -1697,6 +1751,19 @@ function createStealthMarketConsolidator(deps = {}) {
         step.status = 'failed';
         step.resultText = `ตัวเด็กไม่พร้อม: ${senderInfo.error}`;
         return;
+      }
+      if (config.withdrawSenderVault && senderInfo.isPrem && (senderInfo.vaultCoins || 0) > 0 && !(senderSnapPre.hasPremium && senderSnapPre.vaultCoins > 0)) {
+        const wdLate = await withdrawSenderVaultIfNeeded(senderProf, config.keepCoins).catch(() => null);
+        if (wdLate && wdLate.ok && wdLate.withdrew > 0) {
+          addLog(`🏦 [ตัวเด็ก ${cycle.senderCharName}] เบิกเงินจากคลังร่วม +${wdLate.withdrew.toLocaleString()}g พร้อมโยกตลาดกลาง`, 'info');
+          if (typeof wdLate.freeGold === 'number') {
+            senderInfo.freeGold = wdLate.freeGold;
+            senderInfo.vaultCoins = Number(wdLate.vaultCoins || 0);
+          } else {
+            const refS = await inspectClientMarketReady(senderProf);
+            if (refS && refS.ok) senderInfo = refS;
+          }
+        }
       }
       if (config.requireStartBot && !senderInfo.botRunning) {
         cycle.aborted = true;
@@ -2349,7 +2416,7 @@ function createStealthMarketConsolidator(deps = {}) {
 
       if (sub === '/config' && req.method === 'POST') {
         const body = await readJson(req);
-        config = sanitizeConfig(body, config);
+        config = sanitizeConfig(Object.assign({}, body, { vaultDefaultMigratedV2: true }), config);
         savePersistedConfig();
         sendJSON({ success: true, config, state: buildUiState() });
         return true;
@@ -2358,9 +2425,10 @@ function createStealthMarketConsolidator(deps = {}) {
       if (sub === '/start' && req.method === 'POST') {
         const body = await readJson(req).catch(() => ({}));
         if (body && Object.keys(body).length > 0) {
-          config = sanitizeConfig(Object.assign({}, body, { enabled: true }), config);
+          config = sanitizeConfig(Object.assign({}, body, { enabled: true, vaultDefaultMigratedV2: true }), config);
         } else {
           config.enabled = true;
+          config.vaultDefaultMigratedV2 = true;
         }
         if (config.receiverProfileIds.length === 0) {
           sendJSON({ success: false, error: 'กรุณาเลือก "ตัวรับเงิน" อย่างน้อย 1 ตัวละครก่อนเปิดระบบ' }, 400);
