@@ -1237,6 +1237,15 @@ body {
   box-shadow: 0 0 10px rgba(245, 158, 11, 0.3);
   white-space: nowrap;
 }
+.premium-card-badge.is-icon-only {
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  flex-shrink: 0;
+}
 .profile-card.is-offline .card-hero-bg { filter: blur(18px) grayscale(1); opacity: 0.12; }
 .profile-card.is-offline .avatar img { filter: grayscale(0.85) brightness(0.75); }
 .profile-card.menu-open {
@@ -1381,6 +1390,7 @@ body {
   gap: 6px;
   min-width: 0;
   flex: 1;
+  overflow: hidden;
 }
 
 .card-title-right {
@@ -1508,6 +1518,15 @@ body {
   cursor: pointer;
   font-size: 9.5px;
   padding: 1px 6px;
+}
+.chip-render.is-icon-only {
+  padding: 0;
+  width: 22px;
+  height: 20px;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  flex-shrink: 0;
 }
 
 .chip-lv {
@@ -7079,11 +7098,26 @@ body {
   color: #bef264;
   border: 1px solid rgba(163, 230, 53, 0.45);
   white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.14s ease, transform 0.12s ease;
+}
+.death-warn-chip:hover {
+  filter: brightness(1.15);
+}
+.death-warn-chip.is-zero {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.3);
+  font-weight: 700;
 }
 .death-warn-chip.is-limit {
   background: rgba(239, 68, 68, 0.24);
   color: #fecaca;
   border-color: rgba(248, 113, 113, 0.72);
+}
+.ar-focus-highlight {
+  box-shadow: 0 0 0 2px #bef264, 0 0 22px rgba(163, 230, 53, 0.55) !important;
+  transition: box-shadow 0.25s ease;
 }
 .btn-reset-death-chip {
   background: rgba(15, 23, 42, 0.55);

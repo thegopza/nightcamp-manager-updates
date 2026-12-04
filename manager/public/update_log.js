@@ -9,6 +9,40 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.99',
+      date: '2026-12-05 00:56',
+      type: 'improvement',
+      title: 'จัดระเบียบป้ายบน Profile Card ให้แสดงเฉพาะไอคอนไม่ซ้อนทับ + เพิ่มปุ่มตั้งค่า Death Count และตัวนับการตายชัดเจน',
+      badge: 'CLEAN PROFILE CARD · DEATH COUNT SHORTCUT',
+      uiPreviews: [
+        {
+          label: 'ป้ายสถานะ Premium & พักการ์ดจอแบบไอคอนกระชับ + ปุ่มลัด Death Count',
+          title: 'ลดความแออัดแถวบนของการ์ด + ดูและตั้งค่า Death Count ได้ในคลิกเดียว',
+          desc: 'เปลี่ยนป้ายสถานะ VIP (👑) และปุ่มพักการ์ดจอ (⚡/🖥️) แถวบนของการ์ดให้เป็นไอคอนล้วนเพื่อไม่ให้ซ้อนทับกับชื่อจอและเลขพอร์ต พร้อมย้ายป้ายนับการตาย (💀 X/N) มาไว้แถวป้ายสถานะให้เห็นครบทุกจอตลอดเวลา และเพิ่มปุ่ม 💀 Death Count บนแถบเมนูด้านบนเพื่อเปิดหน้าตั้งค่าได้ทันที',
+          img: 'assets/updates/ui_v2399_profile_card_icons_and_death_count.svg',
+          mockupHtml: `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-family:'Prompt',sans-serif;">
+              <div style="background:rgba(30,41,59,0.55);border:1px solid rgba(250,204,21,0.45);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#fde047;">👑 ⚡ ไอคอนกะทัดรัด</div>
+                <div style="font-size:10px;color:#e2e8f0;margin-top:3px;">สถานะ Premium และปุ่มพักการ์ดจอแสดงเฉพาะไอคอน ชื่อจอและพอร์ตไม่บังกันอีกต่อไป</div>
+              </div>
+              <div style="background:rgba(20,42,20,0.45);border:1px solid rgba(163,230,53,0.55);border-radius:9px;padding:7px 9px;">
+                <div style="font-size:10.5px;font-weight:800;color:#bef264;">💀 Death Count ชัดทุกจอ</div>
+                <div style="font-size:10px;color:#ecfccb;margin-top:3px;">แสดง 💀 X/N บนการ์ดทุกจอพร้อมเวลารีเซ็ตและปุ่มกดเปิดหน้าตั้งค่าได้ทันที</div>
+              </div>
+            </div>
+          `
+        }
+      ],
+      features: [
+        'เพิ่มปุ่มลัด "💀 Death Count" ที่แถบเมนูด้านบน (ข้างปุ่ม Auto Renew) กดแล้วเปิดตรงไปยังส่วนตั้งค่าจำนวนการตายทันที',
+        'แสดงป้ายจำนวนการตาย (เช่น 💀 0/5 หรือ 💀 1/5 · 2น.) บนการ์ดโปรไฟล์ทุกจอที่ออนไลน์ พร้อมคลิกที่ป้ายเพื่อเปิดหน้าตั้งค่าได้ทันที'
+      ],
+      fixes: [
+        'เปลี่ยนป้ายสถานะ Premium (👑) และปุ่มโหมดพักการ์ดจอ (⚡ / 🖥️) บนหัวการ์ดให้เป็นแบบไอคอนอย่างเดียว ลดปัญหาข้อความซ้อนทับกันบนการ์ด'
+      ]
+    },
+    {
       version: 'v2.3.98',
       date: '2026-12-05 00:25',
       type: 'fix',

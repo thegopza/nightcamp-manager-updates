@@ -1964,6 +1964,9 @@ function buildProfileCard(p) {
   const deathResetTxt = deathResetInSecNow > 0
     ? (deathResetInSecNow >= 60 ? `รีเซ็ตใน ${Math.ceil(deathResetInSecNow / 60)}น.` : `รีเซ็ตใน ${deathResetInSecNow}วิ`)
     : '';
+  const deathResetShort = deathResetInSecNow > 0
+    ? (deathResetInSecNow >= 60 ? `${Math.ceil(deathResetInSecNow / 60)}น.` : `${deathResetInSecNow}วิ`)
+    : '';
 
   const rawSavedClass = (p.charClass === 'Hunter' && !p.lastCharClass) ? '' : (p.lastCharClass || p.charClass || '');
   const isCleanCharName = v => {
@@ -2211,12 +2214,11 @@ function buildProfileCard(p) {
               ${isIpDeviceBlocked ? `<span class="jail-card-badge" title="ปิดจออัตโนมัติเพราะอยู่ในวง IP/Device เดียวกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}">☣️ มะเร็ง</span>` : ''}
               ${isJailed ? `<span class="jail-card-badge" title="ตัวละครนี้อยู่ในแมพคุก">⛓️ ติดคุก</span>` : ''}
               ${isPostSellOverweightStop ? `<span class="jail-card-badge" style="background:rgba(239,68,68,0.24);color:#fecaca;border-color:#ef4444;" title="${escapeHTML(postSellStopDetail)}">⚠️ ${escapeHTML(postSellStopReason)}</span>` : ''}
-              ${(isOnline && (deathCountNow > 0 || deathLimitReachedNow) && !isTrashMarked && !isAngelRenew) ? `<span class="death-warn-chip ${deathLimitReachedNow ? 'is-limit' : ''}" title="${escapeHTML(trashState?.reason || `ตัวละครตายไปแล้ว ${deathCountNow}/${deathThresholdNow} รอบ ภายใน ${deathWindowNow} นาที${deathResetTxt ? ' · ' + deathResetTxt : ''}`)}">${deathLimitReachedNow ? '🚨' : '💀'} ${deathCountNow}/${deathThresholdNow}${deathResetTxt ? ` (${deathResetTxt})` : ''}<button type="button" class="btn-reset-death-chip" onclick="resetProfileDeathCount('${p.id}', event)" title="รีเซ็ตตัวนับตายของจอนี้เป็น 0">↺</button></span>` : ''}
-              ${hasPremium ? `<span class="premium-card-badge" title="ตัวละครนี้มีสถานะ Premium">👑 PREMIUM</span>` : ''}
+              ${hasPremium ? `<span class="premium-card-badge is-icon-only" title="ตัวละครนี้มีสถานะ Premium (VIP)">👑</span>` : ''}
               ${p.isMain ? `<span class="chip chip-main">★ MAIN</span>` : ''}
             </div>
             <div class="card-title-right">
-              ${isOnline ? `<span class="chip chip-render ${isWindowHidden ? 'chip-warn' : 'chip-ok'}" onclick="toggleClientWindow('${p.id}')" title="คลิกเพื่อเปิด/ปิดโหมดพักการ์ดจอ (Zero-Render — บอททำงานปกติ 100%)">${isWindowHidden ? '⚡ Zero-Render' : '🖥️ แสดงภาพ'}</span>` : ''}
+              ${isOnline ? `<span class="chip chip-render is-icon-only ${isWindowHidden ? 'chip-warn' : 'chip-ok'}" onclick="toggleClientWindow('${p.id}')" title="${isWindowHidden ? 'โหมดพักการ์ดจอ (Zero-Render — บอททำงานปกติ 100%) · คลิกเพื่อแสดงภาพ' : 'กำลังแสดงภาพปกติ · คลิกเพื่อพักการ์ดจอ (Zero-Render)'}">${isWindowHidden ? '⚡' : '🖥️'}</span>` : ''}
               <span class="chip chip-port" title="Debug Port">:${p.debugPort || 48876}</span>
               <div class="card-top-menu ${isMenuOpen ? 'is-open' : ''}">
                 <button type="button" class="btn-card-menu ${isMenuOpen ? 'active' : ''}" onclick="toggleCardMenu('${p.id}', event)" title="เมนูจัดการโปรไฟล์และการตั้งค่า">
@@ -2331,6 +2333,7 @@ function buildProfileCard(p) {
             <span class="chip chip-class">${escapeHTML(curClass)}</span>
             ${baseLv !== null ? `<span class="chip chip-lv">Lv.<b>${baseLv}</b>${jobLv !== null ? ` <small>· J.${jobLv}</small>` : ''}</span>` : ''}
             <span class="chip chip-server srv-${serverInfo.tone}" onclick="event.stopPropagation(); openEditModal('${p.id}')" title="${escapeHTML(serverInfo.tooltip)}">${serverInfo.icon} ${escapeHTML(serverInfo.shortLabel)}${serverInfo.mismatch && serverInfo.liveMeta ? ` <small class="srv-mismatch-tag">(${escapeHTML(serverInfo.liveMeta.code)})</small>` : ''}</span>
+            ${(isOnline || deathCountNow > 0 || deathLimitReachedNow) && !isTrashMarked && !isAngelRenew ? `<span class="chip death-warn-chip ${deathLimitReachedNow ? 'is-limit' : (deathCountNow > 0 ? '' : 'is-zero')}" onclick="event.stopPropagation(); if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal({focusDeathCount:true});}" title="${escapeHTML(trashState?.reason || `จำนวนการตาย ${deathCountNow}/${deathThresholdNow} รอบ ภายใน ${deathWindowNow} นาที${deathResetTxt ? ' · ' + deathResetTxt : ''} · คลิกเพื่อตั้งค่า Death Count`)}">${deathLimitReachedNow ? '🚨' : '💀'} ${deathCountNow}/${deathThresholdNow}${deathResetShort ? ` <small>· ${deathResetShort}</small>` : ''}${deathCountNow > 0 ? `<button type="button" class="btn-reset-death-chip" onclick="resetProfileDeathCount('${p.id}', event)" title="รีเซ็ตตัวนับตายของจอนี้เป็น 0">↺</button>` : ''}</span>` : ''}
             ${buildPartyRoleChip(p.id)}
             ${p.screenProxy && p.screenProxy.active && p.screenProxy.proxyHost ? `<span class="chip chip-proxy-ip" onclick="openScreenProxyModal()" title="จอนี้เชื่อมต่อผ่านคิวแยก IP: ${escapeHTML(p.screenProxy.proxyHost)}:${p.screenProxy.proxyPort || ''} (ช่อง ${p.screenProxy.slotIndex || 1}/${p.screenProxy.maxScreensPerIp || 6})">🛡️ ${escapeHTML(p.screenProxy.proxyHost)} <small>(${p.screenProxy.slotIndex || 1}/${p.screenProxy.maxScreensPerIp || 6})</small></span>` : ''}
             ${p.ipIsolation && p.ipIsolation.isCustom ? (p.ipIsolation.useHomeIp || p.ipIsolation.ipMode === 'home'
@@ -27932,6 +27935,20 @@ function updateAutoRenewToolbarBadge(summary) {
       btn.style.borderColor = 'rgba(250, 204, 21, 0.45)';
     }
   }
+  const dcBadge = document.getElementById('death-count-summary-badge');
+  if (dcBadge) {
+    if (summary.deathTriggerEnabled !== false) {
+      dcBadge.textContent = `${Number(summary.deathCountThreshold) || 5}/${Number(summary.deathWindowMinutes) || 5}น.`;
+      dcBadge.style.background = 'rgba(132, 204, 22, 0.24)';
+      dcBadge.style.color = '#d9f99d';
+      dcBadge.style.borderColor = 'rgba(163, 230, 53, 0.55)';
+    } else {
+      dcBadge.textContent = 'ปิด';
+      dcBadge.style.background = 'rgba(148, 163, 184, 0.2)';
+      dcBadge.style.color = '#94a3b8';
+      dcBadge.style.borderColor = 'rgba(148, 163, 184, 0.38)';
+    }
+  }
 }
 window.updateAutoRenewToolbarBadge = updateAutoRenewToolbarBadge;
 
@@ -28269,7 +28286,7 @@ async function cancelProfileRenew(profileId, ev) {
 }
 window.cancelProfileRenew = cancelProfileRenew;
 
-async function openAutoRenewSettingsModal() {
+async function openAutoRenewSettingsModal(opts = {}) {
   const modal = document.getElementById('modal-auto-renew-settings');
   if (!modal) return;
   const soloPlans = await ensureRenewSoloPlansLoaded();
@@ -28601,6 +28618,15 @@ async function openAutoRenewSettingsModal() {
   }
 
   modal.classList.add('active');
+  if (opts && opts.focusDeathCount && deathCard) {
+    setTimeout(() => {
+      try {
+        deathCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        deathCard.classList.add('ar-focus-highlight');
+        setTimeout(() => deathCard.classList.remove('ar-focus-highlight'), 1800);
+      } catch (_) {}
+    }, 60);
+  }
 }
 window.openAutoRenewSettingsModal = openAutoRenewSettingsModal;
 

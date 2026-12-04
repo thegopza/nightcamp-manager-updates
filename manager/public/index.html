@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Noto+Sans+Thai:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=nc2.3.83">
+  <link rel="stylesheet" href="style.css?v=nc2.3.99">
   <link rel="stylesheet" href="build_sim.css?v=nc2.3.28b">
   <link rel="stylesheet" href="inventory_market.css?v=nc1.1.1">
   <link rel="stylesheet" href="bot_update.css?v=nc1.1.1">
@@ -927,6 +927,10 @@
           <span class="icon">🕊️</span> <span>Auto Renew</span>
           <span id="auto-renew-status-badge" class="badge" style="background: rgba(148, 163, 184, 0.25); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.4); padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 800;">ปิด</span>
           <span id="auto-renew-trash-count-badge" class="badge" style="display: none; background: rgba(132, 204, 22, 0.28); color: #bef264; border: 1px solid rgba(163, 230, 53, 0.65); padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 800;">🗑️ 0</span>
+        </button>
+        <button type="button" id="btn-death-count-settings" class="btn btn-ghost" onclick="if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal({focusDeathCount:true});}" title="ตั้งค่าระบบ Death Count (จำกัดจำนวนการตายต่อชั่วโมง/นาที, รีเซ็ตเป็น 0 อัตโนมัติ และเลือก Action เมื่อตายครบ)" style="border: 1px solid rgba(163, 230, 53, 0.5); background: linear-gradient(135deg, rgba(132, 204, 22, 0.18), rgba(16, 185, 129, 0.1)); color: #bef264; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+          <span class="icon">💀</span> <span>Death Count</span>
+          <span id="death-count-summary-badge" class="badge" style="background: rgba(132, 204, 22, 0.24); color: #d9f99d; border: 1px solid rgba(163, 230, 53, 0.55); padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 800;">5/5น.</span>
         </button>
         <button type="button" id="btn-bulk-renew" class="btn btn-ghost" onclick="if(window.openBulkRenewModal){window.openBulkRenewModal();}" title="เลือกหลายโปรไฟล์พร้อมกันเพื่อสั่ง Renew ตัวละครพร้อมกัน (แสดงชื่อจอ อาชีพ และเงินในตัว)" style="border: 1px solid rgba(56, 189, 248, 0.5); background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(250, 204, 21, 0.12)); color: #bae6fd; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
           <span class="icon">🪽</span> <span>Renew หลายจอ</span>
@@ -2797,7 +2801,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.98"></script>
+  <script src="app.js?v=nc2.3.99"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2814,7 +2818,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.98"></script>
+  <script src="update_log.js?v=nc2.3.99"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
