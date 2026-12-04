@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
+const { normalizeServerName } = require('./server_switch_helper');
 
 const GAME_URL = 'https://play.nightcamp.app/';
 const BOT_URL = 'https://raw.githubusercontent.com/thegopza/nightcamp-bot/main/bot.js';
@@ -2850,12 +2851,27 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       saved[`pelican_${profileId}__aetheria_machine`] = machineId;
     }
     let profileName = '';
+    let targetServerName = '';
+    const __srvMatchTokens = {
+      moonlight: ['moonlight', 'd2a61hdgyafpnr', 'd16451u9424p9b'],
+      stardust: ['stardust', 'dyshge8p0zgba', 'd1usbv5dlg0l6l'],
+      nightfall: ['nightfall', 'd2997ztpjqsywh', 'd3r3u4zj8ommjo'],
+      sunflare: ['sunflare', 'd1feuao0oi57id', 'dnz5iv5aadxe3']
+    };
+    const __matchesTargetSrvStr = (rawVal, tgtName) => {
+      const low = String(rawVal || '').trim().toLowerCase();
+      if (!low) return true;
+      const tgtLow = String(tgtName || '').trim().toLowerCase();
+      const tokens = __srvMatchTokens[tgtLow] || [tgtLow];
+      return tokens.some(tok => low.indexOf(tok) !== -1);
+    };
     if (profileId && typeof loadProfiles === 'function') {
       try {
         const list = loadProfiles() || [];
         const self = list.find(p => p && p.id === profileId);
         if (self) {
           profileName = String(self.name || '').trim();
+          targetServerName = normalizeServerName(self.serverName || '');
           const authKey = `pelican_${profileId}__auth_cfg`;
           let parsedAuth = {};
           try { parsedAuth = JSON.parse(saved[authKey] || '{}') || {}; } catch (_) { parsedAuth = {}; }
@@ -2866,19 +2882,33 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             if (!keepSavedToggle) parsedAuth.enabled = self.autoLoginEnabled !== false;
             parsedAuth.userDisabledAutoLogin = parsedAuth.enabled === false;
             parsedAuth.username = String(self.account).trim();
-            if (self.serverName) parsedAuth.serverName = String(self.serverName).trim();
+            if (targetServerName) {
+              parsedAuth.serverName = targetServerName;
+              parsedAuth.serverEditedAt = 0;
+              parsedAuth.lastManagerPushAt = Math.max(Number(parsedAuth.lastManagerPushAt) || 0, mgrPushAt || Date.now());
+            }
             if (self.charName) parsedAuth.charName = String(self.charName).trim();
             if (!keepSavedToggle || typeof parsedAuth.autoResumeBot !== 'boolean') parsedAuth.autoResumeBot = Boolean(self.autoResumeBot);
             parsedAuth.register = false;
             parsedAuth.generatedUser = Boolean(self.generatedAccount);
             saved[authKey] = JSON.stringify(parsedAuth);
-          } else if (self.serverName) {
-            parsedAuth.serverName = String(self.serverName).trim();
+          } else if (targetServerName) {
+            parsedAuth.serverName = targetServerName;
+            parsedAuth.serverEditedAt = 0;
+            parsedAuth.lastManagerPushAt = Math.max(Number(parsedAuth.lastManagerPushAt) || 0, mgrPushAt || Date.now());
             if (self.charName) parsedAuth.charName = String(self.charName).trim();
             if (!keepSavedToggle && self.autoLoginEnabled !== undefined) parsedAuth.enabled = self.autoLoginEnabled !== false;
             parsedAuth.userDisabledAutoLogin = parsedAuth.enabled === false;
             if (!keepSavedToggle || typeof parsedAuth.autoResumeBot !== 'boolean') parsedAuth.autoResumeBot = Boolean(self.autoResumeBot);
             saved[authKey] = JSON.stringify(parsedAuth);
+          }
+          if (targetServerName) {
+            const srvKey = `pelican_${profileId}__nc__nightcamp.online.server`;
+            if (saved[srvKey] && !__matchesTargetSrvStr(saved[srvKey], targetServerName)) {
+              delete saved[srvKey];
+              delete saved[`pelican_${profileId}__nc__nightcamp.online.lastPlayed`];
+              delete saved['__ss:aetheria.session'];
+            }
           }
         }
       } catch (_) {}
@@ -2895,9 +2925,12 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       if (!Object.prototype.hasOwnProperty.call(orderedSaved, k)) orderedSaved[k] = v;
     }
     const hasSaved = Object.keys(orderedSaved).length > 0;
+    const preBootServerGuardJs = targetServerName
+      ? `try { const __rawGetG = (window.__pmRawStorage && window.__pmRawStorage.get) || Storage.prototype.getItem; const __rawDelG = (window.__pmRawStorage && window.__pmRawStorage.del) || Storage.prototype.removeItem; const __tgtTokens = ${JSON.stringify(__srvMatchTokens[targetServerName.toLowerCase()] || [targetServerName.toLowerCase()])}; const __srvMatches = function(val) { const s = String(val || '').trim().toLowerCase(); if (!s) return true; for (let i = 0; i < __tgtTokens.length; i++) { if (s.indexOf(__tgtTokens[i]) !== -1) return true; } return false; }; const __lsKeys = ['nightcamp.online.server']; if (window.__pmProfileId) __lsKeys.push('pelican_' + window.__pmProfileId + '__nc__nightcamp.online.server'); let __badCachedSrv = false; for (let i = 0; i < __lsKeys.length; i++) { const v = window.localStorage ? __rawGetG.call(window.localStorage, __lsKeys[i]) : null; if (v && !__srvMatches(v)) { __badCachedSrv = true; break; } } if (!__badCachedSrv && window.sessionStorage) { const __ts = __rawGetG.call(window.sessionStorage, 'nightcamp.online.tabserver'); if (__ts && !__srvMatches(__ts)) __badCachedSrv = true; } if (__badCachedSrv) { try { __rawDelG.call(window.localStorage, 'nightcamp.online.server'); __rawDelG.call(window.localStorage, 'nightcamp.online.lastPlayed'); if (window.__pmProfileId) { __rawDelG.call(window.localStorage, 'pelican_' + window.__pmProfileId + '__nc__nightcamp.online.server'); __rawDelG.call(window.localStorage, 'pelican_' + window.__pmProfileId + '__nc__nightcamp.online.lastPlayed'); } } catch (_) {} try { if (window.sessionStorage) { __rawDelG.call(window.sessionStorage, 'aetheria.session'); __rawDelG.call(window.sessionStorage, 'nightcamp.online.tabserver'); __rawDelG.call(window.sessionStorage, 'nightcamp.online.srvpicked'); __rawDelG.call(window.sessionStorage, 'nightcamp.online.resume'); } } catch (_) {} } } catch (_) {}`
+      : '';
     const restoreJs = hasSaved
-      ? `try { const __s = ${JSON.stringify(orderedSaved)}; const __rawGet = (window.__pmRawStorage && window.__pmRawStorage.get) || Storage.prototype.getItem; const __rawSet = (window.__pmRawStorage && window.__pmRawStorage.set) || Storage.prototype.setItem; const __rawDel = (window.__pmRawStorage && window.__pmRawStorage.del) || Storage.prototype.removeItem; if (window.localStorage && window.__pmProfileId && __rawGet.call(window.localStorage, 'pelican_auth_cfg') !== null) { const __rm = []; for (let i = 0; i < window.localStorage.length; i++) { const lk = window.localStorage.key(i); if (lk && lk.startsWith('pelican_') && lk.indexOf('__') === -1 && lk !== 'pelican_icon_manifest' && lk !== 'pelican_item_catalog') __rm.push(lk); } for (const lk of __rm) { try { __rawDel.call(window.localStorage, lk); } catch (_) {} } } const __impKey = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__pm_import_stamp') : ''; const __forceImportRestore = Boolean(window.localStorage && __impKey && typeof __s[__impKey] === 'string' && __rawGet.call(window.localStorage, __impKey) !== __s[__impKey]); const __botAtKey = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__bot_running_at') : ''; const __savedBotAt = Number(__botAtKey && __s[__botAtKey] || 0); const __curBotAt = Number(window.localStorage && __botAtKey && __rawGet.call(window.localStorage, __botAtKey) || 0); const __preferSavedBotState = __savedBotAt > 0 && __savedBotAt >= __curBotAt; for (const [k, v] of Object.entries(__s)) { if (typeof v !== 'string' || k === 'aetheria.device' || k === 'aetheria.machine') continue; if (k.startsWith('__ss:')) { const sk = k.slice(5); if (window.sessionStorage && __rawGet.call(window.sessionStorage, sk) === null) { try { __rawSet.call(window.sessionStorage, sk, v); } catch (_) {} } } else if (window.localStorage) { const curV = __rawGet.call(window.localStorage, k); const isClobberedSell = (k.endsWith('__sell_cfg') || k === 'pelican_sell_cfg') && curV !== null && curV.indexOf('"weaponRarity"') === -1 && v.indexOf('"weaponRarity"') !== -1; const isBotStateKey = k.endsWith('__bot_running') || k.endsWith('__bot_run_mode') || k.endsWith('__bot_running_at'); if (k.endsWith('__auth_cfg') && curV !== null && !__forceImportRestore) { try { const __co = JSON.parse(curV) || {}; const __so = JSON.parse(v) || {}; const __merged = Object.assign({}, __so, __co); if (__co.enabled === false || __co.userDisabledAutoLogin) { __merged.enabled = false; __merged.userDisabledAutoLogin = true; } __rawSet.call(window.localStorage, k, JSON.stringify(__merged)); } catch (_) {} } else if (__forceImportRestore || k.endsWith('__aetheria_device') || k.endsWith('__aetheria_machine') || curV === null || isClobberedSell || (isBotStateKey && __preferSavedBotState)) { try { __rawSet.call(window.localStorage, k, v); } catch (_) { if (typeof __freeStorageQuota === 'function') __freeStorageQuota(window.localStorage, __rawDel); try { __rawSet.call(window.localStorage, k, v); } catch (__) {} } } } } window.__pmStorageRestored = true; if (typeof window.reloadBotConfigsFromLocalStorage === 'function') { try { window.reloadBotConfigsFromLocalStorage(); } catch (_) {} } } catch (_) { window.__pmStorageRestored = true; }`
-      : `window.__pmStorageRestored = true;`;
+      ? `try { ${preBootServerGuardJs} const __s = ${JSON.stringify(orderedSaved)}; const __rawGet = (window.__pmRawStorage && window.__pmRawStorage.get) || Storage.prototype.getItem; const __rawSet = (window.__pmRawStorage && window.__pmRawStorage.set) || Storage.prototype.setItem; const __rawDel = (window.__pmRawStorage && window.__pmRawStorage.del) || Storage.prototype.removeItem; if (window.localStorage && window.__pmProfileId && __rawGet.call(window.localStorage, 'pelican_auth_cfg') !== null) { const __rm = []; for (let i = 0; i < window.localStorage.length; i++) { const lk = window.localStorage.key(i); if (lk && lk.startsWith('pelican_') && lk.indexOf('__') === -1 && lk !== 'pelican_icon_manifest' && lk !== 'pelican_item_catalog') __rm.push(lk); } for (const lk of __rm) { try { __rawDel.call(window.localStorage, lk); } catch (_) {} } } const __impKey = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__pm_import_stamp') : ''; const __forceImportRestore = Boolean(window.localStorage && __impKey && typeof __s[__impKey] === 'string' && __rawGet.call(window.localStorage, __impKey) !== __s[__impKey]); const __botAtKey = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__bot_running_at') : ''; const __savedBotAt = Number(__botAtKey && __s[__botAtKey] || 0); const __curBotAt = Number(window.localStorage && __botAtKey && __rawGet.call(window.localStorage, __botAtKey) || 0); const __preferSavedBotState = __savedBotAt > 0 && __savedBotAt >= __curBotAt; for (const [k, v] of Object.entries(__s)) { if (typeof v !== 'string' || k === 'aetheria.device' || k === 'aetheria.machine') continue; if (k.startsWith('__ss:')) { const sk = k.slice(5); if (window.sessionStorage && __rawGet.call(window.sessionStorage, sk) === null) { try { __rawSet.call(window.sessionStorage, sk, v); } catch (_) {} } } else if (window.localStorage) { const curV = __rawGet.call(window.localStorage, k); const isClobberedSell = (k.endsWith('__sell_cfg') || k === 'pelican_sell_cfg') && curV !== null && curV.indexOf('"weaponRarity"') === -1 && v.indexOf('"weaponRarity"') !== -1; const isBotStateKey = k.endsWith('__bot_running') || k.endsWith('__bot_run_mode') || k.endsWith('__bot_running_at'); if (k.endsWith('__auth_cfg') && curV !== null && !__forceImportRestore) { try { const __co = JSON.parse(curV) || {}; const __so = JSON.parse(v) || {}; const __merged = Object.assign({}, __so, __co); if (__so.serverName && (!__co.serverName || (Number(__so.lastManagerPushAt) || 0) >= (Number(__co.serverEditedAt) || 0))) { __merged.serverName = __so.serverName; __merged.serverEditedAt = 0; } if (__co.enabled === false || __co.userDisabledAutoLogin) { __merged.enabled = false; __merged.userDisabledAutoLogin = true; } __rawSet.call(window.localStorage, k, JSON.stringify(__merged)); } catch (_) {} } else if (__forceImportRestore || k.endsWith('__aetheria_device') || k.endsWith('__aetheria_machine') || curV === null || isClobberedSell || (isBotStateKey && __preferSavedBotState)) { try { __rawSet.call(window.localStorage, k, v); } catch (_) { if (typeof __freeStorageQuota === 'function') __freeStorageQuota(window.localStorage, __rawDel); try { __rawSet.call(window.localStorage, k, v); } catch (__) {} } } } } window.__pmStorageRestored = true; if (typeof window.reloadBotConfigsFromLocalStorage === 'function') { try { window.reloadBotConfigsFromLocalStorage(); } catch (_) {} } } catch (_) { window.__pmStorageRestored = true; }`
+      : `${preBootServerGuardJs} window.__pmStorageRestored = true;`;
     // IMPORTANT: Do NOT use regex literals (/.../) inside this template string, because \/ unescapes to / and // becomes a JS line comment!
     const deviceHookJs = `try {
       const __isTransientStorageKey = function(k) {

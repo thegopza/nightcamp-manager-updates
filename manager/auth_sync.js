@@ -12,6 +12,7 @@
 const crypto = require('crypto');
 const http = require('http');
 const { genCharName } = require('./char_name_pool');
+const { normalizeServerName, buildDetectLiveServerSnippet, buildSwitchServerAndLogoutJs } = require('./server_switch_helper');
 
 const SYNC_MS = 10 * 1000;
 const rInt = (min, max) => crypto.randomInt(min, max + 1);
@@ -227,6 +228,17 @@ function genPassword() {
 const READ_JS = `(() => {
   const c = window.__authConfig;
   if (!c || typeof window.executeAutoLogin !== 'function') return null;
+  ${buildDetectLiveServerSnippet()}
+  const liveServerName = detectLiveServerName();
+  const isBusyForServerSwitch = Boolean(
+    window.__isConsolidating ||
+    window.__isPartyGearTrading ||
+    window.__stealthMarketBusy ||
+    window.__charRenewState?.active ||
+    window.__gemRushState?.enabled ||
+    window.__ncAccountBannedReason ||
+    document.querySelector('#sq .win[data-sq="humancheck"]:not([hidden]), .hc-root:not([hidden])')
+  );
   const domUser = (document.getElementById('p-auth-user')?.value || '').trim();
   const domPass = document.getElementById('p-auth-pass')?.value || '';
   const domChar = (document.getElementById('p-auth-char')?.value || '').trim();
@@ -543,6 +555,8 @@ const READ_JS = `(() => {
     email: String(c.email || '').trim(),
     password: String(c.password || ''),
     serverName: String(c.serverName || '').trim(),
+    liveServerName,
+    isBusyForServerSwitch,
     charNameCfg: String(c.charName || '').trim(),
     autoResumeBot: !!c.autoResumeBot,
     enabled: !!c.enabled,
@@ -1742,6 +1756,7 @@ function createAuthSync({
 
   const syncInFlight = new Set();
   const pendingImmediateResync = new Set();
+  const lastServerMismatchSwitchAt = new Map();
 
   async function syncOne(profile) {
     if (!profile || !profile.id) return;
@@ -1808,6 +1823,42 @@ function createAuthSync({
     // If user is actively typing in the in-game Auth HUD or login form right now, wait for next sync tick
     if (cur.isEditingAuth && (!cur.username || !cur.password)) {
       return;
+    }
+
+    // If user explicitly changed Server inside the in-game Bot HUD, adopt it into profile.serverName even while in-world
+    if (Number(cur.serverEditedAt) > (Number(profile.lastAuthSyncPushAt) || 0) && String(cur.serverName || '').trim() !== String(profile.serverName || '').trim()) {
+      const nextSrv = String(cur.serverName || '').trim();
+      const tsNow = Date.now();
+      updateProfile(profile.id, { serverName: nextSrv, lastAuthSyncPushAt: tsNow });
+      profile.serverName = nextSrv;
+      profile.lastAuthSyncPushAt = tsNow;
+    }
+
+    // Auto-logout & switch if the live connected server differs from the profile's configured target server
+    // Run BEFORE auto-register & email-verify blocks so wrong-server clients never get stuck in OTP/signup on another server!
+    const wantServer = normalizeServerName(profile.serverName || '');
+    const liveServer = normalizeServerName(cur.liveServerName || '');
+    if (
+      wantServer &&
+      liveServer &&
+      wantServer !== liveServer &&
+      profile.autoLoginEnabled !== false &&
+      cur.enabled !== false &&
+      !cur.isEditingAuth &&
+      !cur.isBusyForServerSwitch &&
+      !profile.isBanned &&
+      (nowFn() - (lastServerMismatchSwitchAt.get(profile.id) || 0) >= 25000)
+    ) {
+      lastServerMismatchSwitchAt.set(profile.id, nowFn());
+      const sw = profile.debugPort
+        ? await evalProfilePort(profile.debugPort, buildSwitchServerAndLogoutJs(wantServer, { forceSwitch: false }), 8500).catch(() => null)
+        : null;
+      if (sw && sw.result && sw.result.switched) {
+        console.log(`[AuthSync] 🌐 ${profile.name}: Live server "${liveServer}" != profile "${wantServer}" -> left world / logged out / switching to ${wantServer}`);
+        updateProfile(profile.id, { lastAuthSyncPushAt: nowFn() });
+        scheduleReadyWakeup(profile.id, nowFn() + 1800);
+        return;
+      }
     }
 
     // Handle in-game overlay "⚡ สมัครเลย" click cleanly (even if profile.autoRegister had been flipped off earlier)
@@ -3211,15 +3262,6 @@ function createAuthSync({
       profile.autoLoginEnabled = Boolean(cur.enabled);
       profile.autoResumeBot = Boolean(cur.autoResumeBot);
       profile.lastAuthSyncPushAt = toggleTs;
-    }
-
-    // If user explicitly changed Server inside the in-game Bot HUD, adopt it into profile.serverName even while in-world
-    if (Number(cur.serverEditedAt) > (Number(profile.lastAuthSyncPushAt) || 0) && String(cur.serverName || '').trim() !== String(profile.serverName || '').trim()) {
-      const nextSrv = String(cur.serverName || '').trim();
-      const tsNow = Date.now();
-      updateProfile(profile.id, { serverName: nextSrv, lastAuthSyncPushAt: tsNow });
-      profile.serverName = nextSrv;
-      profile.lastAuthSyncPushAt = tsNow;
     }
 
     // CRITICAL: If the client is already actively inside the game world (`cur.inWorld === true`) and Manager does NOT have an explicit user-triggered `loginSyncPending`,

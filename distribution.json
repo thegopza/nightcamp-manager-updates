@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "07b20a42b31931ed30f9b39e13832d5e2255844f",
+  "sourceCommit": "42c59d64a99164893a8e49dae36d06310e6eb9f2",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "9060d4586fbd8eaab6d73ad9897ccaac6129d4bf",
-      "sha256": "11911128a835da2c4e3bce201d9665ce400af484b0930f52f9a813e553f4edc2"
+      "sha": "e1cb59a6284898ad3a183aa6a90239c759c37444",
+      "sha256": "41bee2588f1984f38c279bcec41d719735c75242852523fb552db022b1517003"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "b4108e80714a07964578950cac5666763976addc",
-      "sha256": "9f247e7f819e557438c8ceaaa21af77abf6dcda50664ffc110fa665a5aacb178"
+      "sha": "6a5567963b453f0ae353cbf005048a4f2adbc789",
+      "sha256": "4b2fabb471784be7236ab4df0c7db5bbdf95cce3256cdcd6a4d8b12917bc890d"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -193,14 +193,19 @@
       "sha256": "d82b68ee678bd4ec97a6df5c311d470809e9fd8385da040be49fbc2fc2bdb8e7"
     },
     {
+      "path": "manager/server_switch_helper.js",
+      "sha": "8c3b398168cf82d3c775fdb7eb4744afa44966d1",
+      "sha256": "5ba4e5c4de2c7ced7b7c745bee46ab51edd1b3480de2bf875d9791907eaabce7"
+    },
+    {
       "path": "manager/public/announcements.js",
       "sha": "7602db62e93f50456dc20304d60f20b996be37c5",
       "sha256": "e03d7c979ee4de2f58f5bb41cd8543eb10dedbe4702061dbd4034a6693b19bbd"
     },
     {
       "path": "manager/public/app.js",
-      "sha": "1f5aab8bade40c9b06e5f16cf38297a1d8f93b55",
-      "sha256": "cf2637ca5b7140d430d705e3924d7c2975af2bb4fa723a9cc96845c2447bde58"
+      "sha": "459f29a9418031c93a2c05aac35e4bd8d5804b0d",
+      "sha256": "4f6bb2df69d2d6b33806e5a5e35d980ed420dbf547840fcf9e39571833fae864"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -408,6 +413,16 @@
       "sha256": "14d299ed4306a85c2201f419af094e56558d3234e566f70d57c06387ce750c38"
     },
     {
+      "path": "manager/public/assets/updates/ui_v2394_bulk_server_manage.svg",
+      "sha": "e73adc1ad9a4cc3e941d14c214e83855bafb9134",
+      "sha256": "670c1954586d63d38023a438951f8374175ffd0d18a650d8b4e741fdf17be842"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2395_auto_logout_switch_server.svg",
+      "sha": "da3d7efd6c530c00af81153595f90e290989a660",
+      "sha256": "973d9137a17d8fb13e03a02d3276bf478bcbc77f8dc5449b95ed14e79dfecc83"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -519,8 +534,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "186ea2ede8cbf0cca2bbc75ccb388c9bb1a832bf",
-      "sha256": "a4e04103a8e9d537e92f1836fbc41505e7046cc0d1e2039eedd2906177c27b1e"
+      "sha": "84de045d4dcb9f59cce84d86095a446960f0aba1",
+      "sha256": "03b8f01ed6208fd3cf2ff9b676924a97461e7d8594d12959b842735da3e771d4"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -654,8 +669,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "6ba547dbafc78fa7c28fffd9da9d8ab8404dbb26",
-      "sha256": "76194a357c1c7214546b48cfcc5a9e0cea9f93d009b2d42d7c67ddb696ca022b"
+      "sha": "4cdd95790c4a8d50d783ad1b20635e2a19739a89",
+      "sha256": "6a9b3d0d1f0cd948392d6c94042fdd129444543eb37b3c5140f86b082e515758"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -744,8 +759,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "f3ea8d3f8b3ff9c48e92a9a0e80b62ce43ebb660",
-      "sha256": "feac21dcb359bd4ed01b7ea397a795446a4a7e8ef87535467f970d6ce625634e"
+      "sha": "e0f365d418092a4928c3de156ff90e288bffdd27",
+      "sha256": "529c6cf9be10f2191b6ec2b3fde35b615cfea911112c52c247bee34a2476fc7e"
     },
     {
       "path": "manager/sim_api.js",

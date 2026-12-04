@@ -108,6 +108,7 @@ const { createManagerSelfUpdater } = require("./manager_self_update");
 const { handleConfigCopyRoute } = require("./config_copy_api");
 const { createPlanSync } = require("./plan_sync");
 const { createAuthSync } = require("./auth_sync");
+const { buildSwitchServerAndLogoutJs } = require("./server_switch_helper");
 const { createSmailProService } = require("./smailpro_service");
 const credentials = require("./credentials");
 const { createBrowserMode, extractPelicanStorageFromLevelDb, mergeAuthConfigString, mergeSellConfigString } = require("./browser_mode");
@@ -11753,7 +11754,7 @@ function extractExportableBrowserStorage(profileId) {
   return { botStorage, bsAuthCfg };
 }
 
-function syncProfileAuthToBrowserStorage(profileId, profile, password, { clearSession = false } = {}) {
+function syncProfileAuthToBrowserStorage(profileId, profile, password, { clearSession = false, clearServerSession = false } = {}) {
   if (!profileId || !profile) return;
   try {
     const bsDir = path.join(SESSIONS_DIR, "_browser_storage");
@@ -11776,6 +11777,10 @@ function syncProfileAuthToBrowserStorage(profileId, profile, password, { clearSe
           delete bsData[bsKey];
         }
       }
+    } else if (clearServerSession) {
+      delete bsData["__ss:aetheria.session"];
+      delete bsData[`pelican_${profileId}__nc__nightcamp.online.server`];
+      delete bsData[`pelican_${profileId}__nc__nightcamp.online.lastPlayed`];
     }
     const authKey = `pelican_${profileId}__auth_cfg`;
     let prevCfg = {};
@@ -16683,6 +16688,10 @@ const server = http.createServer(async (req, res) => {
     req.on("end", () => {
       try {
         const data = JSON.parse(body);
+        const normalizedServer = normalizeNightcampServerName(data.serverName || "");
+        if (!normalizedServer) {
+          return sendJSON({ success: false, error: "กรุณาเลือกเซิร์ฟเวอร์ (Server) ก่อนเพิ่มโปรไฟล์" }, 400);
+        }
         const profiles = loadProfiles();
         const nextPort = Math.max(48875, ...profiles.map(p => p.debugPort || 48876)) + 1;
         let newId = "profile_" + Date.now();
@@ -16695,7 +16704,7 @@ const server = http.createServer(async (req, res) => {
           name: (data.name || "New Client").trim(),
           account: initAcct,
           email: initEmail,
-          serverName: data.serverName !== undefined ? String(data.serverName || "").trim() : "",
+          serverName: normalizedServer,
           charName: data.charName !== undefined ? String(data.charName || "").trim() : "",
           autoLoginEnabled: data.autoLoginEnabled !== undefined ? Boolean(data.autoLoginEnabled) : true,
           autoResumeBot: data.autoResumeBot !== undefined ? Boolean(data.autoResumeBot) : false,
@@ -16741,7 +16750,7 @@ const server = http.createServer(async (req, res) => {
         if (!fs.existsSync(sessionFolder)) fs.mkdirSync(sessionFolder, { recursive: true });
 
         if (initPass) credentials.setPassword(newProfile.id, initPass);
-        if (initAcct || initPass) {
+        if (initAcct || initPass || normalizedServer) {
           syncProfileAuthToBrowserStorage(newProfile.id, newProfile, initPass, { clearSession: true });
         }
         sendJSON({ success: true, profile: newProfile });
@@ -16803,7 +16812,10 @@ const server = http.createServer(async (req, res) => {
             (data.email !== undefined && nextEmail === "")
           )
         );
-        const serverChanged = data.serverName !== undefined && String(data.serverName || "").trim() !== String(profiles[idx].serverName || "").trim();
+        const nextServerName = data.serverName !== undefined
+          ? normalizeNightcampServerName(data.serverName)
+          : String(profiles[idx].serverName || "").trim();
+        const serverChanged = data.serverName !== undefined && nextServerName !== String(profiles[idx].serverName || "").trim();
         const charChanged = data.charName !== undefined && String(data.charName || "").trim() !== String(profiles[idx].charName || "").trim();
         const enabledChanged = data.autoLoginEnabled !== undefined && Boolean(data.autoLoginEnabled) !== (profiles[idx].autoLoginEnabled !== false);
         const resumeChanged = data.autoResumeBot !== undefined ? Boolean(data.autoResumeBot) !== Boolean(profiles[idx].autoResumeBot) : false;
@@ -16850,7 +16862,7 @@ const server = http.createServer(async (req, res) => {
                     userOtpRequired: false
                   }
                 : {})),
-          serverName: data.serverName !== undefined ? String(data.serverName || "").trim() : (profiles[idx].serverName || ""),
+          serverName: nextServerName,
           charName: data.charName !== undefined ? String(data.charName || "").trim() : (profiles[idx].charName || ""),
           ...(charChanged ? { charNameManuallySet: Boolean(String(data.charName || "").trim()) } : {}),
           autoLoginEnabled: data.autoLoginEnabled !== undefined ? Boolean(data.autoLoginEnabled) : (profiles[idx].autoLoginEnabled !== false),
@@ -16873,7 +16885,8 @@ const server = http.createServer(async (req, res) => {
             authSync.resetProfileRegistration(id);
           }
           syncProfileAuthToBrowserStorage(id, profiles[idx], nextPassword, {
-            clearSession: Boolean(accountChanged || passwordChanged)
+            clearSession: Boolean(accountChanged || passwordChanged),
+            clearServerSession: Boolean(serverChanged)
           });
         }
         if (authFlagsChanged && profiles[idx].debugPort) {
@@ -16943,6 +16956,13 @@ const server = http.createServer(async (req, res) => {
             } catch (_) {}
             return true;
           })()`, 3000).catch(() => {});
+          if (serverChanged && nextSrvStr) {
+            evalProfilePort(
+              profiles[idx].debugPort,
+              buildSwitchServerAndLogoutJs(nextSrvStr, { forceSwitch: true, allowWhileAutoLoginOff: false }),
+              8500
+            ).catch(() => {});
+          }
         }
         if (wantsNewAutoRegister) {
           delete profiles[idx].proxyFallbackBrowser;
@@ -17519,6 +17539,129 @@ const server = http.createServer(async (req, res) => {
           deletedCount: deletedIds.length,
           remainingCount: remaining.length,
           deletedIds
+        });
+      } catch (err) {
+        return sendJSON({ success: false, error: err.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // POST /api/profiles/bulk-server (Batch update or lock Server across multiple profiles + optional live sync)
+  if (req.method === "POST" && pathname === "/api/profiles/bulk-server") {
+    let body = "";
+    req.on("data", chunk => body += chunk);
+    req.on("end", async () => {
+      try {
+        const parsed = JSON.parse(body || "{}");
+        const profiles = loadProfiles();
+        const lockToDetected = parsed.lockToDetected === true;
+        const syncLive = parsed.syncLive !== false;
+        const applyAll = parsed.applyAll === true;
+        const explicitUpdates = Array.isArray(parsed.updates) ? parsed.updates : null;
+
+        const targetById = new Map();
+        if (explicitUpdates) {
+          for (const u of explicitUpdates) {
+            if (!u || !u.id) continue;
+            targetById.set(String(u.id), normalizeNightcampServerName(u.serverName || ""));
+          }
+        } else {
+          const ids = applyAll
+            ? profiles.map(p => String(p.id))
+            : (Array.isArray(parsed.ids) ? parsed.ids.map(String).filter(Boolean) : []);
+          const uniqueIds = Array.from(new Set(ids));
+          if (uniqueIds.length === 0) {
+            return sendJSON({ success: false, error: "กรุณาเลือกโปรไฟล์ที่ต้องการจัดการ Server อย่างน้อย 1 โปรไฟล์" }, 400);
+          }
+          if (!lockToDetected) {
+            const uniformSrv = normalizeNightcampServerName(parsed.serverName || "");
+            if (!uniformSrv) {
+              return sendJSON({ success: false, error: "กรุณาเลือกเซิร์ฟเวอร์ (Server) ที่ต้องการตั้งค่า" }, 400);
+            }
+            for (const id of uniqueIds) targetById.set(id, uniformSrv);
+          } else {
+            for (const id of uniqueIds) targetById.set(id, "__DETECTED__");
+          }
+        }
+
+        if (targetById.size === 0) {
+          return sendJSON({ success: false, error: "ไม่พบรายการโปรไฟล์ที่จะอัปเดต" }, 400);
+        }
+
+        const updatedIds = [];
+        const skippedIds = [];
+        const liveTargets = [];
+        const nowMs = Date.now();
+
+        for (let i = 0; i < profiles.length; i++) {
+          const p = profiles[i];
+          const pid = String(p.id);
+          if (!targetById.has(pid)) continue;
+          let resolvedSrv = targetById.get(pid);
+          if (resolvedSrv === "__DETECTED__") {
+            resolvedSrv = normalizeNightcampServerName(windowStates[pid]?.serverName || p.lastServerName || "");
+          }
+          if (!resolvedSrv) {
+            skippedIds.push(pid);
+            continue;
+          }
+          const prevSrv = normalizeNightcampServerName(p.serverName || p.lastServerName || "");
+          p.serverName = resolvedSrv;
+          p.lastAuthSyncPushAt = nowMs;
+          syncProfileAuthToBrowserStorage(pid, p, credentials.getPassword(pid) || "", {
+            clearSession: false,
+            clearServerSession: Boolean(prevSrv && prevSrv !== resolvedSrv)
+          });
+          updatedIds.push(pid);
+          const isOpenNow = Boolean(
+            p.debugPort &&
+            (browserMode.isOpen(pid) || (runningProcesses[pid] && isProcessAlive(runningProcesses[pid].pid)))
+          );
+          if (syncLive && isOpenNow) {
+            liveTargets.push({ port: p.debugPort, serverName: resolvedSrv });
+          }
+        }
+
+        if (updatedIds.length > 0) {
+          saveProfiles(profiles);
+          try { writeJsonAtomic(PROFILES_BACKUP_FILE, profiles); } catch (_) {}
+          scheduleCentralProfileBackupSync(1000);
+        }
+
+        let liveSyncedCount = 0;
+        let switchedCount = 0;
+        if (syncLive && liveTargets.length > 0) {
+          for (let i = 0; i < liveTargets.length; i += 6) {
+            const batch = liveTargets.slice(i, i + 6);
+            const settled = await Promise.allSettled(batch.map(async (t) => {
+              const ev = await evalProfilePort(
+                t.port,
+                buildSwitchServerAndLogoutJs(t.serverName, { forceSwitch: true, allowWhileAutoLoginOff: false }),
+                8500
+              );
+              return {
+                ok: Boolean(ev && ev.result && ev.result.ok),
+                switched: Boolean(ev && ev.result && ev.result.switched)
+              };
+            }));
+            for (const r of settled) {
+              if (r.status === "fulfilled" && r.value) {
+                if (r.value.ok) liveSyncedCount++;
+                if (r.value.switched) switchedCount++;
+              }
+            }
+          }
+        }
+
+        return sendJSON({
+          success: true,
+          updatedCount: updatedIds.length,
+          skippedCount: skippedIds.length,
+          liveSyncedCount,
+          switchedCount,
+          updatedIds,
+          skippedIds
         });
       } catch (err) {
         return sendJSON({ success: false, error: err.message }, 400);

@@ -447,6 +447,9 @@ async function fetchProfiles() {
         if (typeof updateBulkDeleteModalIfOpen === 'function') {
           updateBulkDeleteModalIfOpen();
         }
+        if (typeof updateBulkServerModalIfOpen === 'function') {
+          updateBulkServerModalIfOpen();
+        }
         if (typeof updateZenyConsolidationView === 'function') {
           updateZenyConsolidationView();
         }
@@ -1330,6 +1333,9 @@ function updateMetrics() {
   if (totalEl) totalEl.innerText = total;
   const tabCount = document.getElementById("tab-count-profiles");
   if (tabCount) tabCount.innerText = total;
+  if (typeof updateHeaderBulkServerAutoBadge === "function") {
+    updateHeaderBulkServerAutoBadge();
+  }
   const onlineCount = currentProfiles.filter(p => p.isRunning).length;
   if (onlineEl) onlineEl.innerText = onlineCount;
   const farmingCount = currentProfiles.filter(p => p.liveState && p.liveState.isBotRunning && (!p.liveState.screenPhase || p.liveState.screenPhase === 'in_game')).length;
@@ -20028,6 +20034,24 @@ function updateFormEmailOwnershipBadge(profile) {
   }
 }
 
+function normalizeFormServerValue(raw) {
+  const meta = normalizeNightcampServerMeta(raw);
+  if (meta.key === "moonlight") return "Moonlight";
+  if (meta.key === "stardust") return "Stardust";
+  if (meta.key === "nightfall") return "Nightfall";
+  if (meta.key === "sunflare") return "Sunflare";
+  return "";
+}
+
+if (formServer && !formServer.dataset.srvGuardBound) {
+  formServer.dataset.srvGuardBound = "1";
+  formServer.addEventListener("change", () => {
+    if (normalizeFormServerValue(formServer.value)) {
+      formServer.style.borderColor = "";
+    }
+  });
+}
+
 function openAddModal() {
   formId.value = "";
   formForceAutoRegister = false;
@@ -20049,7 +20073,12 @@ function openAddModal() {
     formPassword.value = "";
     formPassword.placeholder = "เว้นว่าง = สมัครบัญชีใหม่ให้";
   }
-  if (formServer) formServer.value = "";
+  const srvPh = document.getElementById("form-server-placeholder");
+  if (srvPh) srvPh.textContent = "-- กรุณาเลือก Server (จำเป็นต้องเลือก) --";
+  if (formServer) {
+    formServer.value = "";
+    formServer.style.borderColor = "";
+  }
   if (formChar) formChar.value = "";
   modalTitle.innerText = "➕ เพิ่มโปรไฟล์จอเกมใหม่";
   refreshCountUi();
@@ -20082,7 +20111,17 @@ function openEditModal(id) {
     formPassword.value = profile.loginPassword || "";
     formPassword.placeholder = profile.autoRegister ? "กำลังรอสมัครบัญชีอัตโนมัติ" : "เว้นว่าง = สมัครบัญชีใหม่ให้";
   }
-  if (formServer) formServer.value = profile.serverName || "";
+  const cfgSrv = normalizeFormServerValue(profile.serverName || "");
+  const srvPh = document.getElementById("form-server-placeholder");
+  if (srvPh) {
+    srvPh.textContent = cfgSrv
+      ? "-- กรุณาเลือก Server (จำเป็นต้องเลือก) --"
+      : "-- กรุณาเลือก Server (เดิมเป็นอัตโนมัติ · จำเป็นต้องเลือก) --";
+  }
+  if (formServer) {
+    formServer.value = cfgSrv;
+    formServer.style.borderColor = "";
+  }
   if (formChar) formChar.value = profile.charName || "";
   modalTitle.innerText = `⚙️ แก้ไขโปรไฟล์: ${profile.name}`;
   refreshCountUi();
@@ -20158,7 +20197,18 @@ profileForm.onsubmit = async (e) => {
   const acctVal = (formAccount.value || "").trim();
   const emailVal = formEmail ? (formEmail.value || "").trim() : "";
   const passVal = formPassword ? (formPassword.value || "").trim() : "";
-  const serverVal = formServer ? String(formServer.value || "").trim() : "";
+  const serverVal = normalizeFormServerValue(formServer ? formServer.value : "");
+  if (!serverVal) {
+    if (formServer) {
+      formServer.style.borderColor = "#ef4444";
+      formServer.focus();
+    }
+    const warnMsg = "⚠️ กรุณาเลือก Server ก่อนบันทึกโปรไฟล์ เพื่อป้องกันการสร้างไอดีผิดเซิร์ฟเวอร์";
+    if (typeof showToast === "function") showToast(warnMsg, "warning");
+    else alert(warnMsg);
+    return;
+  }
+  if (formServer) formServer.style.borderColor = "";
   const charVal = formChar ? String(formChar.value || "").trim() : "";
   const shouldAutoReg = Boolean(formForceAutoRegister || (!acctVal && !passVal));
   const shouldForceSmailProChange = Boolean(
@@ -20595,6 +20645,453 @@ function bindBulkDeleteModalEvents() {
 bindBulkDeleteModalEvents();
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", bindBulkDeleteModalEvents);
+}
+
+// ==========================================
+// BULK MANAGE SERVER PROFILES MODAL (จัดการ/ล็อก Server ทีละหลายจอ)
+// ==========================================
+const bspSelectedIds = new Set();
+let bspLastClickedIdx = -1;
+let bspLastRenderedSig = "";
+
+function getProfileConfiguredServerForBsp(p) {
+  return normalizeFormServerValue(p?.serverName || "");
+}
+
+function getProfileDetectedServerForBsp(p) {
+  const st = p?.liveState || {};
+  return normalizeFormServerValue(st.serverName || p?.lastServerName || "");
+}
+
+function formatServerBadgeLabelForBsp(srv) {
+  if (srv === "Moonlight") return "S1 · Moonlight";
+  if (srv === "Stardust") return "S2 · Stardust";
+  if (srv === "Nightfall") return "S3 · Nightfall";
+  if (srv === "Sunflare") return "S4 · Sunflare";
+  return "⚠️ อัตโนมัติ (ยังไม่ล็อก)";
+}
+
+function updateHeaderBulkServerAutoBadge() {
+  const badge = document.getElementById("bsp-auto-warn-badge");
+  if (!badge) return;
+  const autoCount = (Array.isArray(currentProfiles) ? currentProfiles : []).filter(p => !getProfileConfiguredServerForBsp(p)).length;
+  badge.textContent = `⚠️ ${autoCount}`;
+  badge.style.display = autoCount > 0 ? "inline-flex" : "none";
+}
+
+function getBulkServerRenderSig(list) {
+  return (Array.isArray(list) ? list : []).map(p => {
+    const st = p.liveState || {};
+    return `${p.id}:${getProfileConfiguredServerForBsp(p)}:${getProfileDetectedServerForBsp(p)}:${isProfileOnlineForBdp(p) ? 1 : 0}:${st.charName || p.lastCharName || ""}:${p.account || ""}`;
+  }).join("|");
+}
+
+function getFilteredBulkServerProfiles() {
+  const q = ((document.getElementById("bsp-search-input") || {}).value || "").trim().toLowerCase();
+  const filterSrv = ((document.getElementById("bsp-filter-server") || {}).value || "all").trim();
+  const list = Array.isArray(currentProfiles) ? currentProfiles : [];
+  return list.filter(p => {
+    const cfgSrv = getProfileConfiguredServerForBsp(p);
+    const detSrv = getProfileDetectedServerForBsp(p);
+    if (filterSrv === "auto" && cfgSrv) return false;
+    if (filterSrv !== "all" && filterSrv !== "auto" && cfgSrv !== filterSrv && detSrv !== filterSrv) return false;
+    if (!q) return true;
+    const state = p.liveState || {};
+    const charName = String(state.charName || p.lastCharName || "").toLowerCase();
+    const acc = String(p.account || (state.authConfig && state.authConfig.username) || "").toLowerCase();
+    const name = String(p.name || "").toLowerCase();
+    const cfgLabel = formatServerBadgeLabelForBsp(cfgSrv).toLowerCase();
+    const detLabel = detSrv ? formatServerBadgeLabelForBsp(detSrv).toLowerCase() : "";
+    return name.includes(q) || charName.includes(q) || acc.includes(q) || cfgLabel.includes(q) || detLabel.includes(q);
+  });
+}
+
+function updateBulkServerCounters() {
+  const all = Array.isArray(currentProfiles) ? currentProfiles : [];
+  const validSet = new Set(all.map(p => String(p.id)));
+  for (const id of Array.from(bspSelectedIds)) {
+    if (!validSet.has(id)) bspSelectedIds.delete(id);
+  }
+  const selCount = bspSelectedIds.size;
+  const totalCount = all.length;
+  const autoCount = all.filter(p => !getProfileConfiguredServerForBsp(p)).length;
+  const mismatchCount = all.filter(p => {
+    const cfg = getProfileConfiguredServerForBsp(p);
+    const det = getProfileDetectedServerForBsp(p);
+    return Boolean(det && (!cfg || cfg !== det));
+  }).length;
+
+  const selEl = document.getElementById("bsp-selected-count");
+  const totEl = document.getElementById("bsp-total-count");
+  const autoEl = document.getElementById("bsp-auto-count");
+  const mismatchEl = document.getElementById("bsp-mismatch-count");
+  const confEl = document.getElementById("bsp-confirm-count");
+  const applyBtn = document.getElementById("btn-bsp-apply-selected");
+  const lockBtn = document.getElementById("btn-bsp-lock-detected");
+
+  if (selEl) selEl.textContent = String(selCount);
+  if (totEl) totEl.textContent = String(totalCount);
+  if (autoEl) autoEl.textContent = String(autoCount);
+  if (mismatchEl) mismatchEl.textContent = String(mismatchCount);
+  if (confEl) confEl.textContent = String(selCount);
+  if (applyBtn) applyBtn.disabled = selCount === 0;
+  if (lockBtn) lockBtn.disabled = totalCount === 0;
+}
+
+function updateBulkServerModalIfOpen() {
+  const modal = document.getElementById("modal-bulk-server-profiles");
+  if (modal && modal.style.display && modal.style.display !== "none") {
+    const sig = getBulkServerRenderSig(currentProfiles);
+    if (sig !== bspLastRenderedSig) {
+      renderBulkServerProfileList(false);
+    } else {
+      updateBulkServerCounters();
+    }
+  }
+}
+
+function renderBulkServerProfileList(force = true) {
+  const listEl = document.getElementById("bsp-profile-list");
+  if (!listEl) return;
+  if (!force && window.PmUiGuard && window.PmUiGuard.deferIfInteracting("bsp-profile-list", listEl, () => renderBulkServerProfileList(false))) {
+    updateBulkServerCounters();
+    return;
+  }
+  bspLastRenderedSig = getBulkServerRenderSig(currentProfiles);
+  updateBulkServerCounters();
+  const filtered = getFilteredBulkServerProfiles();
+
+  if (!Array.isArray(currentProfiles) || currentProfiles.length === 0) {
+    const emptyHtml = `<div style="text-align: center; color: #64748b; padding: 36px 12px; font-size: 13px;">ไม่มีโปรไฟล์ในระบบ</div>`;
+    if (window.PmUiGuard) window.PmUiGuard.setHtmlIfChanged(listEl, emptyHtml);
+    else listEl.innerHTML = emptyHtml;
+    return;
+  }
+  if (filtered.length === 0) {
+    const noMatchHtml = `<div style="text-align: center; color: #64748b; padding: 36px 12px; font-size: 13px;">ไม่พบโปรไฟล์ที่ตรงกับตัวกรอง</div>`;
+    if (window.PmUiGuard) window.PmUiGuard.setHtmlIfChanged(listEl, noMatchHtml);
+    else listEl.innerHTML = noMatchHtml;
+    return;
+  }
+
+  const listHtml = filtered.map((p, idx) => {
+    const pid = String(p.id);
+    const checked = bspSelectedIds.has(pid);
+    const state = p.liveState || {};
+    const isOnline = isProfileOnlineForBdp(p);
+    const cfgSrv = getProfileConfiguredServerForBsp(p);
+    const detSrv = getProfileDetectedServerForBsp(p);
+    const isAuto = !cfgSrv;
+    const isMismatch = Boolean(detSrv && cfgSrv && cfgSrv !== detSrv);
+    const charName = state.charName || p.lastCharName || "";
+    const level = state.level || p.lastLevel || "";
+
+    const cfgBadgeStyle = isAuto
+      ? "background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.5);"
+      : "background: rgba(14, 165, 233, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45);";
+
+    const cfgBadge = `<span style="font-size: 11px; padding: 2px 8px; border-radius: 99px; font-weight: 700; ${cfgBadgeStyle}">${escapeHTML(formatServerBadgeLabelForBsp(cfgSrv))}</span>`;
+
+    const detBadge = detSrv
+      ? `<span style="font-size: 10.5px; padding: 2px 7px; border-radius: 99px; ${isMismatch ? 'background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.5); font-weight: 700;' : 'background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35);'}">${isMismatch ? '🔀 เล่นจริง: ' : '📍 '}${escapeHTML(formatServerBadgeLabelForBsp(detSrv))}</span>`
+      : `<span style="font-size: 10.5px; color: #64748b;">ยังไม่พบเซิร์ฟที่เล่น</span>`;
+
+    const charBadge = charName
+      ? `<span style="color: #38bdf8; font-weight: 600; font-size: 12px;">🧝 ${escapeHTML(charName)}${level ? ` (Lv.${escapeHTML(String(level))})` : ''}</span>`
+      : `<span style="color: #64748b; font-style: italic; font-size: 11.5px;">ยังไม่มีตัวละคร</span>`;
+
+    const statusDot = isOnline
+      ? `<span title="ออนไลน์" style="font-size: 10px;">🟢</span>`
+      : `<span title="ออฟไลน์" style="font-size: 10px;">⚫</span>`;
+
+    return `
+      <label class="bsp-row" data-pid="${escapeHTML(pid)}" data-idx="${idx}" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px; border-radius: 8px; cursor: pointer; user-select: none; background: ${checked ? 'rgba(14, 165, 233, 0.16)' : (isAuto ? 'rgba(120, 53, 15, 0.16)' : 'rgba(15, 23, 42, 0.7)')}; border: 1px solid ${checked ? 'rgba(56, 189, 248, 0.55)' : (isAuto ? 'rgba(245, 158, 11, 0.32)' : 'rgba(255, 255, 255, 0.06)')}; transition: background 0.12s, border-color 0.12s;">
+        <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
+          <input type="checkbox" class="bsp-checkbox" data-pid="${escapeHTML(pid)}" data-idx="${idx}" ${checked ? 'checked' : ''} style="width: 16px; height: 16px; accent-color: #38bdf8; cursor: pointer; flex-shrink: 0;">
+          <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0;">
+            ${statusDot}
+            <span style="font-size: 13px; font-weight: 700; color: #f8fafc;">${escapeHTML(p.name || pid)}</span>
+            ${charBadge}
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end;">
+          ${cfgBadge}
+          ${detBadge}
+        </div>
+      </label>
+    `;
+  }).join("");
+
+  if (window.PmUiGuard) {
+    if (!window.PmUiGuard.setHtmlIfChanged(listEl, listHtml)) return;
+  } else {
+    listEl.innerHTML = listHtml;
+  }
+
+  listEl.querySelectorAll(".bsp-checkbox").forEach(cb => {
+    cb.addEventListener("click", (e) => {
+      const pid = cb.getAttribute("data-pid");
+      const idx = Number(cb.getAttribute("data-idx"));
+      const willCheck = cb.checked;
+
+      if (e.shiftKey && bspLastClickedIdx >= 0 && bspLastClickedIdx !== idx) {
+        const start = Math.min(bspLastClickedIdx, idx);
+        const end = Math.max(bspLastClickedIdx, idx);
+        for (let i = start; i <= end; i++) {
+          const item = filtered[i];
+          if (!item) continue;
+          if (willCheck) bspSelectedIds.add(String(item.id));
+          else bspSelectedIds.delete(String(item.id));
+        }
+      } else {
+        if (willCheck) bspSelectedIds.add(pid);
+        else bspSelectedIds.delete(pid);
+      }
+      bspLastClickedIdx = idx;
+      renderBulkServerProfileList();
+    });
+  });
+}
+
+function openBulkServerProfilesModal() {
+  bindBulkServerModalEvents();
+  const modal = document.getElementById("modal-bulk-server-profiles");
+  if (!modal) return;
+  bspSelectedIds.clear();
+  bspLastClickedIdx = -1;
+  const searchEl = document.getElementById("bsp-search-input");
+  const filterEl = document.getElementById("bsp-filter-server");
+  const targetEl = document.getElementById("bsp-target-server");
+  if (searchEl) searchEl.value = "";
+  if (filterEl) filterEl.value = "all";
+  if (targetEl) {
+    targetEl.value = "";
+    targetEl.style.borderColor = "rgba(56, 189, 248, 0.45)";
+  }
+  modal.style.display = "flex";
+  renderBulkServerProfileList();
+}
+window.openBulkServerProfilesModal = openBulkServerProfilesModal;
+
+function closeBulkServerProfilesModal() {
+  const modal = document.getElementById("modal-bulk-server-profiles");
+  if (modal) modal.style.display = "none";
+}
+window.closeBulkServerProfilesModal = closeBulkServerProfilesModal;
+
+function bindBulkServerModalEvents() {
+  const openBtn = document.getElementById("btn-open-bulk-server-profiles");
+  const closeBtn = document.getElementById("btn-bsp-close");
+  const cancelBtn = document.getElementById("btn-bsp-cancel");
+  const searchInput = document.getElementById("bsp-search-input");
+  const filterSelect = document.getElementById("bsp-filter-server");
+  const targetSelect = document.getElementById("bsp-target-server");
+  const syncLiveChk = document.getElementById("bsp-sync-live");
+  const selAllBtn = document.getElementById("btn-bsp-select-all");
+  const clearAllBtn = document.getElementById("btn-bsp-clear-all");
+  const selAutoBtn = document.getElementById("btn-bsp-select-auto");
+  const selMismatchBtn = document.getElementById("btn-bsp-select-mismatch");
+  const lockDetectedBtn = document.getElementById("btn-bsp-lock-detected");
+  const applyBtn = document.getElementById("btn-bsp-apply-selected");
+  const modal = document.getElementById("modal-bulk-server-profiles");
+
+  if (openBtn && !openBtn.dataset.bspBound) {
+    openBtn.dataset.bspBound = "1";
+    openBtn.onclick = openBulkServerProfilesModal;
+  }
+  if (closeBtn) closeBtn.onclick = closeBulkServerProfilesModal;
+  if (cancelBtn) cancelBtn.onclick = closeBulkServerProfilesModal;
+  if (modal && !modal.dataset.bspBound) {
+    modal.dataset.bspBound = "1";
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeBulkServerProfilesModal();
+    });
+  }
+  if (searchInput && !searchInput.dataset.bspBound) {
+    searchInput.dataset.bspBound = "1";
+    searchInput.addEventListener("input", () => {
+      bspLastClickedIdx = -1;
+      renderBulkServerProfileList();
+    });
+  }
+  if (filterSelect && !filterSelect.dataset.bspBound) {
+    filterSelect.dataset.bspBound = "1";
+    filterSelect.addEventListener("change", () => {
+      bspLastClickedIdx = -1;
+      renderBulkServerProfileList();
+    });
+  }
+  if (targetSelect && !targetSelect.dataset.bspBound) {
+    targetSelect.dataset.bspBound = "1";
+    targetSelect.addEventListener("change", () => {
+      if (normalizeFormServerValue(targetSelect.value)) {
+        targetSelect.style.borderColor = "rgba(56, 189, 248, 0.45)";
+      }
+    });
+  }
+  if (selAllBtn) {
+    selAllBtn.onclick = () => {
+      getFilteredBulkServerProfiles().forEach(p => bspSelectedIds.add(String(p.id)));
+      renderBulkServerProfileList();
+    };
+  }
+  if (clearAllBtn) {
+    clearAllBtn.onclick = () => {
+      bspSelectedIds.clear();
+      bspLastClickedIdx = -1;
+      renderBulkServerProfileList();
+    };
+  }
+  if (selAutoBtn) {
+    selAutoBtn.onclick = () => {
+      bspSelectedIds.clear();
+      let picked = 0;
+      (currentProfiles || []).forEach(p => {
+        if (!getProfileConfiguredServerForBsp(p)) {
+          bspSelectedIds.add(String(p.id));
+          picked++;
+        }
+      });
+      renderBulkServerProfileList();
+      if (typeof showToast === "function") {
+        showToast(picked > 0 ? `⚠️ เลือกโปรไฟล์ที่ยังเป็นอัตโนมัติ ${picked} รายการแล้ว` : "✨ ทุกโปรไฟล์ระบุ Server ชัดเจนครบแล้ว", picked > 0 ? "info" : "success");
+      }
+    };
+  }
+  if (selMismatchBtn) {
+    selMismatchBtn.onclick = () => {
+      bspSelectedIds.clear();
+      let picked = 0;
+      (currentProfiles || []).forEach(p => {
+        const cfg = getProfileConfiguredServerForBsp(p);
+        const det = getProfileDetectedServerForBsp(p);
+        if (det && (!cfg || cfg !== det)) {
+          bspSelectedIds.add(String(p.id));
+          picked++;
+        }
+      });
+      renderBulkServerProfileList();
+      if (typeof showToast === "function") {
+        showToast(picked > 0 ? `🔀 เลือกโปรไฟล์ที่เซิร์ฟไม่ตรงกับที่เล่น ${picked} รายการแล้ว` : "✨ ไม่พบโปรไฟล์ที่เซิร์ฟไม่ตรงกับที่เล่น", picked > 0 ? "info" : "success");
+      }
+    };
+  }
+  if (applyBtn) {
+    applyBtn.onclick = async () => {
+      const ids = Array.from(bspSelectedIds);
+      if (ids.length === 0) return;
+      const targetSrv = normalizeFormServerValue(targetSelect ? targetSelect.value : "");
+      if (!targetSrv) {
+        if (targetSelect) {
+          targetSelect.style.borderColor = "#ef4444";
+          targetSelect.focus();
+        }
+        const msg = "⚠️ กรุณาเลือก Server เป้าหมายก่อนกดบันทึก";
+        if (typeof showToast === "function") showToast(msg, "warning");
+        else alert(msg);
+        return;
+      }
+      const syncLive = syncLiveChk ? Boolean(syncLiveChk.checked) : true;
+      const origText = applyBtn.innerHTML;
+      applyBtn.disabled = true;
+      applyBtn.textContent = `⏳ กำลังอัปเดต ${ids.length} จอ...`;
+      try {
+        const res = await fetch(`${API_BASE}/api/profiles/bulk-server`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids, serverName: targetSrv, syncLive })
+        });
+        const rawTxt = await res.text();
+        let data = null;
+        try {
+          data = rawTxt ? JSON.parse(rawTxt) : null;
+        } catch (_) {
+          if (rawTxt && rawTxt.trim().startsWith("<")) {
+            throw new Error("Nightcamp Manager ฝั่งหลังบ้านยังเป็นเวอร์ชันเก่า (ยังไม่ได้รีโหลดอัปเดต) — กรุณารีโหลด/รีสตาร์ท Nightcamp Manager 1 ครั้งก่อนใช้งานปุ่มนี้");
+          }
+          throw new Error("เซิร์ฟเวอร์ตอบกลับไม่ใช่ JSON (" + res.status + ")");
+        }
+        if (data && data.success) {
+          await fetchProfiles();
+          renderBulkServerProfileList();
+          const switchTxt = data.switchedCount > 0 ? ` · สลับเซิร์ฟ & Logout ใหม่ ${data.switchedCount} จอ` : "";
+          const msg = `🌐 ตั้งค่า Server ➔ ${formatServerBadgeLabelForBsp(targetSrv)} ให้ ${data.updatedCount} โปรไฟล์แล้ว` +
+            (data.liveSyncedCount > 0 ? ` (ซิงก์เข้าจอที่เปิดอยู่ ${data.liveSyncedCount} จอ${switchTxt})` : "");
+          if (typeof showToast === "function") showToast(msg, "success");
+        } else {
+          alert("ตั้งค่า Server ไม่สำเร็จ: " + ((data && data.error) || "ไม่ทราบสาเหตุ"));
+        }
+      } catch (err) {
+        alert("เกิดข้อผิดพลาดในการตั้งค่า Server: " + err.message);
+      } finally {
+        applyBtn.innerHTML = origText;
+        updateBulkServerCounters();
+      }
+    };
+  }
+  if (lockDetectedBtn) {
+    lockDetectedBtn.onclick = async () => {
+      const selected = Array.from(bspSelectedIds);
+      const targetIds = selected.length > 0
+        ? selected
+        : (currentProfiles || [])
+            .filter(p => !getProfileConfiguredServerForBsp(p) && getProfileDetectedServerForBsp(p))
+            .map(p => String(p.id));
+      if (targetIds.length === 0) {
+        const msg = "ℹ️ ไม่พบโปรไฟล์ที่มีข้อมูลเซิร์ฟที่เล่นอยู่ให้ล็อก (ลองติ๊กเลือกโปรไฟล์ที่มีป้ายเซิร์ฟที่เล่นอยู่)";
+        if (typeof showToast === "function") showToast(msg, "info");
+        else alert(msg);
+        return;
+      }
+      const scopeLabel = selected.length > 0
+        ? `ที่เลือก ${targetIds.length} โปรไฟล์`
+        : `ที่ยังเป็นอัตโนมัติและพบเซิร์ฟที่เล่นแล้ว ${targetIds.length} โปรไฟล์`;
+      if (!confirm(`ต้องการล็อก Server ของโปรไฟล์${scopeLabel} ตามเซิร์ฟเวอร์ที่เล่นอยู่จริงใช่หรือไม่?`)) return;
+
+      const syncLive = syncLiveChk ? Boolean(syncLiveChk.checked) : true;
+      const origText = lockDetectedBtn.innerHTML;
+      lockDetectedBtn.disabled = true;
+      lockDetectedBtn.textContent = "⏳ กำลังล็อกเซิร์ฟ...";
+      try {
+        const res = await fetch(`${API_BASE}/api/profiles/bulk-server`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: targetIds, lockToDetected: true, syncLive })
+        });
+        const rawTxt = await res.text();
+        let data = null;
+        try {
+          data = rawTxt ? JSON.parse(rawTxt) : null;
+        } catch (_) {
+          if (rawTxt && rawTxt.trim().startsWith("<")) {
+            throw new Error("Nightcamp Manager ฝั่งหลังบ้านยังเป็นเวอร์ชันเก่า (ยังไม่ได้รีโหลดอัปเดต) — กรุณารีโหลด/รีสตาร์ท Nightcamp Manager 1 ครั้งก่อนใช้งานปุ่มนี้");
+          }
+          throw new Error("เซิร์ฟเวอร์ตอบกลับไม่ใช่ JSON (" + res.status + ")");
+        }
+        if (data && data.success) {
+          await fetchProfiles();
+          renderBulkServerProfileList();
+          const skipTxt = data.skippedCount > 0 ? ` · ข้าม ${data.skippedCount} จอ (ยังไม่เคยเข้าเซิร์ฟ)` : "";
+          const switchTxt = data.switchedCount > 0 ? ` · สลับเซิร์ฟ & Logout ใหม่ ${data.switchedCount} จอ` : "";
+          const liveTxt = data.liveSyncedCount > 0 ? ` · ซิงก์เข้าจอ ${data.liveSyncedCount} จอ${switchTxt}` : "";
+          const msg = `⚡ ล็อก Server ตามเซิร์ฟที่เล่นสำเร็จ ${data.updatedCount} โปรไฟล์${liveTxt}${skipTxt}`;
+          if (typeof showToast === "function") showToast(msg, "success");
+        } else {
+          alert("ล็อก Server ไม่สำเร็จ: " + ((data && data.error) || "ไม่ทราบสาเหตุ"));
+        }
+      } catch (err) {
+        alert("เกิดข้อผิดพลาดในการล็อก Server: " + err.message);
+      } finally {
+        lockDetectedBtn.innerHTML = origText;
+        updateBulkServerCounters();
+      }
+    };
+  }
+}
+
+bindBulkServerModalEvents();
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", bindBulkServerModalEvents);
 }
 
 function openAntiBanGuideModal() {

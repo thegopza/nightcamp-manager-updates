@@ -931,6 +931,10 @@
         <button type="button" id="btn-bulk-renew" class="btn btn-ghost" onclick="if(window.openBulkRenewModal){window.openBulkRenewModal();}" title="เลือกหลายโปรไฟล์พร้อมกันเพื่อสั่ง Renew ตัวละครพร้อมกัน (แสดงชื่อจอ อาชีพ และเงินในตัว)" style="border: 1px solid rgba(56, 189, 248, 0.5); background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(250, 204, 21, 0.12)); color: #bae6fd; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
           <span class="icon">🪽</span> <span>Renew หลายจอ</span>
         </button>
+        <button type="button" id="btn-open-bulk-server-profiles" class="btn btn-ghost" onclick="if(window.openBulkServerProfilesModal){window.openBulkServerProfilesModal();}" title="ตั้งค่าหรือล็อก Server ของโปรไฟล์ทีละหลายจอ พร้อมซิงก์เข้าหน้าต่างเกมที่เปิดอยู่" style="border: 1px solid rgba(56, 189, 248, 0.45); background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(99, 102, 241, 0.12)); color: #bae6fd; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+          <span class="icon">🌐</span> <span>จัดการ Server</span>
+          <span id="bsp-auto-warn-badge" class="badge" style="display: none; background: rgba(245, 158, 11, 0.28); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.55); padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 800;">⚠️ 0</span>
+        </button>
         <button id="btn-open-bulk-delete-profiles" class="btn btn-ghost" title="เลือกลบโปรไฟล์หลายรายการ หรือลบทุกโปรไฟล์" style="border: 1px solid rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.12); color: #fca5a5; font-weight: 600;">
           <span class="icon">🗑️</span> ลบโปรไฟล์
         </button>
@@ -2200,14 +2204,17 @@
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label>เลือก Server:</label>
-            <select id="form-server" class="form-input">
-              <option value="">🌐 อัตโนมัติ (เซิร์ฟแรกที่ว่าง)</option>
+            <label>เลือก Server <span style="color: #f87171; font-weight: 700;">*</span>:</label>
+            <select id="form-server" class="form-input" required>
+              <option value="" id="form-server-placeholder">-- กรุณาเลือก Server (จำเป็นต้องเลือก) --</option>
               <option value="Moonlight">S1 · Moonlight</option>
               <option value="Stardust">S2 · Stardust</option>
               <option value="Nightfall">S3 · Nightfall</option>
               <option value="Sunflare">S4 · Sunflare</option>
             </select>
+            <div id="form-server-hint" style="font-size: 10.5px; color: #fbbf24; margin-top: 4px; line-height: 1.35;">
+              ⚠️ ต้องระบุเซิร์ฟเวอร์เสมอ ป้องกันเกมรีใหม่แล้วไปสร้างไอดีผิดเซิร์ฟ
+            </div>
           </div>
           <div class="form-group">
             <label>ชื่อตัวละคร (Char):</label>
@@ -2790,7 +2797,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.94"></script>
+  <script src="app.js?v=nc2.3.96"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2807,7 +2814,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.93"></script>
+  <script src="update_log.js?v=nc2.3.95"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -3731,6 +3738,98 @@
           <button type="button" id="btn-bdp-cancel" class="btn btn-secondary" style="font-size: 12px; padding: 6px 16px;">ยกเลิก</button>
           <button type="button" id="btn-bdp-confirm-selected" class="btn btn-danger" style="font-size: 12px; padding: 6px 16px; font-weight: 700; background: #dc2626; border-color: #ef4444; color: #fff;" disabled>
             🗑️ ลบโปรไฟล์ที่เลือก (<span id="bdp-confirm-count">0</span>)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BULK MANAGE SERVER PROFILES MODAL -->
+  <div id="modal-bulk-server-profiles" class="modal" style="display: none; align-items: center; justify-content: center; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78); z-index: 99999; backdrop-filter: blur(4px); padding: 16px;">
+    <div class="modal-content" style="background: #0f172a; border: 1px solid rgba(56, 189, 248, 0.38); border-radius: 14px; width: 780px; max-width: 96vw; max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 20px 45px rgba(0, 0, 0, 0.85); color: #f8fafc; font-family: inherit; padding: 16px 20px; overflow: hidden;">
+      <!-- Modal Header -->
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 12px; margin-bottom: 12px; flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 36px; height: 36px; border-radius: 9px; background: rgba(14, 165, 233, 0.18); border: 1px solid rgba(56, 189, 248, 0.45); display: flex; align-items: center; justify-content: center; font-size: 18px;">
+            🌐
+          </div>
+          <div>
+            <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
+              จัดการ Server โปรไฟล์ (เปลี่ยน / ล็อก Server ทีละหลายจอ)
+            </h3>
+            <p style="margin: 2px 0 0 0; font-size: 11px; color: #94a3b8;">เลือกหลายโปรไฟล์เพื่อย้ายเซิร์ฟเวอร์ หรือกดล็อกตามเซิร์ฟที่กำลังเล่นอยู่ เพื่อป้องกันการเข้าผิดเซิร์ฟเมื่อเกมรีโหลด</p>
+          </div>
+        </div>
+        <button type="button" id="btn-bsp-close" class="btn-icon" style="background: transparent; border: none; color: #94a3b8; font-size: 18px; cursor: pointer; padding: 4px 8px;">✕</button>
+      </div>
+
+      <!-- Target Server Action Bar -->
+      <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: rgba(14, 165, 233, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 240px;">
+          <label for="bsp-target-server" style="font-size: 12px; font-weight: 700; color: #7dd3fc; white-space: nowrap;">🎯 Server เป้าหมาย:</label>
+          <select id="bsp-target-server" style="flex: 1; background: #090d16; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 7px; color: #f8fafc; font-size: 12.5px; font-weight: 600; padding: 6px 10px; outline: none;">
+            <option value="">-- เลือก Server เป้าหมาย --</option>
+            <option value="Moonlight">S1 · Moonlight</option>
+            <option value="Stardust">S2 · Stardust</option>
+            <option value="Nightfall">S3 · Nightfall</option>
+            <option value="Sunflare">S4 · Sunflare</option>
+          </select>
+        </div>
+        <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #e2e8f0; cursor: pointer; user-select: none; white-space: nowrap;">
+          <input type="checkbox" id="bsp-sync-live" checked style="width: 15px; height: 15px; accent-color: #38bdf8; cursor: pointer;">
+          <span>⚡ ซิงก์เข้าจอที่เปิดอยู่ทันที (ถ้าอยู่คนละเซิร์ฟจะ Logout &amp; สลับเซิร์ฟอัตโนมัติ)</span>
+        </label>
+      </div>
+
+      <!-- Search, Server Filter & Quick Select Toolbar -->
+      <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; flex-shrink: 0;">
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <input type="text" id="bsp-search-input" placeholder="🔍 ค้นหาชื่อโปรไฟล์, ชื่อตัวละคร, ID บัญชี, หรือชื่อเซิร์ฟ..." style="flex: 1; min-width: 200px; background: #090d16; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 7px; color: #f8fafc; font-size: 12px; padding: 7px 11px; outline: none;">
+          <select id="bsp-filter-server" style="background: #090d16; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 7px; color: #e2e8f0; font-size: 12px; padding: 7px 10px; outline: none;">
+            <option value="all">🌐 ทุก Server</option>
+            <option value="auto">⚠️ ยังเป็นอัตโนมัติ (ยังไม่ล็อก)</option>
+            <option value="Moonlight">S1 · Moonlight</option>
+            <option value="Stardust">S2 · Stardust</option>
+            <option value="Nightfall">S3 · Nightfall</option>
+            <option value="Sunflare">S4 · Sunflare</option>
+          </select>
+          <div style="font-size: 12px; color: #cbd5e1; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(255,255,255,0.08); border-radius: 7px; padding: 6px 12px; white-space: nowrap;">
+            เลือกแล้ว: <b id="bsp-selected-count" style="color: #38bdf8;">0</b> / <span id="bsp-total-count">0</span> โปรไฟล์
+          </div>
+        </div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+          <button type="button" id="btn-bsp-select-all" class="btn btn-ghost btn-sm" style="font-size: 11px; padding: 4px 10px; border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8;">
+            ☑️ เลือกทั้งหมด (ตามที่แสดง)
+          </button>
+          <button type="button" id="btn-bsp-clear-all" class="btn btn-ghost btn-sm" style="font-size: 11px; padding: 4px 10px; border: 1px solid rgba(148, 163, 184, 0.3); color: #cbd5e1;">
+            ⬜ ยกเลิกที่เลือก
+          </button>
+          <button type="button" id="btn-bsp-select-auto" class="btn btn-ghost btn-sm" style="font-size: 11px; padding: 4px 10px; border: 1px solid rgba(251, 191, 36, 0.45); background: rgba(245, 158, 11, 0.12); color: #fde68a; font-weight: 600;">
+            ⚠️ เลือกเฉพาะที่ยังเป็นอัตโนมัติ (<span id="bsp-auto-count">0</span>)
+          </button>
+          <button type="button" id="btn-bsp-select-mismatch" class="btn btn-ghost btn-sm" style="font-size: 11px; padding: 4px 10px; border: 1px solid rgba(244, 63, 94, 0.45); background: rgba(244, 63, 94, 0.12); color: #fda4af; font-weight: 600;">
+            🔀 เลือกเฉพาะที่ไม่ตรงเซิร์ฟที่เล่น (<span id="bsp-mismatch-count">0</span>)
+          </button>
+          <button type="button" id="btn-bsp-lock-detected" class="btn btn-ghost btn-sm" style="font-size: 11px; padding: 4px 10px; border: 1px solid rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.14); color: #6ee7b7; font-weight: 700;">
+            ⚡ ล็อกตามเซิร์ฟที่กำลังเล่นอยู่
+          </button>
+        </div>
+      </div>
+
+      <!-- Profile Checkboxes List -->
+      <div id="bsp-profile-list" style="flex: 1; min-height: 220px; max-height: 410px; overflow-y: auto; background: rgba(9, 13, 22, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 9px; padding: 8px; display: flex; flex-direction: column; gap: 5px;">
+        <!-- Rendered by app.js -->
+      </div>
+
+      <!-- Modal Footer -->
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); flex-shrink: 0; flex-wrap: wrap; gap: 8px;">
+        <div style="font-size: 11px; color: #94a3b8;">
+          💡 กด <b>Shift + คลิก</b> เพื่อเลือกเป็นช่วงหลายจอพร้อมกันได้ทันที
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="btn-bsp-cancel" class="btn btn-secondary" style="font-size: 12px; padding: 6px 16px;">ยกเลิก</button>
+          <button type="button" id="btn-bsp-apply-selected" class="btn btn-primary" style="font-size: 12px; padding: 6px 16px; font-weight: 700;" disabled>
+            💾 ตั้งค่า Server ให้ที่เลือก (<span id="bsp-confirm-count">0</span>)
           </button>
         </div>
       </div>
