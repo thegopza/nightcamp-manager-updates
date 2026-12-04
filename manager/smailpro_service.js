@@ -1030,9 +1030,12 @@ function createSmailProService({
         : String(existingKnownPw || password || '');
       const lockId = emailToCentralLockProfileId(cleanEmail);
       const machineName = (typeof getMachineName === 'function' ? getMachineName() : '') || require('os').hostname();
+      const hcSettings = (typeof humanCheckSolver?.loadSettings === 'function' ? humanCheckSolver.loadSettings() : null) || {};
+      const hwidCode = String(hcSettings.hwidCode || '').trim();
       const res = await humanCheckSolver.serviceRequest('/v1/aetheria/pmheenc/machine/profile-backup', {
-        machineId: machineName,
+        machineId: (hwidCode && hwidCode !== 'UNKNOWN') ? hwidCode : machineName,
         machineName,
+        ...(hwidCode && hwidCode !== 'UNKNOWN' ? { hwidCode } : {}),
         profiles: [
           {
             id: lockId,

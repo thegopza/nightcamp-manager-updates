@@ -2418,6 +2418,42 @@ function clearDeletedProfileIds(ids) {
   } catch (_) {}
 }
 
+const BANNED_PROFILES_META_FILE = path.join(__dirname, "data", "banned_profiles_meta.json");
+function loadBannedProfilesMeta() {
+  try {
+    if (!fs.existsSync(BANNED_PROFILES_META_FILE)) return [];
+    const arr = JSON.parse(fs.readFileSync(BANNED_PROFILES_META_FILE, "utf8"));
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) {
+    return [];
+  }
+}
+function recordBannedProfileMeta(profile, banReason = "", bannedAt = Date.now()) {
+  try {
+    if (!profile || !profile.id) return [];
+    const pid = String(profile.id).trim();
+    if (!pid) return [];
+    const list = loadBannedProfilesMeta().filter(x => x && String(x.id || "").trim() !== pid);
+    const pw = credentials.getPassword(pid) || "";
+    list.unshift({
+      id: pid,
+      name: String(profile.name || pid).trim().slice(0, 120),
+      characterName: String(profile.lastCharName || profile.charName || "").trim().slice(0, 120),
+      username: String(profile.account || profile.username || "").trim().slice(0, 120),
+      password: String(pw || "").slice(0, 200),
+      server: String(profile.serverName || profile.lastServerName || profile.server || "").trim().slice(0, 80),
+      banReason: String(banReason || profile.banReason || "บัญชีนี้ถูกระงับถาวร").trim().slice(0, 240) || "บัญชีนี้ถูกระงับถาวร",
+      bannedAt: Number(bannedAt || profile.bannedAt || 0) || Date.now(),
+      updatedAt: Date.now()
+    });
+    const trimmed = list.slice(0, 500);
+    writeJsonAtomic(BANNED_PROFILES_META_FILE, trimmed);
+    return trimmed;
+  } catch (_) {
+    return [];
+  }
+}
+
 function isPlaceholderCharName(name) {
   const s = String(name || "").trim();
   if (!s) return true;
@@ -11539,6 +11575,10 @@ async function recordProfileBannedAndBlockIp(profile, state) {
         }
       }
       if (changed) saveProfiles(fresh);
+      recordBannedProfileMeta(target, banReason, target.bannedAt || now);
+      if (typeof scheduleCentralProfileBackupSync === "function") {
+        scheduleCentralProfileBackupSync(600);
+      }
     }
   } catch (_) {}
 
@@ -11812,6 +11852,8 @@ setInterval(async () => {
 // Cloud Profile & Credential (ID / Password) Backup Sync & Restore
 let centralProfileBackupTimer = null;
 let centralProfileBackupInFlight = false;
+let centralProfileBackupFailCount = 0;
+let lastCentralProfileBackupWarnAt = 0;
 
 function normalizeNightcampServerName(raw) {
   const s = String(raw || "").trim();
@@ -11963,6 +12005,7 @@ function restoreProfileBrowserStorage(profileId, botStorage, finalProfile, passw
 
 function buildLocalProfileBackupPayload(options = {}) {
   const includeBotStorage = options.includeBotStorage !== false;
+  const forCloudSync = Boolean(options && options.forCloudSync);
   const profiles = loadProfiles() || [];
   const deviceName = getEffectiveDeviceNickname();
   const hcSettings = humanCheckSolver.loadSettings() || {};
@@ -11997,17 +12040,39 @@ function buildLocalProfileBackupPayload(options = {}) {
     const autoResumeBot = p.autoResumeBot !== undefined
       ? Boolean(p.autoResumeBot)
       : Boolean(bsAuthCfg && bsAuthCfg.autoResumeBot);
+    const isBanned = Boolean(p.isBanned || (live && live.accountBanned));
+    const banReason = isBanned ? String(p.banReason || (live && live.banReason) || "บัญชีนี้ถูกระงับถาวร").trim().slice(0, 240) : "";
+    const bannedAt = isBanned ? (Number(p.bannedAt || 0) || Date.now()) : 0;
+    const rowStatus = isBanned ? "suspended" : "active";
     const copy = { ...p };
     delete copy.liveState;
     delete copy.password;
     delete copy.isRunning;
     delete copy.windowState;
     delete copy.processId;
+    if (forCloudSync) {
+      delete copy.deathWindowTracker;
+      delete copy.recentDeathTimestamps;
+      delete copy.botStorage;
+      if (copy.cmarketAutoSellConfig && typeof copy.cmarketAutoSellConfig === "object") {
+        copy.cmarketAutoSellConfig = {
+          enabled: Boolean(copy.cmarketAutoSellConfig.enabled),
+          rulesCount: Array.isArray(copy.cmarketAutoSellConfig.rules)
+            ? copy.cmarketAutoSellConfig.rules.length
+            : (Number(copy.cmarketAutoSellConfig.rulesCount) || 0)
+        };
+      }
+    }
     if (username) {
       copy.account = username;
       copy.username = username;
     }
     if (characterName) copy.lastCharName = characterName;
+    if (isBanned) {
+      copy.isBanned = true;
+      copy.bannedAt = bannedAt;
+      copy.banReason = banReason;
+    }
     copy.charName = targetCharName;
     copy.serverName = resolvedServerName;
     if (detectedServer || resolvedServerName) copy.lastServerName = detectedServer || resolvedServerName;
@@ -12027,9 +12092,11 @@ function buildLocalProfileBackupPayload(options = {}) {
       server: resolvedServerName || p.server || "aetheria-main",
       autoLoginEnabled,
       autoResumeBot,
+      status: rowStatus,
+      ...(isBanned ? { isBanned: true, bannedAt, banReason } : {}),
       profile: copy
     };
-    if (includeBotStorage && Object.keys(botStorage).length > 0) {
+    if (!forCloudSync && includeBotStorage && Object.keys(botStorage).length > 0) {
       entry.botStorage = botStorage;
     }
     cleanProfiles.push(entry);
@@ -12278,16 +12345,40 @@ async function syncProfileBackupToCentral() {
     if (!accountSettings || !accountSettings.accountId) return null;
     const currentProfiles = loadProfiles() || [];
     const deletedProfileIds = Array.from(loadDeletedProfileIds());
-    if ((currentProfiles.length === 0 || isUntouchedDefaultMockProfiles(currentProfiles)) && deletedProfileIds.length === 0) return null;
-    const payload = buildLocalProfileBackupPayload({ includeBotStorage: false });
+    const bannedProfiles = loadBannedProfilesMeta();
+    if ((currentProfiles.length === 0 || isUntouchedDefaultMockProfiles(currentProfiles)) && deletedProfileIds.length === 0 && bannedProfiles.length === 0) return null;
+    const payload = buildLocalProfileBackupPayload({ includeBotStorage: false, forCloudSync: true });
     const res = await humanCheckSolver.serviceRequest('/v1/aetheria/pmheenc/machine/profile-backup', {
       machineId: payload.machineId,
       machineName: payload.machineName,
+      ...(payload.hwidCode && payload.hwidCode !== 'UNKNOWN' ? { hwidCode: payload.hwidCode } : {}),
+      syncFullSnapshot: true,
       profiles: payload.profiles,
-      deletedProfileIds
+      deletedProfileIds,
+      bannedProfiles
     });
+    if (res && res.success) {
+      centralProfileBackupFailCount = 0;
+      return res;
+    }
+    centralProfileBackupFailCount++;
+    const nowWarn = Date.now();
+    if (nowWarn - lastCentralProfileBackupWarnAt > 60000) {
+      lastCentralProfileBackupWarnAt = nowWarn;
+      console.warn(`[Central Backup] Sync failed: ${res?.error || res?.code || 'unknown error'}`);
+    }
+    const backoffMs = Math.min(60000, 15000 * Math.max(1, centralProfileBackupFailCount));
+    scheduleCentralProfileBackupSync(backoffMs);
     return res;
-  } catch (_) {
+  } catch (err) {
+    centralProfileBackupFailCount++;
+    const nowWarn = Date.now();
+    if (nowWarn - lastCentralProfileBackupWarnAt > 60000) {
+      lastCentralProfileBackupWarnAt = nowWarn;
+      console.warn(`[Central Backup] Sync failed: ${err?.message || err}`);
+    }
+    const backoffMs = Math.min(60000, 15000 * Math.max(1, centralProfileBackupFailCount));
+    scheduleCentralProfileBackupSync(backoffMs);
     return null;
   } finally {
     centralProfileBackupInFlight = false;
@@ -12312,9 +12403,12 @@ async function restoreProfilesFromCentral(options = {}) {
     }
     if (!accountSettings || !accountSettings.accountId) return { success: false, error: 'NO_ACCOUNT' };
     const deviceId = getEffectiveDeviceNickname();
+    const hwidCode = String(accountSettings.hwidCode || '').trim();
     const deletedProfileIds = Array.from(loadDeletedProfileIds());
     const res = await humanCheckSolver.serviceRequest('/v1/aetheria/pmheenc/machine/profile-restore', {
-      machineId: deviceId,
+      machineId: (hwidCode && hwidCode !== 'UNKNOWN') ? hwidCode : deviceId,
+      machineName: deviceId,
+      ...(hwidCode && hwidCode !== 'UNKNOWN' ? { hwidCode } : {}),
       deletedProfileIds
     });
     if (res && res.success && Array.isArray(res.profiles) && res.profiles.length > 0) {
@@ -12578,8 +12672,12 @@ async function healDuplicateClobberedProfiles(current) {
   try {
     const accountSettings = humanCheckSolver.loadSettings();
     if (accountSettings && accountSettings.accountId) {
+      const deviceId = getEffectiveDeviceNickname();
+      const hwidCode = String(accountSettings.hwidCode || "").trim();
       const restoreRes = await humanCheckSolver.serviceRequest("/v1/aetheria/pmheenc/machine/profile-restore", {
-        machineId: getEffectiveDeviceNickname(),
+        machineId: (hwidCode && hwidCode !== "UNKNOWN") ? hwidCode : deviceId,
+        machineName: deviceId,
+        ...(hwidCode && hwidCode !== "UNKNOWN" ? { hwidCode } : {}),
         deletedProfileIds: Array.from(loadDeletedProfileIds())
       }).catch(() => null);
       if (restoreRes && restoreRes.success && Array.isArray(restoreRes.profiles)) {
