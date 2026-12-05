@@ -8,7 +8,7 @@ const FAST_QUEUE_THRESHOLD = 15;
 
 function isEchoGoldRune(runeLike) {
   if (!runeLike || typeof runeLike !== 'object') {
-    return { isEcho: false, isGold: false, tier: 1, pctNum: 0, pctText: '', grade: 'grey' };
+    return { isEcho: false, isCorrode: false, isTarget: false, isGold: false, runeKind: '', tier: 1, pctNum: 0, pctText: '', grade: 'grey' };
   }
   const kind = String(runeLike.kind || '').trim().toLowerCase();
   const id = String(runeLike.id || runeLike.itemId || '').trim();
@@ -18,6 +18,13 @@ function isEchoGoldRune(runeLike) {
     /^bl_rune_echo(?:_\d+)?$/i.test(id) ||
     /รูนก้อง/.test(name)
   );
+  const isCorrode = Boolean(
+    kind === 'corrode' ||
+    /^bl_rune_corrode(?:_\d+)?$/i.test(id) ||
+    /รูนกัดกร่อน/.test(name)
+  );
+  const isTarget = Boolean(isEcho || isCorrode);
+  const runeKind = isCorrode ? 'corrode' : (isEcho ? 'echo' : kind);
   const tierFromId = /_(\d+)$/.exec(id);
   const tier = Math.max(1, Number(runeLike.tier) || (tierFromId ? Number(tierFromId[1]) : 1) || 1);
   const qb = Number(runeLike.qb) || 0;
@@ -27,13 +34,15 @@ function isEchoGoldRune(runeLike) {
   const grade = rawGrade === 'gold' || q >= 0.05 - 1e-9
     ? 'gold'
     : (rawGrade === 'plain' || q >= 0 ? 'plain' : 'grey');
-  const isGold = Boolean(isEcho && grade === 'gold');
+  const isGold = Boolean(isTarget && grade === 'gold');
   const pctNum = Math.round(q * 1000) / 10;
   const pctText = (rawGrade === 'gold' && qb === 0 && qd === 0)
     ? '+5%+'
     : `${pctNum >= 0 ? '+' : ''}${pctNum.toFixed(1)}%`;
-  return { isEcho, isGold, tier, pctNum, pctText, grade };
+  return { isEcho, isCorrode, isTarget, isGold, runeKind, tier, pctNum, pctText, grade };
 }
+
+const isTargetGoldRune = isEchoGoldRune;
 
 function filterEligibleAltSlots(slots, origCharName) {
   if (!Array.isArray(slots)) return [];
@@ -147,7 +156,7 @@ function buildPrepareAndReviveExpr() {
     const wasBotRunning = Boolean(window.__isBotRunning);
     window.__isBotRunning = false;
     window.__ncExternalCharSwitchUntil = Date.now() + 600000;
-    window.__ncExternalCharSwitchMsg = '✨ กำลังสลับตัวละครเช็ครูนก้องทอง...';
+    window.__ncExternalCharSwitchMsg = '✨ กำลังสลับตัวละครเช็ครูนก้อง/กัดกร่อนทอง...';
     try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 600000)); } catch (_) {}
     if (window.__authConfig && typeof window.__authConfig === 'object') {
       window.__authConfig.enabled = false;
@@ -311,8 +320,10 @@ function buildScanVaultEchoGoldExpr() {
       const id = String(it.id || '').trim();
       const r = it.rune && typeof it.rune === 'object' ? it.rune : null;
       const kind = String(r?.kind || '').trim().toLowerCase();
-      const isEcho = kind === 'echo' || /^bl_rune_echo(?:_\d+)?$/i.test(id);
-      if (!isEcho) return null;
+      const idM = /^bl_rune_(echo|corrode)(?:_(\d+))?$/i.exec(id);
+      const isTarget = kind === 'echo' || kind === 'corrode' || Boolean(idM);
+      if (!isTarget) return null;
+      const runeKind = (kind === 'echo' || kind === 'corrode') ? kind : (idM ? idM[1].toLowerCase() : 'echo');
       const qb = Number(r?.qb) || 0;
       const qd = Number(r?.qd) || 0;
       const q = (qb !== 0 || qd === 0) ? qb : qd;
@@ -324,12 +335,14 @@ function buildScanVaultEchoGoldExpr() {
         grade = q >= 0.05 - 1e-9 ? 'gold' : (q >= 0 ? 'plain' : 'grey');
       }
       if (grade !== 'gold' && q < 0.05 - 1e-9) return null;
-      const tier = Math.max(1, Number(r?.tier) || Number((/_(\d+)$/.exec(id) || [])[1]) || 1);
+      const tier = Math.max(1, Number(r?.tier) || Number(idM?.[2]) || 1);
       const pctNum = Math.round(q * 1000) / 10;
-      const baseName = (r && typeof NC.RunePouch?.name === 'function' ? NC.RunePouch.name(r) : '') || (NC.BL?.RUNES?.echo?.n || 'รูนก้อง') + ' ' + (['', 'I', 'II', 'III'][tier] || tier);
+      const fallbackLabel = runeKind === 'corrode' ? 'รูนกัดกร่อน' : 'รูนก้อง';
+      const baseName = (r && typeof NC.RunePouch?.name === 'function' ? NC.RunePouch.name(r) : '') || ((NC.BL?.RUNES?.[runeKind]?.n || fallbackLabel) + ' ' + (['', 'I', 'II', 'III'][tier] || tier));
       return {
         location: 'vault',
         locationTh: 'คลังร่วมไอดี',
+        runeKind,
         id,
         uid: r?.id != null ? String(r.id) : String(it.u || ''),
         tier,
@@ -387,7 +400,7 @@ function buildStepLeaveWorldExpr(allowSendLeave = true) {
 
     window.__isBotRunning = false;
     window.__ncExternalCharSwitchUntil = Date.now() + 600000;
-    window.__ncExternalCharSwitchMsg = '✨ กำลังสลับตัวละครเช็ครูนก้องทอง...';
+    window.__ncExternalCharSwitchMsg = '✨ กำลังสลับตัวละครเช็ครูนก้อง/กัดกร่อนทอง...';
     try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 600000)); } catch (_) {}
     if (window.__authConfig && typeof window.__authConfig === 'object') {
       window.__authConfig.enabled = false;
@@ -760,8 +773,10 @@ function buildReviveAndScanCharEchoGoldExpr() {
       if (!rLike) return null;
       const kind = String(rLike.kind || '').trim().toLowerCase();
       const id = String(extra.id || (kind ? ('bl_rune_' + kind + '_' + (rLike.tier || 1)) : '')).trim();
-      const isEcho = kind === 'echo' || /^bl_rune_echo(?:_\d+)?$/i.test(id);
-      if (!isEcho) return null;
+      const idM = /^bl_rune_(echo|corrode)(?:_(\d+))?$/i.exec(id);
+      const isTarget = kind === 'echo' || kind === 'corrode' || Boolean(idM);
+      if (!isTarget) return null;
+      const runeKind = (kind === 'echo' || kind === 'corrode') ? kind : (idM ? idM[1].toLowerCase() : 'echo');
       const qb = Number(rLike.qb) || 0;
       const qd = Number(rLike.qd) || 0;
       const q = (qb !== 0 || qd === 0) ? qb : qd;
@@ -773,13 +788,15 @@ function buildReviveAndScanCharEchoGoldExpr() {
         grade = q >= 0.05 - 1e-9 ? 'gold' : (q >= 0 ? 'plain' : 'grey');
       }
       if (grade !== 'gold' && q < 0.05 - 1e-9) return null;
-      const tier = Math.max(1, Number(rLike.tier) || Number((/_(\d+)$/.exec(id) || [])[1]) || 1);
+      const tier = Math.max(1, Number(rLike.tier) || Number(idM?.[2]) || 1);
       const pctNum = Math.round(q * 1000) / 10;
       const RP = NC.RunePouch;
-      const baseName = (RP && typeof RP.name === 'function' ? RP.name(rLike) : '') || ((NC.BL?.RUNES?.echo?.n || 'รูนก้อง') + ' ' + (['', 'I', 'II', 'III'][tier] || tier));
+      const fallbackLabel = runeKind === 'corrode' ? 'รูนกัดกร่อน' : 'รูนก้อง';
+      const baseName = (RP && typeof RP.name === 'function' ? RP.name(rLike) : '') || ((NC.BL?.RUNES?.[runeKind]?.n || fallbackLabel) + ' ' + (['', 'I', 'II', 'III'][tier] || tier));
       return {
         location: loc,
         locationTh: locTh,
+        runeKind,
         charName: String(p.name || ''),
         charLv: Number(p.lv || 1) || 1,
         id,
@@ -835,7 +852,8 @@ function buildReviveAndScanCharEchoGoldExpr() {
       const cmState = typeof NC.CMarket?.state === 'function' ? NC.CMarket.state() : null;
       for (const l of (Array.isArray(cmState?.mine) ? cmState.mine : [])) {
         if (!l || l.state !== 'open' || !(Number(l.n) > 0) || l.k !== 'rune') continue;
-        const r = l.rune && typeof l.rune === 'object' ? l.rune : { kind: /^bl_rune_echo/i.test(String(l.itemId || '')) ? 'echo' : '', qb: l.qb, qd: l.qd, tier: l.tier };
+        const mK = /^bl_rune_(echo|corrode)/i.exec(String(l.itemId || ''));
+        const r = l.rune && typeof l.rune === 'object' ? l.rune : { kind: mK ? mK[1].toLowerCase() : '', qb: l.qb, qd: l.qd, tier: l.tier };
         const hit = classify(r, 'alt_market', 'วางขายในตลาดกลาง', { id: l.itemId, uid: l.id });
         if (hit) findings.push(hit);
       }
@@ -1170,7 +1188,7 @@ function createEchoGoldScanService({
       await ensureInCampPatiently(pid, `พากลับค่ายไปเช็คคลังร่วม (${origCharName})`);
       if (runState.cancelled) throw new Error('ถูกยกเลิกโดยผู้ใช้');
 
-      setProgress(pid, 'กำลังเปิดตรวจรูนก้องทองในคลังร่วม...');
+      setProgress(pid, 'กำลังเปิดตรวจรูนก้อง/กัดกร่อนทองในคลังร่วม...');
       const vRes = await safeEval(pid, buildScanVaultEchoGoldExpr(), 15000);
       vaultChecked = Boolean(vRes && vRes.ok && !vRes.skipped);
       vaultSkippedReason = vRes && vRes.skipped ? String(vRes.message || vRes.reason || '') : '';
@@ -1237,7 +1255,7 @@ function createEchoGoldScanService({
               vaultSkippedReason,
               checkedAlts,
               findings: allFindings,
-              message: `🌟 พบรูนก้องสีทอง ${firstHit.pctText} บนตัวรอง "${alt.name}" — หยุดจอไว้ให้แล้ว!`
+              message: `🌟 พบ ${firstHit.name} (ทอง ${firstHit.pctText})${allFindings.length > 1 ? ` +${allFindings.length - 1} ชิ้น` : ''} บนตัวรอง "${alt.name}" — หยุดจอไว้ให้แล้ว!`
             });
             runState.foundCount++;
             return;
@@ -1279,7 +1297,7 @@ function createEchoGoldScanService({
           vaultSkippedReason,
           checkedAlts,
           findings: vaultFindings,
-          message: `🌟 พบรูนก้องสีทอง ${firstHit.pctText} ในคลังร่วมไอดี (${vaultFindings.length} ชิ้น) — หยุดจอรอหยิบแล้ว!`
+          message: `🌟 พบ ${firstHit.name} (ทอง ${firstHit.pctText}) ในคลังร่วมไอดี (${vaultFindings.length} ชิ้น) — หยุดจอรอหยิบแล้ว!`
         });
         runState.foundCount++;
         return;
@@ -1325,7 +1343,7 @@ function createEchoGoldScanService({
         vaultSkippedReason,
         checkedAlts,
         findings: [],
-        message: `✅ Pass · เช็คคลังร่วม${vaultSkippedReason ? ' (ข้าม)' : ''} + ${checkedAlts.length} ตัวรอง (Lv>1) ไม่พบรูนก้องทอง`
+        message: `✅ Pass · เช็คคลังร่วม${vaultSkippedReason ? ' (ข้าม)' : ''} + ${checkedAlts.length} ตัวรอง (Lv>1) ไม่พบรูนก้อง/กัดกร่อนทอง`
       });
       runState.passedCount++;
     } catch (err) {
@@ -1539,6 +1557,7 @@ function createEchoGoldScanService({
 module.exports = {
   MAX_CONCURRENCY,
   isEchoGoldRune,
+  isTargetGoldRune,
   filterEligibleAltSlots,
   pickBestMachineForScan,
   unpackEvalResult,

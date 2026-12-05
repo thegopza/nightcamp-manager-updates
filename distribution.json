@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "0c5d0da8b57860527daddd1266eda2684ee2b10e",
+  "sourceCommit": "2ee9ad57ab8f38aa302b21307e391ef0350706b3",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -59,8 +59,8 @@
     },
     {
       "path": "manager/echo_gold_scan_api.js",
-      "sha": "053b2f4e8e89ce7f418d1eb33c5ab9755b3c60b9",
-      "sha256": "4dc3a561bbd23b6e46740d81d5012f112115708d52ac5f649516fd4123452187"
+      "sha": "c6f4fd5b14867a7d7d0037804e38990de5ce8116",
+      "sha256": "9b7c04ae2f24db0891684b49fc5537b88968d6c65996dbe84eb1600b66dede88"
     },
     {
       "path": "manager/embedded_human_check_bridge.js",
@@ -513,6 +513,11 @@
       "sha256": "455abf90a81d7ee5a94d3acb131d9ea09af3c53cf3140a1222076c2ea9008d8b"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23117_echo_corrode_gold_scan.svg",
+      "sha": "b7372f7673cb65a8d9e5c47825c9c6a746ffb55a",
+      "sha256": "bbc0c014d066bda9789b67d4c093a3e872ac689047a232e59f1e1298ca48e092"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -609,8 +614,8 @@
     },
     {
       "path": "manager/public/global_inventory.js",
-      "sha": "a163ad478e863f5d26c8be0d03dbc520470fc494",
-      "sha256": "3427aae82ad681bfc78191c07dd834e96366ff27a628df819d94806f8e9d8ad1"
+      "sha": "2532ac4b498dee27522c9017d23f20ebcff42852",
+      "sha256": "1446842e8cb90416224381955220a70fbe88e1db31b4ba076d21653e95dcbfb9"
     },
     {
       "path": "manager/public/nightcamp_gear_catalog.json",
@@ -634,8 +639,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "601500e2d4a12261f3fa5fdcbfc4cd32b5d9d8ab",
-      "sha256": "1f10ce53792f9173f4ae2c9966025819073f6069e703593ffad56cb69a427f9e"
+      "sha": "0d9f2b2ebe3be8fc26a2596ee7e842003890877d",
+      "sha256": "6eee6bd4133f40fd1566de7855b778eb243b0d56997540a62623d515df4796e7"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -779,8 +784,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "a299a8c9102a21e75d04c88a0146334bab6153ba",
-      "sha256": "e1de73e5ec44918c3a370eac0fa96c8a2d2c4757cfa3dc6ab32e37c31fac3a44"
+      "sha": "7d8fc3ed46c661c2fbceabbc3d5a89db499679ea",
+      "sha256": "e6a77b8e7cdd1e41affd1630d5ed18d45ff71a4c08b5f9d4ae5fec3481e2e8c5"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

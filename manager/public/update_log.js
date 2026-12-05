@@ -9,6 +9,34 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.117',
+      date: '2026-12-05 23:55',
+      type: 'feature',
+      title: 'อัปเกรดปุ่ม "✨ เช็ครูนก้อง/กัดกร่อนทอง" — ตรวจพร้อมกันทั้ง รูนก้องทอง และ รูนกัดกร่อนทอง ในรอบเดียว',
+      badge: 'GLOBAL INVENTORY · ECHO & CORRODE GOLD RUNE CHECKER',
+      features: [
+        'เพิ่มการตรวจ "รูนกัดกร่อน" สีทอง (+5.0% ขึ้นไป ทุกขั้น) รวมเข้ากับระบบเช็ค "รูนก้อง" สีทองเดิม ให้ตรวจสอบทั้ง 2 ชนิดพร้อมกันในการสลับตัวรองรอบเดียว (ปุ่ม "✨ เช็ครูนก้อง/กัดกร่อนทอง")',
+        'เมื่อพบทั้ง รูนก้องสีทอง หรือ รูนกัดกร่อนสีทอง ในคลังร่วมหรือบนตัวรอง (Lv>1) ระบบจะระบุชื่อรูนและ % ที่พบชัดเจนพร้อมหยุดจอรอให้กดเข้าไปหยิบของทันที',
+        'ยังคงระบบสลับ CH/เครื่องอัตโนมัติเมื่อคิวยาว, กดเกิดอัตโนมัติเมื่อตัวตาย, และสลับเช็คทีละ 2 จอพร้อมป้าย Pass เช่นเดิม'
+      ],
+      uiPreviews: [
+        {
+          title: '✨ เช็ครูนก้องทอง + รูนกัดกร่อนทอง พร้อมกันในรอบเดียว',
+          desc: 'ตรวจทั้งคลังร่วมและตัวรอง Lv>1 หาทั้งรูนก้องและรูนกัดกร่อนสีทอง (+5%+) ในการวิ่งรอบเดียว',
+          img: 'assets/updates/ui_v23117_echo_corrode_gold_scan.svg',
+          mockupHtml: '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;font-family:sans-serif;font-size:11.5px;color:#e2e8f0;">'
+            + '<div style="background:#0b1329;border:1px solid rgba(56,189,248,0.55);border-radius:10px;padding:10px;">'
+            + '<div style="color:#7dd3fc;font-weight:700;margin-bottom:5px;">🔊 รูนก้อง + 🧪 รูนกัดกร่อน (สีทอง +5%+)</div>'
+            + '<div style="color:#cbd5e1;">ตรวจทั้งคลังร่วมและตัวรอง Lv&gt;1 ในรอบเดียว ไม่ต้องเสียเวลาสลับตัวเช็คซ้ำ 2 รอบ</div>'
+            + '</div>'
+            + '<div style="background:#0b1329;border:1px solid rgba(251,191,36,0.58);border-radius:10px;padding:10px;">'
+            + '<div style="color:#fde047;font-weight:700;margin-bottom:5px;">🌟 แจ้งชัดว่าเจอรูนไหน &amp; หยุดจอรอหยิบ</div>'
+            + '<div style="color:#cbd5e1;">ระบุชื่อรูน (% Roll) และชื่อตัวรอง/คลังร่วมทันที พร้อมปุ่มโฟกัสจอและกลับตัวเดิม</div>'
+            + '</div></div>'
+        }
+      ]
+    },
+    {
       version: 'v2.3.116',
       date: '2026-12-05 23:32',
       type: 'fix',

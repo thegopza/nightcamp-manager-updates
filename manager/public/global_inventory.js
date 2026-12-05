@@ -719,7 +719,7 @@
               <label class="gi-toggle-pill ${state.autoSync ? 'active' : ''}" id="gi-autosync-lbl" title="อัปเดตกระเป๋าทุกจอออนไลน์อัตโนมัติทุก 30 วินาทีเฉพาะตอนเปิดแท็บนี้">
                 <input type="checkbox" id="gi-chk-autosync" ${state.autoSync ? 'checked' : ''}> Auto 30 วิ
               </label>
-              <button type="button" id="gi-btn-echo-gold" class="gi-btn-echo-gold" title="เช็ครูนก้องสีทอง (+5% ขึ้นไป) ในคลังร่วมและตัวรอง Lv>1 ทีละ 2 จอ">✨ เช็ครูนก้องทอง</button>
+              <button type="button" id="gi-btn-echo-gold" class="gi-btn-echo-gold" title="เช็ครูนก้องสีทอง และ รูนกัดกร่อนสีทอง (+5% ขึ้นไป) ในคลังร่วมและตัวรอง Lv>1 ทีละ 2 จอ">✨ เช็ครูนก้อง/กัดกร่อนทอง</button>
               <button type="button" id="gi-btn-item-trade" class="gi-btn-trade" title="เลือกตัวละครผู้รับ แล้วค้นหาไอเทมจากทุกจอมาเทรดรวมที่ตัวเดียว">🤝 เทรดรวมไอเทม</button>
               <button type="button" id="gi-btn-bulk-vault" class="gi-btn-vault" title="เลือกหลายจอเพื่อทยอยกลับค่ายไปดึงของจากคลังทั้งหมดทีละ 1 ตัวตามลำดับ">🏦 ดึงคลังหลายจอ</button>
               <button type="button" id="gi-btn-refresh" class="gi-btn-sync">🔄 สแกนใหม่</button>
@@ -2179,11 +2179,11 @@
     const byProf = st?.byProfile && typeof st.byProfile === 'object' ? Object.values(st.byProfile) : [];
     const heldCount = byProf.filter(e => e && e.status === 'found_hold').length;
     if (st?.active) {
-      btn.innerHTML = `⏳ เช็ครูนก้องทอง (${st.completed}/${st.total})`;
+      btn.innerHTML = `⏳ เช็คก้อง/กัดกร่อน (${st.completed}/${st.total})`;
     } else if (heldCount > 0) {
-      btn.innerHTML = `✨ เช็ครูนก้องทอง <span class="gi-echo-dot">${heldCount}</span>`;
+      btn.innerHTML = `✨ เช็ครูนก้อง/กัดกร่อนทอง <span class="gi-echo-dot">${heldCount}</span>`;
     } else {
-      btn.innerHTML = `✨ เช็ครูนก้องทอง`;
+      btn.innerHTML = `✨ เช็ครูนก้อง/กัดกร่อนทอง`;
     }
   }
 
@@ -2271,8 +2271,8 @@
         <div class="gi-row gi-row-between">
           <div style="font-size:13px;font-weight:800;color:${foundEntries.length > 0 ? '#fde047' : '#bae6fd'};">
             ${st.active
-              ? `✨ กำลังเช็ครูนก้องทองทีละ 2 จอ (${doneCount}/${total} จอ · Pass ${st.passedCount || 0} · 🌟 พบของ ${st.foundCount || 0})`
-              : `🌟 พบ "รูนก้องสีทอง" ${foundEntries.length} จอ! ระบบหยุดจอรอให้เข้าไปหยิบแล้ว`}
+              ? `✨ กำลังเช็ครูนก้อง &amp; กัดกร่อนทองทีละ 2 จอ (${doneCount}/${total} จอ · Pass ${st.passedCount || 0} · 🌟 พบของ ${st.foundCount || 0})`
+              : `🌟 พบ "รูนก้อง / กัดกร่อนสีทอง" ${foundEntries.length} จอ! ระบบหยุดจอรอให้เข้าไปหยิบแล้ว`}
           </div>
           <div class="gi-row">
             ${st.active ? `<button type="button" id="gi-btn-cancel-echo-gold" class="gi-btn-reset">⏹ หยุดคิวที่เหลือ</button>` : ''}
@@ -2342,7 +2342,8 @@
           if (e && e.status === 'found_hold' && !state.echoGoldAlertedIds.has(String(e.profileId))) {
             state.echoGoldAlertedIds.add(String(e.profileId));
             playEchoGoldFoundChime();
-            toast(`🌟 พบรูนก้องสีทองใน ${e.profileName || e.profileId} (${e.heldLocation === 'vault' ? 'คลังร่วม' : e.heldCharName}) — หยุดจอรอหยิบแล้ว!`, 'warning');
+            const firstHitName = e.findings?.[0]?.name || 'รูนก้อง/กัดกร่อนทอง';
+            toast(`🌟 พบ ${firstHitName} สีทอง ใน ${e.profileName || e.profileId} (${e.heldLocation === 'vault' ? 'คลังร่วม' : e.heldCharName}) — หยุดจอรอหยิบแล้ว!`, 'warning');
           }
         }
 
@@ -2406,9 +2407,9 @@
         <div class="gi-bulk-modal-card" style="width:790px;">
           <div style="padding:13px 16px;border-bottom:1px solid rgba(251,191,36,0.28);display:flex;justify-content:space-between;align-items:center;gap:10px;background:linear-gradient(135deg,rgba(120,53,15,0.34),rgba(15,23,42,0.95));">
             <div>
-              <div style="font-size:15.5px;font-weight:800;color:#fde047;">✨ เช็ครูนก้องสีทอง (ตัวรอง Lv&gt;1 + คลังร่วม · ทีละ 2 จอ)</div>
+              <div style="font-size:15.5px;font-weight:800;color:#fde047;">✨ เช็ครูนก้องทอง &amp; กัดกร่อนทอง (ตัวรอง Lv&gt;1 + คลังร่วม · ทีละ 2 จอ)</div>
               <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">
-                ตรวจคลังร่วม + สลับเช็คเฉพาะตัวรองที่เลเวลมากกว่า 1 (ข้าม Lv.1 · กดเกิดให้อัตโนมัติถ้าตาย) · ถ้าเจอจะ<b>หยุดจอรอหยิบ</b> ถ้าไม่เจอจะกลับตัวเดิม &amp; ขึ้น <b>Pass</b>
+                เช็คพร้อมกันทั้ง <b>รูนก้อง</b> และ <b>รูนกัดกร่อน</b> สีทอง (+5%+) ในคลังร่วม + ตัวรอง Lv&gt;1 (ข้าม Lv.1 · กดเกิดให้อัตโนมัติ) · เจอแล้วหยุดจอรอหยิบ
               </div>
             </div>
             <button type="button" id="gi-eg-close" class="gi-act-btn">✕ ปิด</button>
@@ -2488,7 +2489,7 @@
             <div class="gi-row">
               <button type="button" id="gi-eg-cancel-btn" class="gi-act-btn">${st.active ? '⏹ หยุดเช็ค' : 'ปิด'}</button>
               <button type="button" id="gi-eg-start-btn" class="gi-btn-echo-gold" style="padding:7px 14px;" ${canStart ? '' : 'disabled'}>
-                ✨ เริ่มเช็ครูนก้องทอง (${selectedIds.size} จอ)
+                ✨ เริ่มเช็คก้อง &amp; กัดกร่อนทอง (${selectedIds.size} จอ)
               </button>
             </div>
           </div>
@@ -2577,7 +2578,7 @@
             updateEchoGoldToolbarButton();
             pollEchoGoldScanStatus();
             renderModal();
-            toast(`✨ เริ่มเช็ครูนก้องทอง ${ids.length} จอ (ทีละ 2 จอ)`, 'info');
+            toast(`✨ เริ่มเช็ครูนก้อง/กัดกร่อนทอง ${ids.length} จอ (ทีละ 2 จอ)`, 'info');
           } else {
             toast(`⚠️ ${data?.error || 'เริ่มเช็คไม่สำเร็จ'}`, 'error');
           }
