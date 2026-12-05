@@ -4670,7 +4670,7 @@ function updateProxyRegisterToolbarBtn(enabled) {
     btn.style.borderColor = "rgba(14, 165, 233, 0.5)";
     btn.style.background = "rgba(14, 165, 233, 0.15)";
     btn.style.color = "#38bdf8";
-    btn.title = "ระบบ Proxy สมัครไอดีเปิดใช้งานอยู่ (0.1 ส่วนบุญ/ไอดี) — คลิกเพื่อดูเงื่อนไขหรือปิด";
+    btn.title = "ระบบ Proxy สมัครไอดีเปิดใช้งานอยู่ — จะสลับหน้าต่างเกมไปใช้ Proxy IP ชั่วคราวเฉพาะตอนสมัคร OTP และคืนเน็ตบ้านอัตโนมัติหลังสมัครเสร็จ (คลิกเพื่อดูเงื่อนไขหรือปิด)";
   } else {
     if (lbl) lbl.textContent = "Proxy สมัคร: ปิด";
     btn.style.borderColor = "rgba(148, 163, 184, 0.3)";

@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { createAssetCache } = require('./asset_cache');
 
-const DAEMON_VERSION = 11;
+const DAEMON_VERSION = 12;
 const DEFAULT_CONTROL_PORT = Number(process.env.NIGHTCAMP_TUNNEL_DAEMON_PORT || process.env.PELICAN_TUNNEL_DAEMON_PORT) || 18991;
 
 function isJailOnlyBlockRecord(obj) {
@@ -461,6 +461,57 @@ function startDaemon() {
     return lease;
   }
 
+  /**
+   * Resolve proxy routing for a target host using Outlook mobile, temporary signupOnly,
+   * or full screen-proxy leases while keeping disabled hosts on direct traffic.
+   */
+  function resolveTunnelRouting(profileId, targetHost) {
+    const isOutlookTarget = isOutlookSignupHost(targetHost);
+    const outlookMobileLease = isOutlookTarget ? getOutlookMobileLeaseForProfile(profileId) : null;
+    const rawLease = (!outlookMobileLease && targetHost) ? getLeaseForProfile(profileId) : null;
+    const signupOnlyLease = Boolean(
+      !outlookMobileLease &&
+      !cachedSettings.enabled &&
+      rawLease &&
+      rawLease.assigned &&
+      rawLease.signupOnly &&
+      !rawLease.useHomeIp &&
+      !rawLease.directHomeIp &&
+      !isProxyBlocked(rawLease) &&
+      isGameOrIpCheckHost(targetHost)
+    ) ? rawLease : null;
+    const requiresProxy = Boolean(
+      outlookMobileLease ||
+      signupOnlyLease ||
+      (cachedSettings.enabled && (!cachedSettings.onlyGameTraffic || isGameOrIpCheckHost(targetHost)))
+    );
+    let lease = outlookMobileLease || signupOnlyLease || (cachedSettings.enabled ? rawLease : null);
+    if (
+      requiresProxy &&
+      !outlookMobileLease &&
+      !signupOnlyLease &&
+      !(lease?.useHomeIp || lease?.directHomeIp) &&
+      (!lease?.assigned || isProxyBlocked(lease))
+    ) {
+      reloadFromDisk();
+      lease = activeLeases.get(profileId) || null;
+    }
+    const isDirectHome = Boolean(lease && (lease.useHomeIp || lease.directHomeIp));
+    const missingRequiredLease = Boolean(
+      requiresProxy &&
+      !isDirectHome &&
+      (!lease?.assigned || !lease?.proxyHost || isProxyBlocked(lease))
+    );
+    const useProxy = Boolean(
+      requiresProxy &&
+      !isDirectHome &&
+      lease?.assigned &&
+      lease?.proxyHost &&
+      !isProxyBlocked(lease)
+    );
+    return { requiresProxy, lease, isDirectHome, missingRequiredLease, useProxy };
+  }
+
   function resetProfileSockets(profileId) {
     outlookSessionSeq.set(profileId, (outlookSessionSeq.get(profileId) || 1) + 1);
     const t = tunnels.get(profileId);
@@ -510,29 +561,11 @@ function startDaemon() {
       }
       const targetHost = parsed.hostname;
       const targetPort = Number(parsed.port) || 80;
-      const isOutlookTarget = isOutlookSignupHost(targetHost);
-      const outlookMobileLease = isOutlookTarget ? getOutlookMobileLeaseForProfile(profileId) : null;
-      const requiresProxy = Boolean(
-        outlookMobileLease ||
-        (cachedSettings.enabled && (!cachedSettings.onlyGameTraffic || isGameOrIpCheckHost(targetHost)))
-      );
-      let lease = outlookMobileLease || (cachedSettings.enabled ? getLeaseForProfile(profileId) : null);
-      if (requiresProxy && !outlookMobileLease && !(lease?.useHomeIp || lease?.directHomeIp) && (!lease?.assigned || isProxyBlocked(lease))) {
-        reloadFromDisk();
-        lease = activeLeases.get(profileId) || null;
-      }
-      const isDirectHome = Boolean(lease && (lease.useHomeIp || lease.directHomeIp));
-      if (requiresProxy && !isDirectHome && (!lease?.assigned || !lease?.proxyHost || isProxyBlocked(lease))) {
+      const { lease, missingRequiredLease, useProxy } = resolveTunnelRouting(profileId, targetHost);
+      if (missingRequiredLease) {
         res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
         return res.end('Proxy lease unavailable (Fail-Closed)');
       }
-      const useProxy = Boolean(
-        requiresProxy &&
-        !isDirectHome &&
-        lease?.assigned &&
-        lease?.proxyHost &&
-        !isProxyBlocked(lease)
-      );
 
       if (useProxy && lease.scheme === 'socks5') {
         try {
@@ -610,31 +643,12 @@ function startDaemon() {
         return;
       }
 
-      const isOutlookTarget = isOutlookSignupHost(targetHost);
-      const outlookMobileLease = isOutlookTarget ? getOutlookMobileLeaseForProfile(profileId) : null;
-      const requiresProxy = Boolean(
-        outlookMobileLease ||
-        (cachedSettings.enabled && (!cachedSettings.onlyGameTraffic || isGameOrIpCheckHost(targetHost)))
-      );
-      let lease = outlookMobileLease || (cachedSettings.enabled ? getLeaseForProfile(profileId) : null);
-      if (requiresProxy && !outlookMobileLease && !(lease?.useHomeIp || lease?.directHomeIp) && (!lease?.assigned || isProxyBlocked(lease))) {
-        reloadFromDisk();
-        lease = activeLeases.get(profileId) || null;
-      }
-      const isDirectHome = Boolean(lease && (lease.useHomeIp || lease.directHomeIp));
-      if (requiresProxy && !isDirectHome && (!lease?.assigned || !lease?.proxyHost || isProxyBlocked(lease))) {
+      const { lease, missingRequiredLease, useProxy: shouldRouteViaProxy } = resolveTunnelRouting(profileId, targetHost);
+      if (missingRequiredLease) {
         // Fail-Closed: never fall back to Direct Home IP when Proxy Mode is ON (unless ring is explicitly Home IP)
         clientSocket.destroy();
         return;
       }
-
-      const shouldRouteViaProxy = Boolean(
-        requiresProxy &&
-        !isDirectHome &&
-        lease?.assigned &&
-        lease?.proxyHost &&
-        !isProxyBlocked(lease)
-      );
 
       if (!shouldRouteViaProxy) {
         const upstream = net.connect({ host: targetHost, port: targetPort }, () => {

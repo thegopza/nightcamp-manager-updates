@@ -1145,7 +1145,9 @@ function createAuthSync({
   smailproService,
   inviteCodeService = null,
   isScreenProxyEnabled,
+  isSignupProxyEnabled = null,
   ensureScreenProxyForRegister,
+  releaseSignupProxyForProfile = null,
   isProfileOpen = null,
   requireOnlineWindowForQueue = false,
   waveOptions = {}
@@ -1153,6 +1155,16 @@ function createAuthSync({
   // passwords live in data/credentials.json (git-ignored), not in profiles.json
   const pw = p => credentials.getPassword(p.id);
   const pendingCreds = new Map(); // profileId -> { username, password, generatedUser }
+  const lastIpLimitRotateAt = new Map(); // profileId -> timestamp throttling daily IP limit rotations
+  const hasAnySignupProxy = () => Boolean(
+    (typeof isSignupProxyEnabled === 'function' && isSignupProxyEnabled()) ||
+    (typeof isScreenProxyEnabled === 'function' && isScreenProxyEnabled())
+  );
+  const releaseSignupProxySafe = profileId => {
+    if (profileId && typeof releaseSignupProxyForProfile === 'function') {
+      Promise.resolve(releaseSignupProxyForProfile(profileId)).catch(() => {});
+    }
+  };
 
   // Staggered Auto-Register Wave Queue (toggleable ON/OFF! Default OFF = register continuously with no wave delay)
   const nowFn = typeof waveOptions.now === 'function' ? waveOptions.now : () => Date.now();
@@ -1850,6 +1862,7 @@ function createAuthSync({
     pendingCreds.delete(profile.id);
     forceBypassQueueIds.delete(profile.id);
     releaseSerialRegister(profile.id);
+    releaseSignupProxySafe(profile.id);
     return updated || profile;
   }
 
@@ -2118,6 +2131,7 @@ function createAuthSync({
         });
         pendingCreds.delete(profile.id);
         releaseSerialRegister(profile.id);
+        releaseSignupProxySafe(profile.id);
         console.log(`[AuthSync] 🔄 ${profile.name}: ซิงค์ไอดี/รหัสจากเมนูบอทในเกม ("${cur.username}") เข้าโปรไฟล์ Manager อัตโนมัติ`);
       } else if (manualUserEditedAt > lastManagerPushAt || clientToggledNewer) {
         updateProfile(profile.id, {
@@ -2126,6 +2140,7 @@ function createAuthSync({
         });
       }
       releaseSerialRegister(profile.id);
+      releaseSignupProxySafe(profile.id);
       return;
     }
 
@@ -2164,6 +2179,7 @@ function createAuthSync({
         profile.autoRegister = false;
         pendingCreds.delete(profile.id);
         releaseSerialRegister(profile.id);
+        releaseSignupProxySafe(profile.id);
       } else if (!staleClientCredsAfterReset && profile.account && String(profile.account).trim() && !pw(profile) && cur.password && (!cur.username || isSameAccountId(cur.username, profile.account))) {
         // Old profile had `profile.account` in Manager and its real password inside the game client (`cur.password`):
         // Adopt `cur.password` instead of generating a random password that would overwrite the user's real password!
@@ -2182,6 +2198,7 @@ function createAuthSync({
         profile.autoRegister = false;
         pendingCreds.delete(profile.id);
         releaseSerialRegister(profile.id);
+        releaseSignupProxySafe(profile.id);
         console.log(`[AuthSync] 🛡️ ${profile.name}: กู้คืนรหัสผ่านเดิมของไอดี "${profile.account}" จากหน้าเกม -> ปิดโหมดสมัครใหม่เพื่อไม่ให้สุ่มรหัสทับ`);
         return;
       }
@@ -2206,6 +2223,7 @@ function createAuthSync({
         });
         pendingCreds.delete(profile.id);
         releaseSerialRegister(profile.id);
+        releaseSignupProxySafe(profile.id);
         console.log(`[AuthSync] 🔄 ${profile.name}: พบไอดี/รหัสเดิมในหน้าเกม ("${cur.username}") -> บันทึกเข้าโปรไฟล์โดยไม่สร้างไอดีบอททับ`);
         return;
       }
@@ -2226,6 +2244,7 @@ function createAuthSync({
         });
         pendingCreds.delete(profile.id);
         releaseSerialRegister(profile.id);
+        releaseSignupProxySafe(profile.id);
         console.log(`[AuthSync] 🛡️ ${profile.name}: พบตัวละครในเกมแล้ว ("${(hasValidSavedChar && profile.lastCharName) || (hasValidLiveChar && cur.charName) || 'in-game'}") -> ปิด Auto-Register เพื่อไม่ให้เปลี่ยนรหัสทับ`);
         return;
       }
@@ -2268,6 +2287,55 @@ function createAuthSync({
         const invErrMsg = `⚠️ โค้ดเชิญเพื่อน "${badCode}" ใช้ไม่ได้ (${reason}) — กรุณาแก้ไขในปุ่ม 🤝 โค้ดเชิญเพื่อน`;
         if (profile.registerError !== invErrMsg) {
           updateProfile(profile.id, { registerError: invErrMsg });
+        }
+        return;
+      }
+      const ipLimitMatch = String(cur.registerError || '').match(/^IP_SIGNUP_DAILY_LIMIT:(.*)$/i);
+      if (ipLimitMatch) {
+        const rawLimitReason = String(ipLimitMatch[1] || '').trim() || 'ครบโควต้าการสมัครต่อวัน';
+        if (hasAnySignupProxy() && typeof ensureScreenProxyForRegister === 'function') {
+          const prevRotateAt = lastIpLimitRotateAt.get(profile.id) || 0;
+          if (nowFn() - prevRotateAt < 12000) {
+            return;
+          }
+          lastIpLimitRotateAt.set(profile.id, nowFn());
+          const rotRes = await ensureScreenProxyForRegister(profile, { forceRotate: true });
+          if (rotRes && rotRes.ok) {
+            if (profile.registerError) {
+              updateProfile(profile.id, { registerError: '' });
+              profile.registerError = '';
+            }
+            await evalProfilePort(profile.debugPort, `(() => {
+              const c = window.__authConfig || {};
+              c.registerError = '';
+              window.__ncLastFailedAuthKey = '';
+              const f1 = document.querySelector('body > .cs-root .cs-form .cs-err');
+              const m1 = document.querySelector('body > .cs-root .cs-form .cs-mail-err');
+              const f2 = document.querySelector('#sq [data-p="door"] [data-f="err"]');
+              const m2 = document.querySelector('#sq [data-p="door"] [data-f="mailerr"]');
+              if (f1) f1.textContent = '';
+              if (m1) m1.textContent = '';
+              if (f2) f2.textContent = '';
+              if (m2) m2.textContent = '';
+            })()`, 2000).catch(() => {});
+            await evalProfilePort(profile.debugPort, pushJs({
+              register: true,
+              registerError: '',
+              outlookStatusMsg: `♻️🌐 IP เดิมติดลิมิตสมัครต่อวัน -> สลับ Proxy IP ใหม่ (${rotRes.ip || 'IP ใหม่'}) และกำลังสมัครต่ออัตโนมัติ...`
+            }), 2500).catch(() => {});
+            console.log(`[AuthSync] ♻️🌐 ${profile.name}: IP ติดลิมิตสมัครต่อวัน (${rawLimitReason}) -> สลับ Proxy IP ใหม่ (${rotRes.ip || 'rotated'}) และลองสมัครต่ออัตโนมัติ`);
+            scheduleReadyWakeup(profile.id, nowFn() + 2200);
+            return;
+          }
+          const rotFailMsg = `🚫 IP ติดลิมิตสมัครต่อวัน และสลับ Proxy IP ไม่สำเร็จ: ${rotRes?.error || rawLimitReason}`;
+          if (profile.registerError !== rotFailMsg) {
+            updateProfile(profile.id, { registerError: rotFailMsg });
+          }
+          return;
+        }
+        const directLimitMsg = `🚫 IP เน็ตบ้านติดลิมิตการสมัครต่อวันของเกม (${rawLimitReason}) — กรุณาเปิด 🌐 Proxy สมัคร หรือ 🛡️ แยก IP เพื่อสลับ IP แล้วสมัครต่อ`;
+        if (profile.registerError !== directLimitMsg) {
+          updateProfile(profile.id, { registerError: directLimitMsg });
         }
         return;
       }
@@ -2573,13 +2641,15 @@ function createAuthSync({
         return;
       }
 
-      // If per-screen proxy (แยก IP) is enabled, guarantee this screen has an active proxy lease
-      // AND is running inside an isolated proxy BrowserContext BEFORE sending the register command (Fail-Closed).
+      // If per-screen proxy (แยก IP) OR standalone signup proxy (Proxy สมัคร) is enabled,
+      // guarantee this screen has an active proxy lease AND runs inside an isolated proxy BrowserContext
+      // BEFORE sending the register command (Fail-Closed).
       let screenProxyRegisterIp = '';
-      if (typeof isScreenProxyEnabled === 'function' && isScreenProxyEnabled() && typeof ensureScreenProxyForRegister === 'function') {
+      if (hasAnySignupProxy() && typeof ensureScreenProxyForRegister === 'function') {
         const pxReady = await ensureScreenProxyForRegister(profile);
         if (!pxReady || !pxReady.ok) {
-          const errMsg = '🛡️ รอจับคู่ Proxy แยกจอก่อนสมัครไอดี: ' + (pxReady?.error || 'ไม่มี Proxy ว่าง');
+          const prefix = pxReady?.signupOnly ? '🌐 รอจับคู่ Proxy สมัครก่อนสมัครไอดี: ' : '🛡️ รอจับคู่ Proxy แยกจอก่อนสมัครไอดี: ';
+          const errMsg = prefix + (pxReady?.error || 'ไม่มี Proxy ว่าง');
           if (profile.registerError !== errMsg) {
             updateProfile(profile.id, { registerError: errMsg });
           }
@@ -2591,7 +2661,8 @@ function createAuthSync({
           return;
         }
         if (pxReady.migrated) {
-          console.log(`[AuthSync] 🛡️🔄 ${profile.name}: ย้ายหน้าต่างเข้าช่องทาง Proxy แยกจอ (${pxReady.ip || 'assigned'}) เรียบร้อย — รอรอบถัดไปเพื่อส่งคำสั่งสมัคร`);
+          const modeLabel = pxReady.signupOnly ? 'Proxy สมัครชั่วคราว' : 'Proxy แยกจอ';
+          console.log(`[AuthSync] 🛡️🔄 ${profile.name}: ย้ายหน้าต่างเข้าช่องทาง ${modeLabel} (${pxReady.ip || 'assigned'}) เรียบร้อย — รอรอบถัดไปเพื่อส่งคำสั่งสมัคร`);
           scheduleReadyWakeup(profile.id, nowFn() + 2500);
           return;
         }
@@ -3066,12 +3137,33 @@ function createAuthSync({
     } else if (canStillChangeEmail && smailproService) {
       // Unverified account that STILL has its 1-time email change (`changeLeft > 0`):
       // If user deleted `profile.email` and clicked Save (`profile.forceEmailChangeFromSmailPro` or `!profileEmailNow`),
-      // OR if `isEmailVerificationEnabled` is ON and the current email is an old unmanaged email (e.g. `@gmail.com`),
+      // OR if `isEmailVerificationEnabled` is ON and the current email is an old unmanaged email (e.g. `@gmail.com`)
+      // OR a `+` alias email while Real non-plus mode is active,
       // OR if the game rejected the candidate email (`cur.changeEmailRejected`),
       // allocate a fresh email from SmailPro, call `vf.changeSend(newEmail)` in-game, verify OTP, and sync ID!
+      const disallowPlusEmail = Boolean(
+        isSmailProVerifyMode &&
+        smailproService &&
+        typeof smailproService.isPlusAliasEmail === 'function' &&
+        String(emailSettings?.smailproAddressType || 'real').trim().toLowerCase() !== 'alias'
+      );
+      const profileEmailHasPlusAlias = Boolean(
+        disallowPlusEmail &&
+        profileEmailNow &&
+        smailproService.isPlusAliasEmail(profileEmailNow)
+      );
+      const currentEmailHasPlusAlias = Boolean(
+        disallowPlusEmail &&
+        (
+          profileEmailHasPlusAlias ||
+          (serverEmailNow && smailproService.isPlusAliasEmail(serverEmailNow)) ||
+          (!profileEmailNow && !serverEmailNow && profile.account && smailproService.isPlusAliasEmail(profile.account))
+        )
+      );
       const alreadyHasPendingReplacement = Boolean(
         profileEmailNow &&
         isProfileEmailManaged &&
+        !profileEmailHasPlusAlias &&
         (!serverEmailNow || profileEmailNow !== serverEmailNow) &&
         !cur.changeEmailRejected &&
         !profile.forceEmailChangeFromSmailPro
@@ -3079,6 +3171,7 @@ function createAuthSync({
       const needsNewSmailProAllocation = Boolean(
         profile.forceEmailChangeFromSmailPro ||
         cur.changeEmailRejected === 'taken' ||
+        (isEmailVerificationEnabled && currentEmailHasPlusAlias && (cur.inWorldVerifyOpen || cur.lobbyVerifyModalOpen || cur.verifyStatusReady)) ||
         ((!profileEmailNow || (isEmailVerificationEnabled && !isProfileEmailManaged)) && !isServerEmailManaged && (cur.inWorldVerifyOpen || cur.lobbyVerifyModalOpen))
       );
       if (alreadyHasPendingReplacement) {
@@ -3532,6 +3625,7 @@ function createAuthSync({
     // (When on the Character Select screen, `!cur.inWorld` lets Manager push a newly chosen target `charName` without logging out.)
     const isActuallyInWorld = cur.inWorld !== undefined ? Boolean(cur.inWorld) : Boolean(cur.inGame);
     if (isActuallyInWorld && !profile.loginSyncPending && isSameAccountId(cur.username, profile.account)) {
+      releaseSignupProxySafe(profile.id);
       return;
     }
 

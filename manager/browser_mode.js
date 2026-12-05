@@ -6328,7 +6328,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     }
   }
 
-  async function applyProxyModeToOpenWindows({ onlyProfileIds } = {}) {
+  async function applyProxyModeToOpenWindows({ onlyProfileIds, signupOnlyTunnelByProfile } = {}) {
     if (!screenProxy) return { switched: 0, updatedTunnels: 0, details: [] };
     await connect().catch(() => {});
     const customContexts = await getCustomBrowserContexts();
@@ -6349,13 +6349,22 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       migratingProxyProfiles.add(c.profileId);
       try {
         await syncClientStorage(c).catch(() => {});
-        if (!screenProxy.isEnabled()) {
-          await screenProxy.releaseProfile(c.profileId, 'disabled').catch(() => {});
-          updatedTunnels++;
-          details.push({ profileId: c.profileId, action: 'direct-tunnel' });
+        const signupOnlyTunnel = signupOnlyTunnelByProfile && signupOnlyTunnelByProfile[c.profileId] ? signupOnlyTunnelByProfile[c.profileId] : null;
+        const keepExistingSignupLease = Boolean(
+          !screenProxy.isEnabled() &&
+          !signupOnlyTunnel &&
+          typeof screenProxy.hasSignupOnlyLease === 'function' &&
+          screenProxy.hasSignupOnlyLease(c.profileId)
+        );
+        if (!screenProxy.isEnabled() && !signupOnlyTunnel) {
+          if (!keepExistingSignupLease) {
+            await screenProxy.releaseProfile(c.profileId, 'disabled').catch(() => {});
+            updatedTunnels++;
+            details.push({ profileId: c.profileId, action: 'direct-tunnel' });
+          }
           continue;
         }
-        const tunnelInfo = await screenProxy.acquireForProfile(c.profileId, { debugPort: profile.debugPort });
+        const tunnelInfo = signupOnlyTunnel || await screenProxy.acquireForProfile(c.profileId, { debugPort: profile.debugPort });
         rebalanceDeviceGroups(c.profileId, true);
         if (tunnelInfo?.lease?.useHomeIp || tunnelInfo?.lease?.directHomeIp) {
           updatedTunnels++;

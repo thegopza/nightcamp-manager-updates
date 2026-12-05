@@ -8392,40 +8392,108 @@ const botAutoUpdater = createBotAutoUpdater({
   dataDir: path.join(__dirname, "data")
 });
 // Auto-login / auto-register: game clients get their profile's ID + password (manager/auth_sync.js)
-async function ensureScreenProxyForRegister(profile) {
-  if (typeof screenProxy === "undefined" || !screenProxy || !screenProxy.isEnabled()) {
+async function ensureScreenProxyForRegister(profile, { forceRotate = false } = {}) {
+  if (!profile || !profile.id) return { ok: false, error: "INVALID_PROFILE" };
+  const profileId = profile.id;
+  const hasScreenProxy = Boolean(typeof screenProxy !== "undefined" && screenProxy && screenProxy.isEnabled());
+  const hasSignupProxy = Boolean(typeof proxyRegister !== "undefined" && proxyRegister && proxyRegister.isEnabled());
+
+  if (!hasScreenProxy && !hasSignupProxy) {
     return { ok: true, proxied: false };
   }
-  const profileId = profile?.id;
-  if (!profileId) return { ok: false, error: "INVALID_PROFILE" };
+
   try {
-    const acquired = await screenProxy.acquireForProfile(profileId, { debugPort: profile.debugPort || 48876 });
+    let acquired = null;
+    let signupOnly = false;
+    let rotated = false;
+
+    if (hasScreenProxy) {
+      if (forceRotate && typeof screenProxy.rotateProfileForSignup === "function") {
+        acquired = await screenProxy.rotateProfileForSignup(profileId, { debugPort: profile.debugPort || 48876 });
+        if (!acquired || !acquired.tunnelPort || !acquired.lease || !acquired.lease.assigned) {
+          return { ok: false, error: acquired?.error || "สลับ Proxy IP ใหม่ไม่สำเร็จ" };
+        }
+        rotated = true;
+      } else {
+        acquired = await screenProxy.acquireForProfile(profileId, { debugPort: profile.debugPort || 48876 });
+      }
+    } else if (hasSignupProxy && typeof screenProxy !== "undefined" && screenProxy && typeof screenProxy.acquireForSignupOnly === "function") {
+      signupOnly = true;
+      const regProxySettings = typeof proxyRegister.loadSettings === "function" ? proxyRegister.loadSettings() : {};
+      acquired = await screenProxy.acquireForSignupOnly(profileId, {
+        debugPort: profile.debugPort || 48876,
+        localProxySettings: regProxySettings?.mode === "local" ? regProxySettings : null,
+        forceRotate
+      });
+      rotated = Boolean(forceRotate && acquired?.rotated);
+    }
+
     if (!acquired || !acquired.lease || !acquired.lease.assigned) {
-      return { ok: false, error: acquired?.error || "ไม่สามารถจอง Proxy IP สำหรับสมัครไอดีได้" };
+      return {
+        ok: false,
+        signupOnly,
+        error: acquired?.error || (signupOnly ? "ไม่มี Proxy สมัครว่างสำหรับหน้าต่างนี้" : "ไม่สามารถจอง Proxy IP สำหรับสมัครไอดีได้")
+      };
     }
     if (acquired.lease.useHomeIp || acquired.lease.directHomeIp) {
       return { ok: true, proxied: false, useHomeIp: true, ip: acquired.lease.ip || "IP บ้าน" };
     }
-    if (
+
+    const canMigrateWindow = Boolean(
       typeof isBrowserMode === "function" &&
       isBrowserMode() &&
       typeof browserMode !== "undefined" &&
       browserMode &&
-      browserMode.isOpen(profileId) &&
-      typeof browserMode.hasProxyContext === "function" &&
-      !browserMode.hasProxyContext(profileId)
-    ) {
-      const applied = await browserMode.applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] });
-      const migrated = Number(applied?.switched || 0) > 0;
+      browserMode.isOpen(profileId)
+    );
+    if (canMigrateWindow && typeof browserMode.hasProxyContext === "function" && !browserMode.hasProxyContext(profileId)) {
+      const applied = await browserMode.applyProxyModeToOpenWindows(
+        signupOnly
+          ? { onlyProfileIds: [profileId], signupOnlyTunnelByProfile: { [profileId]: acquired } }
+          : { onlyProfileIds: [profileId] }
+      );
+      const detail = (applied?.details || []).find(d => d && d.profileId === profileId);
+      const migrated = Boolean(
+        Number(applied?.switched || 0) > 0 ||
+        detail?.action === "recreated-with-proxy" ||
+        detail?.action === "migrated-to-proxy"
+      );
       if (!browserMode.hasProxyContext(profileId)) {
-        return { ok: false, error: "ยังสลับหน้าต่างเข้า Proxy BrowserContext ไม่สำเร็จ" };
+        return {
+          ok: false,
+          signupOnly,
+          error: detail?.error || (signupOnly ? "ไม่สามารถสลับหน้าต่างเกมเข้าสู่ Proxy สมัครได้" : "ยังสลับหน้าต่างเข้า Proxy BrowserContext ไม่สำเร็จ")
+        };
       }
-      return { ok: true, proxied: true, migrated, ip: acquired.lease.ip || acquired.lease.proxyHost || "" };
+      return {
+        ok: true,
+        proxied: true,
+        signupOnly,
+        rotated,
+        migrated,
+        ip: acquired.lease.ip || acquired.lease.proxyHost || ""
+      };
     }
-    return { ok: true, proxied: true, migrated: false, ip: acquired.lease.ip || acquired.lease.proxyHost || "" };
+
+    return {
+      ok: true,
+      proxied: true,
+      signupOnly,
+      rotated,
+      migrated: false,
+      ip: acquired.lease.ip || acquired.lease.proxyHost || ""
+    };
   } catch (e) {
     return { ok: false, error: e.message || "PROXY_REGISTER_PREPARE_FAILED" };
   }
+}
+
+async function releaseSignupProxyForProfile(profileId) {
+  if (!profileId || typeof screenProxy === "undefined" || !screenProxy) return { released: false };
+  if (typeof screenProxy.releaseSignupOnlyProxy === "function") {
+    return await screenProxy.releaseSignupOnlyProxy(profileId);
+  }
+  return { released: false };
 }
 
 const smailproService = createSmailProService({
@@ -8522,7 +8590,12 @@ const authSync = createAuthSync({
   smailproService,
   inviteCodeService,
   isScreenProxyEnabled: () => Boolean(typeof screenProxy !== "undefined" && screenProxy && screenProxy.isEnabled()),
+  isSignupProxyEnabled: () => Boolean(
+    (typeof screenProxy !== "undefined" && screenProxy && screenProxy.isEnabled()) ||
+    (typeof proxyRegister !== "undefined" && proxyRegister && proxyRegister.isEnabled())
+  ),
   ensureScreenProxyForRegister,
+  releaseSignupProxyForProfile,
   isProfileOpen: (p) => {
     if (!p || !p.id) return false;
     const proc = runningProcesses[p.id];

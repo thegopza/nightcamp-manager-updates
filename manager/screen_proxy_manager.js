@@ -10,6 +10,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { createAssetCache } = require('./asset_cache');
+const { formatProxySessionUser } = require('./proxy_register');
 
 const DEFAULT_MAX_SCREENS_PER_IP = 6;
 const LEASE_TTL_MS = 180000;
@@ -389,7 +390,9 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
   let lastRemoteFreeIps = null;
   const recentRotatedHistory = new Map(); // scopeKey -> Array<{ proxyId, ip, ts }>
   const rotatedStickyOverrides = new Set(); // profileId -> honor stickyHistory over deterministic block index in local-pool
+  const signupExcludedByProfile = new Map(); // profileId -> Array<{ proxyId, ip, hostPort, ts }>
   const ROTATE_HISTORY_TTL_MS = 20 * 60 * 1000;
+  const SIGNUP_EXCLUDE_TTL_MS = 30 * 60 * 1000;
   let lastSurchargeConfig = {
     enabled: true,
     baseline: 6,
@@ -2216,7 +2219,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     };
   }
 
-  const EXPECTED_DAEMON_VERSION = 11;
+  const EXPECTED_DAEMON_VERSION = 12;
   let daemonVerifiedAt = 0;
 
   async function ensureDaemonRunning(forcePing = false) {
@@ -2531,6 +2534,36 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       s.once('close', () => sockets.delete(s));
     };
 
+    const resolveTunnelRouting = async targetHost => {
+      const settings = loadSettings();
+      const rawLease = activeLeases.get(profileId) || null;
+      const signupOnlyLease = Boolean(
+        !settings.enabled &&
+        rawLease &&
+        rawLease.assigned &&
+        rawLease.signupOnly &&
+        !rawLease.useHomeIp &&
+        !rawLease.directHomeIp &&
+        !isProxyBlocked(rawLease) &&
+        isGameOrIpCheckHost(targetHost)
+      ) ? rawLease : null;
+      const requiresProxy = Boolean(
+        signupOnlyLease ||
+        (settings.enabled && (!settings.onlyGameTraffic || isGameOrIpCheckHost(targetHost)))
+      );
+      let lease = signupOnlyLease || (settings.enabled ? rawLease : null);
+      if (requiresProxy && !signupOnlyLease && !(lease?.useHomeIp || lease?.directHomeIp) && (!lease?.assigned || isProxyBlocked(lease))) {
+        try {
+          await acquireLeasesForProfiles([profileId]);
+          lease = activeLeases.get(profileId) || null;
+        } catch (_) {}
+      }
+      const isDirectHome = Boolean(lease && (lease.useHomeIp || lease.directHomeIp));
+      const missingRequiredLease = Boolean(requiresProxy && !isDirectHome && (!lease?.assigned || !lease?.proxyHost || isProxyBlocked(lease)));
+      const useProxy = Boolean(requiresProxy && !isDirectHome && lease?.assigned && lease?.proxyHost && !isProxyBlocked(lease));
+      return { lease, missingRequiredLease, useProxy };
+    };
+
     const server = http.createServer(async (req, res) => {
       // Standard HTTP request through tunnel
       let parsed;
@@ -2555,21 +2588,11 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       }
       const targetHost = parsed.hostname;
       const targetPort = Number(parsed.port) || 80;
-      const settings = loadSettings();
-      const requiresProxy = Boolean(settings.enabled && (!settings.onlyGameTraffic || isGameOrIpCheckHost(targetHost)));
-      let lease = settings.enabled ? activeLeases.get(profileId) : null;
-      if (requiresProxy && !(lease?.useHomeIp || lease?.directHomeIp) && (!lease?.assigned || isProxyBlocked(lease))) {
-        try {
-          await acquireLeasesForProfiles([profileId]);
-          lease = activeLeases.get(profileId) || null;
-        } catch (_) {}
-      }
-      const isDirectHome = Boolean(lease && (lease.useHomeIp || lease.directHomeIp));
-      if (requiresProxy && !isDirectHome && (!lease?.assigned || !lease?.proxyHost || isProxyBlocked(lease))) {
+      const { lease, missingRequiredLease, useProxy } = await resolveTunnelRouting(targetHost);
+      if (missingRequiredLease) {
         res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
         return res.end('Proxy lease unavailable (Fail-Closed)');
       }
-      const useProxy = Boolean(requiresProxy && !isDirectHome && lease?.assigned && lease?.proxyHost && !isProxyBlocked(lease));
 
       if (useProxy && lease.scheme === 'socks5') {
         try {
@@ -2647,32 +2670,12 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
         return;
       }
 
-      const settings = loadSettings();
-      const requiresProxy = Boolean(
-        settings.enabled &&
-        (!settings.onlyGameTraffic || isGameOrIpCheckHost(targetHost))
-      );
-      let lease = settings.enabled ? activeLeases.get(profileId) : null;
-      if (requiresProxy && !(lease?.useHomeIp || lease?.directHomeIp) && (!lease?.assigned || isProxyBlocked(lease))) {
-        try {
-          await acquireLeasesForProfiles([profileId]);
-          lease = activeLeases.get(profileId);
-        } catch (_) {}
-      }
-      const isDirectHome = Boolean(lease && (lease.useHomeIp || lease.directHomeIp));
-      if (requiresProxy && !isDirectHome && (!lease?.assigned || !lease?.proxyHost || isProxyBlocked(lease))) {
+      const { lease, missingRequiredLease, useProxy: shouldRouteViaProxy } = await resolveTunnelRouting(targetHost);
+      if (missingRequiredLease) {
         // Fail-Closed: NEVER fall back to Direct Home IP when Proxy Mode is ON (unless ring is explicitly Home IP)
         clientSocket.destroy();
         return;
       }
-
-      const shouldRouteViaProxy = Boolean(
-        requiresProxy &&
-        !isDirectHome &&
-        lease?.assigned &&
-        lease?.proxyHost &&
-        !isProxyBlocked(lease)
-      );
 
       if (!shouldRouteViaProxy) {
         // Direct connection
@@ -2802,6 +2805,311 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       slotNo: lease.slotNo,
       maxScreensPerIp: lease.maxScreens || settings.maxScreensPerIp,
       lease
+    };
+  }
+
+  function recordSignupExcludedProxy(profileId, leaseOrProxy) {
+    if (!profileId || !leaseOrProxy) return;
+    const nowMs = now();
+    const proxyId = String(leaseOrProxy.proxyId || '').trim();
+    const ip = String(leaseOrProxy.labelIp || leaseOrProxy.ip || '').trim().toLowerCase();
+    const host = String(leaseOrProxy.proxyHost || leaseOrProxy.host || ip).trim().toLowerCase();
+    const port = Number(leaseOrProxy.proxyPort || leaseOrProxy.port || 0);
+    const hostPort = (host && port) ? `${host}:${port}` : '';
+    if (!proxyId && !ip && !hostPort) return;
+    const prev = (signupExcludedByProfile.get(profileId) || []).filter(
+      x => x && (nowMs - (Number(x.ts) || 0) < SIGNUP_EXCLUDE_TTL_MS)
+    );
+    prev.push({ proxyId, ip, hostPort, ts: nowMs });
+    while (prev.length > 20) prev.shift();
+    signupExcludedByProfile.set(profileId, prev);
+  }
+
+  function getSignupExcludedSets(profileId) {
+    const nowMs = now();
+    const list = (signupExcludedByProfile.get(profileId) || []).filter(
+      x => x && (nowMs - (Number(x.ts) || 0) < SIGNUP_EXCLUDE_TTL_MS)
+    );
+    if (list.length > 0) signupExcludedByProfile.set(profileId, list);
+    else signupExcludedByProfile.delete(profileId);
+    const base = getExcludedProxyFilters();
+    const excludeProxyIds = new Set(Array.isArray(base.excludeProxyIds) ? base.excludeProxyIds : []);
+    const excludeHosts = new Set(Array.isArray(base.excludeHosts) ? base.excludeHosts : []);
+    const excludeIps = new Set();
+    for (const item of list) {
+      if (item.proxyId && /^[A-Za-z0-9_-]{1,128}$/.test(item.proxyId)) {
+        excludeProxyIds.add(item.proxyId);
+      }
+      if (item.ip) {
+        excludeIps.add(item.ip);
+        excludeHosts.add(item.ip);
+      }
+      if (item.hostPort) {
+        excludeHosts.add(item.hostPort);
+      }
+    }
+    return {
+      excludeProxyIds: Array.from(excludeProxyIds),
+      excludeHosts: Array.from(excludeHosts),
+      excludeIps: Array.from(excludeIps)
+    };
+  }
+
+  function pickSignupLocalPoolProxy(profileId) {
+    const { proxies } = loadPool();
+    const enabledPool = proxies.filter(p => p.enabled !== false && !isProxyBlocked(p) && !isProxyOnJailCooldown(p));
+    if (enabledPool.length === 0) return null;
+    const ex = getSignupExcludedSets(profileId);
+    const exIds = new Set(ex.excludeProxyIds);
+    const exIps = new Set(ex.excludeIps);
+    const exHosts = new Set(ex.excludeHosts);
+    const usageCount = new Map();
+    for (const [pid, l] of activeLeases.entries()) {
+      if (pid === profileId || !l || !l.assigned || !l.proxyId) continue;
+      usageCount.set(l.proxyId, (usageCount.get(l.proxyId) || 0) + 1);
+    }
+    const isExcluded = p => {
+      const pid = String(p.proxyId || '').trim();
+      const ip = String(p.labelIp || p.host || '').trim().toLowerCase();
+      const hp = `${String(p.host || '').trim().toLowerCase()}:${Number(p.port) || 0}`;
+      return (pid && exIds.has(pid)) || (ip && exIps.has(ip)) || exHosts.has(hp);
+    };
+    const sortByLoad = list => list.slice().sort((a, b) => (usageCount.get(a.proxyId) || 0) - (usageCount.get(b.proxyId) || 0));
+    return sortByLoad(enabledPool.filter(p => !isExcluded(p)))[0] || sortByLoad(enabledPool)[0] || null;
+  }
+
+  async function acquireForSignupOnly(profileId, { debugPort = 48876, localProxySettings = null, forceRotate = false } = {}) {
+    if (!profileId) {
+      return { enabled: true, signupOnly: true, tunnelPort: null, proxyServer: null, proxyServerUrl: null, lease: null, error: 'INVALID_PROFILE' };
+    }
+    const prev = activeLeases.get(profileId) || null;
+    if (forceRotate) {
+      if (prev && prev.assigned && !prev.useHomeIp && !prev.directHomeIp) {
+        recordSignupExcludedProxy(profileId, prev);
+      }
+      if (prev && prev.signupOnly) {
+        activeLeases.delete(profileId);
+      }
+    } else if (prev && prev.assigned && prev.signupOnly && !prev.useHomeIp && !prev.directHomeIp && !isProxyBlocked(prev)) {
+      const tunnel = await ensureProfileTunnel(profileId, debugPort);
+      return {
+        enabled: true,
+        signupOnly: true,
+        tunnelPort: tunnel.port,
+        proxyServer: tunnel.proxyUrl,
+        proxyServerUrl: tunnel.proxyUrl,
+        proxyHost: prev.proxyHost,
+        proxyPort: prev.proxyPort,
+        ip: prev.ip || prev.proxyHost,
+        lease: prev
+      };
+    }
+
+    let lease = null;
+    let brokerError = '';
+
+    // Source 1: Local proxy credentials from Proxy Register settings (rotating session per signup/rotation)
+    if (localProxySettings && localProxySettings.proxyHost && Number(localProxySettings.proxyPort) > 0) {
+      const cleanPid = String(profileId).replace(/[^a-z0-9]/gi, '').slice(-6) || 'p1';
+      const sessionTag = `ncsign${cleanPid}${now().toString(36).slice(-5)}${Math.floor(Math.random() * 1000)}`;
+      const normalizedLocal = { ...localProxySettings, country: localProxySettings.country || 'th' };
+      const proxyUser = normalizedLocal.proxyUser
+        ? formatProxySessionUser(normalizedLocal, sessionTag)
+        : '';
+      lease = {
+        assigned: true,
+        signupOnly: true,
+        useHomeIp: false,
+        directHomeIp: false,
+        ipMode: 'proxy',
+        profileId,
+        proxyId: `signup-local:${sessionTag}`,
+        ip: `${normalizedLocal.proxyHost} (Proxy สมัคร)`,
+        proxyHost: normalizedLocal.proxyHost,
+        proxyPort: Number(normalizedLocal.proxyPort),
+        proxyUser,
+        proxyPass: normalizedLocal.proxyPass || '',
+        scheme: normalizedLocal.scheme || 'http',
+        slotNo: 1,
+        maxScreens: 1,
+        source: 'proxy-register-local',
+        renewedAt: now()
+      };
+    }
+
+    // Source 2: Owner-queue broker
+    if (!lease && typeof solver?.serviceRequest === 'function') {
+      try {
+        const ex = getSignupExcludedSets(profileId);
+        const res = await solver.serviceRequest('/v1/aetheria/pmheenc/proxy/screen-lease', {
+          machineId: getMachineId(),
+          maxScreensPerIp: 1,
+          profiles: [{ profileId, ipGroupKey: 'auto', groupCap: 1 }],
+          purpose: 'signup',
+          ...(ex.excludeProxyIds.length > 0 ? { excludeProxyIds: ex.excludeProxyIds } : {}),
+          ...(ex.excludeHosts.length > 0 ? { excludeHosts: ex.excludeHosts } : {})
+        });
+        if (res && typeof res === 'object') ingestServerCustomMeta(res);
+        if (res?.success && Array.isArray(res.leases)) {
+          const cand = res.leases.find(l => l && l.profileId === profileId && l.assigned && !isProxyBlocked(l))
+            || res.leases.find(l => l && l.assigned && !isProxyBlocked(l));
+          if (cand && cand.proxyHost) {
+            lease = {
+              ...cand,
+              profileId,
+              assigned: true,
+              signupOnly: true,
+              useHomeIp: false,
+              directHomeIp: false,
+              ipMode: 'proxy',
+              source: 'proxy-register-broker',
+              renewedAt: now()
+            };
+          } else {
+            const firstErr = res.leases.find(l => l && l.error)?.error;
+            brokerError = firstErr || res.error || '';
+          }
+        } else if (res && res.error) {
+          brokerError = res.error;
+        }
+      } catch (e) {
+        brokerError = e?.message || 'ติดต่อคิว Proxy กลางไม่สำเร็จ';
+      }
+    }
+
+    // Source 3: Local Screen Proxy pool fallback
+    if (!lease) {
+      const cand = pickSignupLocalPoolProxy(profileId);
+      if (cand) {
+        lease = {
+          assigned: true,
+          signupOnly: true,
+          useHomeIp: false,
+          directHomeIp: false,
+          ipMode: 'proxy',
+          profileId,
+          proxyId: cand.proxyId,
+          ip: cand.labelIp || cand.host,
+          proxyHost: cand.host,
+          proxyPort: cand.port,
+          proxyUser: cand.user,
+          proxyPass: cand.pass,
+          scheme: cand.scheme || 'http',
+          slotNo: 1,
+          maxScreens: cand.maxScreens || 1,
+          source: 'proxy-register-pool',
+          renewedAt: now()
+        };
+      }
+    }
+
+    if (!lease || !lease.assigned || !lease.proxyHost) {
+      return {
+        enabled: true,
+        signupOnly: true,
+        tunnelPort: null,
+        proxyServer: null,
+        proxyServerUrl: null,
+        lease: null,
+        error: brokerError || 'ไม่พบ Proxy ว่างสำหรับสมัครไอดี (กรุณาตรวจสอบโควต้า Proxy หรือตั้งค่า Proxy ในเครื่อง)'
+      };
+    }
+
+    activeLeases.set(profileId, lease);
+    await syncDaemonState().catch(() => {});
+    const tunnel = await ensureProfileTunnel(profileId, debugPort);
+    if (forceRotate || !prev || prev.proxyId !== lease.proxyId || prev.proxyHost !== lease.proxyHost || prev.useHomeIp) {
+      resetProfileSockets(profileId);
+    }
+    return {
+      enabled: true,
+      signupOnly: true,
+      rotated: Boolean(forceRotate),
+      tunnelPort: tunnel.port,
+      proxyServer: tunnel.proxyUrl,
+      proxyServerUrl: tunnel.proxyUrl,
+      proxyHost: lease.proxyHost,
+      proxyPort: lease.proxyPort,
+      ip: lease.ip || lease.proxyHost,
+      slotIndex: lease.slotNo || 1,
+      slotNo: lease.slotNo || 1,
+      maxScreensPerIp: lease.maxScreens || 1,
+      lease
+    };
+  }
+
+  async function releaseSignupOnlyProxy(profileId) {
+    signupExcludedByProfile.delete(profileId);
+    const cur = activeLeases.get(profileId);
+    if (!cur || !cur.signupOnly) {
+      return { released: false };
+    }
+    const previousIp = cur.ip || cur.proxyHost || '';
+    activeLeases.delete(profileId);
+    await syncDaemonState().catch(() => {});
+    resetProfileSockets(profileId);
+    if (cur.source === 'proxy-register-broker' && typeof solver?.serviceRequest === 'function') {
+      solver.serviceRequest('/v1/aetheria/pmheenc/proxy/screen-release', {
+        machineId: getMachineId(),
+        profileIds: [profileId]
+      }).catch(() => {});
+    }
+    return { released: true, previousIp };
+  }
+
+  function hasSignupOnlyLease(profileId) {
+    const l = activeLeases.get(profileId);
+    return Boolean(l && l.assigned && l.signupOnly && !l.useHomeIp && !l.directHomeIp && !isProxyBlocked(l));
+  }
+
+  async function rotateProfileForSignup(profileId, { debugPort = 48876, localProxySettings = null } = {}) {
+    if (!profileId) {
+      return { enabled: false, error: 'INVALID_PROFILE' };
+    }
+    const settings = loadSettings();
+    if (!settings.enabled) {
+      return acquireForSignupOnly(profileId, { debugPort, localProxySettings, forceRotate: true });
+    }
+    const prev = activeLeases.get(profileId) || null;
+    if (prev && (prev.useHomeIp || prev.directHomeIp)) {
+      return {
+        enabled: true,
+        error: 'จอนี้ถูกจัดให้อยู่ในวงเน็ตบ้าน (Home IP) จึงสลับ Proxy IP อัตโนมัติไม่ได้ — กรุณาย้ายออกจากวงเน็ตบ้านในตั้งค่า Proxy แยกจอ'
+      };
+    }
+    if (prev) recordSignupExcludedProxy(profileId, prev);
+    const isCustom = Boolean(prev?.isCustomIp || (prev?.ipGroupKey && String(prev.ipGroupKey).startsWith('custom:')));
+    const customGroupId = isCustom ? String(prev.ipGroupKey || '').replace(/^custom:/, '') : undefined;
+    const rotRes = await rotateIp({
+      scope: isCustom ? 'custom_group' : 'auto_block',
+      ...(customGroupId ? { customGroupId } : {}),
+      profileIds: [profileId],
+      ...(prev?.proxyId ? { currentProxyId: prev.proxyId } : {}),
+      ...(prev?.ip ? { currentIp: prev.ip } : {})
+    });
+    if (!rotRes || !rotRes.success) {
+      return {
+        enabled: true,
+        error: rotRes?.error || 'ไม่สามารถสลับเป็น Proxy IP ใหม่ได้'
+      };
+    }
+    const nextLease = activeLeases.get(profileId) || null;
+    if (!nextLease || !nextLease.assigned || isProxyBlocked(nextLease)) {
+      return { enabled: true, error: 'สลับ Proxy IP แล้วแต่ยังไม่พบ Lease ที่ใช้งานได้' };
+    }
+    const tunnel = await ensureProfileTunnel(profileId, debugPort);
+    resetProfileSockets(profileId);
+    return {
+      enabled: true,
+      rotated: true,
+      previousIp: prev?.ip || prev?.proxyHost || '',
+      ip: nextLease.ip || nextLease.proxyHost || '',
+      proxyHost: nextLease.proxyHost,
+      proxyPort: nextLease.proxyPort,
+      tunnelPort: tunnel.port,
+      proxyServer: tunnel.proxyUrl,
+      proxyServerUrl: tunnel.proxyUrl,
+      lease: nextLease
     };
   }
 
@@ -3698,13 +4006,14 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
 
   function getProfileLeaseSnapshot(profileId) {
     const settings = loadSettings();
-    if (!settings.enabled) return { active: false };
     const l = activeLeases.get(profileId);
     if (!l || !l.assigned) return { active: false };
+    if (!settings.enabled && !l.signupOnly) return { active: false };
     const maxS = l.maxScreens || settings.maxScreensPerIp || DEFAULT_MAX_SCREENS_PER_IP;
     const pTraffic = trafficState.byProfile[profileId] || { proxyRxBytes: 0, proxyTxBytes: 0 };
     return {
       active: true,
+      signupOnly: Boolean(l.signupOnly),
       proxyId: l.proxyId || null,
       ip: l.ip,
       proxyHost: l.proxyHost,
@@ -3749,6 +4058,10 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     savePool,
     setEnabled,
     acquireForProfile,
+    acquireForSignupOnly,
+    releaseSignupOnlyProxy,
+    hasSignupOnlyLease,
+    rotateProfileForSignup,
     acquireLeasesForProfiles,
     rotateIp,
     releaseProfile,

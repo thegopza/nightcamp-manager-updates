@@ -9,6 +9,40 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.107',
+      date: '2026-12-05 16:25',
+      type: 'feature',
+      title: 'เลือกเซิร์ฟย่อยคิวน้อย/คนน้อยอัตโนมัติ (ครบทุกเครื่อง m1–m6+) + Proxy สมัครเดี่ยว + แจ้งเตือน & สลับ IP เมื่อติดลิมิตสมัครต่อวัน + เปลี่ยนเมลที่มี + อัตโนมัติ',
+      badge: 'SMART MULTI-MACHINE QUEUE · STANDALONE SIGNUP PROXY · IP LIMIT AUTO-ROTATE · AUTO REPLACE PLUS EMAIL',
+      features: [
+        'ระบบเลือกเซิร์ฟย่อย (CH) ที่คนน้อยและคิวสั้นที่สุดให้อัตโนมัติทั้งก่อนกดเข้าเกมและระหว่างติดคิวยาว: ไล่เช็กครบทุกเครื่องย่อยที่มีอยู่ (m1–m6+ หรือทุกเครื่องที่เปิดเพิ่ม) ไม่กระจุกตัวแค่ 2 เครื่องแรก หยุดทันทีที่เจอเครื่องคิวสั้น (ไม่เกิน 15 คิว) หรือปักหลักที่เครื่องที่คิวสั้นที่สุดโดยไม่ต้องรีเฟรชหน้าเว็บ',
+        'ปรับปรุงปุ่ม Proxy สมัครให้สามารถสลับหน้าต่างเกมเข้าช่องทาง Proxy ชั่วคราวเฉพาะตอนสมัครสมาชิกและรับรหัส OTP ได้ทันที โดยไม่จำเป็นต้องเปิดระบบแยก IP รายจอค้างไว้ และจะสลับกลับไปใช้เน็ตบ้านปกติให้อัตโนมัติทันทีที่สมัครเสร็จ',
+        'เพิ่มการตรวจจับและแจ้งเตือนภาษาไทยที่ชัดเจนทั้งในหน้าต่างบอทและการ์ดจอ เมื่อเซิร์ฟเวอร์เกมแจ้งว่า IP นี้ติดลิมิตจำนวนการสมัครต่อวันแล้ว (แทนที่อาการรอค้างหรือไม่เข้าหน้า OTP)',
+        'หากเปิดใช้งาน Proxy สมัครหรือแยก IP รายจอไว้ เมื่อเจอปัญหา IP ติดลิมิตการสมัครต่อวัน ระบบจะสลับเป็น Proxy IP ใหม่และลองส่งสมัครรับรหัส OTP ต่อให้โดยอัตโนมัติ'
+      ],
+      fixes: [
+        'บัญชีที่ยังไม่ได้ยืนยันอีเมลและยังมีเครื่องหมาย + อยู่ในอีเมลเดิม (และยังมีสิทธิ์เปลี่ยนเมลเหลืออยู่) ระบบจะช่วยเปลี่ยนเป็นอีเมลใหม่ที่ไม่มีเครื่องหมาย + และรับรหัส OTP ยืนยันให้อัตโนมัติทันที (เช่นเดียวกับการกดปุ่มดึงเมล SmailPro ใหม่ในหน้าแก้ไขโปรไฟล์ที่ข้ามเมลที่มี + ให้เรียบร้อยแล้ว)'
+      ],
+      uiPreviews: [
+        {
+          title: '🌐 Proxy สมัครชั่วคราวเฉพาะตอนสมัคร + แจ้งเตือนเมื่อ IP ติดลิมิตสมัครต่อวัน',
+          desc: 'ใช้งาน Proxy สมัครแยกเดี่ยวได้ทันที สมัครเสร็จคืนเน็ตบ้านให้อัตโนมัติ และสลับ IP ใหม่ให้อัตโนมัติเมื่อเจอ IP ติดลิมิตต่อวัน',
+          img: 'assets/updates/ui_v23107_proxy_signup_alert.svg',
+          mockupHtml: '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-family:sans-serif;font-size:11.5px;color:#e2e8f0;">'
+            + '<div style="background:#0b1329;border:1px solid rgba(56,189,248,0.45);border-radius:10px;padding:10px;">'
+            + '<div style="font-weight:700;color:#38bdf8;margin-bottom:6px;">🌐 Proxy สมัคร (ใช้ชั่วคราวตอนสมัคร)</div>'
+            + '<div style="background:#0f172a;border:1px solid #1e3a5f;border-radius:6px;padding:7px 9px;margin-bottom:6px;">1. เปิด <b>Proxy สมัคร</b> → สลับหน้าต่างเข้า Proxy IP ชั่วคราวตอนสมัคร OTP</div>'
+            + '<div style="background:rgba(16,185,129,0.14);border:1px solid rgba(52,211,153,0.45);border-radius:6px;padding:7px 9px;color:#6ee7b7;">2. สมัครสำเร็จ → สลับกลับเน็ตบ้านปกติอัตโนมัติ</div>'
+            + '</div>'
+            + '<div style="background:#0b1329;border:1px solid rgba(239,68,68,0.55);border-radius:10px;padding:10px;">'
+            + '<div style="font-weight:700;color:#fca5a5;margin-bottom:6px;">🚫 แจ้งเตือน IP ติดลิมิตสมัครต่อวัน</div>'
+            + '<div style="background:rgba(127,29,29,0.45);border:1px solid rgba(239,68,68,0.5);border-radius:6px;padding:7px 9px;margin-bottom:6px;color:#fecaca;">IP นี้ติดลิมิตสมัครต่อวันของเกม — กรุณาเปิด 🌐 Proxy สมัคร</div>'
+            + '<div style="background:rgba(14,165,233,0.15);border:1px solid rgba(56,189,248,0.45);border-radius:6px;padding:7px 9px;color:#7dd3fc;">♻️ เมื่อเปิด Proxy ไว้ ระบบจะสลับ IP ใหม่ให้โดยอัตโนมัติ</div>'
+            + '</div></div>'
+        }
+      ]
+    },
+    {
       version: 'v2.3.106',
       date: '2026-12-05 15:03',
       type: 'fix',
