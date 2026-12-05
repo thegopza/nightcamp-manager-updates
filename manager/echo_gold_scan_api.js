@@ -112,6 +112,14 @@ function buildPrepareAndReviveExpr() {
     }
 
     const serverName = String(W?.serverName || NC?.OnlineServers?.current?.name || localStorage.getItem('nightcamp.online.serverName') || '').trim();
+    const rawCached = Array.isArray(NC?.OnlineLobby?.slots?.slots) ? NC.OnlineLobby.slots.slots : [];
+    const cachedSlots = rawCached.map((s, idx) => s ? ({
+      slot: Number.isFinite(Number(s.slot)) ? Number(s.slot) : idx,
+      empty: Boolean(s.empty),
+      name: String(s.name || ''),
+      lv: Number(s.lv || 0) || 0,
+      job: String(s.job || '')
+    }) : { slot: idx, empty: true });
     return {
       ok: !isDeadNow(),
       stillDead: isDeadNow(),
@@ -121,7 +129,8 @@ function buildPrepareAndReviveExpr() {
       serverName,
       wasBotRunning,
       origAuthEnabled,
-      mapId: String(game.mapId || '')
+      mapId: String(game.mapId || ''),
+      cachedSlots
     };
   })()`;
 }
@@ -618,6 +627,31 @@ function buildFinishOriginExpr({ restoreAuthEnabled = true, resumeBot = false } 
   })()`;
 }
 
+function unpackEvalResult(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.success === false && !('ok' in raw) && !('result' in raw)) {
+    return {
+      ok: false,
+      error: String(raw.error || 'eval_failed'),
+      message: String(raw.error || 'เชื่อมต่อจอเกมไม่สำเร็จ')
+    };
+  }
+  if ('result' in raw) {
+    const r = raw.result;
+    if (r && typeof r === 'object') {
+      if ('value' in r && r.value && typeof r.value === 'object') {
+        return r.value;
+      }
+      if ('result' in r && r.result && typeof r.result === 'object') {
+        return r.result;
+      }
+      return r;
+    }
+    return r;
+  }
+  return raw;
+}
+
 function createEchoGoldScanService({
   loadProfiles,
   evalProfilePort,
@@ -698,7 +732,8 @@ function createEchoGoldScanService({
     if (!prof || !prof.debugPort) {
       throw new Error('จอถูกปิดหรือไม่มี debugPort');
     }
-    return evalProfilePort(prof.debugPort, code, timeoutMs);
+    const raw = await evalProfilePort(prof.debugPort, code, timeoutMs);
+    return unpackEvalResult(raw);
   }
 
   async function waitLobbyReady(pid) {
@@ -764,7 +799,7 @@ function createEchoGoldScanService({
       setProgress(pid, 'เตรียมความพร้อม & กดเกิด (ถ้าตายอยู่)...');
       const prep = await safeEval(pid, buildPrepareAndReviveExpr(), 20000);
       if (!prep || !prep.ok) {
-        throw new Error(prep?.message || 'ตัวละครไม่อยู่ในโลกหรือยังตายค้าง');
+        throw new Error(prep?.message || prep?.error || 'ตัวละครไม่อยู่ในโลกหรือยังตายค้าง');
       }
       origCharName = prep.charName;
       origLv = Number(prep.origLv || 1);
@@ -778,7 +813,7 @@ function createEchoGoldScanService({
       setProgress(pid, `กำลังไปค่ายเพื่อเช็คคลังร่วม (${origCharName})...`);
       const campRes = await safeEval(pid, buildGoCampForVaultExpr(), 40000);
       if (!campRes || !campRes.ok) {
-        throw new Error('กลับค่ายเพื่อเปิดคลังร่วมไม่สำเร็จ');
+        throw new Error(campRes?.message || campRes?.error || 'กลับค่ายเพื่อเปิดคลังร่วมไม่สำเร็จ');
       }
       if (runState.cancelled) throw new Error('ถูกยกเลิกโดยผู้ใช้');
 
@@ -790,70 +825,78 @@ function createEchoGoldScanService({
 
       if (runState.cancelled) throw new Error('ถูกยกเลิกโดยผู้ใช้');
 
-      // Step 3: Leave to lobby to inspect alt characters (Lv > 1, excluding origCharName)
-      setProgress(pid, 'กำลังสลับออกไปหน้าเลือกตัวละคร...');
-      const lobby = await leaveToLobbyCleanly(pid, 'ออกจากโลกเพื่อดูรายชื่อตัวละคร');
-      leftWorld = true;
+      // Step 3: Check cachedLobbySlots first — if account definitely has NO eligible alts (Lv > 1), skip leaving world!
+      const cachedSlots = Array.isArray(prep.cachedSlots) ? prep.cachedSlots : [];
+      const cachedHasOrig = cachedSlots.some(s => s && !s.empty && String(s.name || '').trim().toLowerCase() === origCharName.toLowerCase());
+      const cachedAltSlots = filterEligibleAltSlots(cachedSlots, origCharName);
 
-      const altSlots = filterEligibleAltSlots(lobby.slots, origCharName);
+      if (cachedHasOrig && cachedAltSlots.length === 0) {
+        setProgress(pid, 'ไม่มีตัวรอง Lv>1 · สรุปผลและคืนสถานะบอท...');
+      } else {
+        setProgress(pid, 'กำลังสลับออกไปหน้าเลือกตัวละคร...');
+        const lobby = await leaveToLobbyCleanly(pid, 'ออกจากโลกเพื่อดูรายชื่อตัวละคร');
+        leftWorld = true;
 
-      // Step 4: Check each eligible alt character (Lv > 1)
-      for (let i = 0; i < altSlots.length; i++) {
-        const alt = altSlots[i];
-        if (runState.cancelled) break;
+        const altSlots = filterEligibleAltSlots(lobby.slots, origCharName);
 
-        setProgress(pid, `สลับเข้าตัวรอง ${i + 1}/${altSlots.length}: ${alt.name} (Lv.${alt.lv})...`);
-        const entRes = await safeEval(pid, buildEnterCharSlotExpr(alt.slot, alt.name), 10000);
-        if (!entRes || !entRes.ok) {
-          checkedAlts.push({ slot: alt.slot, name: alt.name, lv: alt.lv, skipped: true, reason: 'เข้าไม่ได้', findings: [] });
-          continue;
-        }
-        const wReady = await waitWorldReady(pid, alt.name);
-        if (!wReady.ready) {
-          throw new Error(`เข้าตัวละครรอง ${alt.name} ไม่สำเร็จภายในเวลา`);
-        }
+        // Step 4: Check each eligible alt character (Lv > 1)
+        for (let i = 0; i < altSlots.length; i++) {
+          const alt = altSlots[i];
+          if (runState.cancelled) break;
 
-        setProgress(pid, `กำลังตรวจรูนในตัว ${alt.name} (Lv.${alt.lv})...`);
-        const altScan = await safeEval(pid, buildReviveAndScanCharEchoGoldExpr(), 25000);
-        const altFindings = Array.isArray(altScan?.findings) ? altScan.findings : [];
-        checkedAlts.push({
-          slot: alt.slot,
-          name: alt.name,
-          lv: Number(altScan?.lv || alt.lv),
-          revivedCount: Number(altScan?.revivedCount || 0),
-          findings: altFindings
-        });
+          setProgress(pid, `สลับเข้าตัวรอง ${i + 1}/${altSlots.length}: ${alt.name} (Lv.${alt.lv})...`);
+          const entRes = await safeEval(pid, buildEnterCharSlotExpr(alt.slot, alt.name), 10000);
+          if (!entRes || !entRes.ok) {
+            checkedAlts.push({ slot: alt.slot, name: alt.name, lv: alt.lv, skipped: true, reason: 'เข้าไม่ได้', findings: [] });
+            continue;
+          }
+          const wReady = await waitWorldReady(pid, alt.name);
+          if (!wReady.ready) {
+            throw new Error(`เข้าตัวละครรอง ${alt.name} ไม่สำเร็จภายในเวลา`);
+          }
 
-        if (altFindings.length > 0) {
-          // Hold this screen right here on this alt so user can inspect/grab the gold echo rune!
-          await safeEval(pid, buildHoldOnCampExpr(), 15000).catch(() => {});
-          const allFindings = [...vaultFindings, ...altFindings];
-          const firstHit = altFindings[0];
-          updateEntry(pid, {
-            profileName: profName,
-            serverName,
-            status: 'found_hold',
-            passed: false,
-            lastRunAt: Date.now(),
-            origCharName,
-            origLv,
-            origWasBotRunning,
-            origAuthEnabled,
-            heldCharName: alt.name,
-            heldLocation: 'alt',
-            vaultChecked,
-            vaultSkippedReason,
-            checkedAlts,
-            findings: allFindings,
-            message: `🌟 พบรูนก้องสีทอง ${firstHit.pctText} บนตัวรอง "${alt.name}" — หยุดจอไว้ให้แล้ว!`
+          setProgress(pid, `กำลังตรวจรูนในตัว ${alt.name} (Lv.${alt.lv})...`);
+          const altScan = await safeEval(pid, buildReviveAndScanCharEchoGoldExpr(), 25000);
+          const altFindings = Array.isArray(altScan?.findings) ? altScan.findings : [];
+          checkedAlts.push({
+            slot: alt.slot,
+            name: alt.name,
+            lv: Number(altScan?.lv || alt.lv),
+            revivedCount: Number(altScan?.revivedCount || 0),
+            findings: altFindings
           });
-          runState.foundCount++;
-          return;
-        }
 
-        // Not found on this alt -> return to lobby before entering next alt or restoring origin
-        setProgress(pid, `ไม่พบใน ${alt.name} · กลับหน้าเลือกตัวละคร...`);
-        await leaveToLobbyCleanly(pid, `ออกจาก ${alt.name}`);
+          if (altFindings.length > 0) {
+            // Hold this screen right here on this alt so user can inspect/grab the gold echo rune!
+            await safeEval(pid, buildHoldOnCampExpr(), 15000).catch(() => {});
+            const allFindings = [...vaultFindings, ...altFindings];
+            const firstHit = altFindings[0];
+            updateEntry(pid, {
+              profileName: profName,
+              serverName,
+              status: 'found_hold',
+              passed: false,
+              lastRunAt: Date.now(),
+              origCharName,
+              origLv,
+              origWasBotRunning,
+              origAuthEnabled,
+              heldCharName: alt.name,
+              heldLocation: 'alt',
+              vaultChecked,
+              vaultSkippedReason,
+              checkedAlts,
+              findings: allFindings,
+              message: `🌟 พบรูนก้องสีทอง ${firstHit.pctText} บนตัวรอง "${alt.name}" — หยุดจอไว้ให้แล้ว!`
+            });
+            runState.foundCount++;
+            return;
+          }
+
+          // Not found on this alt -> return to lobby before entering next alt or restoring origin
+          setProgress(pid, `ไม่พบใน ${alt.name} · กลับหน้าเลือกตัวละคร...`);
+          await leaveToLobbyCleanly(pid, `ออกจาก ${alt.name}`);
+        }
       }
 
       // Step 5: Restore original character (only reached if no alt triggered hold)
@@ -1150,5 +1193,6 @@ module.exports = {
   MAX_CONCURRENCY,
   isEchoGoldRune,
   filterEligibleAltSlots,
+  unpackEvalResult,
   createEchoGoldScanService
 };

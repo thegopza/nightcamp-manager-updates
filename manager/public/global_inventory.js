@@ -2384,6 +2384,7 @@
     modal.className = 'gi-bulk-modal-backdrop';
 
     const renderModal = () => {
+      const prevScroll = modal.querySelector('.gi-bulk-modal-list')?.scrollTop || 0;
       const st = state.echoGoldStatus || {};
       const map = byProf();
       const filtered = clients.filter(c => {
@@ -2498,6 +2499,8 @@
         state.echoGoldModalRenderFn = null;
         modal.remove();
       };
+      const newListEl = modal.querySelector('.gi-bulk-modal-list');
+      if (newListEl && prevScroll > 0) newListEl.scrollTop = prevScroll;
       modal.querySelector('#gi-eg-close').addEventListener('click', closeModal);
       modal.querySelector('#gi-eg-cancel-btn').addEventListener('click', async () => {
         if (state.echoGoldStatus?.active) {

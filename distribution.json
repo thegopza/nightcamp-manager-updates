@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "66b0936deb529ac229d6eeafec40e16c197698f3",
+  "sourceCommit": "b96af540e739249abc5d751183d50c16e776e3df",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -59,8 +59,8 @@
     },
     {
       "path": "manager/echo_gold_scan_api.js",
-      "sha": "e247e060cfd59ee993d69a7efa7a8d6c043911e0",
-      "sha256": "0722ffb056fbcb62b8182295a47a700b66f78e3a1cd7cb60554b2df678823661"
+      "sha": "adf1aa93fa08adb50b47462099d7c269a1b5bf9e",
+      "sha256": "c7c504232441c7c5ed750f04de98d82f825f44b841ea6f6b33e3298d0e25349d"
     },
     {
       "path": "manager/embedded_human_check_bridge.js",
@@ -609,8 +609,8 @@
     },
     {
       "path": "manager/public/global_inventory.js",
-      "sha": "dc37a233f0dcb71ba49fb5d508748863bfda13af",
-      "sha256": "3f2c0c14e0a98690a043a94cc9849f3604f6f4330121835fddf716df0b97c64e"
+      "sha": "a163ad478e863f5d26c8be0d03dbc520470fc494",
+      "sha256": "3427aae82ad681bfc78191c07dd834e96366ff27a628df819d94806f8e9d8ad1"
     },
     {
       "path": "manager/public/nightcamp_gear_catalog.json",
@@ -634,8 +634,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "15e91a162a2d13f433539db16011fdd42495b089",
-      "sha256": "4e411286033af277aa187a7b71c75acf3a06e2e4fc9f995211faf14de17f2715"
+      "sha": "601011287e3d7a2b73adba1675e2a421c333fd31",
+      "sha256": "cb0ecfb7dbf41aff9495969117d7c80cc46c799d47e134e61d783fc4b50f2de8"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -779,8 +779,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "851e053fe81eb865e630037a512fba6e753503af",
-      "sha256": "20542e11a136f6021313c09a6ec45397daf09f9c7f102eaf5fbfca7323c24436"
+      "sha": "c4950f991c4427a9956101496aa9b41eabf094dc",
+      "sha256": "e4019fd62c3e8f29ff51908ff16b839c4dfb2866604bb78b86dd70ae0a1852e7"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
