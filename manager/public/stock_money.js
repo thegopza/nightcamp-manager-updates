@@ -158,6 +158,39 @@
     return String(Math.floor(v));
   }
 
+  function roundCleanPullAmount(raw) {
+    const n = Math.max(0, Math.floor(Number(raw) || 0));
+    if (n >= 1000000) return Math.floor(n / 100000) * 100000; // 4,716,330 -> 4,700,000
+    if (n >= 100000) return Math.floor(n / 10000) * 10000;   // 476,330 -> 470,000
+    if (n >= 10000) return Math.floor(n / 1000) * 1000;      // 47,630 -> 47,000
+    return n;
+  }
+
+  function renderTransferMethodPickerHtml(prefix, selected = 'p2p') {
+    const isCmarket = selected === 'cmarket';
+    return `
+      <div>
+        <label class="sm-muted" style="display:block;margin-bottom:5px;">เลือกรูปแบบการดึง / โอนเงิน</label>
+        <div class="sm-xfer-method-grid" id="${esc(prefix)}-xfer-grid">
+          <button type="button" class="sm-xfer-method-card ${!isCmarket ? 'is-active' : ''}" data-xfer-method="p2p">
+            <div class="sm-xfer-method-top">
+              <span class="sm-xfer-method-title">🤝 เทรดปกติ (P2P)</span>
+              <span class="sm-xfer-method-pill">ภาษี 0%</span>
+            </div>
+            <div class="sm-xfer-method-sub">นัดเทรดในค่ายกลางป่า (ย้าย CH อัตโนมัติ) · รับเงินเต็ม 100%</div>
+          </button>
+          <button type="button" class="sm-xfer-method-card ${isCmarket ? 'is-active' : ''}" data-xfer-method="cmarket">
+            <div class="sm-xfer-method-top">
+              <span class="sm-xfer-method-title">🛒 เทรดผ่านตลาดกลาง</span>
+              <span class="sm-xfer-method-pill">ไม่ต้องย้าย CH</span>
+            </div>
+            <div class="sm-xfer-method-sub">ดึงไอเทมผ่านตลาดกลางทีเดียว · ไม่ติดคูลดาวน์ย้าย CH (ภาษี 10–15%)</div>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   function fmtThb(n) {
     const v = Number(n || 0);
     return '฿' + v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
@@ -2355,9 +2388,11 @@
           </div>
         </div>
 
+        ${renderTransferMethodPickerHtml('sm-con', 'p2p')}
+
         <div id="sm-con-preview-box" style="background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.34);border-radius:11px;padding:11px 13px;font-size:12.5px;line-height:1.55;"></div>
 
-        <div style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 11px;line-height:1.5;">
+        <div id="sm-con-info-box" style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 11px;line-height:1.5;">
           🛡️ <b>ปลอดภัย 100% ตามเงื่อนไขผู้ฝากขาย:</b>
           <br>• ระบบจะหัก <b>"เก็บติดตัว (Keep)"</b> ของแต่ละตัวละครตามที่ผู้ฝากขายตั้งไว้ก่อนโอนทุกตัว (หากตัวไหนตั้ง Keep ไว้จะเหลือเงินติดตัวไว้ให้ครบ)
           <br>• เงินถูกโอนรวมเข้าหา <b>ตัวถือเงินหลักของ ${esc(consignorUser.username)} เองเท่านั้น</b> ยังไม่มีการดึงเข้าตัวพ่อค้าและไม่สร้างหนี้ค้างเคลียร์
@@ -2375,6 +2410,7 @@
     const minInp = sub.querySelector('#sm-con-min-zeny');
     const previewBox = sub.querySelector('#sm-con-preview-box');
     const startBtn = sub.querySelector('#sm-con-start');
+    let selectedTransferMethod = 'p2p';
 
     const updatePreview = () => {
       const holderLid = String(holderSel?.value || '');
@@ -2383,15 +2419,28 @@
       const senders = candidates.filter(x => String(x.listingId) !== String(holder.listingId) && x.profileId !== holder.profileId && Number(x.availableZeny || 0) > 0 && Number(x.availableZeny || 0) >= minZ);
       const estMove = senders.reduce((s, x) => s + Number(x.availableZeny || 0), 0);
       const machines = Array.from(new Set([holder, ...senders].map(x => x.machineName).filter(Boolean)));
+      const isCmarket = selectedTransferMethod === 'cmarket';
+      const estTax10 = Math.round(estMove * 0.10);
+      const estNet10 = Math.max(0, estMove - estTax10);
+      const estNet15 = Math.max(0, estMove - Math.round(estMove * 0.15));
+
       startBtn.disabled = senders.length === 0;
+      startBtn.classList.toggle('gold', !isCmarket);
+      startBtn.classList.toggle('green', isCmarket);
+      startBtn.textContent = isCmarket ? '🛒 เริ่มรวมเงินผ่านตลาดกลาง' : '🚀 เริ่มสั่งรวมเงินเหลือตัวถือเงินตัวเดียว';
+
       if (senders.length === 0) {
         previewBox.innerHTML = `<span style="color:#fca5a5;">⚠️ ไม่มีตัวละครส่งที่มียอดเกินเก็บติดตัว (Keep) และถึงขั้นต่ำ ${fmtNum(minZ)} Z สำหรับรวมเข้า <b>${esc(holder.charName)}</b></span>`;
         return;
       }
       previewBox.innerHTML = `
-        <div>🎯 <b>ตัวถือเงินหลัก:</b> <span style="color:#7dd3fc;font-weight:800;">${esc(holder.charName)}</span> (🖥️ ${esc(holder.machineName)}${holder.channel ? ' · CH ' + holder.channel : ''})</div>
+        <div>🎯 <b>ตัวถือเงินหลัก:</b> <span style="color:#7dd3fc;font-weight:800;">${esc(holder.charName)}</span> (🖥️ ${esc(holder.machineName)}${!isCmarket && holder.channel ? ' · CH ' + holder.channel : ''})</div>
         <div style="margin-top:3px;">📦 <b>ตัวละครที่จะส่งเงินมารวม:</b> <b style="color:#6ee7b7;">${senders.length} ตัว</b> (ครอบคลุม ${machines.length} เครื่อง: ${esc(machines.join(', '))})</div>
-        <div style="margin-top:3px;">💵 <b>ยอดเอมที่คาดว่าจะรวมได้เพิ่ม:</b> <b style="color:#fde68a;">+${fmtNum(estMove)} Z</b> ➔ รวมเป็น ~<b style="color:#6ee7b7;">${fmtNum(Number(holder.totalCoins || 0) + estMove)} Z</b></div>
+        ${isCmarket ? `
+          <div style="margin-top:4px;color:#a7f3d0;">🛒 <b>โหมดตลาดกลาง (ไม่ต้องย้าย CH / ไม่ติดคูลดาวน์):</b> ยอดรวม ${fmtNum(estMove)} Z ➔ รับสุทธิ ~<b style="color:#6ee7b7;">${fmtNum(estNet15)} – ${fmtNum(estNet10)} Z</b> (ขึ้นกับสถานะ Premium 10% / ธรรมดา 15%)</div>
+        ` : `
+          <div style="margin-top:3px;">💵 <b>ยอดเอมที่คาดว่าจะรวมได้เพิ่ม:</b> <b style="color:#fde68a;">+${fmtNum(estMove)} Z</b> ➔ รวมเป็น ~<b style="color:#6ee7b7;">${fmtNum(Number(holder.totalCoins || 0) + estMove)} Z</b></div>
+        `}
       `;
     };
 
@@ -2405,13 +2454,24 @@
         updatePreview();
       };
     });
+    sub.querySelectorAll('#sm-con-xfer-grid [data-xfer-method]').forEach(card => {
+      card.onclick = () => {
+        selectedTransferMethod = card.getAttribute('data-xfer-method') === 'cmarket' ? 'cmarket' : 'p2p';
+        sub.querySelectorAll('#sm-con-xfer-grid [data-xfer-method]').forEach(c => {
+          c.classList.toggle('is-active', c.getAttribute('data-xfer-method') === selectedTransferMethod);
+        });
+        updatePreview();
+      };
+    });
     updatePreview();
 
     startBtn.onclick = async () => {
       const holderListingId = String(holderSel?.value || '');
       const minTransferZeny = Math.max(0, Math.floor(Number(minInp?.value || 0) || 0));
       startBtn.disabled = true;
-      startBtn.textContent = '⏳ กำลังส่งคำสั่งรวมเงินไปยังเครื่องผู้ฝากขาย...';
+      startBtn.textContent = selectedTransferMethod === 'cmarket'
+        ? '⏳ กำลังเริ่มรวมเงินผ่านตลาดกลาง...'
+        : '⏳ กำลังส่งคำสั่งรวมเงินไปยังเครื่องผู้ฝากขาย...';
       try {
         const res = await apiFetch('/api/stock-money/consolidate/start', {
           method: 'POST',
@@ -2420,7 +2480,8 @@
             serverName: srvName,
             consignorUsernameNorm: consignorUser.usernameNorm || consignorUser.username,
             holderListingId,
-            minTransferZeny
+            minTransferZeny,
+            transferMethod: selectedTransferMethod
           }
         });
         STATE.activeTradeId = res.tradeId;
@@ -2429,7 +2490,7 @@
       } catch (e) {
         notifyToast('⚠️ สั่งรวมเงินไม่สำเร็จ: ' + e.message);
         startBtn.disabled = false;
-        startBtn.textContent = '🚀 เริ่มสั่งรวมเงินเหลือตัวถือเงินตัวเดียว';
+        updatePreview();
       }
     };
   }
@@ -2495,11 +2556,13 @@
               ? '<option value="">-- ไม่พบโปรไฟล์บนเครื่องนี้ --</option>'
               : receiverCandidates.map(p => {
                   const sameSrv = String(p.serverName || '').toLowerCase() === srvNorm;
-                  const tag = `${p.isOnline ? '🟢' : '⚫'} ${p.charName || p.profileName} [${p.serverName}] Lv.${p.baseLv}${p.channel ? ' CH ' + p.channel : ''} · ${fmtShortZ(p.totalCoins)} Z${!sameSrv ? ' (คนละเซิร์ฟ!)' : ''}`;
-                  return `<option value="${esc(p.profileId)}" data-char="${esc(p.charName || p.profileName)}" data-online="${p.isOnline ? '1' : '0'}" data-samesrv="${sameSrv ? '1' : '0'}">${esc(tag)}</option>`;
+                  const tag = `${p.isOnline ? '🟢' : '⚫'} ${p.charName || p.profileName} [${p.serverName}] Lv.${p.baseLv}${p.channel ? ' CH ' + p.channel : ''} · ${fmtShortZ(p.totalCoins)} Z${p.hasPremium ? ' ⭐Prem' : ''}${!sameSrv ? ' (คนละเซิร์ฟ!)' : ''}`;
+                  return `<option value="${esc(p.profileId)}" data-char="${esc(p.charName || p.profileName)}" data-online="${p.isOnline ? '1' : '0'}" data-samesrv="${sameSrv ? '1' : '0'}" data-prem="${p.hasPremium ? '1' : '0'}">${esc(tag)}</option>`;
                 }).join('')}
           </select>
         </div>
+
+        ${renderTransferMethodPickerHtml('sm-srv-con', 'p2p')}
 
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
@@ -2532,7 +2595,7 @@
 
         <div id="sm-srv-con-preview" style="background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.34);border-radius:11px;padding:10px 12px;font-size:12.5px;line-height:1.5;"></div>
 
-        <div style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 11px;line-height:1.55;">
+        <div id="sm-srv-con-rule-box" style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 11px;line-height:1.55;">
           🛡️ <b>กติกาย้าย CH อัตโนมัติ (ตัวรับย้ายไปหาสูงสุด 1 ครั้ง + ข้ามตัวติดคูลดาวน์ทันที):</b>
           <br>• ดึงตัวที่อยู่ CH เดียวกับตัวรับก่อน แล้วค่อยเรียกตัวอื่นมาหา
           <br>• หากตัวส่งตัวใด <b>ย้าย CH ไม่ได้</b> (ติดคูลดาวน์/CH เต็ม) ตัวรับจะ <b>ย้าย CH ไปหาให้ 1 ครั้ง (1/1)</b> — ตัวถัดไปที่ย้าย CH ไม่ได้อีกจะ <b>ข้าม (Skip)</b> ทันที เพื่อให้ตัวที่เหลือเดินมาหาตัวรับต่อได้อย่างต่อเนื่อง
@@ -2551,7 +2614,9 @@
     const minInp = sub.querySelector('#sm-srv-con-min-zeny');
     const listEl = sub.querySelector('#sm-srv-con-list');
     const previewBox = sub.querySelector('#sm-srv-con-preview');
+    const ruleBox = sub.querySelector('#sm-srv-con-rule-box');
     const startBtn = sub.querySelector('#sm-srv-con-start');
+    let selectedSrvTransferMethod = 'p2p';
 
     const getVisibleListings = () => {
       const recPid = String(recSel?.value || '');
@@ -2570,6 +2635,8 @@
       const recChar = selOpt?.getAttribute('data-char') || recPid || '-';
       const recOnline = selOpt?.getAttribute('data-online') === '1';
       const recSameSrv = selOpt?.getAttribute('data-samesrv') === '1';
+      const recIsPrem = selOpt?.getAttribute('data-prem') === '1';
+      const isCmarket = selectedSrvTransferMethod === 'cmarket';
       const visible = getVisibleListings();
 
       listEl.innerHTML = visible.length === 0
@@ -2600,8 +2667,28 @@
       const chosen = visible.filter(l => selectedSet.has(l.listingId));
       const chosenConsignors = new Set(chosen.map(l => l.usernameNorm)).size;
       const estTotal = chosen.reduce((s, l) => s + Number(l.availableZeny || 0), 0);
+      const estTaxPct = recIsPrem ? 10 : 15;
+      const estTaxAmt = Math.round((estTotal * estTaxPct) / 100);
+      const estNetAmt = Math.max(0, estTotal - estTaxAmt);
 
       startBtn.disabled = !recPid || !recOnline || !recSameSrv || chosen.length === 0;
+      startBtn.classList.toggle('gold', !isCmarket);
+      startBtn.classList.toggle('green', isCmarket);
+      startBtn.textContent = isCmarket ? '🛒 เริ่มรวมเงินทั้งเซิร์ฟผ่านตลาดกลาง' : '🚀 เริ่มรวมเงินทั้งเซิร์ฟ';
+
+      if (ruleBox) {
+        ruleBox.innerHTML = isCmarket ? `
+          🛒 <b>กติการวมเงินทั้งเซิร์ฟผ่านตลาดกลาง (ไม่ต้องย้าย CH / ไม่ติดคูลดาวน์):</b>
+          <br>• ดึงตัวละครได้ครบทุก CH <b>โดยไม่ต้องย้าย CH และไม่ถูกข้ามเพราะติดคูลดาวน์ย้าย CH 5 นาที</b>
+          <br>• ตัวรับ (${esc(recChar)}) จะตั้งขายไอเทมบนตลาดกลาง แล้วแต่ละตัวส่งจะซื้อให้อัตโนมัติ (ภาษี ${estTaxPct}% ${recIsPrem ? '⭐ Premium' : 'ธรรมดา'})
+          <br>• บันทึกยอดดึงจริงแยกบัญชี <b>ค้างเคลียร์ราย User</b> ในหน้าเคลียร์ยอด &amp; สลิปให้อัตโนมัติหลังดึงสำเร็จทุกตัว
+        ` : `
+          🛡️ <b>กติกาย้าย CH อัตโนมัติ (ตัวรับย้ายไปหาสูงสุด 1 ครั้ง + ข้ามตัวติดคูลดาวน์ทันที):</b>
+          <br>• ดึงตัวที่อยู่ CH เดียวกับตัวรับก่อน แล้วค่อยเรียกตัวอื่นมาหา
+          <br>• หากตัวส่งตัวใด <b>ย้าย CH ไม่ได้</b> (ติดคูลดาวน์/CH เต็ม) ตัวรับจะ <b>ย้าย CH ไปหาให้ 1 ครั้ง (1/1)</b> — ตัวถัดไปที่ย้าย CH ไม่ได้อีกจะ <b>ข้าม (Skip)</b> ทันที เพื่อให้ตัวที่เหลือเดินมาหาตัวรับต่อได้อย่างต่อเนื่อง
+          <br>• ทุกยอดที่ดึงสำเร็จจะแยกลงบัญชี <b>ค้างเคลียร์ราย User</b> ในหน้าเคลียร์ยอด &amp; สลิปให้อัตโนมัติ
+        `;
+      }
 
       let warnHtml = '';
       if (!recPid) warnHtml = '<div style="color:#fca5a5;">⚠️ กรุณาเลือกตัวรับเงินบนเครื่องพ่อค้า</div>';
@@ -2611,9 +2698,13 @@
 
       previewBox.innerHTML = `
         ${warnHtml}
-        <div>👑 <b>ตัวรับเงินพ่อค้า:</b> <span style="color:#7dd3fc;font-weight:800;">${esc(recChar)}</span></div>
+        <div>👑 <b>ตัวรับเงินพ่อค้า:</b> <span style="color:#7dd3fc;font-weight:800;">${esc(recChar)}</span> ${isCmarket ? `<span class="sm-pill ok" style="font-size:10.5px;">${recIsPrem ? '⭐ Premium ภาษี 10%' : 'ธรรมดา ภาษี 15%'}</span>` : ''}</div>
         <div style="margin-top:3px;">📦 <b>รายการที่จะดึง:</b> <b style="color:#6ee7b7;">${chosen.length} ตัว</b> (จาก <b style="color:#bae6fd;">${chosenConsignors} ผู้ฝากขาย</b>)</div>
-        <div style="margin-top:3px;">💰 <b>ยอดรวมที่คาดว่าจะดึงได้:</b> <b style="color:#fde68a;">+${fmtNum(estTotal)} Z</b></div>
+        ${isCmarket ? `
+          <div style="margin-top:3px;">💰 <b>ยอดที่สั่งดึงรวม:</b> <b style="color:#fde68a;">${fmtNum(estTotal)} Z</b> · <b>ภาษี ${estTaxPct}%:</b> <span style="color:#fca5a5;">-${fmtNum(estTaxAmt)} Z</span> ➔ <b>ตัวรับได้สุทธิ:</b> <b style="color:#6ee7b7;">+${fmtNum(estNetAmt)} Z</b></div>
+        ` : `
+          <div style="margin-top:3px;">💰 <b>ยอดรวมที่คาดว่าจะดึงได้:</b> <b style="color:#fde68a;">+${fmtNum(estTotal)} Z</b></div>
+        `}
       `;
     };
 
@@ -2621,6 +2712,15 @@
     sub.querySelector('#sm-srv-con-cancel').onclick = closeSubModal;
     recSel.onchange = refreshPreviewAndList;
     minInp.oninput = refreshPreviewAndList;
+    sub.querySelectorAll('#sm-srv-con-xfer-grid [data-xfer-method]').forEach(card => {
+      card.onclick = () => {
+        selectedSrvTransferMethod = card.getAttribute('data-xfer-method') === 'cmarket' ? 'cmarket' : 'p2p';
+        sub.querySelectorAll('#sm-srv-con-xfer-grid [data-xfer-method]').forEach(c => {
+          c.classList.toggle('is-active', c.getAttribute('data-xfer-method') === selectedSrvTransferMethod);
+        });
+        refreshPreviewAndList();
+      };
+    });
     sub.querySelectorAll('[data-sm-srv-min]').forEach(b => {
       b.onclick = () => {
         minInp.value = String(b.getAttribute('data-sm-srv-min') || 0);
@@ -2647,7 +2747,9 @@
       if (!receiverProfileId || listingIds.length === 0) return;
 
       startBtn.disabled = true;
-      startBtn.textContent = '⏳ กำลังเริ่มรวมเงินทั้งเซิร์ฟ...';
+      startBtn.textContent = selectedSrvTransferMethod === 'cmarket'
+        ? '⏳ กำลังเริ่มรวมเงินทั้งเซิร์ฟผ่านตลาดกลาง...'
+        : '⏳ กำลังเริ่มรวมเงินทั้งเซิร์ฟ...';
       try {
         const res = await apiFetch('/api/stock-money/server-consolidate/start', {
           method: 'POST',
@@ -2660,7 +2762,8 @@
             listingIds,
             depositReceiverVault,
             note,
-            maxReceiverHops: 1
+            transferMethod: selectedSrvTransferMethod,
+            maxReceiverHops: selectedSrvTransferMethod === 'cmarket' ? 0 : 1
           }
         });
         STATE.activeTradeId = res.tradeId;
@@ -2669,7 +2772,6 @@
       } catch (e) {
         notifyToast('⚠️ เริ่มรวมเงินทั้งเซิร์ฟไม่สำเร็จ: ' + e.message);
         refreshPreviewAndList();
-        startBtn.textContent = '🚀 เริ่มรวมเงินทั้งเซิร์ฟ';
       }
     };
   }
@@ -2874,6 +2976,8 @@
       });
 
     let activeMode = initialMode === 'direct_customer' ? 'direct_customer' : 'merchant_pull';
+    let selectedTransferMethod = 'p2p';
+    const defaultPullAmt = roundCleanPullAmount(listing.availableZeny);
 
     openSubModal(`
       <div class="sm-header" style="padding:13px 16px;">
@@ -2897,17 +3001,21 @@
         </div>
 
         <!-- MODE 1: MERCHANT CROSS-MACHINE PULL -->
-        <div id="sm-mode-panel-merchant" style="${activeMode === 'merchant_pull' ? '' : 'display:none;'}">
-          <label class="sm-muted" style="display:block;margin-bottom:4px;">เลือกตัวละครรับเงินบนเครื่องพ่อค้า (ต้องอยู่เซิร์ฟ ${esc(listing.serverName)} และเปิดจอออนไลน์)</label>
-          <select class="sm-select" id="sm-pull-receiver" style="width:100%;">
-            ${candidates.length === 0
-              ? '<option value="">-- ไม่พบโปรไฟล์บนเครื่องนี้ --</option>'
-              : candidates.map(p => {
-                  const sameSrv = String(p.serverName || '').toLowerCase() === serverNorm;
-                  const tag = `${p.isOnline ? '🟢' : '⚫'} ${p.charName || p.profileName} [${p.serverName}] Lv.${p.baseLv}${p.channel ? ' CH' + p.channel : ''} · ${fmtShortZ(p.totalCoins)} Z${!sameSrv ? ' (คนละเซิร์ฟ!)' : ''}`;
-                  return `<option value="${esc(p.profileId)}" data-char="${esc(p.charName || p.profileName)}">${esc(tag)}</option>`;
-                }).join('')}
-          </select>
+        <div id="sm-mode-panel-merchant" style="${activeMode === 'merchant_pull' ? 'display:flex;flex-direction:column;gap:10px;' : 'display:none;'}">
+          <div>
+            <label class="sm-muted" style="display:block;margin-bottom:4px;">เลือกตัวละครรับเงินบนเครื่องพ่อค้า (ต้องอยู่เซิร์ฟ ${esc(listing.serverName)} และเปิดจอออนไลน์)</label>
+            <select class="sm-select" id="sm-pull-receiver" style="width:100%;">
+              ${candidates.length === 0
+                ? '<option value="">-- ไม่พบโปรไฟล์บนเครื่องนี้ --</option>'
+                : candidates.map(p => {
+                    const sameSrv = String(p.serverName || '').toLowerCase() === serverNorm;
+                    const tag = `${p.isOnline ? '🟢' : '⚫'} ${p.charName || p.profileName} [${p.serverName}] Lv.${p.baseLv}${p.channel ? ' CH' + p.channel : ''} · ${fmtShortZ(p.totalCoins)} Z${p.hasPremium ? ' ⭐Prem' : ''}${!sameSrv ? ' (คนละเซิร์ฟ!)' : ''}`;
+                    return `<option value="${esc(p.profileId)}" data-char="${esc(p.charName || p.profileName)}" data-prem="${p.hasPremium ? '1' : '0'}">${esc(tag)}</option>`;
+                  }).join('')}
+            </select>
+          </div>
+          ${renderTransferMethodPickerHtml('sm-pull', 'p2p')}
+          <div id="sm-pull-cmarket-preview" class="sm-cmarket-preview-box" style="display:none;"></div>
         </div>
 
         <!-- MODE 2: DIRECT CUSTOMER TRADE (2-STAGE OFFER-FIRST CONFIRM) -->
@@ -2933,9 +3041,10 @@
         </div>
 
         <div>
-          <label class="sm-muted" style="display:block;margin-bottom:4px;">จำนวนเอมที่ต้องการเทรด (ใส่ 0 หรือกด Max เพื่อดึงทั้งหมดที่มี)</label>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">จำนวนเอมที่ต้องการเทรด (กรอกให้อัตโนมัติแบบตัดเศษ · กด Max เพื่อดึงเต็มยอด หรือใส่ 0)</label>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <input type="number" class="sm-input" id="sm-pull-amount" min="0" max="${listing.availableZeny}" value="${listing.availableZeny}" style="flex:1;min-width:150px;font-weight:800;color:#fde68a;">
+            <input type="number" class="sm-input" id="sm-pull-amount" min="0" max="${listing.availableZeny}" value="${defaultPullAmt}" style="flex:1;min-width:150px;font-weight:800;color:#fde68a;">
+            ${(defaultPullAmt > 0 && defaultPullAmt !== Number(listing.availableZeny || 0)) ? `<button type="button" class="sm-btn ghost sm" data-sm-amt="${defaultPullAmt}" title="ยอดตัดเศษหลักแสน/หลักหมื่น">✂️ ตัดเศษ (${fmtShortZ(defaultPullAmt)})</button>` : ''}
             <button type="button" class="sm-btn ghost sm" data-sm-amt="${listing.availableZeny}">Max (${fmtShortZ(listing.availableZeny)})</button>
             <button type="button" class="sm-btn ghost sm" data-sm-amt="1000000">1M</button>
             <button type="button" class="sm-btn ghost sm" data-sm-amt="5000000">5M</button>
@@ -2980,10 +3089,66 @@
     const sub = document.getElementById('sm-submodal');
     sub.querySelector('#sm-sub-close').onclick = closeSubModal;
     sub.querySelector('#sm-pull-cancel').onclick = closeSubModal;
+    const recSelPull = sub.querySelector('#sm-pull-receiver');
+    const amtInpPull = sub.querySelector('#sm-pull-amount');
+    const cmarketPreviewEl = sub.querySelector('#sm-pull-cmarket-preview');
+    const mNoteEl = sub.querySelector('#sm-mode-note-merchant');
+    const startBtn = sub.querySelector('#sm-pull-start');
+
+    const updatePullMethodPreview = () => {
+      const isMerchantMode = activeMode === 'merchant_pull';
+      const isCmarket = isMerchantMode && selectedTransferMethod === 'cmarket';
+      if (cmarketPreviewEl) {
+        if (!isCmarket) {
+          cmarketPreviewEl.style.display = 'none';
+        } else {
+          const selOpt = recSelPull?.selectedOptions?.[0];
+          const recChar = selOpt?.getAttribute('data-char') || 'ตัวรับ';
+          const recIsPrem = selOpt?.getAttribute('data-prem') === '1';
+          const rawAmt = Math.max(0, Math.floor(Number(amtInpPull?.value || 0) || 0));
+          const gross = rawAmt > 0 ? rawAmt : Math.max(0, Math.floor(Number(listing.availableZeny || 0)));
+          const taxPct = recIsPrem ? 10 : 15;
+          const estTax = Math.round((gross * taxPct) / 100);
+          const estNet = Math.max(0, gross - estTax);
+          cmarketPreviewEl.style.display = 'block';
+          cmarketPreviewEl.innerHTML = `
+            <div>🛒 <b>ตัวอย่างดึงผ่านตลาดกลาง:</b> ${esc(recChar)} <span class="sm-pill ok" style="font-size:10.5px;">${recIsPrem ? '⭐ Premium ภาษี 10%' : 'ธรรมดา ภาษี 15%'}</span></div>
+            <div style="margin-top:3px;">ผู้ฝากขายจ่าย <b style="color:#fde68a;">${fmtNum(gross)} Z</b> · ภาษีตลาด <b style="color:#fca5a5;">-${fmtNum(estTax)} Z</b> ➔ พ่อค้ารับสุทธิ <b style="color:#6ee7b7;">+${fmtNum(estNet)} Z</b></div>
+            <div class="sm-muted" style="font-size:11px;margin-top:2px;">* รองรับยอดใหญ่เกิน 10M อัตโนมัติ (ทยอยแบ่งตั้งขายให้อัตโนมัติ) · ไม่ต้องย้าย CH</div>
+          `;
+        }
+      }
+      if (mNoteEl && isMerchantMode) {
+        mNoteEl.innerHTML = isCmarket
+          ? `🛒 <b>ระบบดึงผ่านตลาดกลางอัตโนมัติ:</b> ตัวรับจะตั้งขายไอเทมที่ลุงโกโก้แล้วตัวส่งซื้อให้ทีเดียว <b>ไม่ต้องย้าย CH และไม่ติดคูลดาวน์ย้าย CH 5 นาที</b> หลังจบกลับฟาร์มทันที`
+          : `🛡️ <b>ระบบเทรดอัตโนมัติโดยเซิร์ฟเวอร์กลาง:</b> จัดการ CH และคูลดาวน์ย้าย CH ให้อัตโนมัติ, ยืนยันยอดจากส่วนต่างเงินจริงทั้ง 2 ฝั่ง (ป้องกันยอดเบิ้ล/จอแลค), และบันทึกบัญชีค้างเคลียร์ให้ผู้ฝากขายทราบทันที`;
+      }
+      if (startBtn) {
+        startBtn.classList.toggle('gold', activeMode === 'merchant_pull' && !isCmarket);
+        startBtn.classList.toggle('green', activeMode === 'direct_customer' || isCmarket);
+        startBtn.textContent = activeMode === 'direct_customer'
+          ? '🎯 เริ่มเทรดตรง (สแกน & โชว์เงินก่อน)'
+          : (isCmarket ? '🛒 เริ่มดึงเงินผ่านตลาดกลาง' : '🚀 เริ่มดึงเงินข้ามเครื่อง');
+      }
+    };
+
     sub.querySelectorAll('[data-sm-amt]').forEach(b => {
       b.onclick = () => {
         const v = Math.min(Number(listing.availableZeny || 0), Number(b.getAttribute('data-sm-amt') || 0));
-        sub.querySelector('#sm-pull-amount').value = String(v);
+        if (amtInpPull) amtInpPull.value = String(v);
+        updatePullMethodPreview();
+      };
+    });
+    if (recSelPull) recSelPull.onchange = updatePullMethodPreview;
+    if (amtInpPull) amtInpPull.oninput = updatePullMethodPreview;
+
+    sub.querySelectorAll('#sm-pull-xfer-grid [data-xfer-method]').forEach(card => {
+      card.onclick = () => {
+        selectedTransferMethod = card.getAttribute('data-xfer-method') === 'cmarket' ? 'cmarket' : 'p2p';
+        sub.querySelectorAll('#sm-pull-xfer-grid [data-xfer-method]').forEach(c => {
+          c.classList.toggle('is-active', c.getAttribute('data-xfer-method') === selectedTransferMethod);
+        });
+        updatePullMethodPreview();
       };
     });
 
@@ -2995,7 +3160,6 @@
       };
     }
 
-    const startBtn = sub.querySelector('#sm-pull-start');
     const syncModeUi = (nextMode) => {
       activeMode = nextMode;
       sub.querySelectorAll('[data-pull-mode]').forEach(btn => {
@@ -3004,18 +3168,11 @@
       const mPanel = sub.querySelector('#sm-mode-panel-merchant');
       const dPanel = sub.querySelector('#sm-mode-panel-direct');
       const vRow = sub.querySelector('#sm-pull-vault-row');
-      const mNote = sub.querySelector('#sm-mode-note-merchant');
-      if (mPanel) mPanel.style.display = activeMode === 'merchant_pull' ? '' : 'none';
+      if (mPanel) mPanel.style.display = activeMode === 'merchant_pull' ? 'flex' : 'none';
       if (dPanel) dPanel.style.display = activeMode === 'direct_customer' ? 'flex' : 'none';
       if (vRow) vRow.style.display = activeMode === 'merchant_pull' ? 'flex' : 'none';
-      if (mNote) mNote.style.display = activeMode === 'merchant_pull' ? '' : 'none';
-      if (startBtn) {
-        startBtn.classList.toggle('gold', activeMode === 'merchant_pull');
-        startBtn.classList.toggle('green', activeMode === 'direct_customer');
-        startBtn.textContent = activeMode === 'direct_customer'
-          ? '🎯 เริ่มเทรดตรง (สแกน & โชว์เงินก่อน)'
-          : '🚀 เริ่มดึงเงินข้ามเครื่อง';
-      }
+      if (mNoteEl) mNoteEl.style.display = activeMode === 'merchant_pull' ? '' : 'none';
+      updatePullMethodPreview();
       if (activeMode === 'direct_customer') {
         setTimeout(() => sub.querySelector('#sm-direct-char')?.focus(), 40);
       }
@@ -3023,6 +3180,7 @@
     sub.querySelectorAll('[data-pull-mode]').forEach(btn => {
       btn.onclick = () => syncModeUi(btn.getAttribute('data-pull-mode'));
     });
+    updatePullMethodPreview();
 
     startBtn.onclick = async () => {
       const requestedZeny = Math.max(0, Math.floor(Number(sub.querySelector('#sm-pull-amount')?.value || 0) || 0));
@@ -3076,12 +3234,15 @@
         return;
       }
       startBtn.disabled = true;
-      startBtn.textContent = '⏳ กำลังเริ่มเซสชันเทรดข้ามเครื่อง...';
+      startBtn.textContent = selectedTransferMethod === 'cmarket'
+        ? '⏳ กำลังเริ่มดึงเงินผ่านตลาดกลาง...'
+        : '⏳ กำลังเริ่มเซสชันเทรดข้ามเครื่อง...';
       try {
         const res = await apiFetch('/api/stock-money/trade/start', {
           method: 'POST',
           body: {
             mode: 'merchant_pull',
+            transferMethod: selectedTransferMethod,
             listingId: listing.listingId,
             receiverProfileId,
             receiverCharName,
@@ -3098,7 +3259,7 @@
       } catch (e) {
         notifyToast('⚠️ เริ่มเทรดไม่สำเร็จ: ' + e.message);
         startBtn.disabled = false;
-        startBtn.textContent = '🚀 เริ่มดึงเงินข้ามเครื่อง';
+        updatePullMethodPreview();
       }
     };
   }
@@ -3108,13 +3269,20 @@
     const isConsolidate = trade?.mode === 'consignor_consolidate';
     const isServerConsolidate = trade?.mode === 'server_consolidate';
     const isAnyConsolidate = isConsolidate || isServerConsolidate;
-    const stepLabels = isServerConsolidate
-      ? ['1. ตรวจตัวรับ', '2. ตัวรับเข้าค่าย', '3. วางคิวทั้งเซิร์ฟ', '4. ทยอยดึง & ย้าย CH', '5. สรุป & บันทึกยอด']
-      : (isConsolidate
-        ? ['1. ตรวจตัวถือเงิน', '2. ค่ายกลางป่า', '3. วางคิวตัวส่ง', '4. ทยอยรวมเงิน', '5. อัปเดตยอด & คืนบอท']
-        : (isDirect
-          ? ['1. ตรวจตัวถือเงิน', '2. ค่าย & เบิกคลัง', '3. สแกน & โชว์เงิน', '4. พ่อค้ายืนยัน', '5. บันทึก & คืนบอท']
-          : ['1. ตรวจ 2 เครื่อง', '2. เตรียมพ่อค้า', '3. เตรียมผู้ฝาก', '4. เทรด P2P', '5. บันทึก & คืนบอท']));
+    const isCmarket = trade?.transferMethod === 'cmarket';
+    const stepLabels = isCmarket
+      ? (isServerConsolidate
+        ? ['1. ตรวจตัวรับ', '2. ไปลุงโกโก้', '3. วางคิวทั้งเซิร์ฟ', '4. ดึงผ่านตลาดกลาง', '5. สรุป & บันทึกยอด']
+        : (isConsolidate
+          ? ['1. ตรวจตัวถือเงิน', '2. ไปลุงโกโก้', '3. วางคิวตัวส่ง', '4. รวมเงินตลาดกลาง', '5. อัปเดตยอด & คืนบอท']
+          : ['1. ตรวจ 2 เครื่อง', '2. ตัวรับไปตลาด', '3. ผู้ส่งไปตลาด', '4. ซื้อ-ขายตลาดกลาง', '5. บันทึก & คืนบอท']))
+      : (isServerConsolidate
+        ? ['1. ตรวจตัวรับ', '2. ตัวรับเข้าค่าย', '3. วางคิวทั้งเซิร์ฟ', '4. ทยอยดึง & ย้าย CH', '5. สรุป & บันทึกยอด']
+        : (isConsolidate
+          ? ['1. ตรวจตัวถือเงิน', '2. ค่ายกลางป่า', '3. วางคิวตัวส่ง', '4. ทยอยรวมเงิน', '5. อัปเดตยอด & คืนบอท']
+          : (isDirect
+            ? ['1. ตรวจตัวถือเงิน', '2. ค่าย & เบิกคลัง', '3. สแกน & โชว์เงิน', '4. พ่อค้ายืนยัน', '5. บันทึก & คืนบอท']
+            : ['1. ตรวจ 2 เครื่อง', '2. เตรียมพ่อค้า', '3. เตรียมผู้ฝาก', '4. เทรด P2P', '5. บันทึก & คืนบอท'])));
     const curStep = Number(trade?.stepIndex || 1);
     const isDone = trade?.status === 'completed';
     const isFail = trade?.status === 'failed' || trade?.status === 'cancelled';
@@ -3155,14 +3323,21 @@
         ? (Array.isArray(cs.receiverHopHistory) ? cs.receiverHopHistory : [])
         : (Array.isArray(cs.holderHopHistory) ? cs.holderHopHistory : []);
       const consignorBreakdown = Array.isArray(cs.consignorBreakdown) ? cs.consignorBreakdown : [];
-      const hopHtml = (isServerConsolidate || hopHistory.length > 0) ? `
+      const hopHtml = isCmarket ? `
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;">
+          <span class="sm-srv-hop-pill" style="border-color:rgba(52,211,153,0.65);background:rgba(16,185,129,0.18);color:#6ee7b7;">
+            🛒 โหมดดึงผ่านตลาดกลาง (ภาษี ${Number(trade?.marketTaxPct || 10)}%) · ไม่ต้องย้าย CH · ไม่ติดคูลดาวน์
+          </span>
+          ${Number(trade?.marketGrossZeny || 0) > 0 ? `<span class="sm-muted">รวมจ่าย ${fmtNum(trade.marketGrossZeny)} Z · ภาษี -${fmtNum(trade.marketTaxZeny)} Z ➔ รับสุทธิ +${fmtNum(trade.marketNetZeny)} Z</span>` : ''}
+        </div>
+      ` : ((isServerConsolidate || hopHistory.length > 0) ? `
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;">
           <span class="sm-srv-hop-pill ${hopsUsed >= maxHops ? 'is-used' : ''}">
             🔄 ${isServerConsolidate ? 'สิทธิ์ตัวรับย้าย CH' : 'ตัวถือเงินย้ายไปหาแทน'}: ${hopsUsed}/${maxHops}${isServerConsolidate ? (hopsUsed >= maxHops ? ' (ใช้แล้ว · ตัวถัดไปที่ย้าย CH ไม่ได้จะข้ามทันที)' : ' (พร้อมย้ายไปหา 1 ครั้งหากจำเป็น)') : ''}
           </span>
           ${hopHistory.map(h => `<span class="sm-muted">ย้าย CH ${h.fromCh} ➜ CH ${h.toCh} เพื่อรับจาก ${esc(h.triggerCharName)}${h.triggerUsername ? ` (${esc(h.triggerUsername)})` : ''}</span>`).join('')}
         </div>
-      ` : '';
+      ` : '');
       const breakdownHtml = (isServerConsolidate && consignorBreakdown.length > 0) ? `
         <div class="sm-srv-consignor-summary">
           ${consignorBreakdown.map(cb => `<span class="sm-srv-consignor-badge">👤 ${esc(cb.username)}: +${fmtNum(cb.totalZeny)} Z (${cb.completedCount} ตัว)</span>`).join('')}
@@ -3315,12 +3490,16 @@
           <div style="text-align:right;">
             <div>
               <span class="sm-pill sky">${esc(trade?.serverName || '-')}</span>
-              ${trade?.targetChannel ? `<span class="sm-pill warn">${isAnyConsolidate ? 'จอดรับ CH' : 'เป้าหมาย CH'} ${trade.targetChannel}</span>` : ''}
+              ${isCmarket ? `<span class="sm-pill ok">🛒 ตลาดกลาง (${Number(trade?.marketTaxPct || 10)}%)</span>` : (trade?.targetChannel ? `<span class="sm-pill warn">${isAnyConsolidate ? 'จอดรับ CH' : 'เป้าหมาย CH'} ${trade.targetChannel}</span>` : '')}
             </div>
             <div class="sm-zeny" style="margin-top:4px;font-size:15px;">
               ${isAnyConsolidate
-                ? `รวมได้แล้ว +${fmtNum(trade?.verifiedZeny || 0)} Z`
-                : (isDone ? `ส่งจริง ${fmtNum(trade.verifiedZeny)} Z` : `ยอดเทรด ${fmtNum(trade?.plannedZeny || trade?.requestedZeny || 0)} Z`)}
+                ? (isCmarket && Number(trade?.marketGrossZeny || 0) > 0
+                  ? (isServerConsolidate ? `ดึง ${fmtNum(trade.marketGrossZeny)} Z (รับสุทธิ +${fmtNum(trade.marketNetZeny)} Z)` : `รับสุทธิ +${fmtNum(trade.verifiedZeny)} Z`)
+                  : `รวมได้แล้ว +${fmtNum(trade?.verifiedZeny || 0)} Z`)
+                : (isDone
+                  ? (isCmarket ? `ดึง ${fmtNum(trade.verifiedZeny)} Z (รับสุทธิ +${fmtNum(trade.marketNetZeny)} Z)` : `ส่งจริง ${fmtNum(trade.verifiedZeny)} Z`)
+                  : `${isCmarket ? 'เป้าหมายตลาด' : 'ยอดเทรด'} ${fmtNum(trade?.plannedZeny || trade?.requestedZeny || 0)} Z`)}
             </div>
           </div>
         </div>

@@ -7,6 +7,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { extractSlipAmountFromDataUrl } = require('./slip_ocr');
+const { computeMarketTransferPlan, createMarketClientHelpers } = require('./nc_market_fallback_transfer');
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -80,6 +81,7 @@ function createStockMoneyClient(deps = {}) {
 
   const activeJobs = new Map(); // jobId -> { jobId, tradeId, action, profileId, status, result, error, startedAt, finishedAt, cancelled }
   const lockedProfiles = new Map(); // profileId -> { tradeId, role, lockedAt }
+  const marketHelpers = createMarketClientHelpers({ evalProfilePort, unpackEvalResult });
   const inFlightGetCache = new Map();
   function dedupStockMoneyGet(key, fn) {
     const k = String(key || '');
@@ -186,10 +188,11 @@ function createStockMoneyClient(deps = {}) {
       const vaultCoins = Math.max(0, Math.floor(Number(st?.vaultCoins ?? p.lastVaultCoins ?? 0) || 0));
       const totalCoins = Math.max(0, Math.floor(Number(st?.totalCoins ?? (freeGold + vaultCoins)) || 0));
       const baseLv = Math.max(1, Math.floor(Number(st?.baseLv ?? p.lastBaseLv ?? 1) || 1));
-      const rawReqLv = Number(st?.tradeLevel || 31);
-      const reqLv = rawReqLv === 45 ? 31 : rawReqLv;
+      const hasPremium = Boolean(st?.hasPremium || (Number(st?.premiumUntil || p.lastPremiumUntil || 0) > Date.now()));
+      const rawReqLv = Number(st?.tradeLevel || (hasPremium ? 1 : 31));
+      const reqLv = hasPremium ? 1 : (rawReqLv === 45 ? 31 : rawReqLv);
       const tradeLockMsg = String(st?.tradeLockMsg || '').trim();
-      const canTrade = Boolean(!tradeLockMsg && baseLv >= reqLv);
+      const canTrade = Boolean(!tradeLockMsg && (hasPremium || baseLv >= reqLv));
       const isOnline = Boolean(running && st && (!st.screenPhase || st.screenPhase === 'in_game'));
       const srvRaw = st?.serverName || st?.server || p.serverName || p.lastServerName || '';
       out.push({
@@ -207,8 +210,9 @@ function createStockMoneyClient(deps = {}) {
         isRunning: running,
         isOnline,
         isBotRunning: Boolean(st?.isBotRunning),
+        hasPremium,
         canTrade,
-        tradeLockMsg: tradeLockMsg || (baseLv < reqLv ? `เลเวล ${baseLv} ต่ำกว่าเกณฑ์เทรด Lv.${reqLv}` : ''),
+        tradeLockMsg: tradeLockMsg || ((!hasPremium && baseLv < reqLv) ? `เลเวล ${baseLv} ต่ำกว่าเกณฑ์เทรด Lv.${reqLv} (ต้อง Lv.${reqLv}+ หรือมี Premium)` : ''),
         inStockTrade: lockedProfiles.has(String(p.id))
       });
     }
@@ -269,10 +273,25 @@ function createStockMoneyClient(deps = {}) {
           const vaultCoins = Math.max(0, Math.floor(Number(liveVault?.coins ?? window.__lastKnownVaultCoins ?? 0) || 0));
           const totalCoins = freeGold + vaultCoins;
           const lv = Math.max(1, Math.floor(Number(p.lv || 1)));
-          const rawReq = Number(NC?.OnlineTrade?.minLevel || NC?.Online?.tradeLevel || 31);
-          const tradeLevel = rawReq === 45 ? 31 : rawReq;
-          if (lv < tradeLevel) {
-            return { ok: false, error: 'เลเวล ' + lv + ' ต่ำกว่าเกณฑ์เทรด Lv.' + tradeLevel };
+          const F = NC?.FreeTrade;
+          const hasPremium = Boolean(F?.premium?.() || NC?.PremiumOnline?.has?.());
+          const ftTradeLv = typeof F?.tradeLevel === 'function' ? Number(F.tradeLevel()) : 0;
+          const rawReq = (Number.isFinite(ftTradeLv) && ftTradeLv >= 1)
+            ? Math.floor(ftTradeLv)
+            : (hasPremium ? 1 : 31);
+          const tradeLevel = hasPremium ? 1 : (rawReq === 45 ? 31 : rawReq);
+          const ftLock = typeof F?.lock === 'function' ? String(F.lock() || '').trim() : '';
+          const ftBlocked = typeof F?.blocked === 'function' ? Boolean(F.blocked('trade')) : false;
+          if (ftLock) {
+            return { ok: false, error: ftLock };
+          }
+          if (ftBlocked) {
+            const conds = typeof F?.conds === 'function' ? F.conds('trade') : null;
+            const failRow = Array.isArray(conds?.rows) ? conds.rows.find(r => r && r.state === 'fail') : null;
+            return { ok: false, error: failRow?.need ? ('ยังไม่ผ่านเงื่อนไขเทรด: ' + failRow.need) : 'ยังไม่ผ่านเงื่อนไขการเทรดของเกม' };
+          }
+          if (!hasPremium && lv < tradeLevel) {
+            return { ok: false, error: 'เลเวล ' + lv + ' ต่ำกว่าเกณฑ์เทรด Lv.' + tradeLevel + ' (ต้อง Lv.' + tradeLevel + '+ หรือมี Premium)' };
           }
           const ch = Number((typeof window.getCurrentChannel === 'function' ? window.getCurrentChannel() : 0) || NC?.OnlineChannels?.current?.() || NC?.Online?.snap?.channelId || NC?.Online?.channel || 0) || null;
           const nowMs = Date.now();
@@ -302,6 +321,7 @@ function createStockMoneyClient(deps = {}) {
             charName: String(p.name || window.getCharacterName?.() || '').trim(),
             serverName: srv,
             lv,
+            hasPremium,
             tradeLevel,
             mapId,
             channel: ch,
@@ -1264,6 +1284,285 @@ function createStockMoneyClient(deps = {}) {
       });
     }
 
+    const markClientConsolidatingLock = async (isReceiver) => {
+      try {
+        await evalProfilePort(
+          prof.debugPort,
+          `(() => {
+            try {
+              window.__ncConsolidationRunSeq = (Number(window.__ncConsolidationRunSeq || 0) + 1);
+              window.__isConsolidating = true;
+              window.__consolidationPending = false;
+              window.__consolidationReceiverMode = ${isReceiver ? 'true' : 'false'};
+              window.__consolidatingStartedAt = Date.now();
+              window.__consolidatingHeartbeatAt = Date.now();
+              if (window.__isBotRunning && typeof window.stopMasterBot === 'function') window.stopMasterBot();
+              if (window.NC?.Auto?.on) window.NC.Auto.stop?.(window.NC.game, 'ตลาดกลาง');
+              if (window.NC?.Travel?.on) window.NC.Travel.stop?.('');
+            } catch (_) {}
+            return true;
+          })()`,
+          5000
+        );
+      } catch (_) {}
+    };
+
+    if (jobAction === 'cmarket_prepare_receiver') {
+      lockedProfiles.set(pid, { tradeId: job.tradeId, role: 'receiver', lockedAt: Date.now() });
+      job.subStep = 'cmarket_prepare_receiver';
+      job.progressText = 'วาร์ปตัวรับเข้าค่าย & เดินไปลุงโกโก้ (ไม่ต้องย้าย CH)...';
+      checkCancelled();
+      await markClientConsolidatingLock(true);
+      const nearRes = await marketHelpers.moveClientNearCoco(prof);
+      if (!nearRes || !nearRes.ok) {
+        throw new Error(nearRes?.error || 'ตัวรับเดินไปลุงโกโก้ไม่สำเร็จ');
+      }
+      await marketHelpers.claimReceiverMail(prof).catch(() => {});
+      const info = await marketHelpers.inspectClientMarketReady(prof, Array.isArray(params?.trackedUids) ? params.trackedUids : []);
+      if (!info || !info.ok) {
+        throw new Error(info?.error || 'ตัวรับไม่พร้อมใช้งานตลาดกลาง');
+      }
+      const bal = await evalVerifyBalance(prof).catch(() => null);
+      const freeGold = Number(bal?.ok ? bal.freeGold : info.freeGold || 0);
+      const vaultCoins = Number(bal?.ok ? bal.vaultCoins : info.vaultCoins || 0);
+      return {
+        ok: true,
+        charName: info.charName || bal?.charName || prof.lastCharName || prof.name,
+        channel: Number(bal?.channel || 1),
+        mapId: info.mapId || 'camp',
+        isPrem: Boolean(info.isPrem),
+        taxPct: Number(info.taxPct || (info.isPrem ? 10 : 15)),
+        depositPct: Number(info.depositPct || 2),
+        freeGold,
+        vaultCoins,
+        totalCoins: freeGold + vaultCoins,
+        freeSlots: Number(info.freeSlots || 0),
+        openSlotCount: Number(info.openSlotCount || 0),
+        maxSlots: Number(info.maxSlots || 3),
+        spareWeaponsCount: Array.isArray(info.spareWeapons) ? info.spareWeapons.length : 0
+      };
+    }
+
+    if (jobAction === 'cmarket_prepare_sender') {
+      lockedProfiles.set(pid, { tradeId: job.tradeId, role: 'sender', lockedAt: Date.now() });
+      job.subStep = 'cmarket_prepare_sender';
+      job.progressText = 'วาร์ปผู้ส่งเข้าค่าย, เบิกคลัง & เตรียมซื้อผ่านตลาดกลาง...';
+      checkCancelled();
+      await markClientConsolidatingLock(false);
+      const nearRes = await marketHelpers.moveClientNearCoco(prof);
+      if (!nearRes || !nearRes.ok) {
+        throw new Error(nearRes?.error || 'ผู้ส่งเดินไปลุงโกโก้ไม่สำเร็จ');
+      }
+      await marketHelpers.claimReceiverMail(prof).catch(() => {});
+      const bal0 = await evalVerifyBalance(prof);
+      if (!bal0 || !bal0.ok) {
+        throw new Error(bal0?.error || 'ตรวจสอบยอดเงินผู้ส่งไม่สำเร็จ');
+      }
+      const totalAvail = Math.max(0, Number(bal0.totalCoins || 0));
+      const keepZeny = Math.max(0, Math.floor(Number(params?.keepZeny || 0)));
+      const maxAllow = Math.max(0, totalAvail - keepZeny);
+      const reqZeny = Math.max(0, Math.floor(Number(params?.requestedZeny || 0)));
+      const wantTransfer = reqZeny > 0 ? Math.min(reqZeny, maxAllow) : maxAllow;
+      if (wantTransfer <= 0) {
+        throw new Error(`ยอดพร้อมโอนเป็น 0 g (มีรวม ${totalAvail.toLocaleString()} g / เก็บติดตัว ${keepZeny.toLocaleString()} g)`);
+      }
+
+      checkCancelled();
+      job.progressText = 'เบิกเงินจากคลังร่วมเพื่อซื้อผ่านตลาดกลาง...';
+      const rawW = await evalProfilePort(
+        prof.debugPort,
+        `window.__ncConsolidationWithdrawForTrade ? window.__ncConsolidationWithdrawForTrade(${wantTransfer}, ${keepZeny}, []) : null`,
+        24000
+      ).catch(() => null);
+      const wRes = rawW ? unpackEvalResult(rawW) : null;
+      if (wRes && wRes.ok === false && !(Number(bal0.freeGold || 0) >= wantTransfer)) {
+        await marketHelpers.withdrawSenderVaultAll(prof).catch(() => {});
+      } else if (!wRes) {
+        await marketHelpers.withdrawSenderVaultAll(prof).catch(() => {});
+      }
+
+      const info = await marketHelpers.inspectClientMarketReady(prof);
+      if (!info || !info.ok) {
+        throw new Error(info?.error || 'ผู้ส่งไม่พร้อมใช้งานตลาดกลาง');
+      }
+      const bal = await evalVerifyBalance(prof).catch(() => null);
+      const freeGold = Number(bal?.ok ? bal.freeGold : info.freeGold || 0);
+      const vaultCoins = Number(bal?.ok ? bal.vaultCoins : info.vaultCoins || 0);
+      const finalTransferCoins = Math.min(wantTransfer, Math.max(0, freeGold));
+      if (finalTransferCoins < 500) {
+        throw new Error(`ยอดพร้อมส่งผ่านตลาดกลางต่ำกว่า 500 g (${finalTransferCoins.toLocaleString()} g)`);
+      }
+      return {
+        ok: true,
+        charName: info.charName || bal?.charName || prof.lastCharName || prof.name,
+        channel: Number(bal?.channel || bal0.channel || 1),
+        transferCoins: finalTransferCoins,
+        freeGold,
+        vaultCoins,
+        totalCoins: freeGold + vaultCoins,
+        overLeft: info.overLeft,
+        isPrem: Boolean(info.isPrem)
+      };
+    }
+
+    if (jobAction === 'cmarket_receiver_list') {
+      checkCancelled();
+      lockedProfiles.set(pid, { tradeId: job.tradeId, role: 'receiver', lockedAt: Date.now() });
+      job.subStep = 'cmarket_receiver_list';
+      job.progressText = 'ตัวรับเตรียมไอเทม & ตั้งขายบนตลาดกลาง...';
+      const nearRes = await marketHelpers.moveClientNearCoco(prof);
+      if (!nearRes || !nearRes.ok) {
+        return { ok: false, error: nearRes?.error || 'ตัวรับเดินไปลุงโกโก้ไม่สำเร็จ' };
+      }
+
+      const trackedUids = Array.isArray(params?.trackedUids) ? params.trackedUids.map(Number).filter(Boolean) : [];
+      const protectedIds = Array.isArray(params?.protectedListingIds) ? params.protectedListingIds.map(String) : [];
+      let recInfo = await marketHelpers.inspectClientMarketReady(prof, trackedUids);
+      if (!recInfo || !recInfo.ok) {
+        return { ok: false, error: recInfo?.error || 'ตัวรับไม่พร้อมตลาดกลาง' };
+      }
+
+      if (recInfo.freeSlots <= 0) {
+        const freeRes = await marketHelpers.ensureReceiverFreeMarketSlot(prof, protectedIds);
+        if (!freeRes || !freeRes.ok || !(freeRes.freeSlots > 0)) {
+          return { ok: false, error: `ช่องตลาดกลางของ ${recInfo.charName || 'ตัวรับ'} เต็มและไม่สามารถเคลียร์ได้: ${freeRes?.error || ''}` };
+        }
+        const reInfo = await marketHelpers.inspectClientMarketReady(prof, trackedUids);
+        if (reInfo && reInfo.ok) recInfo = reInfo;
+      }
+
+      let weapon = (Array.isArray(recInfo.spareWeapons) && recInfo.spareWeapons.length > 0) ? recInfo.spareWeapons[0] : null;
+      let weaponBuyCost = 0;
+
+      if (!weapon) {
+        if (recInfo.isPrem && recInfo.freeGold < 9000 && recInfo.vaultCoins > 0) {
+          const needW = Math.min(recInfo.vaultCoins, 10000);
+          await evalProfilePort(
+            prof.debugPort,
+            `(async () => {
+              const W = window.NC?.OnlineWorld;
+              if (!W || !W.ready) return false;
+              W.send({ action: 'vault', kind: 'open' });
+              await new Promise(r => setTimeout(r, 650));
+              W.send({ action: 'vault', kind: 'coinsOut', coins: ${needW} });
+              await new Promise(r => setTimeout(r, 750));
+              W.send({ action: 'vault', kind: 'close' });
+              return true;
+            })()`,
+            9000
+          ).catch(() => {});
+          const reAfterVault = await marketHelpers.inspectClientMarketReady(prof, trackedUids);
+          if (reAfterVault && reAfterVault.ok) recInfo = reAfterVault;
+        }
+
+        const maxWeaponBuyPrice = Math.min(Number(params?.maxWeaponBuyPrice) || 8000, Math.max(0, Number(recInfo.freeGold || 0) - 500));
+        if (maxWeaponBuyPrice < 300) {
+          return { ok: false, error: `${recInfo.charName || 'ตัวรับ'} ไม่มีอาวุธว่างในตัว และเงินไม่พอซื้ออาวุธตลาด (${Number(recInfo.freeGold || 0).toLocaleString()} g)` };
+        }
+
+        const excludeSellers = new Set((Array.isArray(params?.excludeSellers) ? params.excludeSellers : []).map(s => String(s || '').trim().toLowerCase()).filter(Boolean));
+        const queries = [
+          { k: 'item', slot: 'weapon', lv0: 30, sort: 'price', page: 0, p1: maxWeaponBuyPrice },
+          { k: 'item', slot: 'weapon', sort: 'price', page: 0, p1: maxWeaponBuyPrice }
+        ];
+        let bestW = null;
+        for (const q of queries) {
+          checkCancelled();
+          const sr = await marketHelpers.searchClientMarket(prof, q);
+          if (!sr.ok || !Array.isArray(sr.list) || sr.list.length === 0) continue;
+          const valid = sr.list.filter(l =>
+            l && l.id && !l.mine && l.buyOk &&
+            l.slot === 'weapon' &&
+            !excludeSellers.has(String(l.seller || '').trim().toLowerCase()) &&
+            l.price >= 50 && l.price <= maxWeaponBuyPrice
+          );
+          if (valid.length > 0) {
+            valid.sort((a, b) => {
+              const scoreA = (a.lv * 3.2) + (Math.min(a.refPrice, 15000) / 140) - (a.price / 240);
+              const scoreB = (b.lv * 3.2) + (Math.min(b.refPrice, 15000) / 140) - (b.price / 240);
+              return scoreB - scoreA;
+            });
+            bestW = valid[0];
+            break;
+          }
+          await sleep(280);
+        }
+        if (!bestW) {
+          return { ok: false, error: `ไม่พบอาวุธราคา ≤ ${maxWeaponBuyPrice.toLocaleString()} g ในตลาดให้ตัวรับใช้ตั้งขายดึงเงิน` };
+        }
+        job.progressText = `ซื้ออาวุธ "${bestW.name}" (${Number(bestW.price).toLocaleString()} g) เตรียมตั้งขาย...`;
+        const wBuy = await marketHelpers.buyClientMarketListing(prof, bestW.id, 1, true);
+        if (!wBuy.ok || !wBuy.newWeapon) {
+          return { ok: false, error: `ตัวรับซื้ออาวุธเตรียมส่งต่อไม่สำเร็จ: ${wBuy?.error || 'unknown'}` };
+        }
+        weapon = wBuy.newWeapon;
+        weaponBuyCost = Number(wBuy.spent || 0);
+        if (weapon.u) trackedUids.push(Number(weapon.u));
+        const reAfterBuy = await marketHelpers.inspectClientMarketReady(prof, trackedUids);
+        if (reAfterBuy && reAfterBuy.ok) recInfo = reAfterBuy;
+        await sleep(300);
+      }
+
+      const plan = computeMarketTransferPlan({
+        targetTransferCoins: Number(params?.targetTransferCoins || 0),
+        receiverInfo: recInfo,
+        senderInfo: params?.senderInfo || {},
+        weapon,
+        maxTranches: Math.max(1, Math.min(10, Number(params?.maxTranchesRemaining || 8)))
+      });
+      if (!plan.ok || !plan.listPrice) {
+        return { ok: false, error: plan.reason || 'คำนวณราคาตลาดกลางไม่สำเร็จ' };
+      }
+
+      job.progressText = `วางขาย "${weapon.name}" ราคา ${plan.listPrice.toLocaleString()} g...`;
+      const listRes = await marketHelpers.listReceiverWeapon(prof, weapon, plan.listPrice, protectedIds, true);
+      if (!listRes || !listRes.ok || !listRes.listingId) {
+        return { ok: false, error: listRes?.error || 'ตัวรับวางขายอาวุธบนตลาดกลางไม่สำเร็จ' };
+      }
+      return {
+        ok: true,
+        listingId: String(listRes.listingId),
+        itemId: String(weapon.id),
+        itemName: String(weapon.name || weapon.id),
+        weaponUid: Number(weapon.u || 0),
+        listPrice: plan.listPrice,
+        estTax: plan.estTax,
+        estNet: plan.estNet,
+        taxPct: plan.taxPct,
+        deposit: Number(listRes.deposit || plan.estDeposit || 0),
+        weaponBuyCost,
+        multiTranche: Boolean(plan.multiTranche),
+        remainingUnplanned: Number(plan.remainingUnplanned || 0)
+      };
+    }
+
+    if (jobAction === 'cmarket_sender_buy') {
+      checkCancelled();
+      lockedProfiles.set(pid, { tradeId: job.tradeId, role: 'sender', lockedAt: Date.now() });
+      job.subStep = 'cmarket_sender_buy';
+      const listingId = String(params?.listingId || '').trim();
+      const itemId = String(params?.itemId || '').trim();
+      job.progressText = `กำลังค้นหา & ซื้อรายการตลาด (${Number(params?.expectedPrice || 0).toLocaleString()} g)...`;
+      await sleep(450);
+      checkCancelled();
+      if (itemId) {
+        const browseRes = await marketHelpers.searchClientMarket(prof, { k: 'item', ids: [itemId], sort: 'price', page: 0 });
+        await sleep(350);
+        const matched = (browseRes.list || []).find(l => String(l.id) === listingId);
+        if (matched && matched.buyOk === false) {
+          return { ok: false, error: 'ระบบเกมบล็อกการซื้อรายการตลาดนี้' };
+        }
+      }
+      const buyRes = await marketHelpers.buyClientMarketListing(prof, listingId, 1, true);
+      return {
+        ok: Boolean(buyRes.ok && buyRes.spent > 0),
+        spent: Number(buyRes.spent || 0),
+        beforeGold: Number(buyRes.beforeGold || 0),
+        afterGold: Number(buyRes.afterGold || 0),
+        error: buyRes.error || ''
+      };
+    }
+
     throw new Error('Unknown actor jobAction: ' + jobAction);
   }
 
@@ -1397,6 +1696,29 @@ function createStockMoneyClient(deps = {}) {
       return await evalDirectCancelXTrade(found.profile, {
         xtradeId: String(payload?.xtradeId || '')
       });
+    }
+
+    if (action === 'cmarket_receiver_claim') {
+      const found = findOnlineProfile(payload?.profileId);
+      if (!found.ok) return { ok: false, error: found.error };
+      lockedProfiles.set(String(found.profile.id), { tradeId, role: 'receiver', lockedAt: Date.now() });
+      const claimRes = await marketHelpers.claimReceiverMail(found.profile).catch(e => ({ ok: false, error: e?.message || 'claim-failed' }));
+      const bal = await evalVerifyBalance(found.profile).catch(() => null);
+      return {
+        ok: Boolean(claimRes?.ok),
+        deltaCoins: Number(claimRes?.deltaCoins || 0),
+        freeGold: bal?.ok ? bal.freeGold : Number(claimRes?.coinsAfter || 0),
+        vaultCoins: bal?.ok ? bal.vaultCoins : 0,
+        totalCoins: bal?.ok ? bal.totalCoins : Number(claimRes?.coinsAfter || 0),
+        error: claimRes?.error || ''
+      };
+    }
+
+    if (action === 'cmarket_receiver_unlist') {
+      const found = findOnlineProfile(payload?.profileId);
+      if (!found.ok) return { ok: false, error: found.error };
+      const res = await marketHelpers.unlistReceiverListing(found.profile, String(payload?.listingId || '')).catch(e => ({ ok: false, error: e?.message || 'unlist-failed' }));
+      return { ok: Boolean(res?.ok), error: res?.error || '' };
     }
 
     if (action === 'finish') {

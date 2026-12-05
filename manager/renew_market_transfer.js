@@ -55,8 +55,9 @@ function pickBestRichestMarketReceivers({
     if (ls.isOnline === false) continue;
     if (ls.gemRush?.enabled || ls.consolidationReceiverMode || ls.stealthMarketBusy) continue;
 
+    const hasPremium = Boolean(ls.hasPremium || (Number(ls.premiumUntil || p.lastPremiumUntil || 0) > now));
     const lv = Number(ls.baseLv ?? ls.lv ?? ls.level ?? p.lastLevel ?? 0) || 0;
-    if (lv < 31) continue;
+    if (!hasPremium && lv < 31) continue;
 
     const candServer = normalizeServerName(ls.serverName || p.serverName || p.lastServerName || '');
     if (senderServer && candServer && candServer !== senderServer) continue;
@@ -66,7 +67,6 @@ function pickBestRichestMarketReceivers({
     const candCharLower = charName.toLowerCase();
     if (senderCharLower && candCharLower && candCharLower === senderCharLower) continue;
 
-    const hasPremium = Boolean(ls.hasPremium || (Number(ls.premiumUntil || p.lastPremiumUntil || 0) > now));
     const freeGold = Math.max(0, Math.floor(Number(ls.zeny ?? ls.coins ?? p.lastZeny ?? 0) || 0));
     const vaultCoins = hasPremium ? Math.max(0, Math.floor(Number(ls.vaultCoins ?? p.lastVaultCoins ?? 0) || 0)) : 0;
     const totalWealth = freeGold + vaultCoins;

@@ -1682,6 +1682,7 @@ function isProfilePremium(p) {
 }
 
 function getProfileTradeMinLevel(p) {
+  if (typeof isProfilePremium === "function" && isProfilePremium(p)) return 1;
   const lv = Number(p?.liveState?.tradeLevel || p?.tradeLevel || 0);
   return (Number.isFinite(lv) && lv > 0 && lv !== 45) ? Math.floor(lv) : 31;
 }
@@ -9774,6 +9775,91 @@ function initZenyConsolidationEvents() {
     }
   };
 
+  const openConsolidationMethodModal = ({ title, summaryHtml, totalZeny = 0, receiverProfile = null, onConfirm }) => {
+    const modal = document.getElementById("consolidate-method-modal");
+    if (!modal) {
+      if (typeof onConfirm === "function") onConfirm("p2p");
+      return;
+    }
+    const titleEl = document.getElementById("cmm-title");
+    const summaryEl = document.getElementById("cmm-summary");
+    const cardP2p = document.getElementById("cmm-card-p2p");
+    const cardCmarket = document.getElementById("cmm-card-cmarket");
+    const taxPillEl = document.getElementById("cmm-tax-pill");
+    const taxPreviewEl = document.getElementById("cmm-tax-preview");
+    const btnClose = document.getElementById("cmm-btn-close");
+    const btnCancel = document.getElementById("cmm-btn-cancel");
+    const btnConfirm = document.getElementById("cmm-btn-confirm");
+
+    if (titleEl) titleEl.textContent = title || "เลือกรูปแบบการรวมเงิน";
+    if (summaryEl) summaryEl.innerHTML = summaryHtml || "";
+
+    const isPrem = receiverProfile ? isProfilePremium(receiverProfile) : false;
+    const taxPct = isPrem ? 10 : 15;
+    const estGross = Math.max(0, Math.floor(Number(totalZeny) || 0));
+    const estTax = Math.round((estGross * taxPct) / 100);
+    const estNet = Math.max(0, estGross - estTax);
+    if (taxPillEl) taxPillEl.textContent = `ภาษี ${taxPct}%${isPrem ? " (Premium)" : ""}`;
+
+    let chosenMethod = "p2p";
+    const syncCards = (method) => {
+      chosenMethod = method === "cmarket" ? "cmarket" : "p2p";
+      if (cardP2p) {
+        const active = chosenMethod === "p2p";
+        cardP2p.style.background = active
+          ? "linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(217, 119, 6, 0.1))"
+          : "rgba(15, 23, 42, 0.78)";
+        cardP2p.style.border = active ? "2px solid rgba(251, 191, 36, 0.88)" : "1.5px solid rgba(148, 163, 184, 0.24)";
+        cardP2p.style.color = active ? "#fef3c7" : "#cbd5e1";
+      }
+      if (cardCmarket) {
+        const active = chosenMethod === "cmarket";
+        cardCmarket.style.background = active
+          ? "linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(5, 150, 105, 0.12))"
+          : "rgba(15, 23, 42, 0.78)";
+        cardCmarket.style.border = active ? "2px solid rgba(52, 211, 153, 0.9)" : "1.5px solid rgba(148, 163, 184, 0.24)";
+        cardCmarket.style.color = active ? "#d1fae5" : "#cbd5e1";
+      }
+      if (taxPreviewEl) {
+        if (chosenMethod === "cmarket") {
+          taxPreviewEl.style.display = "block";
+          taxPreviewEl.innerHTML = `
+            <div>🛒 <b>ประมาณการดึงเงินผ่านตลาดกลาง (${isPrem ? "⭐ ตัวรับมี Premium ภาษี 10%" : "ตัวรับธรรมดา ภาษี 15%"})</b></div>
+            <div style="margin-top:4px;">ยอดโอนรวม ~<b style="color:#fde68a;">${estGross.toLocaleString()} g</b> · หักภาษีตลาด <b style="color:#fca5a5;">-${estTax.toLocaleString()} g</b> ➔ ตัวรับได้สุทธิ ~<b style="color:#6ee7b7;">+${estNet.toLocaleString()} g</b></div>
+            <div style="font-size:11px;color:#a7f3d0;margin-top:3px;">✨ ไม่ต้องย้าย CH และไม่ติดคูลดาวน์ย้าย CH 5 นาที</div>
+          `;
+        } else {
+          taxPreviewEl.style.display = "none";
+        }
+      }
+      if (btnConfirm) {
+        btnConfirm.style.background = chosenMethod === "cmarket"
+          ? "linear-gradient(135deg, #059669, #0284c7)"
+          : "";
+        btnConfirm.textContent = chosenMethod === "cmarket"
+          ? "🛒 เริ่มรวมเงินผ่านตลาดกลาง"
+          : "🚀 เริ่มรวมเงินแบบเทรดปกติ (P2P)";
+      }
+    };
+
+    const closeModal = () => { modal.style.display = "none"; };
+    if (cardP2p) cardP2p.onclick = () => syncCards("p2p");
+    if (cardCmarket) cardCmarket.onclick = () => syncCards("cmarket");
+    if (btnClose) btnClose.onclick = closeModal;
+    if (btnCancel) btnCancel.onclick = closeModal;
+    modal.onclick = (ev) => { if (ev.target === modal) closeModal(); };
+    if (btnConfirm) {
+      btnConfirm.onclick = () => {
+        const picked = chosenMethod;
+        closeModal();
+        if (typeof onConfirm === "function") onConfirm(picked);
+      };
+    }
+
+    syncCards("p2p");
+    modal.style.display = "flex";
+  };
+
   // Helper to trigger consolidation API (supports Multi-Task parallel IP groups)
   const triggerConsolidationApi = async (payload, startMsg) => {
     try {
@@ -9906,20 +9992,34 @@ function initZenyConsolidationEvents() {
           ? consolidationItemSettings.items
           : ["Enchant Rune"];
         const parallelNote = isConsolidationRunning
-          ? `\n⚡ โหมด Multi-Task: จะทำงานขนานไปพร้อมกับวง IP อื่นที่กำลังเทรดอยู่ทันที (แยก Channel อัตโนมัติไม่ชนกัน)`
+          ? `<br><span style="color:#7dd3fc;">⚡ โหมด Multi-Task: ทำงานขนานกับวง IP อื่นทันที (แยก CH อัตโนมัติไม่ชนกัน)</span>`
           : "";
-        if (!confirm(`คุณต้องการเริ่มรวมเงินเฉพาะในวง IP [${ip}]\nจาก ${grp.senders.length} จอ -> เข้าตัวรับ [${recName}] (ยอดโอน ~${grp.transferableZeny.toLocaleString()} z) ใช่หรือไม่?\n\n🛡️ ปลอดภัยสูงสุด: โอนเฉพาะจอที่ใช้ IP ${ip} เดียวกันเท่านั้น${parallelNote}`)) {
-          return;
-        }
-        await triggerConsolidationApi({
-          receiverProfileId: grp.receiver.id,
-          senderProfileIds: grp.senders.map(s => s.id),
-          keepZeny,
-          sameIpOnly: true,
-          storeOnlyEnabled: Boolean(consolidationItemSettings.storeOnlyEnabled),
-          tradeOnConsolidate: tradeItemsOn,
-          items: tradeItemsNames
-        }, `กำลังเริ่มรวมเงินเฉพาะในวง IP [${ip}] (${grp.senders.length} จอ -> ${recName})...`);
+        openConsolidationMethodModal({
+          title: `💰 รวมเงินเฉพาะวง IP [${ip}]`,
+          summaryHtml: `
+            <div><b>ตัวรับเงิน:</b> 👑 <b style="color:#7dd3fc;">${escapeHTML(recName)}</b></div>
+            <div><b>จำนวนผู้โอน:</b> ${grp.senders.length} จอ · <b>ยอดโอนโดยประมาณ:</b> <b style="color:#fde047;">${grp.transferableZeny.toLocaleString()} g</b></div>
+            <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">🛡️ ปลอดภัยสูงสุด: โอนเฉพาะจอที่ใช้ IP ${escapeHTML(ip)} เดียวกันเท่านั้น${parallelNote}</div>
+          `,
+          totalZeny: grp.transferableZeny,
+          receiverProfile: grp.receiver,
+          onConfirm: async (method) => {
+            const isCmarket = method === "cmarket";
+            await triggerConsolidationApi({
+              receiverProfileId: grp.receiver.id,
+              senderProfileIds: grp.senders.map(s => s.id),
+              keepZeny,
+              sameIpOnly: true,
+              storeOnlyEnabled: Boolean(consolidationItemSettings.storeOnlyEnabled),
+              tradeOnConsolidate: tradeItemsOn,
+              items: tradeItemsNames,
+              marketOnlyMode: isCmarket,
+              marketFallbackOnChFail: isCmarket ? true : isConsolidateMarketFallback()
+            }, isCmarket
+              ? `กำลังเริ่มรวมเงินผ่านตลาดกลางในวง IP [${ip}] (${grp.senders.length} จอ -> ${recName})...`
+              : `กำลังเริ่มรวมเงินเฉพาะในวง IP [${ip}] (${grp.senders.length} จอ -> ${recName})...`);
+          }
+        });
       }
     };
   }
@@ -9940,26 +10040,40 @@ function initZenyConsolidationEvents() {
       const tradeItemsNames = Array.isArray(consolidationItemSettings.items) && consolidationItemSettings.items.length > 0
         ? consolidationItemSettings.items
         : ["Enchant Rune"];
-      const summaryLines = groups.map((g, i) => {
+      const summaryLinesHtml = groups.map((g, i) => {
         const rName = g.receiver.liveState?.charName || g.receiver.name;
-        return `${i + 1}. วง IP [${g.ip}]: ${g.senders.length} จอ -> ตัวรับ [${rName}] (~${g.transferableZeny.toLocaleString()} z)`;
-      }).join("\n");
+        return `<div>${i + 1}. วง IP [<code>${escapeHTML(g.ip)}</code>]: ${g.senders.length} จอ ➔ <b style="color:#7dd3fc;">${escapeHTML(rName)}</b> (~${g.transferableZeny.toLocaleString()} g)</div>`;
+      }).join("");
       const totalZenyAllGroups = groups.reduce((s, g) => s + g.transferableZeny, 0);
-      if (!confirm(`🌐 ยืนยันการรวมเงินแบบ Multi-Task แยกตามวง IP พร้อมกัน (${groups.length} วง IP · ยอดโอนรวม ~${totalZenyAllGroups.toLocaleString()} z)\n\n${summaryLines}\n\n⚡ ระบบจะรันทุกวง IP ขนานกันพร้อมกันทันที โดยแยก Channel ของแต่ละวง IP อัตโนมัติไม่ให้ชนกัน และไม่โอนข้าม IP เด็ดขาด`)) {
-        return;
-      }
-      await triggerConsolidationApi({
-        keepZeny,
-        sameIpOnly: true,
-        ipGroups: groups.map(g => ({
-          ip: g.ip,
-          receiverProfileId: g.receiver.id,
-          senderProfileIds: g.senders.map(s => s.id)
-        })),
-        storeOnlyEnabled: Boolean(consolidationItemSettings.storeOnlyEnabled),
-        tradeOnConsolidate: tradeItemsOn,
-        items: tradeItemsNames
-      }, `กำลังเริ่มต้นรวมเงินแบบ Multi-Task แยกตามวง IP พร้อมกัน (${groups.length} วง IP)...`);
+      openConsolidationMethodModal({
+        title: `🌐 รวมเงินแยกตามวง IP พร้อมกัน (${groups.length} วง IP)`,
+        summaryHtml: `
+          <div><b>ยอดโอนรวมทุกวง IP:</b> <b style="color:#fde047;">${totalZenyAllGroups.toLocaleString()} g</b></div>
+          <div style="margin-top:4px;max-height:110px;overflow-y:auto;font-size:11.5px;">${summaryLinesHtml}</div>
+          <div style="font-size:11.5px;color:#a7f3d0;margin-top:4px;">⚡ รันทุกวง IP ขนานกันพร้อมกันโดยไม่โอนข้าม IP เด็ดขาด</div>
+        `,
+        totalZeny: totalZenyAllGroups,
+        receiverProfile: groups[0]?.receiver || null,
+        onConfirm: async (method) => {
+          const isCmarket = method === "cmarket";
+          await triggerConsolidationApi({
+            keepZeny,
+            sameIpOnly: true,
+            ipGroups: groups.map(g => ({
+              ip: g.ip,
+              receiverProfileId: g.receiver.id,
+              senderProfileIds: g.senders.map(s => s.id)
+            })),
+            storeOnlyEnabled: Boolean(consolidationItemSettings.storeOnlyEnabled),
+            tradeOnConsolidate: tradeItemsOn,
+            items: tradeItemsNames,
+            marketOnlyMode: isCmarket,
+            marketFallbackOnChFail: isCmarket ? true : isConsolidateMarketFallback()
+          }, isCmarket
+            ? `กำลังเริ่มต้นรวมเงินผ่านตลาดกลางแบบ Multi-Task (${groups.length} วง IP)...`
+            : `กำลังเริ่มต้นรวมเงินแบบ Multi-Task แยกตามวง IP พร้อมกัน (${groups.length} วง IP)...`);
+        }
+      });
     };
   }
 
@@ -10007,29 +10121,49 @@ function initZenyConsolidationEvents() {
 
       const recName = recProfile?.liveState?.charName || recProfile?.name || selectedReceiverProfileId;
       const keepZeny = getConsolidationKeepZeny();
+      const round100k = isConsolidateRound100k();
+      const totalSelectedZeny = senderList.reduce((sum, id) => {
+        const sp = currentProfiles.find(p => p.id === id);
+        const z = Number(sp?.liveState?.totalCoins ?? sp?.liveState?.zeny ?? 0) || 0;
+        return sum + computeSenderTransferZeny(z, keepZeny, round100k);
+      }, 0);
       const tradeItemsOn = Boolean(consolidationItemSettings.tradeOnConsolidate);
       const tradeItemsNames = Array.isArray(consolidationItemSettings.items) && consolidationItemSettings.items.length > 0
         ? consolidationItemSettings.items
         : ["Enchant Rune"];
       const sameIpNote = sameIpOnly
-        ? `🛡️ โหมดจำกัดเฉพาะในวง IP เดียวกัน: [${recIp}]\n`
+        ? `<div>🛡️ <b>โหมดจำกัดเฉพาะวง IP:</b> [${escapeHTML(recIp)}]</div>`
         : "";
       const itemConfirmNote = tradeItemsOn
-        ? `📦 เบิกไอเทมจากคลังมาเทรดรวมด้วย: ${tradeItemsNames.join(", ")}\n   (ทุกจอจะแวะขายขยะเคลียร์น้ำหนัก → เบิกหินจากคลัง → เทรดพร้อมเงิน และตัวรับจะฝากเข้าคลังอัตโนมัติ)\n`
+        ? `<div style="color:#a7f3d0;">📦 <b>เบิกไอเทมเทรดรวมด้วย:</b> ${escapeHTML(tradeItemsNames.join(", "))}</div>`
         : "";
-      if (!confirm(`คุณต้องการเริ่มต้นรวมเงินจาก ${senderList.length} จอ เข้าตัวหลัก [${recName}] ใช่หรือไม่?\n\n${sameIpNote}${keepZeny > 0 ? `💰 แต่ละจอจะเหลือเงินติดตัวไว้ ${keepZeny.toLocaleString()} z\n` : '💰 โอนเงินทั้งหมดของแต่ละจอ\n'}${itemConfirmNote}(ทุกจอที่เลือกจะหยุดบอท วาร์ปกลับเมืองหลวง และเรียงคิวเทรด)`)) {
-        return;
-      }
-
-      await triggerConsolidationApi({
-        receiverProfileId: selectedReceiverProfileId,
-        senderProfileIds: senderList,
-        keepZeny,
-        sameIpOnly,
-        storeOnlyEnabled: Boolean(consolidationItemSettings.storeOnlyEnabled),
-        tradeOnConsolidate: tradeItemsOn,
-        items: tradeItemsNames
-      }, `กำลังตรวจสอบสถานะ Premium และเริ่มระบบรวมเงิน (${senderList.length} จอ)...`);
+      openConsolidationMethodModal({
+        title: `💰 รวมเงินจาก ${senderList.length} จอ ➜ ${recName}`,
+        summaryHtml: `
+          <div><b>ตัวรับหลัก:</b> 👑 <b style="color:#7dd3fc;">${escapeHTML(recName)}</b></div>
+          <div><b>จำนวนผู้โอน:</b> ${senderList.length} จอ · <b>ยอดโอนโดยประมาณ:</b> <b style="color:#fde047;">${totalSelectedZeny.toLocaleString()} g</b> ${keepZeny > 0 ? `(เหลือติดตัว ${keepZeny.toLocaleString()} g)` : "(โอนทั้งหมด)"}</div>
+          ${sameIpNote}
+          ${itemConfirmNote}
+        `,
+        totalZeny: totalSelectedZeny,
+        receiverProfile: recProfile,
+        onConfirm: async (method) => {
+          const isCmarket = method === "cmarket";
+          await triggerConsolidationApi({
+            receiverProfileId: selectedReceiverProfileId,
+            senderProfileIds: senderList,
+            keepZeny,
+            sameIpOnly,
+            storeOnlyEnabled: Boolean(consolidationItemSettings.storeOnlyEnabled),
+            tradeOnConsolidate: tradeItemsOn,
+            items: tradeItemsNames,
+            marketOnlyMode: isCmarket,
+            marketFallbackOnChFail: isCmarket ? true : isConsolidateMarketFallback()
+          }, isCmarket
+            ? `กำลังเริ่มต้นรวมเงินผ่านตลาดกลาง (${senderList.length} จอ ➜ ${recName})...`
+            : `กำลังตรวจสอบสถานะ Premium และเริ่มระบบรวมเงิน (${senderList.length} จอ)...`);
+        }
+      });
     };
   }
 
@@ -18951,18 +19085,18 @@ async function saveActivePlan(applyLive = false) {
   if (problems.length && !confirm("พบจุดที่ควรตรวจในแผนนี้:\n\n• " + problems.join("\n• ") + "\n\nบันทึกต่อเลยไหม?")) return;
 
   try {
-    // Snapshot screens using this plan that currently have Plan Script turned OFF so saving never turns them back ON
+    // Snapshot screens using this plan where the user ACTUALLY turned Plan Script OFF so saving never turns them back ON
     const assignedClientIds = Object.keys(currentPlanAssignments || {}).filter(cid => currentPlanAssignments[cid] === activeEditingPlan.id);
     const disabledClientIds = [];
     for (const cid of assignedClientIds) {
       const prof = (currentProfiles || []).find(p => p && p.id === cid);
-      if (prof && prof.liveState && prof.liveState.planScriptEnabled === false) {
+      if (prof && prof.liveState && prof.liveState.planUserDisabled === true) {
         disabledClientIds.push(cid);
       } else if (prof && prof.isRunning) {
         try {
           const stRes = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(cid)}/plan-state`);
           const stData = await stRes.json();
-          if (stData && stData.success && stData.enabled === false) {
+          if (stData && stData.success && stData.userDisabled === true) {
             disabledClientIds.push(cid);
           }
         } catch (_) {}

@@ -4552,11 +4552,15 @@ function buildClientActionEvalCode(payload) {
   } else if (payload.type === 'toggle-plan-script') {
     return `(() => {
       const en = ${Boolean(payload.enabled)};
-      window.__planScriptEnabled = en;
-      try {
-        localStorage.setItem('pelican_plan_script_enabled', String(en));
-        localStorage.setItem('pelican_plan_user_disabled', String(!en));
-      } catch(e){}
+      if (typeof window.__setPlanScriptEnabled === 'function') {
+        window.__setPlanScriptEnabled(en);
+      } else {
+        window.__planScriptEnabled = en;
+        try {
+          localStorage.setItem('pelican_plan_script_enabled', String(en));
+          localStorage.setItem('pelican_plan_user_disabled', String(!en));
+        } catch(e){}
+      }
       const planCb = document.getElementById('p-plan-script-enabled');
       if (planCb) planCb.checked = en;
       if (en) {
@@ -18619,7 +18623,6 @@ public class PmFocus {
     const assignedPlan = assignedPlanId ? ((plansData.profiles || []).find(x => x.id === assignedPlanId) || null) : null;
     const planShouldEnable = Boolean(
       assignedPlan &&
-      plansData && plansData.pendingEnable && plansData.pendingEnable[id] &&
       (!plansData.userDisabled || !plansData.userDisabled[id])
     );
 
@@ -18641,7 +18644,7 @@ public class PmFocus {
           }
         }
       } catch (_) {}
-      if (window.__isBotRunning && (window.__botRunMode || 'bot') === wantMode) {
+      if (window.__isBotRunning && window.__ncMasterBotInterval && (window.__botRunMode || 'bot') === wantMode) {
         if (typeof updateMasterBotUI === 'function') updateMasterBotUI();
         return { success: true, running: true, mode: wantMode, unchanged: true };
       }
@@ -19257,11 +19260,11 @@ function invalidateClientStateCachePort(port) {
           }
           if (st && !st.error) {
             const hasPremium = !!st.hasPremium;
-            const rawTradeLevel = Math.max(1, Number(st.tradeLevel) || 31);
-            const tradeLevel = rawTradeLevel === 45 ? 31 : rawTradeLevel;
+            const rawTradeLevel = Math.max(1, Number(st.tradeLevel) || (hasPremium ? 1 : 31));
+            const tradeLevel = hasPremium ? 1 : (rawTradeLevel === 45 ? 31 : rawTradeLevel);
             const baseLv = Math.max(0, Number(st.baseLv ?? p.lastBaseLv ?? 0) || 0);
             const tradeLockMsg = String(st.tradeLockMsg || '').trim();
-            const lvOk = baseLv >= tradeLevel;
+            const lvOk = hasPremium || baseLv >= tradeLevel;
             return {
               ok: Boolean(lvOk && !tradeLockMsg),
               isAutoFarmRunning: false,
@@ -19277,9 +19280,9 @@ function invalidateClientStateCachePort(port) {
             };
           }
           const hasPremium = Number(p.lastPremiumUntil || 0) > Date.now();
-          const tradeLevel = 31;
+          const tradeLevel = hasPremium ? 1 : 31;
           const baseLv = Math.max(0, Number(p.lastBaseLv || 0) || 0);
-          const lvOk = baseLv >= tradeLevel;
+          const lvOk = hasPremium || baseLv >= tradeLevel;
           return {
             ok: Boolean(lvOk),
             isAutoFarmRunning: false,

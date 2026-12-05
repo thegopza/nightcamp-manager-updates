@@ -14,6 +14,11 @@ function createPlanSync({ loadPlans, savePlans, loadProfiles, evalProfilePort })
       if (typeof window.__applyScriptPlan !== 'function') return { success: false, error: 'bot not ready' };
       ${enable === true ? `try { localStorage.setItem('pelican_plan_user_disabled', 'false'); } catch (_) {}` : ''}
       window.__applyScriptPlan(${JSON.stringify(plan)}${typeof enable === 'boolean' ? `, ${enable}` : ''});
+      try {
+        if (window.__isBotRunning && !window.__ncMasterBotInterval && typeof window.startMasterBot === 'function') {
+          window.startMasterBot('resume');
+        }
+      } catch (_) {}
       return { success: true, enabled: !!window.__planScriptEnabled };
     })()`;
 
@@ -50,7 +55,7 @@ function createPlanSync({ loadPlans, savePlans, loadProfiles, evalProfilePort })
       // Only reconcile profiles with an explicit plan assignment — never force data.profiles[0] onto unassigned profiles!
       const plan = assignedId ? ((data.profiles || []).find(x => x.id === assignedId) || null) : null;
       if (!plan) continue;
-      const r = await evalProfilePort(p.debugPort, `(() => { const c = window.__currentScriptPlan; const tr = c && (Array.isArray(c.__rawTriggers) && c.__rawTriggers.length > 0 ? c.__rawTriggers : (Array.isArray(c.triggers) ? c.triggers : [])); return typeof window.__applyScriptPlan === 'function' ? { id: c ? c.id : null, u: c ? c.updatedAt || null : null, tc: Array.isArray(tr) ? tr.length : -1, en: !!window.__planScriptEnabled, userDisabled: localStorage.getItem('pelican_plan_user_disabled') === 'true' } : null; })()`, 4000);
+      const r = await evalProfilePort(p.debugPort, `(() => { const c = window.__currentScriptPlan; const tr = c && (Array.isArray(c.__rawTriggers) && c.__rawTriggers.length > 0 ? c.__rawTriggers : (Array.isArray(c.triggers) ? c.triggers : [])); return typeof window.__applyScriptPlan === 'function' ? { id: c ? c.id : null, u: c ? c.updatedAt || null : null, tc: Array.isArray(tr) ? tr.length : -1, en: !!window.__planScriptEnabled, lsPlanOn: localStorage.getItem('pelican_plan_script_enabled'), userDisabled: localStorage.getItem('pelican_plan_user_disabled') === 'true', botRunning: !!window.__isBotRunning, hasInterval: !!window.__ncMasterBotInterval } : null; })()`, 4000);
       const cur = r && r.success ? r.result : null;
       if (!cur) continue;   // offline or bot not loaded yet
       const enablePending = Boolean(data.pendingEnable && data.pendingEnable[p.id]);
@@ -59,10 +64,11 @@ function createPlanSync({ loadPlans, savePlans, loadProfiles, evalProfilePort })
         const fresh = loadPlans();
         if (fresh.pendingEnable) { delete fresh.pendingEnable[p.id]; savePlans(fresh); }
       }
-      const shouldEnableNow = Boolean(enablePending && !isUserDisabled);
+      const shouldEnableNow = Boolean(!isUserDisabled && (enablePending || !cur.en));
+      const needsIntervalRevive = Boolean(cur.botRunning && !cur.hasInterval);
       const wantTc = Array.isArray(plan.triggers) ? plan.triggers.length : 0;
-      if (cur.id !== plan.id || (cur.u || null) !== (plan.updatedAt || null) || cur.tc !== wantTc || shouldEnableNow) {
-        // Only switch Plan Script on if pendingEnable is set AND user has not disabled Plan Script
+      if (cur.id !== plan.id || (cur.u || null) !== (plan.updatedAt || null) || cur.tc !== wantTc || shouldEnableNow || needsIntervalRevive) {
+        // Auto-enable Plan Script on assigned profiles unless user explicitly disabled it
         const ok = await push(p, plan, shouldEnableNow ? true : undefined);
         if (ok && enablePending) {
           const fresh = loadPlans();
@@ -85,7 +91,9 @@ function createPlanSync({ loadPlans, savePlans, loadProfiles, evalProfilePort })
     return {
       ready: typeof window.__applyScriptPlan === 'function',
       enabled: !!window.__planScriptEnabled,
+      userDisabled: localStorage.getItem('pelican_plan_user_disabled') === 'true',
       botRunning: !!window.__isBotRunning,
+      hasInterval: !!window.__ncMasterBotInterval,
       planId: plan ? plan.id || null : null,
       planName: plan ? plan.name || null : null,
       task: window.__planActiveTask || '',

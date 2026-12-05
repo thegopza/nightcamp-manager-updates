@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="device_manager.css?v=nc2.3.83">
   <link rel="stylesheet" href="fleet_dashboard.css?v=nc1.1.1">
   <link rel="stylesheet" href="support_chat.css?v=nc1.1.1">
-  <link rel="stylesheet" href="stock_money.css?v=nc2.3.87">
+  <link rel="stylesheet" href="stock_money.css?v=nc2.3.101">
   <link rel="stylesheet" href="stealth_consolidate.css?v=nc2.3.65">
   <style id="nc-cleanup-overrides">
     #hw-tab, #hw-scrim, #hw-drawer,
@@ -2801,7 +2801,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.99"></script>
+  <script src="app.js?v=nc2.3.101"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2818,7 +2818,7 @@
   <script src="fleet_dashboard.js?v=nc1.9.4"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.100"></script>
+  <script src="update_log.js?v=nc2.3.101"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -5051,10 +5051,55 @@
     </div>
   </div>
 
+  <!-- DUAL-MODE CONSOLIDATION METHOD MODAL (P2P vs CENTRAL MARKET v2.3.101) -->
+  <div id="consolidate-method-modal" class="modal" style="display: none; align-items: center; justify-content: center; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82); z-index: 99999; backdrop-filter: blur(5px); padding: 16px;">
+    <div class="modal-content" style="background: linear-gradient(160deg, #0f172a, #0b1120); border: 1px solid rgba(56, 189, 248, 0.38); border-radius: 16px; width: 610px; max-width: 96vw; max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85); color: #f8fafc; overflow: hidden;">
+      <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding: 14px 18px; background: rgba(15, 23, 42, 0.96); flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 24px;">💰</span>
+          <div>
+            <h3 id="cmm-title" style="margin: 0; font-size: 16px; font-weight: 800; color: #f8fafc;">เลือกรูปแบบการรวมเงิน</h3>
+            <div style="font-size: 11.5px; color: #94a3b8; margin-top: 2px;">เลือกได้ระหว่าง เทรดปกติ (P2P) หรือ ดึงผ่านตลาดกลาง (ไม่ต้องย้าย CH)</div>
+          </div>
+        </div>
+        <button type="button" id="cmm-btn-close" style="background: none; border: none; color: #94a3b8; font-size: 24px; line-height: 1; cursor: pointer;">&times;</button>
+      </div>
+
+      <div style="padding: 15px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; flex: 1;">
+        <div id="cmm-summary" style="background: rgba(14, 165, 233, 0.1); border: 1px solid rgba(56, 189, 248, 0.34); border-radius: 11px; padding: 10px 13px; font-size: 12.5px; line-height: 1.55; color: #e2e8f0;"></div>
+
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;">
+          <button type="button" id="cmm-card-p2p" style="display: flex; flex-direction: column; gap: 5px; text-align: left; padding: 12px 13px; border-radius: 12px; background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.08)); border: 2px solid rgba(251, 191, 36, 0.85); color: #fef3c7; cursor: pointer; transition: all 0.16s ease;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;">
+              <span style="font-size: 13.5px; font-weight: 900;">🤝 เทรดปกติ (P2P)</span>
+              <span style="font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(245, 158, 11, 0.22); border: 1px solid rgba(251, 191, 36, 0.55); color: #fde68a;">ภาษี 0%</span>
+            </div>
+            <div style="font-size: 11.5px; color: #e2e8f0; line-height: 1.45;">วาร์ปกลับค่าย &amp; นัดเทรดตรงเข้าตัวรับ · ได้รับเงินครบเต็ม 100%</div>
+          </button>
+
+          <button type="button" id="cmm-card-cmarket" style="display: flex; flex-direction: column; gap: 5px; text-align: left; padding: 12px 13px; border-radius: 12px; background: rgba(15, 23, 42, 0.78); border: 1.5px solid rgba(148, 163, 184, 0.26); color: #cbd5e1; cursor: pointer; transition: all 0.16s ease;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;">
+              <span style="font-size: 13.5px; font-weight: 900;">🛒 เทรดผ่านตลาดกลาง</span>
+              <span id="cmm-tax-pill" style="font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(16, 185, 129, 0.18); border: 1px solid rgba(52, 211, 153, 0.45); color: #6ee7b7;">ไม่ต้องย้าย CH</span>
+            </div>
+            <div style="font-size: 11.5px; color: #94a3b8; line-height: 1.45;">ตั้งขายที่ลุงโกโก้แล้วดึงผ่านตลาดทีเดียว · ไม่ติดคูลดาวน์ย้าย CH 5 นาที</div>
+          </button>
+        </div>
+
+        <div id="cmm-tax-preview" style="display: none; background: rgba(6, 78, 59, 0.3); border: 1px solid rgba(52, 211, 153, 0.44); border-radius: 10px; padding: 10px 13px; font-size: 12px; line-height: 1.55; color: #d1fae5;"></div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 13px 18px; background: rgba(15, 23, 42, 0.96); flex-shrink: 0;">
+        <button type="button" id="cmm-btn-cancel" class="btn btn-ghost">ยกเลิก</button>
+        <button type="button" id="cmm-btn-confirm" class="btn btn-primary" style="font-weight: 800; padding: 9px 18px;">🚀 เริ่มรวมเงินแบบเทรดปกติ (P2P)</button>
+      </div>
+    </div>
+  </div>
+
   <script src="redeem_code.js?v=nc2.3.82"></script>
   <script src="invite_code.js?v=nc2.3.84"></script>
   <script src="bulk_renew.js?v=nc2.3.91"></script>
-  <script src="stock_money.js?v=nc2.3.90"></script>
+  <script src="stock_money.js?v=nc2.3.101"></script>
   <script src="stealth_consolidate.js?v=nc2.3.96"></script>
 
 </body>
