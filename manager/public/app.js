@@ -18334,6 +18334,107 @@ function planWhenText(t) {
   return `Base Lv.${parseInt(t.targetLevel, 10) || 1}`;
 }
 
+function getExactPlanClassTier(cls, plan = activeEditingPlan) {
+  const c = String(cls || '').trim().toLowerCase();
+  if (!c) return 9;
+  if (c === 'novice' || c === 'traveler') return 0;
+  if (plan && plan.class1Target && String(plan.class1Target).toLowerCase() === c) return 1;
+  if (plan && plan.class2Target && String(plan.class2Target).toLowerCase() === c) return 2;
+  if (plan && plan.class3Target && String(plan.class3Target).toLowerCase() === c) return 3;
+  if (typeof CLASS_TREE_MAP !== 'undefined') {
+    if (CLASS_TREE_MAP[c]) return 1;
+    for (const tree of Object.values(CLASS_TREE_MAP)) {
+      const s2 = Array.isArray(tree?.secondClasses) ? tree.secondClasses : [];
+      if (s2.some(s => s && String(s.id || '').toLowerCase() === c)) return 2;
+      if (s2.some(s => s && String(s.class3Id || '').toLowerCase() === c)) return 3;
+    }
+  }
+  const opt = typeof PLAN_CLASS_OPTIONS !== 'undefined'
+    ? PLAN_CLASS_OPTIONS.find(x => x && String(x.value || '').toLowerCase() === c)
+    : null;
+  if (opt && /\[Class 3\]/i.test(opt.label || '')) return 3;
+  if (opt && /\[Class 2\]/i.test(opt.label || '')) return 2;
+  if (opt && /\[Class 1\]/i.test(opt.label || '')) return 1;
+  return 2;
+}
+
+function getPlanJobMaxLevel(classId, plan = activeEditingPlan) {
+  const tier = getExactPlanClassTier(classId, plan);
+  if (tier === 0) return 10;
+  if (tier === 1 || tier === 2) return 50;
+  if (tier === 3) return 70;
+  return 99;
+}
+
+function validatePlanTriggerIssues(trig, plan = activeEditingPlan) {
+  const errors = [];
+  const warnings = [];
+  if (!trig || typeof trig !== 'object') return { errors, warnings };
+
+  const c1Id = plan?.class1Target || 'knight';
+  const c2Id = plan?.class2Target || 'paladin';
+  const cls = String(trig.classId || '').trim().toLowerCase();
+  const lv = parseInt(trig.targetLevel, 10) || 1;
+  const tier = cls ? getExactPlanClassTier(cls, plan) : 9;
+
+  if (trig.type === 'job_level' && cls) {
+    if (tier === 0 && lv > 10) {
+      errors.push(
+        `เงื่อนไขเป็นไปไม่ได้: อาชีพ "${planClassLabel(cls)}" มี Job Lv. สูงสุดแค่ 10 (ตั้งไว้ที่ Job Lv.${lv}) — กรุณาเปลี่ยนช่องอาชีพเป็น "${planClassLabel(c1Id)}" (หรือ "${planClassLabel(c2Id)}") หรือลด Job Lv. ไม่เกิน 10`
+      );
+    } else if ((tier === 1 || tier === 2) && lv > 50) {
+      errors.push(
+        `เงื่อนไขเป็นไปไม่ได้: อาชีพ "${planClassLabel(cls)}" มี Job Lv. สูงสุดแค่ 50 (ตั้งไว้ที่ Job Lv.${lv}) — กรุณาปรับ Job Lv. เป็น 1–50`
+      );
+    } else if (tier === 3 && lv > 70) {
+      errors.push(
+        `เงื่อนไขเป็นไปไม่ได้: อาชีพ "${planClassLabel(cls)}" ตั้ง Job Lv.${lv} สูงเกินลิมิต — กรุณาปรับไม่เกิน 70`
+      );
+    }
+  }
+
+  for (const act of (Array.isArray(trig.actions) ? trig.actions : [])) {
+    if (!act) continue;
+    if (act.type === 'change_class' && act.targetClass && trig.type === 'job_level' && cls) {
+      const dstCls = String(act.targetClass).trim().toLowerCase();
+      const dstTier = getExactPlanClassTier(dstCls, plan);
+      if (dstTier <= tier) {
+        const expectedSrc = dstTier === 1 ? '🎒 นักเดินทาง' : (dstTier === 2 ? planClassLabel(c1Id) : planClassLabel(c2Id));
+        errors.push(
+          `เงื่อนไขเปลี่ยนอาชีพเป็นไปไม่ได้: ช่องอาชีพตั้งเป็น "${planClassLabel(cls)}" แต่สั่งเปลี่ยนเป็น "${planClassLabel(dstCls)}" — กรุณาเปลี่ยนช่องอาชีพของเงื่อนไขเป็น "${expectedSrc}"`
+        );
+      } else if (dstTier - tier > 1) {
+        errors.push(
+          `เงื่อนไขเปลี่ยนอาชีพข้ามขั้น: ไม่สามารถเปลี่ยนจาก "${planClassLabel(cls)}" เป็น "${planClassLabel(dstCls)}" โดยตรงได้ — กรุณาเปลี่ยนช่องอาชีพเป็น "${planClassLabel(dstTier === 2 ? c1Id : c2Id)}"`
+        );
+      } else if (tier === 0 && dstTier === 1 && lv < 10) {
+        errors.push(
+          `เงื่อนไขเปลี่ยนอาชีพเป็นไปไม่ได้: เปลี่ยนเป็น "${planClassLabel(dstCls)}" ต้องใช้ Job Lv.10 ของนักเดินทาง (ตั้งไว้แค่ Job Lv.${lv})`
+        );
+      } else if (tier === 1 && dstTier === 2 && lv < 40) {
+        errors.push(
+          `เงื่อนไขเปลี่ยนอาชีพเป็นไปไม่ได้: เปลี่ยนเป็น "${planClassLabel(dstCls)}" ต้องใช้ Job Lv. ของ Class 1 อย่างน้อย 40 (แนะนำ Job Lv.50 · ตั้งไว้แค่ Job Lv.${lv})`
+        );
+      }
+    }
+  }
+
+  if (
+    trig.type === 'job_level' &&
+    tier === 2 &&
+    lv >= 45 &&
+    (Array.isArray(trig.actions) && trig.actions.some(a => a && a.type === 'reset_skills')) &&
+    Array.isArray(plan?.skillBuild?.resetRounds) &&
+    plan.skillBuild.resetRounds.length > 0
+  ) {
+    warnings.push(
+      `หมายเหตุ: ตั้งรีสกิลที่ ${planClassLabel(cls)} Job Lv.${lv} (ใกล้เปลี่ยน Class 3) — หากต้องการรีสกิลทันทีหลังเปลี่ยนเป็น ${planClassLabel(cls)} แนะนำตั้งที่ Job Lv.1 ของ ${planClassLabel(cls)} หรือ Job Lv.50 ของ ${planClassLabel(c1Id)}`
+    );
+  }
+
+  return { errors, warnings };
+}
+
 // Render Triggers (summary cards)
 function renderPlanWorkflowCanvas() {
   const canvas = document.getElementById("plan-workflow-canvas");
@@ -18350,20 +18451,52 @@ function renderPlanWorkflowCanvas() {
     return;
   }
 
-  canvas.innerHTML = `<div class="pe-timeline">${triggers.map((trig, trigIdx) => {
+  const allBlockingIssues = [];
+  const trigResults = triggers.map((trig, trigIdx) => {
+    const res = validatePlanTriggerIssues(trig, activeEditingPlan);
+    for (const msg of res.errors) {
+      allBlockingIssues.push({ trigIdx, trigId: trig.id || '', when: planWhenText(trig), msg });
+    }
+    return res;
+  });
+
+  const bannerHtml = allBlockingIssues.length > 0
+    ? `
+      <div class="pe-plan-error-banner" role="alert">
+        <div class="pe-plan-error-banner-head">
+          <span>⛔ พบเงื่อนไขที่เป็นไปไม่ได้ (${allBlockingIssues.length} จุด) — ระบบไม่อนุญาตให้บันทึกจนกว่าจะแก้ไขให้ถูกต้อง:</span>
+        </div>
+        <ul class="pe-plan-error-list">
+          ${allBlockingIssues.map(item => `
+            <li>
+              <button type="button" class="pe-plan-error-jump" onclick="openTriggerDialog(${item.trigIdx})">
+                <b>[${escapeHTML(item.when)}]</b> ${escapeHTML(item.msg)} <u>(คลิกเพื่อแก้ไข)</u>
+              </button>
+            </li>
+          `).join('')}
+        </ul>
+      </div>`
+    : '';
+
+  canvas.innerHTML = `${bannerHtml}<div class="pe-timeline">${triggers.map((trig, trigIdx) => {
     const isJob = trig.type === 'job_level';
     const isZeny = trig.type === 'zeny';
     const actions = trig.actions || [];
+    const res = trigResults[trigIdx] || { errors: [], warnings: [] };
+    const hasErr = res.errors.length > 0;
+    const hasWarn = !hasErr && res.warnings.length > 0;
     return `
       <div class="pe-node ${isZeny ? 'zeny' : isJob ? 'job' : 'base'}" data-trigger-idx="${trigIdx}" data-trigger-id="${escapeHTML(trig.id || '')}">
         <div class="pe-rail"><span class="pe-dot">${isZeny ? '💰' : isJob ? 'J' : 'B'}</span></div>
-        <div class="pe-card pe-sum" onclick="openTriggerDialog(${trigIdx})" title="คลิกเพื่อแก้ไขเงื่อนไขนี้">
-          <div class="pe-sum-when">${escapeHTML(planWhenText(trig))}</div>
+        <div class="pe-card pe-sum ${hasErr ? 'is-invalid' : (hasWarn ? 'is-warn' : '')}" onclick="openTriggerDialog(${trigIdx})" title="คลิกเพื่อแก้ไขเงื่อนไขนี้">
+          <div class="pe-sum-when">${hasErr ? '⛔ ' : (hasWarn ? '⚠️ ' : '')}${escapeHTML(planWhenText(trig))}</div>
           <div class="pe-sum-steps">
             ${actions.length
               ? actions.map((a, i) => `<span class="pe-sum-step"><i>${i + 1}</i><span class="pe-chip ${a.type}">${escapeHTML(planActionSummary(a))}</span></span>`).join('<span class="pe-sum-arrow">→</span>')
               : '<span class="pe-chip empty">ยังไม่มี Action — คลิกเพื่อเพิ่ม</span>'}
           </div>
+          ${hasErr ? `<div class="pe-card-err-list">${res.errors.map(m => `<div class="pe-card-err-item">⛔ ${escapeHTML(m)}</div>`).join('')}</div>` : ''}
+          ${hasWarn ? `<div class="pe-card-warn-list">${res.warnings.map(m => `<div class="pe-card-warn-item">⚠️ ${escapeHTML(m)}</div>`).join('')}</div>` : ''}
           <div class="pe-head-btns" onclick="event.stopPropagation()">
             <button type="button" class="pe-icon-btn" onclick="openTriggerDialog(${trigIdx})" title="แก้ไข">✏️</button>
             <button type="button" class="pe-icon-btn" onclick="duplicateTrigger(${trigIdx})" title="ทำสำเนาเงื่อนไขนี้">⧉</button>
@@ -18439,6 +18572,36 @@ function closeTriggerDialog() {
   planDraftIdx = -1;
 }
 
+function buildTriggerValidationHtml(issues) {
+  const errs = issues?.errors || [];
+  const warns = issues?.warnings || [];
+  let html = '';
+  if (errs.length > 0) {
+    html += errs.map(e => `<div class="pe-alert-error">⛔ ${escapeHTML(e)}</div>`).join('');
+  }
+  if (warns.length > 0) {
+    html += warns.map(w => `<div class="pe-alert-warn">⚠️ ${escapeHTML(w)}</div>`).join('');
+  }
+  return html;
+}
+
+function updateTriggerDialogValidationUI() {
+  if (!planDraft) return { errors: [], warnings: [] };
+  const issues = validatePlanTriggerIssues(planDraft, activeEditingPlan);
+  const box = document.getElementById('pe-dlg-validation-box');
+  if (box) box.innerHTML = buildTriggerValidationHtml(issues);
+  const errEl = document.getElementById('pe-dlg-err');
+  if (errEl) errEl.textContent = issues.errors.length > 0 ? `⛔ ${issues.errors[0]}` : '';
+  const lvInp = document.querySelector('#pe-trigger-dialog .pe-dlg-when input[type="number"]');
+  const clsSel = document.querySelector('#pe-trigger-dialog .pe-dlg-when select');
+  const hasErr = issues.errors.length > 0;
+  if (lvInp) lvInp.classList.toggle('pe-field-invalid', hasErr);
+  if (clsSel) clsSel.classList.toggle('pe-field-invalid', hasErr);
+  const subBtn = document.querySelector('#pe-trigger-dialog .pe-dlg-foot .btn-success');
+  if (subBtn) subBtn.classList.toggle('is-blocked', hasErr);
+  return issues;
+}
+
 function draftSet(field, val) {
   if (!planDraft) return;
   if (field === 'type') {
@@ -18455,6 +18618,7 @@ function draftSet(field, val) {
   else planDraft[field] = val;
   const head = document.querySelector('#pe-trigger-dialog .pe-dlg-when-text');
   if (head) head.textContent = planWhenText(planDraft);
+  updateTriggerDialogValidationUI();
 }
 
 function moveAction(trigIdx, actIdx, dir) {
@@ -18507,6 +18671,7 @@ function renderTriggerDialog() {
             `}
           </div>
           <small class="pe-hint">${isZeny ? 'ทำครั้งเดียวเมื่อเงินในตัวถึงจำนวนนี้' : isJob ? 'Job Lv. เริ่มนับ 1 ใหม่เมื่อเปลี่ยนอาชีพ เลือกอาชีพต้นทางที่ต้องการเช็ค Job Lv.' : 'ทำตามลำดับเมื่อ Base Lv. ของตัวละครถึงค่าที่กำหนด'}</small>
+          <div id="pe-dlg-validation-box" class="pe-dlg-validation-box"></div>
         </section>
 
         <section class="pe-dlg-step">
@@ -18529,18 +18694,22 @@ function renderTriggerDialog() {
     </div>`;
   const body = dlg.querySelector('.pe-dlg-body');
   if (body) body.scrollTop = keepScroll;
+  updateTriggerDialogValidationUI();
 }
 
 function submitTriggerDialog() {
   const t = planDraft;
   if (!t || !activeEditingPlan) return;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-  const err = [];
+  const issues = updateTriggerDialogValidationUI();
+  const err = [...(issues.errors || [])];
   if (!(t.actions || []).length) err.push('เพิ่ม Action อย่างน้อย 1 อย่าง');
   if (t.type === 'zeny' && !(Number(t.targetZeny) > 0)) err.push('ใส่จำนวนเงิน');
   if (err.length) {
     const box = document.getElementById('pe-dlg-err');
-    if (box) box.textContent = '⚠️ ' + err.join(' · ');
+    if (box) box.textContent = '⛔ ' + err.join(' · ');
+    const vBox = document.getElementById('pe-dlg-validation-box');
+    if (vBox) vBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     return;
   }
   const id = t.id || ("trig_" + Date.now());
@@ -19259,10 +19428,12 @@ function updateActionField(trigIdx, actIdx, field, val) {
   const trig = planTrigger(trigIdx);
   if (trig && trig.actions && trig.actions[actIdx]) {
     trig.actions[actIdx][field] = val;
-    if (trigIdx === -1) return;
+    if (trigIdx === -1) {
+      updateTriggerDialogValidationUI();
+      return;
+    }
     markPlanDirty();
-    const node = document.querySelector(`.pe-node[data-trigger-idx="${trigIdx}"] .pe-summary`);
-    if (node) node.innerHTML = trig.actions.map(a => `<span class="pe-chip ${a.type}">${escapeHTML(planActionSummary(a))}</span>`).join('');
+    renderPlanWorkflowCanvas();
   }
 }
 
@@ -19331,24 +19502,37 @@ function startPlanLiveStatus() {
 }
 
 function validatePlanForSave(plan) {
-  const problems = [];
+  const errors = [];
+  const warnings = [];
+  let firstInvalidTriggerId = '';
   const triggers = Array.isArray(plan.triggers) ? plan.triggers : [];
   triggers.forEach(t => { t.targetLevel = Math.max(1, parseInt(t.targetLevel, 10) || 1); if (!t.id) t.id = "trig_" + Date.now() + "_" + Math.floor(Math.random() * 1000); });
   triggers.sort(planTriggerOrder);
   const seen = {};
   triggers.forEach(t => {
     const label = planTriggerLabel(t);
-    if (t.type === 'zeny' && !(Number(t.targetZeny) > 0)) problems.push('เงื่อนไข 💰 เงิน ยังไม่ได้ใส่จำนวนเงิน');
+    const res = validatePlanTriggerIssues(t, plan);
+    if (res.errors.length > 0) {
+      if (!firstInvalidTriggerId) firstInvalidTriggerId = t.id;
+      res.errors.forEach(m => errors.push(`[${label}] ${m}`));
+    }
+    if (res.warnings.length > 0) {
+      res.warnings.forEach(m => warnings.push(`[${label}] ${m}`));
+    }
+    if (t.type === 'zeny' && !(Number(t.targetZeny) > 0)) {
+      if (!firstInvalidTriggerId) firstInvalidTriggerId = t.id;
+      errors.push('เงื่อนไข 💰 เงิน ยังไม่ได้ใส่จำนวนเงิน');
+    }
     const key = t.type === 'zeny' ? `zeny_${t.targetZeny}` : `${t.type}_${t.type === 'job_level' ? (t.classId || '') : ''}_${t.targetLevel}`;
-    if (seen[key]) problems.push(`มีเงื่อนไข ${label} ซ้ำกัน (รวมไว้ในอันเดียวจะอ่านง่ายกว่า)`);
+    if (seen[key]) warnings.push(`มีเงื่อนไข ${label} ซ้ำกัน (รวมไว้ในอันเดียวจะอ่านง่ายกว่า)`);
     seen[key] = true;
-    if (!(t.actions || []).length) problems.push(`${label} ยังไม่มี Action`);
+    if (!(t.actions || []).length) warnings.push(`${label} ยังไม่มี Action`);
   });
   const tree = (typeof CLASS_TREE_MAP !== 'undefined') ? CLASS_TREE_MAP[plan.class1Target] : null;
   if (tree && plan.class2Target && !tree.secondClasses.some(c => c.id === plan.class2Target)) {
-    problems.push(`Class 2 "${plan.class2Target}" ไม่ได้ต่อจาก Class 1 "${plan.class1Target}"`);
+    errors.push(`Class 2 "${plan.class2Target}" ไม่ได้ต่อจาก Class 1 "${plan.class1Target}"`);
   }
-  return problems;
+  return { errors, warnings, firstInvalidTriggerId };
 }
 
 // Save Plan
@@ -19383,8 +19567,20 @@ async function saveActivePlan(applyLive = false) {
   if (statCb) activeEditingPlan.autoStatSkillEnabled = statCb.checked;
   if (typeof readPartyConfigFromEditor === 'function') readPartyConfigFromEditor();
 
-  const problems = validatePlanForSave(activeEditingPlan);
-  if (problems.length && !confirm("พบจุดที่ควรตรวจในแผนนี้:\n\n• " + problems.join("\n• ") + "\n\nบันทึกต่อเลยไหม?")) return;
+  const validation = validatePlanForSave(activeEditingPlan);
+  if (validation.errors.length > 0) {
+    renderPlanWorkflowCanvas();
+    if (validation.firstInvalidTriggerId) {
+      setTimeout(() => focusPlanTrigger(validation.firstInvalidTriggerId), 40);
+    }
+    alert(
+      "⛔ ไม่สามารถบันทึกแผนได้ เนื่องจากพบเงื่อนไขที่เป็นไปไม่ได้:\n\n• " +
+      validation.errors.join("\n• ") +
+      "\n\nกรุณาแก้ไขจุดแจ้งเตือนสีแดงให้ถูกต้องก่อนกดบันทึก"
+    );
+    return;
+  }
+  if (validation.warnings.length > 0 && !confirm("⚠️ พบคำแนะนำเพิ่มเติมในแผนนี้:\n\n• " + validation.warnings.join("\n• ") + "\n\nต้องการบันทึกต่อเลยหรือไม่?")) return;
 
   try {
     // Snapshot screens using this plan where the user ACTUALLY turned Plan Script OFF so saving never turns them back ON

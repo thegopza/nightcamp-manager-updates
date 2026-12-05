@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "d85c8e97fbd64b754c5d4d44bec76c4764b66a56",
+  "sourceCommit": "0deabbc27ad0beda0bc4962f0af26c4af20a1c77",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -229,8 +229,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "64d9a3a01b7671caa6c610b3a5179510b310b1ef",
-      "sha256": "0431d34a4d1556281754186352bb715918f61f16ae0622fe28560f6764d38860"
+      "sha": "085d52e4976ce94369d0e0480f43c048299a5c74",
+      "sha256": "19eb936f0b98a760d52b62717ab04d476a0572283ff9df3da4f11467a1632172"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -543,6 +543,11 @@
       "sha256": "8cee8cc6c40d4d5035b0b42202b1dcc913a49dbb3d21ffb9278f056265bc680d"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23122_plan_trigger_validation_and_skill_round_fix.svg",
+      "sha": "41438d71cbd01eba67dbab8a6ad68a9e97ae9508",
+      "sha256": "3aa0fdb130adab47839758e163eb352cefb8c81756a0de8b2c249564f5ec9a83"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -674,8 +679,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "a6f2c8664cf050c17ec22e0e85453c5a60084b0c",
-      "sha256": "6b251717006e228bc98853be7a2dd9b20d35b0d435690bc8fd06c8c767990216"
+      "sha": "eb5f88d8b3e5ffc2cac70edc5764c821d725f9b8",
+      "sha256": "b454c1c1d343468a30c42cc30dab0b789daa1a0fccd578765a88ac760ae93827"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -744,8 +749,8 @@
     },
     {
       "path": "manager/public/plan_editor.css",
-      "sha": "9b95bc5c3d5b8faa3fe866ce22884e2cae52b24c",
-      "sha256": "a92844282ca2be1e18364edbe21574244dba1e78c0afa264ea966aeae7b56981"
+      "sha": "7c490854760cd82c0d4dacae1810ebd365e39142",
+      "sha256": "e13c417a1e18116242e07f761f6e0382c02681927344b0c568f401ef4ae54986"
     },
     {
       "path": "manager/public/premium_manager.css",
@@ -829,8 +834,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "54f339d20495417982baf29374b5cace4cec90f4",
-      "sha256": "c75e2009c4d9210464e52e1b7dc156df981bf08bad1cf8c2f5846c82d3987676"
+      "sha": "a98b2b36c200cd593c3e1da1c4a670c1e164020f",
+      "sha256": "f8942d0fbb7fe383b0a6b5ade75e82897c463f163836090088a3ace084cf3aff"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

@@ -1534,3 +1534,120 @@
 .pm-pmsg-send:hover {
   filter: brightness(1.1);
 }
+
+/* ---------- Impossible Trigger Validation (Red Alert & Save Block) ---------- */
+.pe-dlg-validation-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pe-alert-error {
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.pe-alert-warn {
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.pe-field-invalid {
+  border-color: #f87171 !important;
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.25) !important;
+}
+
+.pe-dlg-foot .btn-success.is-blocked {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+.pe-plan-error-banner {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.52);
+  color: #fecaca;
+}
+
+.pe-plan-error-banner-head {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fee2e2;
+  margin-bottom: 6px;
+}
+
+.pe-plan-error-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+.pe-plan-error-jump {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #fecaca;
+  text-align: left;
+  font-size: 11.5px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.pe-plan-error-jump:hover {
+  color: #ffffff;
+}
+
+.pe-card.is-invalid {
+  border-color: rgba(248, 113, 113, 0.65) !important;
+  background: linear-gradient(145deg, rgba(45, 16, 24, 0.72), rgba(20, 18, 34, 0.92)) !important;
+}
+
+.pe-card.is-warn {
+  border-color: rgba(251, 191, 36, 0.5) !important;
+}
+
+.pe-card-err-list,
+.pe-card-warn-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pe-card-err-item {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.pe-card-warn-item {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
