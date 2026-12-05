@@ -16155,8 +16155,10 @@ function renderPlanProfilesList() {
     const isPartyGrp = isPartyGroupPlan(plan);
     if (localPlanClassFilter === 'party_group') {
       if (!isPartyGrp) return false;
+    } else if (localPlanClassFilter === 'local') {
+      if (isReadOnlyCloudPlan(plan, cm)) return false;
     } else if (localPlanClassFilter === 'cloud') {
-      if (!cm?.cloudPlanId && !plan.cloudUploader) return false;
+      if (!isReadOnlyCloudPlan(plan, cm)) return false;
     } else if (localPlanClassFilter !== 'all') {
       if (isPartyGrp) {
         const slotMatches = (plan.partySlots || []).some(sid => {
@@ -16194,7 +16196,7 @@ function renderPlanProfilesList() {
     return;
   }
 
-  container.innerHTML = filtered.map(plan => {
+  const renderPlanCard = (plan) => {
     const isPartyGrp = isPartyGroupPlan(plan);
     const slotSubIds = isPartyGrp && Array.isArray(plan.partySlots) ? plan.partySlots : [];
     const matchedSlotIdx = isPartyGrp ? slotSubIds.indexOf(currentAssignedPlanId) : -1;
@@ -16216,11 +16218,13 @@ function renderPlanProfilesList() {
     const c1Label = planClassLabel(plan.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
     const c2Label = planClassLabel(plan.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
     const cm = getPlanCloudMeta(plan);
+    const isOwnShared = isOwnCloudPlan(plan, cm);
+    const isCloudReadOnly = isReadOnlyCloudPlan(plan, cm);
     const matchedCloud = (cm?.cloudPlanId && Array.isArray(cachedCloudPlansList))
       ? cachedCloudPlansList.find(c => c && c.planId === cm.cloudPlanId)
       : (Array.isArray(cachedCloudPlansList) ? cachedCloudPlansList.find(c => c && String(c.name || '').trim() === String(plan.name || '').trim()) : null);
     const socialPlanId = cm?.cloudPlanId || matchedCloud?.planId || plan.id;
-    const authorName = String(cm?.cloudUploader || matchedCloud?.uploaderUsername || plan.cloudUploader || (cm?.cloudIsAuthor ? getCurrentManagerUsername() : '')).trim();
+    const authorName = String(cm?.cloudUploader || matchedCloud?.uploaderUsername || plan.cloudUploader || (isOwnShared ? getCurrentManagerUsername() : '')).trim();
     const soc = getEnrichedPlanSocialStats(socialPlanId, matchedCloud);
     const assignedScreensCount = Object.values(currentPlanAssignments || {}).filter(pid => pid === plan.id || (isPartyGrp && slotSubIds.includes(pid))).length;
     const slotTagsHtml = isPartyGrp ? slotSubIds.slice(0, 5).map((sid, idx) => {
@@ -16229,8 +16233,12 @@ function renderPlanProfilesList() {
       return `<span class="pcc-tag" style="background: ${idx === 0 ? 'rgba(245, 158, 11, 0.18)' : 'rgba(20, 184, 166, 0.14)'}; color: ${idx === 0 ? '#fde68a' : '#5eead4'}; border: 1px solid ${idx === 0 ? 'rgba(251, 191, 36, 0.42)' : 'rgba(45, 212, 191, 0.32)'};" title="${escapeHTML(sp ? sp.name : 'ว่าง')}">${idx === 0 ? '👑 ช่อง 1 (หัวตี้): ' : `🤝 ช่อง ${idx + 1}: `}${escapeHTML(clsShort)}</span>`;
     }).join('') : '';
 
+    const cardStyle = isCloudReadOnly
+      ? 'border-color: rgba(56, 189, 248, 0.36); background: linear-gradient(135deg, rgba(12, 26, 48, 0.9), rgba(15, 23, 42, 0.94));'
+      : (isPartyGrp ? 'border-color: rgba(251, 191, 36, 0.45); background: linear-gradient(135deg, rgba(30, 27, 75, 0.55), rgba(15, 23, 42, 0.92));' : '');
+
     return `
-      <div class="plan-compact-card ${isAssigned ? 'is-active' : ''}" style="${isPartyGrp ? 'border-color: rgba(251, 191, 36, 0.45); background: linear-gradient(135deg, rgba(30, 27, 75, 0.55), rgba(15, 23, 42, 0.92));' : ''}">
+      <div class="plan-compact-card ${isAssigned ? 'is-active' : ''} ${isCloudReadOnly ? 'is-cloud-readonly' : ''}" style="${cardStyle}">
         <div class="pcc-main" style="display: flex; flex-direction: column; gap: 5px;">
           <div class="pcc-head">
             <div class="pcc-title-wrap">
@@ -16240,11 +16248,11 @@ function renderPlanProfilesList() {
               ${assignedScreensCount > 0 ? `<span class="pcc-tag" style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">🖥️ ${assignedScreensCount} จอ</span>` : ''}
               ${authorName ? `<span class="pcc-author-badge" title="ผู้พัฒนา/เผยแพร่แผน">👤 ${escapeHTML(authorName)}</span>` : ''}
             </div>
-            ${cm?.cloudPlanId ? (
-              cm.cloudIsAuthor
-                ? `<span class="pcc-tag" style="background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.4);" title="แก้ไข = อัปเดต Cloud อัตโนมัติ">☁️✓ แชร์แล้ว</span>`
-                : `<span class="pcc-tag" style="background: rgba(14, 165, 233, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);" title="ซิงก์อัปเดตจาก Cloud อัตโนมัติ">☁️🔄 ซิงก์ Cloud</span>`
-            ) : ''}
+            ${isOwnShared
+              ? `<span class="pcc-tag" style="background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.4);" title="แก้ไข = อัปเดต Cloud อัตโนมัติ">☁️✓ แชร์แล้ว</span>`
+              : (isCloudReadOnly
+                ? `<span class="pcc-tag" style="background: rgba(14, 165, 233, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45);" title="แผนจากคลัง Cloud (อ่านอย่างเดียว) — กดคัดลอกเพื่อนำไปแก้ไขเองได้">${matchedCloud || !cachedCloudPlansList.length ? '🔒 อ่านอย่างเดียว · ☁️ ซิงก์ Cloud' : '🔒 อ่านอย่างเดียว · ☁️ จาก Cloud'}</span>`
+                : '')}
           </div>
 
           <div class="pcc-tags-row">
@@ -16285,30 +16293,68 @@ function renderPlanProfilesList() {
             </button>
           </div>
 
-          <!-- Plan Edit / Use / Share / Utility Actions -->
+          <!-- Plan Edit / Use / Share / Copy-to-Edit / Utility Actions -->
           <div class="pcc-actions">
-            <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="openPlanWorkflowEditor('${plan.id}')" title="${isPartyGrp ? 'จัดกลุ่ม Plan ทั้ง 5 ตำแหน่งในปาร์ตี้นี้' : 'แก้ไขแผนนี้'}">
-              ✏️ ${isPartyGrp ? 'จัดตี้ 5 ช่อง' : 'แก้ไข'}
-            </button>
-            <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px; ${isPartyGrp && !isAssigned ? 'background: linear-gradient(135deg, #d97706, #b45309); border-color: rgba(251, 191, 36, 0.55); color: #fef3c7;' : ''}" onclick="openPlanAssignPicker('${plan.id}')" title="${isPartyGrp ? 'เลือก 5 จอเพื่อยัดแผนปาร์ตี้ครบ 5 ตำแหน่งและสร้างตี้อัตโนมัติ' : 'เลือกจอเกมที่จะใช้แผนนี้'}">
-              ⚡ ${isPartyGrp ? 'ใช้งานตี้ (5 จอ)' : (isAssigned ? 'เลือกจอ' : 'ใช้งาน')}
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.14); color: #7dd3fc;" onclick="openUploadPlanToCloudDialog('${plan.id}')" title="แชร์แผนนี้ขึ้นคลัง Cloud (ตั้งค่าส่วนบุญในการดาวน์โหลดได้)">
-              ☁️ ${(cm?.cloudIsAuthor || (cm?.cloudPlanId && getCurrentManagerUsername() && String(cm?.cloudUploader || '').trim().toLowerCase() === getCurrentManagerUsername().toLowerCase())) ? 'อัปเดต' : 'แชร์'}
-            </button>
-            ${(cm?.cloudPlanId && (cm?.cloudIsAuthor || (getCurrentManagerUsername() && String(cm?.cloudUploader || '').trim().toLowerCase() === getCurrentManagerUsername().toLowerCase()))) ? `
-              <button type="button" class="btn btn-danger btn-sm" style="padding: 3px 7px; font-size: 10.5px; background: rgba(239, 68, 68, 0.18); border-color: rgba(248, 113, 113, 0.5); color: #fca5a5;" onclick="deleteCloudPlan('${escapeHTML(cm.cloudPlanId)}', '${escapeHTML(cm.cloudName || plan.name)}', '${escapeHTML(plan.id)}')" title="ลบแผนที่คุณแชร์ไว้ออกจากคลัง Cloud (แผนในเครื่องยังอยู่เหมือนเดิม)">
-                🗑️ ลบ Cloud
+            ${isCloudReadOnly ? `
+              <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; font-size: 11px; font-weight: 700; background: linear-gradient(135deg, #4f46e5, #0284c7); border-color: rgba(99, 102, 241, 0.55);" onclick="copyCloudPlanToEditableLocal('${escapeHTML(plan.id)}')" title="แผนนี้มาจาก Cloud (แก้ไขโดยตรงไม่ได้) — คลิกเพื่อคัดลอกเป็นแผนส่วนตัวแล้วแก้ไขได้ทันที">
+                📋 คัดลอกเพื่อแก้ไข
               </button>
-            ` : ''}
-            <button type="button" class="btn btn-secondary btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="duplicatePlanProfile('${plan.id}')" title="ทำสำเนาแผนนี้">📋</button>
-            <button type="button" class="btn btn-secondary btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="exportPlanProfiles(['${plan.id}'])" title="ส่งออกไฟล์ .json">📤</button>
-            <button type="button" class="btn btn-danger btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="deletePlanProfile('${plan.id}')" title="ลบแผนนี้">➖</button>
+              <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px; ${isPartyGrp && !isAssigned ? 'background: linear-gradient(135deg, #d97706, #b45309); border-color: rgba(251, 191, 36, 0.55); color: #fef3c7;' : ''}" onclick="openPlanAssignPicker('${escapeHTML(plan.id)}')" title="${isPartyGrp ? 'เลือก 5 จอเพื่อยัดแผนปาร์ตี้ครบ 5 ตำแหน่งและสร้างตี้อัตโนมัติ' : 'เลือกจอเกมที่จะใช้แผนนี้'}">
+                ⚡ ${isPartyGrp ? 'ใช้งานตี้ (5 จอ)' : (isAssigned ? 'เลือกจอ' : 'ใช้งาน')}
+              </button>
+              <button type="button" class="btn btn-danger btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="deletePlanProfile('${escapeHTML(plan.id)}')" title="ลบแผนนี้ออกจากเครื่อง">➖</button>
+            ` : `
+              <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="openPlanWorkflowEditor('${escapeHTML(plan.id)}')" title="${isPartyGrp ? 'จัดกลุ่ม Plan ทั้ง 5 ตำแหน่งในปาร์ตี้นี้' : 'แก้ไขแผนนี้'}">
+                ✏️ ${isPartyGrp ? 'จัดตี้ 5 ช่อง' : 'แก้ไข'}
+              </button>
+              <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px; ${isPartyGrp && !isAssigned ? 'background: linear-gradient(135deg, #d97706, #b45309); border-color: rgba(251, 191, 36, 0.55); color: #fef3c7;' : ''}" onclick="openPlanAssignPicker('${escapeHTML(plan.id)}')" title="${isPartyGrp ? 'เลือก 5 จอเพื่อยัดแผนปาร์ตี้ครบ 5 ตำแหน่งและสร้างตี้อัตโนมัติ' : 'เลือกจอเกมที่จะใช้แผนนี้'}">
+                ⚡ ${isPartyGrp ? 'ใช้งานตี้ (5 จอ)' : (isAssigned ? 'เลือกจอ' : 'ใช้งาน')}
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.14); color: #7dd3fc;" onclick="openUploadPlanToCloudDialog('${escapeHTML(plan.id)}')" title="แชร์แผนนี้ขึ้นคลัง Cloud (ตั้งค่าส่วนบุญในการดาวน์โหลดได้)">
+                ☁️ ${isOwnShared ? 'อัปเดต' : 'แชร์'}
+              </button>
+              ${isOwnShared ? `
+                <button type="button" class="btn btn-danger btn-sm" style="padding: 3px 7px; font-size: 10.5px; background: rgba(239, 68, 68, 0.18); border-color: rgba(248, 113, 113, 0.5); color: #fca5a5;" onclick="deleteCloudPlan('${escapeHTML(cm.cloudPlanId)}', '${escapeHTML(cm.cloudName || plan.name)}', '${escapeHTML(plan.id)}')" title="ลบแผนที่คุณแชร์ไว้ออกจากคลัง Cloud (แผนในเครื่องยังอยู่เหมือนเดิม)">
+                  🗑️ ลบ Cloud
+                </button>
+              ` : ''}
+              <button type="button" class="btn btn-secondary btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="duplicatePlanProfile('${escapeHTML(plan.id)}')" title="ทำสำเนาแผนนี้">📋</button>
+              <button type="button" class="btn btn-secondary btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="exportPlanProfiles(['${escapeHTML(plan.id)}'])" title="ส่งออกไฟล์ .json">📤</button>
+              <button type="button" class="btn btn-danger btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="deletePlanProfile('${escapeHTML(plan.id)}')" title="ลบแผนนี้">➖</button>
+            `}
           </div>
         </div>
       </div>
     `;
-  }).join('');
+  };
+
+  const ownEditablePlans = filtered.filter(p => !isReadOnlyCloudPlan(p));
+  const cloudReadOnlyPlans = filtered.filter(p => isReadOnlyCloudPlan(p));
+  const showSectionHeaders = (ownEditablePlans.length > 0 && cloudReadOnlyPlans.length > 0) || localPlanClassFilter === 'local' || localPlanClassFilter === 'cloud';
+
+  let htmlParts = [];
+  if (ownEditablePlans.length > 0) {
+    if (showSectionHeaders) {
+      htmlParts.push(`
+        <div style="grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(52, 211, 153, 0.3); font-size: 12px; font-weight: 800; color: #6ee7b7;">
+          <span>📝 แผนของฉัน (${ownEditablePlans.length} แผน) · แก้ไขและแชร์ขึ้น Cloud ได้</span>
+        </div>
+      `);
+    }
+    htmlParts.push(ownEditablePlans.map(renderPlanCard).join(''));
+  }
+  if (cloudReadOnlyPlans.length > 0) {
+    if (showSectionHeaders) {
+      htmlParts.push(`
+        <div style="grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: 8px; background: rgba(14, 165, 233, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); font-size: 12px; font-weight: 800; color: #7dd3fc; margin-top: ${ownEditablePlans.length > 0 ? '4px' : '0'};">
+          <span>☁️ แผนที่โหลดจาก Cloud (${cloudReadOnlyPlans.length} แผน) · 🔒 ล็อกอ่านอย่างเดียว</span>
+          <span style="font-size: 11px; font-weight: 600; color: #bae6fd;">ต้องการปรับแต่งเอง? กดปุ่ม <b>"📋 คัดลอกเพื่อแก้ไข"</b> บนการ์ดแผน</span>
+        </div>
+      `);
+    }
+    htmlParts.push(cloudReadOnlyPlans.map(renderPlanCard).join(''));
+  }
+  container.innerHTML = htmlParts.join('');
 }
 
 // ---------------- Cloud Plan Community Sharing, Voting, Merit & Auto-Sync ----------------
@@ -16367,14 +16413,44 @@ function getPlanCloudMeta(plan) {
   };
 }
 
+function stripCloudAuthorSuffix(name) {
+  let s = String(name || '').trim();
+  while (/\s*\(โดย\s+[^)]+\)\s*$/i.test(s)) {
+    s = s.replace(/\s*\(โดย\s+[^)]+\)\s*$/i, '').trim();
+  }
+  return s || String(name || '').trim();
+}
+
+function formatCloudPlanLocalName(baseName, uploaderUsername) {
+  const clean = stripCloudAuthorSuffix(baseName);
+  const up = String(uploaderUsername || '').trim();
+  return up ? `${clean} (โดย ${up})` : clean;
+}
+
+function isOwnCloudPlan(plan, cm = null) {
+  const meta = cm || getPlanCloudMeta(plan);
+  if (!meta || !meta.cloudPlanId) return false;
+  if (meta.cloudIsAuthor === true) return true;
+  const myUserLow = String(typeof getCurrentManagerUsername === 'function' ? (getCurrentManagerUsername() || '') : '').trim().toLowerCase();
+  return Boolean(myUserLow && String(meta.cloudUploader || '').trim().toLowerCase() === myUserLow);
+}
+
+function isReadOnlyCloudPlan(plan, cm = null) {
+  const meta = cm || getPlanCloudMeta(plan);
+  const hasCloudOrigin = Boolean(meta?.cloudPlanId || String(plan?.cloudUploader || '').trim());
+  return hasCloudOrigin && !isOwnCloudPlan(plan, meta);
+}
+
 function applyPlanCloudMeta(plan, metaPatch) {
   if (!plan || typeof plan !== 'object') return plan;
   if (!metaPatch || !metaPatch.cloudPlanId) {
-    delete plan.cloudPlanId;
-    delete plan.cloudUploader;
-    delete plan.cloudName;
-    delete plan.cloudIsAuthor;
-    delete plan.cloudUpdatedAt;
+    plan.cloudPlanId = '';
+    plan.cloudUploader = '';
+    plan.cloudName = '';
+    plan.cloudIsAuthor = false;
+    plan.cloudUpdatedAt = 0;
+    plan.cloudAutoSync = false;
+    plan.downloadCostMerit = 0;
     if (plan.skillBuild && typeof plan.skillBuild === 'object') {
       delete plan.skillBuild._cloudMeta;
     }
@@ -16474,7 +16550,7 @@ async function fetchCloudPlansList(showSuccessToast = false) {
 let cloudPlanAutoSyncInFlight = false;
 async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
   if (cloudPlanAutoSyncInFlight) return;
-  if (!Array.isArray(cloudList) || cloudList.length === 0) return;
+  if (!Array.isArray(cloudList)) return;
   if (!Array.isArray(currentPlanProfiles) || currentPlanProfiles.length === 0) {
     try {
       const r = await fetch(`${API_BASE}/api/plan-profiles`);
@@ -16496,12 +16572,23 @@ async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
       let matchedCp = null;
       if (cm && cm.cloudPlanId) {
         matchedCp = cloudList.find(c => c && c.planId === cm.cloudPlanId) || null;
+        if (!matchedCp && isOwnCloudPlan(localPlan, cm)) {
+          // Stale self-heal: plan was deleted on Cloud already, clear ghost Cloud link so "🗑️ ลบ Cloud" vanishes
+          applyPlanCloudMeta(localPlan, null);
+          const clearRes = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(localPlan.id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(Object.assign({}, localPlan, { clearCloudMeta: true }))
+          }).catch(() => null);
+          if (clearRes && clearRes.ok) anyUpdated = true;
+          continue;
+        }
       }
-      if (!matchedCp) {
+      if (!matchedCp && cloudList.length > 0) {
         const cleanLocalName = String(localPlan.name || '').trim();
         for (const cp of cloudList) {
           if (!cp || !cp.planId) continue;
-          const expectedSubName = `${cp.name} (โดย ${cp.uploaderUsername})`;
+          const expectedSubName = formatCloudPlanLocalName(cp.name, cp.uploaderUsername);
           if (cp.isMine && cleanLocalName === String(cp.name || '').trim()) {
             matchedCp = cp;
             cm = {
@@ -16557,7 +16644,7 @@ async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
             const cpFull = dlData.cloudPlan;
             const rawRemote = cpFull.plan;
             const mergedPlan = Object.assign({}, localPlan, {
-              name: `${cpFull.name} (โดย ${cpFull.uploaderUsername})`,
+              name: formatCloudPlanLocalName(cpFull.name, cpFull.uploaderUsername),
               description: cpFull.description || rawRemote.description || localPlan.description,
               class1Target: rawRemote.class1Target || localPlan.class1Target,
               class2Target: rawRemote.class2Target || localPlan.class2Target,
@@ -16586,7 +16673,7 @@ async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
             const putRes = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(localPlan.id)}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(mergedPlan)
+              body: JSON.stringify(Object.assign({}, mergedPlan, { _cloudSyncUpdate: true }))
             });
             if (putRes.ok) {
               Object.assign(localPlan, mergedPlan);
@@ -16932,6 +17019,10 @@ async function confirmPlanMeritDonate() {
 function openUploadPlanToCloudDialog(planId) {
   const plan = currentPlanProfiles.find(p => p.id === planId);
   if (!plan) return;
+  if (isReadOnlyCloudPlan(plan)) {
+    alert('แผนนี้ดาวน์โหลดมาจาก Cloud (ล็อกอ่านอย่างเดียว) จึงไม่สามารถแชร์ซ้ำได้โดยตรง\n\nหากต้องการปรับแต่งและแชร์เป็นแผนของคุณเอง กรุณากดปุ่ม "📋 คัดลอกเพื่อแก้ไข" ก่อนครับ');
+    return;
+  }
   const box = document.getElementById("plan-cloud-upload-box");
   const idInp = document.getElementById("cloud-upload-plan-id");
   const nameInp = document.getElementById("cloud-upload-plan-name");
@@ -16972,6 +17063,10 @@ async function confirmUploadPlanToCloud() {
   const costMerit = Math.max(0, Math.min(5000, Math.round(Number(document.getElementById("cloud-upload-plan-cost")?.value || 0) || 0)));
   const plan = currentPlanProfiles.find(p => p.id === planId);
   if (!plan) return;
+  if (isReadOnlyCloudPlan(plan)) {
+    alert('แผนนี้ดาวน์โหลดมาจาก Cloud (ล็อกอ่านอย่างเดียว) กรุณากด "📋 คัดลอกเพื่อแก้ไข" ก่อนอัปโหลด');
+    return;
+  }
   if (!customName) {
     alert('กรุณาตั้งชื่อแผนที่จะแสดงบน Cloud');
     return;
@@ -17100,7 +17195,7 @@ async function downloadCloudPlan(cloudPlanId, openAssignAfter = false) {
 
     const cp = data.cloudPlan;
     const rawPlan = cp.plan;
-    const targetName = `${cp.name} (โดย ${cp.uploaderUsername})`;
+    const targetName = formatCloudPlanLocalName(cp.name, cp.uploaderUsername);
     const existingLocal = currentPlanProfiles.find(p => {
       const cm = getPlanCloudMeta(p);
       return (cm && cm.cloudPlanId === cp.planId) || String(p?.name || '').trim() === targetName;
@@ -17127,7 +17222,7 @@ async function downloadCloudPlan(cloudPlanId, openAssignAfter = false) {
       const putRes = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(existingLocal.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(importedPayload)
+        body: JSON.stringify(Object.assign({}, importedPayload, { _cloudSyncUpdate: true }))
       });
       const putData = await putRes.json();
       if (!putRes.ok || !putData.success) {
@@ -17188,7 +17283,7 @@ async function deleteCloudPlan(cloudPlanId, planName, localPlanId = '') {
         await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(lp.id)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(lp)
+          body: JSON.stringify(Object.assign({}, lp, { clearCloudMeta: true }))
         }).catch(() => {});
       }
     }
@@ -17197,7 +17292,7 @@ async function deleteCloudPlan(cloudPlanId, planName, localPlanId = '') {
     if (typeof showToast === 'function') {
       showToast(`🗑️ ลบแผน "${planName}" ออกจากคลังแผน Cloud เรียบร้อยแล้ว`, 'info');
     }
-    renderPlanProfilesList();
+    await fetchAndRenderPlanProfiles();
     if (isCloudPlansPanelOpen) {
       await fetchCloudPlansList(false);
     }
@@ -17555,6 +17650,7 @@ window.closeUploadPlanToCloudDialog = closeUploadPlanToCloudDialog;
 window.confirmUploadPlanToCloud = confirmUploadPlanToCloud;
 window.downloadCloudPlan = downloadCloudPlan;
 window.deleteCloudPlan = deleteCloudPlan;
+window.copyCloudPlanToEditableLocal = copyCloudPlanToEditableLocal;
 window.setPlanListLayoutMode = setPlanListLayoutMode;
 window.setLocalPlanClassFilter = setLocalPlanClassFilter;
 window.setCloudPlanClassFilter = setCloudPlanClassFilter;
@@ -17795,6 +17891,76 @@ async function deletePlanProfile(planId) {
   }
 }
 
+// Copy a read-only Cloud plan into an independent editable local plan & open its editor immediately
+async function copyCloudPlanToEditableLocal(planId) {
+  const plan = currentPlanProfiles.find(p => p.id === planId);
+  if (!plan) return;
+
+  try {
+    const cleanBase = stripCloudAuthorSuffix(plan.name).replace(/\s*\(ปรับแต่งเอง\)\s*$/i, '').trim() || plan.name;
+    const newName = `${cleanBase} (ปรับแต่งเอง)`;
+    const cloned = JSON.parse(JSON.stringify(plan));
+    applyPlanCloudMeta(cloned, null);
+
+    // If copying a Cloud Party Group plan, also clone any Cloud read-only sub-plans so all 5 slots become editable
+    if (isPartyGroupPlan(plan) && Array.isArray(plan.partySlots)) {
+      const nextSlots = [];
+      for (const sid of plan.partySlots) {
+        if (!sid) { nextSlots.push(''); continue; }
+        const subPlan = currentPlanProfiles.find(x => x && x.id === sid);
+        if (!subPlan || !isReadOnlyCloudPlan(subPlan)) {
+          nextSlots.push(sid);
+          continue;
+        }
+        const subCloned = JSON.parse(JSON.stringify(subPlan));
+        applyPlanCloudMeta(subCloned, null);
+        const subRes = await fetch(`${API_BASE}/api/plan-profiles`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign(subCloned, {
+            id: undefined,
+            name: `${stripCloudAuthorSuffix(subPlan.name).replace(/\s*\(ปรับแต่งเอง\)\s*$/i, '')} (ปรับแต่งเอง)`,
+            clearCloudMeta: true,
+            autoJobChange: planAutoJobChangeOf(subPlan),
+            autoQuestEnabled: subPlan.autoQuestEnabled !== false,
+            autoStatSkillEnabled: subPlan.autoStatSkillEnabled !== false
+          }))
+        });
+        const subData = await subRes.json();
+        nextSlots.push((subData && subData.success && subData.profile?.id) ? subData.profile.id : sid);
+      }
+      cloned.partySlots = nextSlots;
+    }
+
+    const res = await fetch(`${API_BASE}/api/plan-profiles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign(cloned, {
+        id: undefined,
+        name: newName,
+        clearCloudMeta: true,
+        autoJobChange: planAutoJobChangeOf(plan),
+        autoQuestEnabled: plan.autoQuestEnabled !== false,
+        autoStatSkillEnabled: plan.autoStatSkillEnabled !== false
+      }))
+    });
+    const result = await res.json();
+    if (!res.ok || !result.success || !result.profile) {
+      throw new Error(result?.error || 'คัดลอกแผนไม่สำเร็จ');
+    }
+    if (localPlanClassFilter === 'cloud') {
+      setLocalPlanClassFilter('all');
+    }
+    await fetchAndRenderPlanProfiles();
+    if (typeof showToast === 'function') {
+      showToast(`📋 คัดลอกเป็นแผนส่วนตัว "${newName}" แล้ว — เปิดหน้าแก้ไขให้ทันที!`, 'success');
+    }
+    openPlanWorkflowEditor(result.profile.id);
+  } catch (e) {
+    alert(e?.message || 'เกิดข้อผิดพลาดในการคัดลอกแผนเพื่อแก้ไข');
+  }
+}
+
 // Duplicate Plan Profile
 async function duplicatePlanProfile(planId) {
   const plan = currentPlanProfiles.find(p => p.id === planId);
@@ -17803,12 +17969,14 @@ async function duplicatePlanProfile(planId) {
   try {
     const cloned = JSON.parse(JSON.stringify(plan));
     applyPlanCloudMeta(cloned, null);
+    const cleanBase = stripCloudAuthorSuffix(plan.name);
     const res = await fetch(`${API_BASE}/api/plan-profiles`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign(cloned, {
         id: undefined,
-        name: plan.name + " (Copy)",
+        name: cleanBase + " (Copy)",
+        clearCloudMeta: true,
         autoJobChange: planAutoJobChangeOf(plan),
         autoQuestEnabled: plan.autoQuestEnabled !== false,
         autoStatSkillEnabled: plan.autoStatSkillEnabled !== false
@@ -17943,6 +18111,12 @@ async function assignPlanToActiveClient(planId) {
 function openPlanWorkflowEditor(planId, opts = {}) {
   const plan = currentPlanProfiles.find(p => p.id === planId);
   if (!plan) return;
+  if (isReadOnlyCloudPlan(plan)) {
+    if (confirm(`🔒 แผน "${plan.name}" มาจากคลัง Cloud (อ่านอย่างเดียว) จึงไม่สามารถแก้ไขโดยตรงได้\n\nต้องการคัดลอกเป็น "แผนใหม่ของคุณเอง" เพื่อแก้ไขตอนนี้เลยหรือไม่?`)) {
+      copyCloudPlanToEditableLocal(plan.id);
+    }
+    return;
+  }
   if (isPartyGroupPlan(plan) && !opts.forceSingleBuildEditor) {
     return openPartyGroupPlanEditor(planId);
   }
@@ -19461,6 +19635,12 @@ function setupPlanModalEventListeners() {
   function openPartyGroupPlanEditor(groupPlanId) {
     const groupPlan = currentPlanProfiles.find(p => p && p.id === groupPlanId);
     if (!groupPlan) return;
+    if (isReadOnlyCloudPlan(groupPlan)) {
+      if (confirm(`🔒 กลุ่มแผนปาร์ตี้ "${groupPlan.name}" มาจากคลัง Cloud (อ่านอย่างเดียว) จึงไม่สามารถแก้ไขโดยตรงได้\n\nต้องการคัดลอกเป็นกลุ่มแผนส่วนตัวเพื่อแก้ไขตอนนี้เลยหรือไม่?`)) {
+        copyCloudPlanToEditableLocal(groupPlan.id);
+      }
+      return;
+    }
 
     let modal = document.getElementById('party-group-editor-modal');
     if (!modal) {
@@ -19637,6 +19817,14 @@ function setupPlanModalEventListeners() {
           const sIdx = Number(btn.getAttribute('data-slot-idx')) || 0;
           const sid = draftSlots[sIdx];
           if (!sid) return;
+          const subPlan = currentPlanProfiles.find(p => p && p.id === sid);
+          if (subPlan && isReadOnlyCloudPlan(subPlan)) {
+            if (confirm(`🔒 แผนย่อย "${subPlan.name}" มาจากคลัง Cloud (อ่านอย่างเดียว) จึงไม่สามารถแก้ไขโดยตรงได้\n\nต้องการคัดลอกเป็นแผนส่วนตัวเพื่อนำไปแก้ไขและใช้แทนในช่องนี้หรือไม่?`)) {
+              modal.classList.remove('active');
+              copyCloudPlanToEditableLocal(subPlan.id);
+            }
+            return;
+          }
           // Save current slot selections quietly first so changes aren't lost when returning
           groupPlan.name = String(draftName || '').trim() || groupPlan.name;
           groupPlan.description = String(draftDesc || '').trim();
@@ -22514,84 +22702,168 @@ function updateWLTabModeUI() {
 }
 
 const DEFAULT_CMARKET_AUTOSELL_RULES_UI = [
-  { id: 'cmrule_def_rune_split', itemId: 'bl_rune_split_1', itemName: 'รูนแยก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_duel', itemId: 'bl_rune_duel_1', itemName: 'รูนดวลปืน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_ambush', itemId: 'bl_rune_ambush_1', itemName: 'รูนซุ่ม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_rapidbounce', itemId: 'bl_rune_rapidbounce_1', itemName: 'รูนชิ่งรัว I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_wpierce', itemId: 'bl_rune_wpierce_1', itemName: 'รูนเจาะเวท I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_apierce', itemId: 'bl_rune_apierce_1', itemName: 'รูนเจาะเกราะ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_splord', itemId: 'bl_rune_splord_1', itemName: 'รูนเจ้าแห่งอสนี I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_moonrite', itemId: 'bl_rune_moonrite_1', itemName: 'รูนจันทร์ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_skillrhythm', itemId: 'bl_rune_skillrhythm_1', itemName: 'รูนจังหวะสกิล I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_shade', itemId: 'bl_rune_shade_1', itemName: 'รูนเงาตีซ้ำ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_pal', itemId: 'bl_rune_pal_1', itemName: 'รูนคู่หู I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_linger', itemId: 'bl_rune_linger_1', itemName: 'รูนค้าง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_wide', itemId: 'bl_rune_wide_1', itemName: 'รูนขยาย I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_bloodward', itemId: 'bl_rune_bloodward_1', itemName: 'รูนเกราะเลือด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_trap', itemId: 'bl_rune_trap_1', itemName: 'รูนกับดัก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_corrode', itemId: 'bl_rune_corrode_1', itemName: 'รูนกัดกร่อน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_echo', itemId: 'bl_rune_echo_1', itemName: 'รูนก้อง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_deepcut', itemId: 'bl_rune_deepcut_1', itemName: 'รูนกรีดลึก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_ricochet', itemId: 'bl_rune_ricochet_1', itemName: 'รูนกระสุนชิ่ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_stagger', itemId: 'bl_rune_stagger_1', itemName: 'รูนกระแทก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_splash', itemId: 'bl_rune_splash_1', itemName: 'รูนกระเซ็น I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_arc', itemId: 'bl_rune_arc_1', itemName: 'รูนสายฟ้าแตก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_curse', itemId: 'bl_rune_curse_1', itemName: 'รูนสาป I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_pierce', itemId: 'bl_rune_pierce_1', itemName: 'รูนทะลุ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_bounce', itemId: 'bl_rune_bounce_1', itemName: 'รูนสะท้อน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_focus', itemId: 'bl_rune_focus_1', itemName: 'รูนหดแน่น I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_pull', itemId: 'bl_rune_pull_1', itemName: 'รูนดูด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_corpse', itemId: 'bl_rune_corpse_1', itemName: 'รูนระเบิดศพ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_haste', itemId: 'bl_rune_haste_1', itemName: 'รูนเร็ว I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_heavy', itemId: 'bl_rune_heavy_1', itemName: 'รูนหนัก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_blood', itemId: 'bl_rune_blood_1', itemName: 'รูนเลือด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_execute', itemId: 'bl_rune_execute_1', itemName: 'รูนประหาร I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_burn', itemId: 'bl_rune_burn_1', itemName: 'รูนเผา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_skyfall', itemId: 'bl_rune_skyfall_1', itemName: 'รูนตกฟ้า I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_rush', itemId: 'bl_rune_rush_1', itemName: 'รูนพุ่ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_share', itemId: 'bl_rune_share_1', itemName: 'รูนแบ่งปัน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_shell', itemId: 'bl_rune_shell_1', itemName: 'รูนเปลือก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_boil', itemId: 'bl_rune_boil_1', itemName: 'รูนเลือดเดือด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_lastgasp', itemId: 'bl_rune_lastgasp_1', itemName: 'รูนเฮือกสุดท้าย I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_bloodsip', itemId: 'bl_rune_bloodsip_1', itemName: 'รูนดื่มเลือดยามเจ็บ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_bloodseal', itemId: 'bl_rune_bloodseal_1', itemName: 'รูนผนึกโลหิต I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_wildfire', itemId: 'bl_rune_wildfire_1', itemName: 'รูนไฟลาม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_frostbite', itemId: 'bl_rune_frostbite_1', itemName: 'รูนฟรอสต์ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_venom', itemId: 'bl_rune_venom_1', itemName: 'รูนพิษซ้อน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_spmeteor', itemId: 'bl_rune_spmeteor_1', itemName: 'รูนอุกกาบาตถล่ม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_spthunder', itemId: 'bl_rune_spthunder_1', itemName: 'รูนสายฟ้าฟาด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_spfrost', itemId: 'bl_rune_spfrost_1', itemName: 'รูนวงน้ำแข็ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_spquake', itemId: 'bl_rune_spquake_1', itemName: 'รูนหินแหลมพสุธา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_spmagnus', itemId: 'bl_rune_spmagnus_1', itemName: 'รูนวงเวทแสงขับมาร I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_spwhirl', itemId: 'bl_rune_spwhirl_1', itemName: 'รูนดาบพายุหมุน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_spshadow', itemId: 'bl_rune_spshadow_1', itemName: 'รูนอุกกาบาตเงา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_grenade', itemId: 'bl_rune_grenade_1', itemName: 'รูนระเบิดมือ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_hollow', itemId: 'bl_rune_hollow_1', itemName: 'รูนหัวกระสุนระเบิด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_dragon', itemId: 'bl_rune_dragon_1', itemName: 'รูนลูกปรายเพลิง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_barrel', itemId: 'bl_rune_barrel_1', itemName: 'รูนสองลำกล้อง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_recoil', itemId: 'bl_rune_recoil_1', itemName: 'รูนแรงถีบ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_icestorm', itemId: 'bl_rune_icestorm_1', itemName: 'รูนพายุคลั่ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_icelance', itemId: 'bl_rune_icelance_1', itemName: 'รูนหอกเยือกแข็ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_icecrack', itemId: 'bl_rune_icecrack_1', itemName: 'รูนผลึกร้าว I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_iceshatter', itemId: 'bl_rune_iceshatter_1', itemName: 'รูนแตกลึก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_lavapool', itemId: 'bl_rune_lavapool_1', itemName: 'รูนบ่อลาวา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_flarejump', itemId: 'bl_rune_flarejump_1', itemName: 'รูนเปลวกระโดด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_minimeteor', itemId: 'bl_rune_minimeteor_1', itemName: 'รูนดาวตกเล็ก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_firefan', itemId: 'bl_rune_firefan_1', itemName: 'รูนพัดเพลิง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_farshot', itemId: 'bl_rune_farshot_1', itemName: 'รูนเล็งไกล I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_focusfire', itemId: 'bl_rune_focusfire_1', itemName: 'รูนรวมยิง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_cluster', itemId: 'bl_rune_cluster_1', itemName: 'รูนแตกปลาย I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_boomerang', itemId: 'bl_rune_boomerang_1', itemName: 'รูนวกกลับ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_tempo', itemId: 'bl_rune_tempo_1', itemName: 'รูนเร่งจังหวะ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_rend', itemId: 'bl_rune_rend_1', itemName: 'รูนบาดลึก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_charge', itemId: 'bl_rune_charge_1', itemName: 'รูนสะสมพลัง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_leech', itemId: 'bl_rune_leech_1', itemName: 'รูนดูดชีพ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_thornstab', itemId: 'bl_rune_thornstab_1', itemName: 'รูนหนามปัก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_woundburst', itemId: 'bl_rune_woundburst_1', itemName: 'รูนแผลระเบิด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_bloodspread', itemId: 'bl_rune_bloodspread_1', itemName: 'รูนเลือดลาม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_woundsip', itemId: 'bl_rune_woundsip_1', itemName: 'รูนดูดแผล I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_rune_thornmantle', itemId: 'bl_rune_thornmantle_1', itemName: 'รูนหนามคลุม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_card_zombie', itemId: 'bl_card_zombie', itemName: 'การ์ดซอมบี้ชาวนา', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true }
+  { id: 'cmrule_def_bl_card_lightless_deer', itemId: 'bl_card_lightless_deer', itemName: 'การ์ดกวางไร้แสง', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_moss_lurker', itemId: 'bl_card_moss_lurker', itemName: 'การ์ดผีมอสห้อย', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_hound', itemId: 'bl_card_hound', itemName: 'การ์ดสุนัขล่า', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_harness_hound', itemId: 'bl_card_harness_hound', itemName: 'การ์ดหมาลากเกวียน', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_weather_rooster', itemId: 'bl_card_weather_rooster', itemName: 'การ์ดไก่ใบพัดลม', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_wreath_spider', itemId: 'bl_card_wreath_spider', itemName: 'การ์ดแมงมุมพวงหรีด', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_blast_imp', itemId: 'bl_card_blast_imp', itemName: 'การ์ดอิมป์ดินระเบิด', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_spore_puffer', itemId: 'bl_card_spore_puffer', itemName: 'การ์ดปอดสปอร์', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_innkeeper_ghost', itemId: 'bl_card_innkeeper_ghost', itemName: 'การ์ดผีเจ้าของโรงเตี๊ยม', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_sailback', itemId: 'bl_card_sailback', itemName: 'การ์ดกิ้งก่าหลังใบเรือ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_marble_hound', itemId: 'bl_card_marble_hound', itemName: 'การ์ดหมาหินอ่อน', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_rattle_viper', itemId: 'bl_card_rattle_viper', itemName: 'การ์ดงูหางกระดิ่งหินแดง', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_clockwork_owl', itemId: 'bl_card_clockwork_owl', itemName: 'การ์ดนกฮูกไขลาน', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_lost_lantern', itemId: 'bl_card_lost_lantern', itemName: 'การ์ดตะเกียงหลงทาง', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_keeper_ghost', itemId: 'bl_card_keeper_ghost', itemName: 'การ์ดผีคนเฝ้าประภาคาร', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_fog_hound', itemId: 'bl_card_fog_hound', itemName: 'การ์ดหมาหมอก', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_obsidian_knight', itemId: 'bl_card_obsidian_knight', itemName: 'การ์ดอัศวินแก้วดำ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_cardinal_puppet', itemId: 'bl_card_cardinal_puppet', itemName: 'การ์ดหุ่นของคาร์ดินัล', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_cinder_brute', itemId: 'bl_card_cinder_brute', itemName: 'การ์ดยักษ์เถ้าถ่าน', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_bloom_sprout', itemId: 'bl_card_bloom_sprout', itemName: 'การ์ดตัวอ่อนต้นแม่พิษ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_sluice_spirit', itemId: 'bl_card_sluice_spirit', itemName: 'การ์ดภูตน้ำล้นประตู', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_light_filler', itemId: 'bl_card_light_filler', itemName: 'การ์ดคนกรอกแสง', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_dust_devil', itemId: 'bl_card_dust_devil', itemName: 'การ์ดผีพายุทราย', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_shade_walker', itemId: 'bl_card_shade_walker', itemName: 'การ์ดเงาเดินได้', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_raven_butler', itemId: 'bl_card_raven_butler', itemName: 'การ์ดอีกาพ่อบ้าน', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_hollow_carthorse', itemId: 'bl_card_hollow_carthorse', itemName: 'การ์ดม้าลากเกวียนกลวง', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_ammonite', itemId: 'bl_card_ammonite', itemName: 'การ์ดแอมโมไนต์คลาน', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_candle_minion', itemId: 'bl_card_candle_minion', itemName: 'การ์ดลูกน้องแคนเดิล', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_veiled_statue', itemId: 'bl_card_veiled_statue', itemName: 'การ์ดรูปปั้นผ้าคลุมหน้า', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_drain_frog', itemId: 'bl_card_drain_frog', itemName: 'การ์ดกบท่อระบาย', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_snowball_yeti', itemId: 'bl_card_snowball_yeti', itemName: 'การ์ดเยติลูกหิมะ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_soot_sweeper', itemId: 'bl_card_soot_sweeper', itemName: 'การ์ดผีคนปัดปล่องไฟ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_firefly_knight', itemId: 'bl_card_firefly_knight', itemName: 'การ์ดด้วงหิ่งห้อยยักษ์', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_lava_worm', itemId: 'bl_card_lava_worm', itemName: 'การ์ดหนอนลาวา', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_sleep_moth', itemId: 'bl_card_sleep_moth', itemName: 'การ์ดผีเสื้อผงหลับ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_serpent_figurehead', itemId: 'bl_card_serpent_figurehead', itemName: 'การ์ดหัวเรืองูทะเล', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_willow_hand', itemId: 'bl_card_willow_hand', itemName: 'การ์ดมือกิ่งหลิว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_glass_warden', itemId: 'bl_card_glass_warden', itemName: 'การ์ดผู้เฝ้าพื้นแก้ว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_temple_soldier', itemId: 'bl_card_temple_soldier', itemName: 'การ์ดทหารวิหาร', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_lava_eel', itemId: 'bl_card_lava_eel', itemName: 'การ์ดปลาไหลลาวา', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_mist_sprite', itemId: 'bl_card_mist_sprite', itemName: 'การ์ดภูตละอองน้ำ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_moat_turtle', itemId: 'bl_card_moat_turtle', itemName: 'การ์ดเต่าคูเมืองหัวเหล็ก', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_spit_scorpion', itemId: 'bl_card_spit_scorpion', itemName: 'การ์ดแมงป่องยิงพิษ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_mosquito', itemId: 'bl_card_mosquito', itemName: 'การ์ดยุงยักษ์', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_horsetail_mantis', itemId: 'bl_card_horsetail_mantis', itemName: 'การ์ดตั๊กแตนตำข้าวหางม้า', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_star_crystal', itemId: 'bl_card_star_crystal', itemName: 'การ์ดผลึกดาวมีชีวิต', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_crystal_golem', itemId: 'bl_card_crystal_golem', itemName: 'การ์ดโกเลมผลึกแตกตัว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_bell_lead', itemId: 'bl_card_bell_lead', itemName: 'การ์ดหุ่นระฆังจ่าฝูง', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_magma_blob', itemId: 'bl_card_magma_blob', itemName: 'การ์ดก้อนแมกมาแตกตัว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_card_bell_puppet', itemId: 'bl_card_bell_puppet', itemName: 'การ์ดหุ่นระฆัง', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_card_zombie', itemId: 'bl_card_zombie', itemName: 'การ์ดซอมบี้ชาวนา', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_split_1', itemId: 'bl_rune_split_1', itemName: 'รูนแยก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_pierce_1', itemId: 'bl_rune_pierce_1', itemName: 'รูนทะลุ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_bounce_1', itemId: 'bl_rune_bounce_1', itemName: 'รูนสะท้อน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_echo_1', itemId: 'bl_rune_echo_1', itemName: 'รูนก้อง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_wide_1', itemId: 'bl_rune_wide_1', itemName: 'รูนขยาย I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_focus_1', itemId: 'bl_rune_focus_1', itemName: 'รูนหดแน่น I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_linger_1', itemId: 'bl_rune_linger_1', itemName: 'รูนค้าง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_pull_1', itemId: 'bl_rune_pull_1', itemName: 'รูนดูด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_corpse_1', itemId: 'bl_rune_corpse_1', itemName: 'รูนระเบิดศพ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_haste_1', itemId: 'bl_rune_haste_1', itemName: 'รูนเร็ว I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_heavy_1', itemId: 'bl_rune_heavy_1', itemName: 'รูนหนัก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_blood_1', itemId: 'bl_rune_blood_1', itemName: 'รูนเลือด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_execute_1', itemId: 'bl_rune_execute_1', itemName: 'รูนประหาร I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_corrode_1', itemId: 'bl_rune_corrode_1', itemName: 'รูนกัดกร่อน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_burn_1', itemId: 'bl_rune_burn_1', itemName: 'รูนเผา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_curse_1', itemId: 'bl_rune_curse_1', itemName: 'รูนสาป I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_skyfall_1', itemId: 'bl_rune_skyfall_1', itemName: 'รูนตกฟ้า I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_rush_1', itemId: 'bl_rune_rush_1', itemName: 'รูนพุ่ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_ambush_1', itemId: 'bl_rune_ambush_1', itemName: 'รูนซุ่ม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_stagger_1', itemId: 'bl_rune_stagger_1', itemName: 'รูนกระแทก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_pal_1', itemId: 'bl_rune_pal_1', itemName: 'รูนคู่หู I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_share_1', itemId: 'bl_rune_share_1', itemName: 'รูนแบ่งปัน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_shell_1', itemId: 'bl_rune_shell_1', itemName: 'รูนเปลือก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_moonrite_1', itemId: 'bl_rune_moonrite_1', itemName: 'รูนจันทร์ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_boil_1', itemId: 'bl_rune_boil_1', itemName: 'รูนเลือดเดือด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_lastgasp_1', itemId: 'bl_rune_lastgasp_1', itemName: 'รูนเฮือกสุดท้าย I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_bloodsip_1', itemId: 'bl_rune_bloodsip_1', itemName: 'รูนดื่มเลือดยามเจ็บ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_bloodward_1', itemId: 'bl_rune_bloodward_1', itemName: 'รูนเกราะเลือด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_bloodseal_1', itemId: 'bl_rune_bloodseal_1', itemName: 'รูนผนึกโลหิต I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_farshot_1', itemId: 'bl_rune_farshot_1', itemName: 'รูนเล็งไกล I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_focusfire_1', itemId: 'bl_rune_focusfire_1', itemName: 'รูนรวมยิง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_cluster_1', itemId: 'bl_rune_cluster_1', itemName: 'รูนแตกปลาย I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_boomerang_1', itemId: 'bl_rune_boomerang_1', itemName: 'รูนวกกลับ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_rapidbounce_1', itemId: 'bl_rune_rapidbounce_1', itemName: 'รูนชิ่งรัว I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_tempo_1', itemId: 'bl_rune_tempo_1', itemName: 'รูนเร่งจังหวะ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_rend_1', itemId: 'bl_rune_rend_1', itemName: 'รูนบาดลึก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_splash_1', itemId: 'bl_rune_splash_1', itemName: 'รูนกระเซ็น I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_charge_1', itemId: 'bl_rune_charge_1', itemName: 'รูนสะสมพลัง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_skillrhythm_1', itemId: 'bl_rune_skillrhythm_1', itemName: 'รูนจังหวะสกิล I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_leech_1', itemId: 'bl_rune_leech_1', itemName: 'รูนดูดชีพ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_thornstab_1', itemId: 'bl_rune_thornstab_1', itemName: 'รูนหนามปัก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_deepcut_1', itemId: 'bl_rune_deepcut_1', itemName: 'รูนกรีดลึก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_woundburst_1', itemId: 'bl_rune_woundburst_1', itemName: 'รูนแผลระเบิด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_bloodspread_1', itemId: 'bl_rune_bloodspread_1', itemName: 'รูนเลือดลาม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_woundsip_1', itemId: 'bl_rune_woundsip_1', itemName: 'รูนดูดแผล I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_thornmantle_1', itemId: 'bl_rune_thornmantle_1', itemName: 'รูนหนามคลุม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_arc_1', itemId: 'bl_rune_arc_1', itemName: 'รูนสายฟ้าแตก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_wildfire_1', itemId: 'bl_rune_wildfire_1', itemName: 'รูนไฟลาม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_frostbite_1', itemId: 'bl_rune_frostbite_1', itemName: 'รูนฟรอสต์ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_venom_1', itemId: 'bl_rune_venom_1', itemName: 'รูนพิษซ้อน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_shade_1', itemId: 'bl_rune_shade_1', itemName: 'รูนเงาตีซ้ำ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_trap_1', itemId: 'bl_rune_trap_1', itemName: 'รูนกับดัก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_spmeteor_1', itemId: 'bl_rune_spmeteor_1', itemName: 'รูนอุกกาบาตถล่ม I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_spthunder_1', itemId: 'bl_rune_spthunder_1', itemName: 'รูนสายฟ้าฟาด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_spfrost_1', itemId: 'bl_rune_spfrost_1', itemName: 'รูนวงน้ำแข็ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_spquake_1', itemId: 'bl_rune_spquake_1', itemName: 'รูนหินแหลมพสุธา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_spmagnus_1', itemId: 'bl_rune_spmagnus_1', itemName: 'รูนวงเวทแสงขับมาร I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_spwhirl_1', itemId: 'bl_rune_spwhirl_1', itemName: 'รูนดาบพายุหมุน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_splord_1', itemId: 'bl_rune_splord_1', itemName: 'รูนเจ้าแห่งอสนี I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_spshadow_1', itemId: 'bl_rune_spshadow_1', itemName: 'รูนอุกกาบาตเงา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_grenade_1', itemId: 'bl_rune_grenade_1', itemName: 'รูนระเบิดมือ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_ricochet_1', itemId: 'bl_rune_ricochet_1', itemName: 'รูนกระสุนชิ่ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_hollow_1', itemId: 'bl_rune_hollow_1', itemName: 'รูนหัวกระสุนระเบิด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_duel_1', itemId: 'bl_rune_duel_1', itemName: 'รูนดวลปืน I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_dragon_1', itemId: 'bl_rune_dragon_1', itemName: 'รูนลูกปรายเพลิง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_barrel_1', itemId: 'bl_rune_barrel_1', itemName: 'รูนสองลำกล้อง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_recoil_1', itemId: 'bl_rune_recoil_1', itemName: 'รูนแรงถีบ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_icestorm_1', itemId: 'bl_rune_icestorm_1', itemName: 'รูนพายุคลั่ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_icelance_1', itemId: 'bl_rune_icelance_1', itemName: 'รูนหอกเยือกแข็ง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_icecrack_1', itemId: 'bl_rune_icecrack_1', itemName: 'รูนผลึกร้าว I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_iceshatter_1', itemId: 'bl_rune_iceshatter_1', itemName: 'รูนแตกลึก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_lavapool_1', itemId: 'bl_rune_lavapool_1', itemName: 'รูนบ่อลาวา I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_flarejump_1', itemId: 'bl_rune_flarejump_1', itemName: 'รูนเปลวกระโดด I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_minimeteor_1', itemId: 'bl_rune_minimeteor_1', itemName: 'รูนดาวตกเล็ก I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_firefan_1', itemId: 'bl_rune_firefan_1', itemName: 'รูนพัดเพลิง I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_rune_apierce_1', itemId: 'bl_rune_apierce_1', itemName: 'รูนเจาะเกราะ I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_bl_rune_wpierce_1', itemId: 'bl_rune_wpierce_1', itemName: 'รูนเจาะเวท I', kind: 'rune', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: false },
+  { id: 'cmrule_def_acc_of_lt_snake', itemId: 'acc_of_lt_snake', itemName: 'กำไลงูพัน', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_hat_hc_cool_assassin', itemId: 'hat_hc_cool_assassin', itemName: 'ฮู้ดนักฆ่าเงา', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_pants_of_lt_snake', itemId: 'pants_of_lt_snake', itemName: 'กางเกงหนังงูเขียว', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_top_of_lt_snake', itemId: 'top_of_lt_snake', itemName: 'เสื้อหนังงูเขียว', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_aw_gourd_lantern', itemId: 'aw_gourd_lantern', itemName: 'ตะเกียงน้ำเต้าแกะสลัก', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_st_marshmallow', itemId: 'st_marshmallow', itemName: 'คทาไม้ปิ้งมาร์ชเมลโลว์', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_lt_pumpkin', itemId: 'lt_pumpkin', itemName: 'ตะเกียงฟักทองจอมซน', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_dg_flint', itemId: 'dg_flint', itemName: 'มีดคู่หินไฟ', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_lt_foxball', itemId: 'lt_foxball', itemName: 'ตะเกียงจิ้งจอกถ่านแดง', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_aw_ash_weaver', itemId: 'aw_ash_weaver', itemName: 'ตะเกียงแมงมุมทอเถ้า', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_st_charcoal', itemId: 'st_charcoal', itemName: 'คทาถ่านคุ', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_dg_charcoal', itemId: 'dg_charcoal', itemName: 'มีดคู่ถ่านคุ', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_wr_scorpion', itemId: 'wr_scorpion', itemName: 'ด้ายเหล็กหางแมงป่อง', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bw_charwood', itemId: 'bw_charwood', itemName: 'ธนูไม้ถ่านคุ', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_sc_foxfire', itemId: 'sc_foxfire', itemName: 'เคียวใหญ่หางไฟจิ้งจอก', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bw_foxtail', itemId: 'bw_foxtail', itemName: 'ธนูหางจิ้งจอกถ่าน', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_ax_charcoal', itemId: 'ax_charcoal', itemName: 'ขวานถ่านคุ', kind: 'item', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_tk_egg', itemId: 'tk_egg', itemName: 'ตั๋วไข่', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_tk_stat_reset', itemId: 'tk_stat_reset', itemName: 'ตั๋วรีสเตตัส', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_tk_skill_reset', itemId: 'tk_skill_reset', itemName: 'ตั๋วรีสกิล', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_drill_stone', itemId: 'mat_drill_stone', itemName: 'หินเจาะออฟ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_runebox', itemId: 'bl_runebox', itemName: 'กล่องรูน', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_opt_stone', itemId: 'mat_opt_stone', itemName: 'หินออฟ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_polish', itemId: 'mat_polish', itemName: 'หินขัดเกรด', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_night_core', itemId: 'mat_night_core', itemName: 'แก่นราตรี', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_grade_seal', itemId: 'mat_grade_seal', itemName: 'ตราผนึกเกรด', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_cm_reroll', itemId: 'mat_cm_reroll', itemName: 'หินเปลี่ยนแถว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_cm_tierup', itemId: 'mat_cm_tierup', itemName: 'หินยกขั้นแถว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_cm_pin', itemId: 'mat_cm_pin', itemName: 'หมุดตรึงแถว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_cm_dust', itemId: 'mat_cm_dust', itemName: 'ผงบ่มค่า', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_safety', itemId: 'mat_safety', itemName: 'หินคงขั้น G4', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_break_guard', itemId: 'mat_break_guard', itemName: 'หินกันแตก', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_dark_sap', itemId: 'bl_dark_sap', itemName: 'ยางไม้มืด', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_moon_dew', itemId: 'bl_moon_dew', itemName: 'น้ำค้างจันทร์', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true }
 ];
 
 async function openCardWhitelistModal(profileId, initialTab = 'whitelist', autoOpenCopyPanel = false) {

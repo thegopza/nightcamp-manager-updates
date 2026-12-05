@@ -355,7 +355,7 @@ function createBotAutoUpdater({ loadProfiles, evalProfilePort, getGameDir, dataD
             window.__pmHotPayloadHash = ${JSON.stringify(target.sha || null)};
             return { version: window.__nightcampBotVersion || window.__pelicanBotVersion || null };
           })()`;
-          await evalProfilePort(p.debugPort, hotExpr, 8000);
+          await evalProfilePort(p.debugPort, hotExpr, 25000);
           const hotNow = await probe(p);
           if (hotNow && isCurrentFor(target, hotNow)) {
             if (failedTargets[p.id]) { delete failedTargets[p.id]; persist(); }

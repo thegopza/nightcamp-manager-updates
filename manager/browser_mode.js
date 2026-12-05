@@ -3915,7 +3915,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
             const invokeCode = code.includes('\nwindow.__pmScriptBootstrap.accept(')
               ? code.replace('\nwindow.__pmScriptBootstrap.accept(', '\nreturn window.__pmScriptBootstrap.accept(')
               : code;
-            const expression=`(async () => { if(String(performance.timeOrigin)!==${JSON.stringify(before.documentId)}) return {skipped:true,reason:'DOCUMENT_CHANGED'}; if(!window.__pmProfileId) window.__pmProfileId=${JSON.stringify(c.profileId)}; if(!window.__pmDeviceId) window.__pmDeviceId=${JSON.stringify(expectedDeviceId)}; try { window.sessionStorage && window.sessionStorage.setItem('__pmProfileId', window.__pmProfileId); } catch (_) {} if(window.__nightcampBotVersion || window.__pelicanBotVersion || window.__pmPayloadInitialized || ('__isBotRunning' in window) || typeof window.startMasterBot==='function' || document.getElementById('nightcamp-hud') || document.getElementById('pelican-hud') || typeof window.__getClientLiveState==='function') return {skipped:true,reason:'ALREADY_RUNNING'}; if(window.__pmScriptBootstrap?.status?.()?.phase === 'failed') { try { delete window.__pmScriptBootstrap; delete window.__pmBrowserInjectionAttempted; } catch (_) { window.__pmScriptBootstrap = null; window.__pmBrowserInjectionAttempted = false; } } window.__pmBrowserInjectionAttempted=true; const evalResult = await (async () => { /*(0,eval)(*/\n${invokeCode}\n})(); return {attempted:true, evalResult}; })()`;
+            const expression=`(async () => { if(String(performance.timeOrigin)!==${JSON.stringify(before.documentId)}) return {skipped:true,reason:'DOCUMENT_CHANGED'}; if(!window.__pmProfileId) window.__pmProfileId=${JSON.stringify(c.profileId)}; if(!window.__pmDeviceId) window.__pmDeviceId=${JSON.stringify(expectedDeviceId)}; try { window.sessionStorage && window.sessionStorage.setItem('__pmProfileId', window.__pmProfileId); } catch (_) {} if(window.__nightcampBotVersion || window.__pelicanBotVersion || window.__pmPayloadInitialized || ('__isBotRunning' in window) || typeof window.startMasterBot==='function' || document.getElementById('nightcamp-hud') || document.getElementById('pelican-hud') || typeof window.__getClientLiveState==='function') return {skipped:true,reason:'ALREADY_RUNNING'}; if(window.__pmScriptBootstrap?.status?.()?.phase === 'failed') { try { delete window.__pmScriptBootstrap; delete window.__pmBrowserInjectionAttempted; } catch (_) { window.__pmScriptBootstrap = null; window.__pmBrowserInjectionAttempted = false; } } window.__pmBrowserInjectionAttempted=true; try { const evalResult = await (async () => { /*(0,eval)(*/\n${invokeCode}\n})(); return {attempted:true, evalResult}; } finally { if (!window.__pmPayloadInitialized && !window.__nightcampBotVersion && !window.__pelicanBotVersion && typeof window.__getClientLiveState !== 'function') { window.__pmBrowserInjectionAttempted = false; } } })()`;
             await evaluate(c, expression, 25000, true);
             await new Promise(r => setTimeout(r, 200));
           } finally {
@@ -3930,7 +3930,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         await evaluate(c,MSGPACK,8000);
         if(!current(c,token))return;
         // Atomic document/runtime guard closes the race with a delayed legacy loader response.
-        const expression=`(async () => { if(String(performance.timeOrigin)!==${JSON.stringify(before.documentId)}) return {skipped:true,reason:'DOCUMENT_CHANGED'}; if(!window.__pmProfileId) window.__pmProfileId=${JSON.stringify(c.profileId)}; if(!window.__pmDeviceId) window.__pmDeviceId=${JSON.stringify(expectedDeviceId)}; try { window.sessionStorage && window.sessionStorage.setItem('__pmProfileId', window.__pmProfileId); } catch (_) {} if(window.__nightcampBotVersion || window.__pelicanBotVersion || window.__pmPayloadInitialized || ('__isBotRunning' in window) || typeof window.startMasterBot==='function' || document.getElementById('nightcamp-hud') || document.getElementById('pelican-hud') || typeof window.__getClientLiveState==='function') return {skipped:true,reason:'ALREADY_RUNNING'}; if(window.__pmScriptBootstrap?.status?.()?.phase === 'failed') { try { delete window.__pmScriptBootstrap; delete window.__pmBrowserInjectionAttempted; } catch (_) { window.__pmScriptBootstrap = null; window.__pmBrowserInjectionAttempted = false; } } window.__pmBrowserInjectionAttempted=true; const evalResult = await (0,eval)(${JSON.stringify(code)}); return {attempted:true, evalResult}; })()`;
+        const expression=`(async () => { if(String(performance.timeOrigin)!==${JSON.stringify(before.documentId)}) return {skipped:true,reason:'DOCUMENT_CHANGED'}; if(!window.__pmProfileId) window.__pmProfileId=${JSON.stringify(c.profileId)}; if(!window.__pmDeviceId) window.__pmDeviceId=${JSON.stringify(expectedDeviceId)}; try { window.sessionStorage && window.sessionStorage.setItem('__pmProfileId', window.__pmProfileId); } catch (_) {} if(window.__nightcampBotVersion || window.__pelicanBotVersion || window.__pmPayloadInitialized || ('__isBotRunning' in window) || typeof window.startMasterBot==='function' || document.getElementById('nightcamp-hud') || document.getElementById('pelican-hud') || typeof window.__getClientLiveState==='function') return {skipped:true,reason:'ALREADY_RUNNING'}; if(window.__pmScriptBootstrap?.status?.()?.phase === 'failed') { try { delete window.__pmScriptBootstrap; delete window.__pmBrowserInjectionAttempted; } catch (_) { window.__pmScriptBootstrap = null; window.__pmBrowserInjectionAttempted = false; } } window.__pmBrowserInjectionAttempted=true; try { const evalResult = await (0,eval)(${JSON.stringify(code)}); return {attempted:true, evalResult}; } finally { if (!window.__pmPayloadInitialized && !window.__nightcampBotVersion && !window.__pelicanBotVersion && typeof window.__getClientLiveState !== 'function') { window.__pmBrowserInjectionAttempted = false; } } })()`;
         await evaluate(c,expression);
       }
       if(!current(c,token))return;
@@ -4042,7 +4042,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     }
     const c = Array.from(clients.values()).find(x => x.sessionId === msg.sessionId);
     if (!c) return;
-    if(msg.method==='Page.frameNavigated'&&!msg.params?.frame?.parentId){c.generation++;c.documentId=null;c.attempts=0;clearTimeout(c.retryTimer);diagnostic(c,'document-pending',{navigationType:String(msg.params?.type||'navigation').slice(0,40)});}
+    if(msg.method==='Page.frameNavigated'&&!msg.params?.frame?.parentId){c.generation++;c.documentId=null;c.attempts=0;if(c.retryTimer){clearTimeout(c.retryTimer);c.retryTimer=null;}c.lastGoodState=null;c.lastGoodStateAt=0;c.evalCooldownUntil=0;c.probeFailCount=0;c.framePacerHealedDocId=null;c.lastMissingScriptHealAt=0;diagnostic(c,'document-pending',{navigationType:String(msg.params?.type||'navigation').slice(0,40)});}
     if(msg.method==='Page.loadEventFired')injectBot(c);
     if(msg.method==='Inspector.targetCrashed')reloadCrashedClient(c,'Inspector.targetCrashed').catch(()=>{});
   });
@@ -5819,12 +5819,23 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               c.stateFailCount = 0;
               c.firstStateFailAt = 0;
               c.evalCooldownUntil = 0;
-              if (evalRes && typeof evalRes === 'object') {
+              if (evalRes && typeof evalRes === 'object' && evalRes.botScriptLoaded === false) {
+                if (diagnostics.get(c.profileId)?.state === 'ready') {
+                  diagnostic(c, 'document-pending', { reason: 'script_missing_on_probe' });
+                }
+                c.lastGoodState = null;
+                c.lastGoodStateAt = 0;
+                if (!c.injectionInFlight && !c.retryTimer && (Date.now() - (c.lastMissingScriptHealAt || 0) >= 4000)) {
+                  c.lastMissingScriptHealAt = Date.now();
+                  c.attempts = 0;
+                  injectBot(c).catch(() => {});
+                }
+              } else if (evalRes && typeof evalRes === 'object') {
                 c.lastGoodState = evalRes;
                 c.lastGoodStateAt = Date.now();
                 // Promote healthy live-state clients directly to 'ready' so slow startup tabs on 25-30+ screen PCs
                 // never stay stuck in 'initializing' / 'loading' once the bot is actively running in-game!
-                if (evalRes.version || evalRes.screenPhase === 'in_game' || evalRes.isBotRunning) {
+                if (evalRes.botScriptLoaded !== false && (evalRes.version || evalRes.screenPhase === 'in_game' || evalRes.isBotRunning)) {
                   c.initialHealthChecked = true;
                   if (!isReadyClient) {
                     diagnostic(c, 'ready', { version: evalRes.version || null, liveHook: true, hud: true });
@@ -5837,12 +5848,21 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 }
               }
             } else if (isRealSession && code.includes('__pmScriptBootstrap.accept(')) {
-              if (diagnostics.get(c.profileId)?.state === 'ready') {
+              const liveH = await health(c, 4000).catch(() => null);
+              if (liveH && liveH.version && liveH.liveHook && (liveH.hud || isRealSession)) {
+                classify(c, liveH);
                 return reply(200, { success: true, result: { success: true, cached: true } });
               }
+              if (diagnostics.get(c.profileId)?.state === 'ready') {
+                diagnostic(c, 'document-pending', { reason: 'accept_reverify_missing' });
+              }
+              c.lastGoodState = null;
+              c.lastGoodStateAt = 0;
               if (c.injectionInFlightPromise) {
                 await c.injectionInFlightPromise.catch(() => {});
-                if (diagnostics.get(c.profileId)?.state === 'ready') {
+                const afterInFlightH = await health(c, 4000).catch(() => null);
+                if (afterInFlightH && afterInFlightH.version && afterInFlightH.liveHook && (afterInFlightH.hud || isRealSession)) {
+                  classify(c, afterInFlightH);
                   return reply(200, { success: true, result: { success: true } });
                 }
               }
@@ -5852,7 +5872,9 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               }
               c.attempts = 0;
               await injectBot(c).catch(() => {});
-              if (diagnostics.get(c.profileId)?.state === 'ready') {
+              const afterInjectH = await health(c, 4000).catch(() => null);
+              if ((afterInjectH && afterInjectH.version && afterInjectH.liveHook && (afterInjectH.hud || isRealSession)) || diagnostics.get(c.profileId)?.state === 'ready') {
+                if (afterInjectH) classify(c, afterInjectH);
                 return reply(200, { success: true, result: { success: true } });
               }
               return reply(503, { success: false, error: 'Bot injection pending' });
@@ -6771,6 +6793,25 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           applyProxyModeToOpenWindows({ onlyProfileIds: unproxiedIds }).catch(() => {}).finally(() => {
             proxyMigrationInFlight = false;
           });
+        }
+      }
+      let watchdogCount = 0;
+      for (const c of clients.values()) {
+        if (!c || stoppedProfiles.has(c.profileId)) continue;
+        if (!c.injectionInFlight && !c.retryTimer && !c.stateEvalPromise && !c.outlookFlow?.inMainTab && (now - (c.lastPayloadWatchdogAt || 0) > 25000)) {
+          c.lastPayloadWatchdogAt = now;
+          health(c, 4000).then(h => {
+            if (h && isGameUrl(h.href) && h.ready === 'complete' && !h.version && !h.liveHook && !h.payloadInitialized) {
+              if (diagnostics.get(c.profileId)?.state === 'ready') {
+                diagnostic(c, 'document-pending', { reason: 'watchdog_missing_script' });
+              }
+              c.lastGoodState = null;
+              c.lastGoodStateAt = 0;
+              c.attempts = 0;
+              injectBot(c).catch(() => {});
+            }
+          }).catch(() => {});
+          if (++watchdogCount >= 4) break;
         }
       }
       rediscover().catch(()=>scheduleReconnect());
@@ -9544,7 +9585,31 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     return { flushed: activeClients.length };
   }
 
-  return { launch, stop, stopAll, isOpen, hasProxyContext, ensureProxyListening, evalByPort, reloadProfilePage, rediscover, start, dispose, findBrowser, rebalanceDeviceGroups, ensureProfileDeviceId, ensureProfileMachineId, ensureProfileDeviceGroupIndex, ensureProfileDeviceSpec, resolveDeviceSpec, getDeviceGroupsSnapshot, rotateDeviceGroup, rotateSingleProfileDeviceId, rotateProfileDeviceId, rotateAllDeviceIds, getCustomIpDeviceConfig, getProfileIpIsolationMeta, mutateCustomIpDevices, pruneDeletedProfilesFromCustomGroups, applyProxyModeToOpenWindows, syncAssetCacheToOpenWindows, harvestAllFromBrowserLevelDb, flushAllClientStorage, launchUnbanSession, stopUnbanSession, stopAllUnbanSessions, getUnbanStatus, setUnbanCallback, addProfilesToUnbanPool, removeProfileFromUnbanPool, rotateUnbanDevice, setUnbanProxyMode, loadUnbanConfig, saveUnbanConfig, setSmailProSessionCallback, smailproWebAction, status:()=>Object.fromEntries(diagnostics) };
+  async function ensureProfileInjected(profileId) {
+    const c = clients.get(profileId);
+    if (!c || stoppedProfiles.has(profileId)) return { ok: false, reason: 'not_open' };
+    let h = await health(c, 5000).catch(() => null);
+    if (h && h.version && h.liveHook && (h.hud || isRealSession)) {
+      classify(c, h);
+      return { ok: true, alreadyReady: true, version: h.version };
+    }
+    if (c.retryTimer) {
+      clearTimeout(c.retryTimer);
+      c.retryTimer = null;
+    }
+    c.attempts = 0;
+    c.lastGoodState = null;
+    c.lastGoodStateAt = 0;
+    await injectBot(c).catch(() => {});
+    h = await health(c, 5000).catch(() => null);
+    if (h && h.version && h.liveHook && (h.hud || isRealSession)) {
+      classify(c, h);
+      return { ok: true, version: h.version };
+    }
+    return { ok: false, version: h?.version || null };
+  }
+
+  return { launch, stop, stopAll, isOpen, hasProxyContext, ensureProxyListening, evalByPort, reloadProfilePage, rediscover, start, dispose, findBrowser, rebalanceDeviceGroups, ensureProfileDeviceId, ensureProfileMachineId, ensureProfileDeviceGroupIndex, ensureProfileDeviceSpec, resolveDeviceSpec, getDeviceGroupsSnapshot, rotateDeviceGroup, rotateSingleProfileDeviceId, rotateProfileDeviceId, rotateAllDeviceIds, getCustomIpDeviceConfig, getProfileIpIsolationMeta, mutateCustomIpDevices, pruneDeletedProfilesFromCustomGroups, applyProxyModeToOpenWindows, syncAssetCacheToOpenWindows, harvestAllFromBrowserLevelDb, flushAllClientStorage, ensureProfileInjected, launchUnbanSession, stopUnbanSession, stopAllUnbanSessions, getUnbanStatus, setUnbanCallback, addProfilesToUnbanPool, removeProfileFromUnbanPool, rotateUnbanDevice, setUnbanProxyMode, loadUnbanConfig, saveUnbanConfig, setSmailProSessionCallback, smailproWebAction, status:()=>Object.fromEntries(diagnostics) };
 }
 
 module.exports = { createBrowserMode, findBrowser, HEALTH_JS, MAX_SCREENS_PER_DEVICE, resolveDeviceSpec, extractPelicanStorageFromLevelDb, mergeAuthConfigString, mergeSellConfigString };

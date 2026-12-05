@@ -1573,7 +1573,8 @@ function createPartyService(opts) {
 
     let anchorId = party.leaderId;
     let anchorSnap = L;
-    if (priest && priest.snap && priest.snap.ok && priest.snap.mapId && !isCityMapName(priest.snap.mapName)) {
+    const leaderLiveOnFarm = Boolean(L && L.ok && L.mapId && !isCityMapName(L.mapName) && !L.pkChannel && typeof L.channel === 'number');
+    if (!leaderLiveOnFarm && priest && priest.snap && priest.snap.ok && priest.snap.mapId && !isCityMapName(priest.snap.mapName)) {
       const onFarmMap = !leaderMap || mapsMatch(priest.snap.mapId, priest.snap.mapName, leaderMapId, leaderMap) || priest.snap.mapId === L.mapId;
       if (onFarmMap) {
         anchorId = priest.id;
@@ -1643,8 +1644,13 @@ function createPartyService(opts) {
       const anchorInPk = Boolean(anchorOnFarm && anchorSnap && anchorSnap.pkChannel);
       const anchorCooldownLeftMs = Number(anchorSnap && anchorSnap.channelCooldownLeftMs) || 0;
       const anchorCoolingDown = anchorCooldownLeftMs > 12000;
+      if (leaderLiveOnFarm && !rt.gathering && !avoidChannels.includes(L.channel) && rt.settledMapId === L.mapId && rt.settledChannel !== L.channel) {
+        rt.settledChannel = L.channel;
+        rt.settledChannelAt = now();
+        rt.settledByMemberName = L.name;
+      }
       const desiredCh = (anchorOnFarm && !anchorInPk && rt.settledMapId === anchorSnap.mapId && typeof rt.settledChannel === 'number')
-        ? rt.settledChannel
+        ? (leaderLiveOnFarm && !rt.gathering && !avoidChannels.includes(L.channel) ? L.channel : rt.settledChannel)
         : (anchorSnap && !anchorSnap.pkChannel ? anchorSnap.channel : (!L.pkChannel ? L.channel : null));
       const channelOverlapsOtherParty = Boolean(
         partyChannelCheckEnabled &&
@@ -1675,11 +1681,13 @@ function createPartyService(opts) {
         )
       );
 
-      // Only mark settled automatically if NOT overlapping / NOT pending spread (otherwise keep unsettled until 5-min cooldown clears!)
-      if (anchorOnFarm && !anchorInPk && typeof anchorSnap.channel === 'number' && rt.settledMapId !== anchorSnap.mapId && !needsInitialChannelCheck && !channelOverlapsOtherParty && !anchorHasPendingSpread) {
-        rt.settledMapId = anchorSnap.mapId;
-        rt.settledChannel = anchorSnap.channel;
-        rt.settledChannelAt = now();
+      // Update settled channel on new farm map (or when Anchor switches channel cleanly on the same map)
+      if (anchorOnFarm && !anchorInPk && typeof anchorSnap.channel === 'number' && !needsInitialChannelCheck && !channelOverlapsOtherParty && !anchorHasPendingSpread) {
+        if (rt.settledMapId !== anchorSnap.mapId || (leaderLiveOnFarm && anchorId === party.leaderId && rt.settledChannel !== anchorSnap.channel && !rt.gathering)) {
+          rt.settledMapId = anchorSnap.mapId;
+          rt.settledChannel = anchorSnap.channel;
+          rt.settledChannelAt = now();
+        }
       }
       if (anchorOnFarm && anchorCoolingDown && (channelOverlapsOtherParty || anchorHasPendingSpread)) {
         const leftSec = Math.ceil(anchorCooldownLeftMs / 1000);
@@ -1742,7 +1750,8 @@ function createPartyService(opts) {
         );
         if ((wrongTarget || wrongCurrentMap) && S.helpers && S.helpers.setTargetFarmMap && now() - m.mapAt >= T.mapCooldownMs) {
           m.mapAt = now();
-          await act(P, ACTIONS.setMap(leaderMap, S.botRunning), 'set-map');
+          const memberSameCh = Boolean(typeof desiredCh !== 'number' || S.channel === desiredCh);
+          await act(P, ACTIONS.setMap(leaderMap, Boolean(S.botRunning && memberSameCh)), 'set-map');
         }
       }
       if ((needsInitialChannelCheck || movers.length) && !rt.gathering && (triggeredByPostSell || channelOverlapsOtherParty || anchorHasPendingSpread || now() - rt.gatherAt >= T.gatherCooldownMs) && !isBusy()) {
@@ -1835,6 +1844,7 @@ function createPartyService(opts) {
         const ft = resolveFollowTarget(party, id, profiles, states);
         effMode = ft.viaPriest ? 'none' : ft.mode;
       }
+      const leaderLiveCh = (L && L.ok && typeof L.channel === 'number' && !L.pkChannel) ? L.channel : null;
       const settledMatchesPartyMap = Boolean(
         rt.settledMapId &&
         typeof rt.settledChannel === 'number' &&
@@ -1843,11 +1853,13 @@ function createPartyService(opts) {
           (!anchorInField && (!leaderMap || mapsMatch(rt.settledMapId, rt.settledMapId, leaderMapId, leaderMap)))
         )
       );
-      const effectiveSettledChannel = settledMatchesPartyMap
-        ? rt.settledChannel
-        : (anchorSnap && typeof anchorSnap.channel === 'number' && !anchorSnap.pkChannel
-          ? anchorSnap.channel
-          : (typeof L.channel === 'number' && !L.pkChannel ? L.channel : null));
+      const effectiveSettledChannel = (leaderLiveCh && !isCityMapName(L.mapName) && !rt.gathering)
+        ? leaderLiveCh
+        : (settledMatchesPartyMap
+          ? rt.settledChannel
+          : (anchorSnap && typeof anchorSnap.channel === 'number' && !anchorSnap.pkChannel
+            ? anchorSnap.channel
+            : leaderLiveCh));
       const leaderMapMinLvForSync = Number((leaderMap === L.targetMap ? L.targetMapMinLv : L.mapMinLv) || L.targetMapMinLv || L.mapMinLv) || 0;
       const memberBelowLeaderMapForSync = Boolean(
         leaderMap &&
@@ -1859,6 +1871,8 @@ function createPartyService(opts) {
         partyId: party.id,
         managed: true,
         leaderName: L.name,
+        leaderChannel: leaderLiveCh,
+        leaderMapId: (L && L.ok && L.mapId) ? L.mapId : null,
         oneTimeInviteOnly: Boolean(party.oneTimeInviteOnly),
         joinedOnce: Boolean(Array.isArray(party.joinedOnceIds) && (id === party.leaderId ? party.leaderJoinedOnce : party.joinedOnceIds.includes(String(id)))),
         assignTs: Number(party.assignTs || party.createdAt || 0),
@@ -2479,9 +2493,12 @@ function createPartyService(opts) {
     const P = profiles.get(id), S = states.get(id);
     const inGame = new Set(inGameMemberNames(leaderSnap));
     const priest = findPartyPriest(party, profiles, states);
-    const anchorSnap = (priest && priest.snap && priest.snap.ok && priest.snap.mapId && !isCityMapName(priest.snap.mapName)) ? priest.snap : leaderSnap;
+    const leaderLiveOnFarm = Boolean(leaderSnap && leaderSnap.ok && leaderSnap.mapId && !isCityMapName(leaderSnap.mapName) && !leaderSnap.pkChannel && typeof leaderSnap.channel === 'number');
+    const anchorSnap = (!leaderLiveOnFarm && priest && priest.snap && priest.snap.ok && priest.snap.mapId && !isCityMapName(priest.snap.mapName)) ? priest.snap : leaderSnap;
     const rt = prt(party.id);
-    const targetCh = (anchorSnap && rt && rt.settledMapId === anchorSnap.mapId && typeof rt.settledChannel === 'number') ? rt.settledChannel : (anchorSnap && anchorSnap.channel);
+    const targetCh = (leaderLiveOnFarm && (!rt || !rt.gathering))
+      ? leaderSnap.channel
+      : ((anchorSnap && rt && rt.settledMapId === anchorSnap.mapId && typeof rt.settledChannel === 'number') ? rt.settledChannel : (anchorSnap && anchorSnap.channel));
     const ft = id === party.leaderId ? { mode: 'none', targetId: null, targetName: null } : resolveFollowTarget(party, id, profiles, states);
     let status = 'offline', text = 'ออฟไลน์';
     if (isAutoFarmProtected(id, S)) {

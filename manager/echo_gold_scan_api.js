@@ -933,6 +933,7 @@ function createEchoGoldScanService({
   loadProfiles,
   evalProfilePort,
   isProfileWindowOpen,
+  ensureProfileInjected = null,
   dataDir,
   sleepFn,
   pollIntervalMs = 750,
@@ -1013,6 +1014,29 @@ function createEchoGoldScanService({
     }
     const raw = await evalProfilePort(prof.debugPort, code, timeoutMs);
     return unpackEvalResult(raw);
+  }
+
+  async function ensureBotScriptReady(pid, maxWaitMs = 18000) {
+    if (typeof ensureProfileInjected !== 'function') return true;
+    const deadline = Date.now() + Math.max(2000, Number(maxWaitMs) || 18000);
+    let lastTriggerAt = 0;
+    while (Date.now() < deadline) {
+      if (runState.cancelled) return false;
+      try {
+        const probe = await safeEval(
+          pid,
+          `({ loaded: Boolean((window.__nightcampBotVersion || window.__pelicanBotVersion) && typeof window.startMasterBot === 'function' && typeof window.__getClientLiveState === 'function'), version: window.__nightcampBotVersion || null })`,
+          5000
+        );
+        if (probe && probe.loaded) return true;
+      } catch (_) {}
+      if (typeof ensureProfileInjected === 'function' && (Date.now() - lastTriggerAt) >= 6000) {
+        lastTriggerAt = Date.now();
+        await ensureProfileInjected(pid).catch(() => {});
+      }
+      await sleep(800);
+    }
+    return false;
   }
 
   async function ensureInCampPatiently(pid, label) {
@@ -1207,6 +1231,7 @@ function createEchoGoldScanService({
         setProgress(pid, 'กำลังรอออกไปหน้าเลือกตัวละคร...');
         const lobby = await leaveToLobbyCleanly(pid, 'ออกหน้าเลือกตัวละคร');
         leftWorld = true;
+        await ensureBotScriptReady(pid, 18000).catch(() => {});
 
         const altSlots = filterEligibleAltSlots(lobby.slots, origCharName);
 
@@ -1279,6 +1304,7 @@ function createEchoGoldScanService({
       }
 
       if (vaultFindings.length > 0 && !runState.cancelled) {
+        await ensureBotScriptReady(pid, 18000).catch(() => {});
         await safeEval(pid, buildFinishOriginExpr({ restoreAuthEnabled: origAuthEnabled, resumeBot: false }), 15000);
         const firstHit = vaultFindings[0];
         updateEntry(pid, {
@@ -1304,6 +1330,7 @@ function createEchoGoldScanService({
       }
 
       const wasCancelled = Boolean(runState.cancelled);
+      await ensureBotScriptReady(pid, 18000).catch(() => {});
       await safeEval(pid, buildFinishOriginExpr({ restoreAuthEnabled: origAuthEnabled, resumeBot: origWasBotRunning }), 15000);
 
       if (wasCancelled) {
@@ -1348,6 +1375,9 @@ function createEchoGoldScanService({
       runState.passedCount++;
     } catch (err) {
       try {
+        if (origWasBotRunning) {
+          await ensureBotScriptReady(pid, 18000).catch(() => {});
+        }
         await safeEval(pid, `(async () => {
           window.__ncExternalCharSwitchUntil = 0;
           try { sessionStorage.removeItem('nc_echo_gold_hold_until'); } catch (_) {}
@@ -1487,6 +1517,7 @@ function createEchoGoldScanService({
               await enterCharAndWaitWorld(pid, origSlotObj.slot, existing.origCharName, `กลับตัวเดิม "${existing.origCharName}"`);
             }
           }
+          await ensureBotScriptReady(pid, 18000).catch(() => {});
           await safeEval(pid, buildFinishOriginExpr({
             restoreAuthEnabled: existing.origAuthEnabled !== false,
             resumeBot: Boolean(existing.origWasBotRunning)

@@ -17,7 +17,7 @@
   let phase = 'waiting', claims = null, failed = null, timer = null;
   const exports = new Map();
   const passthrough = new Set(['requestAnimationFrame', 'cancelAnimationFrame', 'dispatchEvent', 'WebSocket',
-    'setLowPowerMode', 'getColyseusRoom', 'getGameRoom', '__getClientLiveState',
+    'setLowPowerMode', 'setZeroRenderMode', 'setAutoFocusZeroRender', 'getColyseusRoom', 'getGameRoom', '__getClientLiveState',
     'getCurrentMapName', 'getCurrentChannel', 'getLiveCharacterData',
     '__inspectNightcampRuntime', 'getCharacterName', 'syncAllHudInputsFromConfig',
     '__setAutoRespawnEnabled', '__setSmartGearEnabled', '__setSmartGearWeaponType',
