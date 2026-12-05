@@ -816,17 +816,20 @@ const pushJs = cfg => `(() => {
       ['online', 'reconnecting', 'connecting', 'syncing', 'checking', 'transferring', 'channel'].includes(onlineSt)
     )
   );
+  let pendingLogoutPromise = null;
   const isDiffUser = Boolean(patch.username && c.username && !sameUser(patch.username, c.username));
   if (patch.forceResetAuth || (isDiffUser && !isActivelyInGameOrQueue)) {
     const forceLogout = Boolean(patch.forceResetAuth);
     delete patch.forceResetAuth;
     c.userEditedAt = 0;
     c.verifiedLoginAt = 0;
+    c.verifiedLoginOrigin = '';
     c.registerError = '';
     c.registerDone = false;
+    window.__ncSignupGuestSessionToken = '';
     try { if (window.sessionStorage) window.sessionStorage.removeItem('aetheria.session'); } catch (_) {}
     if ((forceLogout || !isActivelyInGameOrQueue) && window.NC && window.NC.Online && window.NC.Online.account && window.NC.Online.account.kind !== 'device' && typeof window.NC.Online.logout === 'function') {
-      try { window.NC.Online.logout().catch(() => {}); } catch (_) {}
+      try { pendingLogoutPromise = Promise.resolve(window.NC.Online.logout()).catch(() => {}); } catch (_) {}
     }
   } else {
     delete patch.forceResetAuth;
@@ -1088,6 +1091,10 @@ const pushJs = cfg => `(() => {
     if (typeof patch.emailVerifySystemEnabled === 'boolean') {
       window.__ncEmailVerifySystemEnabled = patch.emailVerifySystemEnabled;
     }
+    if (typeof patch.registerPausedByManager === 'boolean') {
+      window.__pmRegisterPausedByManager = patch.registerPausedByManager;
+      delete patch.registerPausedByManager;
+    }
     Object.assign(c, patch);
     if (patch.enabled === false) c.userDisabledAutoLogin = true;
     else if (patch.enabled === true) c.userDisabledAutoLogin = false;
@@ -1118,9 +1125,13 @@ const pushJs = cfg => `(() => {
     } catch (_) {}
   }
   window.__ncLastFailedAuthKey = '';
-  if (!isActivelyInGameOrQueue && c.enabled && c.username && c.password && typeof window.executeAutoLogin === 'function') {
+  if (!isActivelyInGameOrQueue && !window.__pmRegisterPausedByManager && c.enabled && c.username && c.password && typeof window.executeAutoLogin === 'function') {
     const forceKick = Boolean(patch.register);
-    setTimeout(() => { try { window.executeAutoLogin(forceKick).catch(() => {}); } catch (_) {} }, 180);
+    setTimeout(() => {
+      Promise.resolve(pendingLogoutPromise).catch(() => {}).finally(() => {
+        try { window.executeAutoLogin(forceKick).catch(() => {}); } catch (_) {}
+      });
+    }, 180);
   }
   return { success: true };
 })()`;
@@ -2059,12 +2070,13 @@ function createAuthSync({
     const lastManagerPushAt = Number(profile.lastAuthSyncPushAt) || 0;
     const identityChangedAt = Number(profile.identityChangedAt) || 0;
     const staleClientCredsAfterReset = Boolean(profile.autoRegister && identityChangedAt > 0 && manualUserEditedAt <= identityChangedAt);
-    const isUnverifiedGenClient = Boolean(cur.generatedUser && !cur.registerDone && !cur.verifiedLoginAt);
+    const isClientActuallySignedIn = Boolean(cur.inGame || cur.liveAccountEmail || Number(cur.verifiedLoginAt) > 0);
+    const isUnverifiedGenClient = Boolean(cur.generatedUser && !isClientActuallySignedIn);
     const hasClientCreds = Boolean(cur.username && cur.password && !cur.register && !cur.registerError && !isUnverifiedGenClient);
     const managerMissingCreds = !profile.account || !pw(profile);
     const managerHasExplicitUserCreds = Boolean(profile.account && pw(profile) && !profile.autoRegister && !profile.generatedAccount);
     const isSameGeneratedAccount = Boolean(profile.generatedAccount && profile.account && isSameAccountId(cur.username, profile.account));
-    const isCompletedBotSignup = Boolean(profile.autoRegister && cur.registerDone && cur.generatedUser);
+    const isCompletedBotSignup = Boolean(profile.autoRegister && cur.registerDone && cur.generatedUser && isClientActuallySignedIn);
     const shouldAdoptFromClient = !staleClientCredsAfterReset && hasClientCreds && !isCompletedBotSignup && !isSameGeneratedAccount && !ownedByOtherProfile && !(managerHasExplicitUserCreds && cur.generatedUser) && (
       (!cur.generatedUser && manualUserEditedAt > 0 && manualUserEditedAt > lastManagerPushAt) ||
       managerMissingCreds ||
@@ -2313,7 +2325,7 @@ function createAuthSync({
           outlookReady: rotated.outlookReady
         }), 2500).catch(() => {});
         console.log(`[AuthSync] ♻️ ${profile.name}: อีเมล "${takenAddr}" ${isDomainRejectedOnServer ? 'ไม่อยู่ในโดเมนที่เกมรองรับ' : 'มีบัญชีในเซิร์ฟเวอร์แล้ว'} -> บันทึกกันซ้ำและเปลี่ยนไปใช้อีเมลใหม่ทันที`);
-      } else if (cur.registerDone && cur.username) {
+      } else if (cur.registerDone && cur.username && isClientActuallySignedIn) {
         if (cur.registerQueueWaiting) {
           await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
           lastPushedQueueDigest.delete(profile.id);
@@ -2547,6 +2559,7 @@ function createAuthSync({
             emailVerifySystemEnabled: isEmailSysPre,
             register: false,
             registerDone: false,
+            registerPausedByManager: true,
             outlookStatusMsg: waitMsg
           }), 2500).catch(() => {});
         }
@@ -2614,6 +2627,7 @@ function createAuthSync({
             emailVerifySystemEnabled: true,
             register: false,
             registerDone: false,
+            registerPausedByManager: true,
             outlookReady: false,
             outlookStatusMsg: spWait.msg
           }), 2500).catch(() => {});
@@ -2632,6 +2646,7 @@ function createAuthSync({
             emailVerifySystemEnabled: true,
             register: false,
             registerDone: false,
+            registerPausedByManager: true,
             outlookReady: false,
             outlookStatusMsg: qMsg
           }), 2000).catch(() => {});
@@ -2682,6 +2697,7 @@ function createAuthSync({
             emailVerifySystemEnabled: true,
             register: false,
             registerDone: false,
+            registerPausedByManager: true,
             outlookReady: false,
             outlookStatusMsg: errMsg
           }), 3500).catch(() => {});
@@ -2759,6 +2775,7 @@ function createAuthSync({
             emailVerifySystemEnabled: true,
             register: false,
             registerDone: false,
+            registerPausedByManager: true,
             outlookReady: false,
             outlookStatusMsg: '⏳ กำลังเปิดแท็บสมัครเมล Outlook ในเบราว์เซอร์ (รอการตอบสนอง)...'
           }), 2500).catch(() => {});
@@ -2771,7 +2788,7 @@ function createAuthSync({
         enabled: true, autoResumeBot: Boolean(profile.autoResumeBot), emailVerifySystemEnabled: isEmailSysEnabled,
         username: cred.username, email: cred.username, password: cred.password, inviteCode: assignedInviteCode,
         serverName: profile.serverName || '', charName: profile.charName || '', suggestedCharName: profile.charName ? '' : (cred.charName || ''),
-        register: true, registerDone: false, outlookReady: true, outlookStatusMsg: '', autoCreateChar: true, generatedUser: !!cred.generatedUser,
+        register: true, registerDone: false, registerPausedByManager: false, outlookReady: true, outlookStatusMsg: '', autoCreateChar: true, generatedUser: !!cred.generatedUser,
         ...(cur.signupStep2CodeSent ? { resetSignupStep2: true } : {}),
         ...(identityChangedAt > 0 ? { forceResetAuth: true } : {})
       }), 4500);
@@ -3547,6 +3564,7 @@ function createAuthSync({
         autoResumeBot: Boolean(profile.autoResumeBot),
         register: false,
         registerDone: true,
+        registerPausedByManager: false,
         generatedUser: !!profile.generatedAccount,
         ...(profile.loginSyncPending ? { autoCreateChar: true } : {})
       }), 3000);
@@ -3700,6 +3718,7 @@ function createAuthSync({
         window.__pmForceRegisterNow = false;
         window.__pmForceRegisterNowUntil = 0;
         window.__pmRegisterQueueDismissedUntil = 0;
+        window.__pmRegisterPausedByManager = false;
         window.__ncLastFailedAuthKey = '';
         window.__pmOutlookFlowStatusMsg = '⚡ กำลังลัดคิวส่งข้อมูลสมัครไอดีจาก Manager...';
         try {
