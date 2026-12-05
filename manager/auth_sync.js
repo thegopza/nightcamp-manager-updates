@@ -1148,6 +1148,8 @@ function createAuthSync({
   const randIntFn = typeof waveOptions.randInt === 'function' ? waveOptions.randInt : rInt;
   const waveCfg = {
     enabled: Boolean(waveOptions.enabled === true),
+    serialOneByOne: Boolean(waveOptions.serialOneByOne === true),
+    serialSlotTimeoutMs: Math.max(15000, Number(waveOptions.serialSlotTimeoutMs ?? 120 * 1000)),
     minBatchSize: Math.max(1, Number(waveOptions.minBatchSize ?? 1)),
     maxBatchSize: Math.max(1, Number(waveOptions.maxBatchSize ?? 3)),
     minCooldownMs: Math.max(0, Number(waveOptions.minCooldownMs ?? 1 * 60 * 1000)),
@@ -1175,6 +1177,109 @@ function createAuthSync({
   let activeSmailProCreateProfileId = null;
   let activeSmailProCreateStartedAt = 0;
   const waitingSmailProCreateIds = new Set();
+
+  // One-by-one full-lifecycle registration queue (allocate email -> Step 1 -> Step 2 OTP -> Done)
+  let activeSerialRegisterId = null;
+  let activeSerialRegisterStartedAt = 0;
+  const serialRegisterQueue = [];
+  const lastSerialWaitMsgByProfile = new Map();
+
+  function isProfileEligibleForSerialRegister(p, now) {
+    if (!p || !p.id || !p.autoRegister || hasConfirmedProfileChar(p) || p.autoLoginEnabled === false) return false;
+    if (typeof isProfileOpen === 'function' && !isProfileOpen(p)) return false;
+    if (requireOnlineWindowForQueue) {
+      const seenAt = lastClientOnlineAt.get(p.id) || 0;
+      if (seenAt > 0 && (now - seenAt > 35000)) return false;
+    }
+    return true;
+  }
+
+  function reconcileSerialRegister(allProfiles) {
+    const now = nowFn();
+    const byId = new Map((allProfiles || []).filter(Boolean).map(p => [p.id, p]));
+    if (activeSerialRegisterId) {
+      const activeProf = byId.get(activeSerialRegisterId);
+      const stillEligible = isProfileEligibleForSerialRegister(activeProf, now);
+      const timedOut = (now - activeSerialRegisterStartedAt) >= waveCfg.serialSlotTimeoutMs;
+      if (!stillEligible || timedOut) {
+        const prevId = activeSerialRegisterId;
+        activeSerialRegisterId = null;
+        activeSerialRegisterStartedAt = 0;
+        if (timedOut && stillEligible && !serialRegisterQueue.includes(prevId)) {
+          serialRegisterQueue.push(prevId);
+        }
+      }
+    }
+    for (let i = serialRegisterQueue.length - 1; i >= 0; i--) {
+      const pid = serialRegisterQueue[i];
+      if (!isProfileEligibleForSerialRegister(byId.get(pid), now) || pid === activeSerialRegisterId) {
+        serialRegisterQueue.splice(i, 1);
+        lastSerialWaitMsgByProfile.delete(pid);
+      }
+    }
+  }
+
+  function releaseSerialRegister(profileId, { kickNext = true } = {}) {
+    if (!profileId) return;
+    lastSerialWaitMsgByProfile.delete(profileId);
+    const qIdx = serialRegisterQueue.indexOf(profileId);
+    if (qIdx !== -1) serialRegisterQueue.splice(qIdx, 1);
+    const wasActive = activeSerialRegisterId === profileId;
+    if (wasActive) {
+      activeSerialRegisterId = null;
+      activeSerialRegisterStartedAt = 0;
+    }
+    if (kickNext && waveCfg.serialOneByOne && wasActive && serialRegisterQueue.length > 0) {
+      const allP = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
+      reconcileSerialRegister(allP);
+      if (!activeSerialRegisterId && serialRegisterQueue.length > 0) {
+        scheduleReadyWakeup(serialRegisterQueue[0], nowFn() + 500);
+      }
+    }
+  }
+
+  function requestSerialRegisterAccess(profile, allProfiles) {
+    if (!waveCfg.serialOneByOne) return { allowed: true };
+    const now = nowFn();
+    reconcileSerialRegister(allProfiles);
+    const pid = profile.id;
+    if (forceBypassQueueIds.has(pid)) {
+      const qIdx = serialRegisterQueue.indexOf(pid);
+      if (qIdx !== -1) serialRegisterQueue.splice(qIdx, 1);
+      lastSerialWaitMsgByProfile.delete(pid);
+      if (!activeSerialRegisterId) {
+        activeSerialRegisterId = pid;
+        activeSerialRegisterStartedAt = now;
+      }
+      return { allowed: true };
+    }
+    if (activeSerialRegisterId === pid) {
+      return { allowed: true };
+    }
+    if (!activeSerialRegisterId && (serialRegisterQueue.length === 0 || serialRegisterQueue[0] === pid)) {
+      activeSerialRegisterId = pid;
+      activeSerialRegisterStartedAt = now;
+      const qIdx = serialRegisterQueue.indexOf(pid);
+      if (qIdx !== -1) serialRegisterQueue.splice(qIdx, 1);
+      lastSerialWaitMsgByProfile.delete(pid);
+      console.log(`[AuthSync] 🎯 เริ่มคิวสมัครทีละจอ: ${profile.name || pid}${serialRegisterQueue.length > 0 ? ` (ยังมีรอคิวอีก ${serialRegisterQueue.length} จอ)` : ''}`);
+      return { allowed: true };
+    }
+    if (!serialRegisterQueue.includes(pid)) {
+      serialRegisterQueue.push(pid);
+    }
+    const position = serialRegisterQueue.indexOf(pid) + 1;
+    const totalWaiting = serialRegisterQueue.length;
+    const activeProf = (allProfiles || []).find(x => x && x.id === activeSerialRegisterId);
+    const activeProfileName = String(activeProf?.name || activeSerialRegisterId || 'จออื่น').trim();
+    return {
+      allowed: false,
+      position,
+      totalWaiting,
+      activeProfileId: activeSerialRegisterId,
+      activeProfileName
+    };
+  }
 
   function isOtherProfileCreatingSmailPro(profileId) {
     const now = nowFn();
@@ -1458,6 +1563,7 @@ function createAuthSync({
   function getWaveSettings() {
     return {
       enabled: Boolean(waveCfg.enabled),
+      serialOneByOne: Boolean(waveCfg.serialOneByOne),
       minBatchSize: waveCfg.minBatchSize,
       maxBatchSize: waveCfg.maxBatchSize,
       minCooldownMin: Math.max(0, Math.round(waveCfg.minCooldownMs / 60000)),
@@ -1470,6 +1576,7 @@ function createAuthSync({
   async function setWaveSettings(patch = {}) {
     const prevEnabled = waveCfg.enabled;
     if (patch.enabled !== undefined) waveCfg.enabled = Boolean(patch.enabled);
+    if (patch.serialOneByOne !== undefined) waveCfg.serialOneByOne = Boolean(patch.serialOneByOne);
     if (patch.minBatchSize !== undefined) {
       waveCfg.minBatchSize = Math.max(1, Math.min(20, Math.round(Number(patch.minBatchSize) || 1)));
     }
@@ -1539,6 +1646,9 @@ function createAuthSync({
     const now = nowFn();
     return {
       enabled: Boolean(waveCfg.enabled),
+      serialOneByOne: Boolean(waveCfg.serialOneByOne),
+      activeSerialProfileId: activeSerialRegisterId,
+      serialWaitingIds: serialRegisterQueue.slice(),
       settings: getWaveSettings(),
       waveId: waveState.waveId,
       targetSize: waveState.targetSize,
@@ -1728,6 +1838,7 @@ function createAuthSync({
     }
     pendingCreds.delete(profile.id);
     forceBypassQueueIds.delete(profile.id);
+    releaseSerialRegister(profile.id);
     return updated || profile;
   }
 
@@ -1994,6 +2105,7 @@ function createAuthSync({
           ...(cur.inWorld && cur.charName && !isPlaceholderCharName(cur.charName) && (!profile.lastCharName || isPlaceholderCharName(profile.lastCharName)) ? { lastCharName: cur.charName } : {})
         });
         pendingCreds.delete(profile.id);
+        releaseSerialRegister(profile.id);
         console.log(`[AuthSync] 🔄 ${profile.name}: ซิงค์ไอดี/รหัสจากเมนูบอทในเกม ("${cur.username}") เข้าโปรไฟล์ Manager อัตโนมัติ`);
       } else if (manualUserEditedAt > lastManagerPushAt || clientToggledNewer) {
         updateProfile(profile.id, {
@@ -2001,6 +2113,7 @@ function createAuthSync({
           lastAuthSyncPushAt: Date.now()
         });
       }
+      releaseSerialRegister(profile.id);
       return;
     }
 
@@ -2038,6 +2151,7 @@ function createAuthSync({
         updateProfile(profile.id, { autoRegister: false, registerError: '' });
         profile.autoRegister = false;
         pendingCreds.delete(profile.id);
+        releaseSerialRegister(profile.id);
       } else if (!staleClientCredsAfterReset && profile.account && String(profile.account).trim() && !pw(profile) && cur.password && (!cur.username || isSameAccountId(cur.username, profile.account))) {
         // Old profile had `profile.account` in Manager and its real password inside the game client (`cur.password`):
         // Adopt `cur.password` instead of generating a random password that would overwrite the user's real password!
@@ -2055,6 +2169,7 @@ function createAuthSync({
         });
         profile.autoRegister = false;
         pendingCreds.delete(profile.id);
+        releaseSerialRegister(profile.id);
         console.log(`[AuthSync] 🛡️ ${profile.name}: กู้คืนรหัสผ่านเดิมของไอดี "${profile.account}" จากหน้าเกม -> ปิดโหมดสมัครใหม่เพื่อไม่ให้สุ่มรหัสทับ`);
         return;
       }
@@ -2078,6 +2193,7 @@ function createAuthSync({
           ...(cur.charName && !isPlaceholderCharName(cur.charName) && (!profile.lastCharName || isPlaceholderCharName(profile.lastCharName)) ? { lastCharName: cur.charName } : {})
         });
         pendingCreds.delete(profile.id);
+        releaseSerialRegister(profile.id);
         console.log(`[AuthSync] 🔄 ${profile.name}: พบไอดี/รหัสเดิมในหน้าเกม ("${cur.username}") -> บันทึกเข้าโปรไฟล์โดยไม่สร้างไอดีบอททับ`);
         return;
       }
@@ -2097,6 +2213,7 @@ function createAuthSync({
           ...(hasValidLiveChar && !hasValidSavedChar ? { lastCharName: cur.charName } : {})
         });
         pendingCreds.delete(profile.id);
+        releaseSerialRegister(profile.id);
         console.log(`[AuthSync] 🛡️ ${profile.name}: พบตัวละครในเกมแล้ว ("${(hasValidSavedChar && profile.lastCharName) || (hasValidLiveChar && cur.charName) || 'in-game'}") -> ปิด Auto-Register เพื่อไม่ให้เปลี่ยนรหัสทับ`);
         return;
       }
@@ -2238,6 +2355,13 @@ function createAuthSync({
         )
       );
       if (isEmailSysPre && !isEmailTakenOnServer && !isSignupStep2WrongEmail && !isStuckUnmanagedGenEmail && cur.awaitingEmailOtp && (cur.username || cur.signupFormEmail)) {
+        if (waveCfg.serialOneByOne && !activeSerialRegisterId) {
+          activeSerialRegisterId = profile.id;
+          activeSerialRegisterStartedAt = nowFn();
+          const qIdxS2 = serialRegisterQueue.indexOf(profile.id);
+          if (qIdxS2 !== -1) serialRegisterQueue.splice(qIdxS2, 1);
+          lastSerialWaitMsgByProfile.delete(profile.id);
+        }
         const cred = getCandidateCreds(profile);
         const signupOtpEmail = (cur.signupStep2CodeSent && cur.signupFormEmail)
           ? cur.signupFormEmail
@@ -2332,6 +2456,13 @@ function createAuthSync({
         cur.password &&
         (cur.outlookReady || !/@outlook\.com$/i.test(cur.username || ''))
       ) {
+        if (waveCfg.serialOneByOne && !activeSerialRegisterId) {
+          activeSerialRegisterId = profile.id;
+          activeSerialRegisterStartedAt = nowFn();
+          const qIdxEarly = serialRegisterQueue.indexOf(profile.id);
+          if (qIdxEarly !== -1) serialRegisterQueue.splice(qIdxEarly, 1);
+          lastSerialWaitMsgByProfile.delete(profile.id);
+        }
         const cred = getCandidateCreds(profile);
         if (cur.username !== cred.username) cred.username = cur.username;
         if (cur.awaitingEmailOtp) {
@@ -2358,6 +2489,7 @@ function createAuthSync({
             lastPushedQueueDigest.delete(profile.id);
           }
           updateProfile(profile.id, { autoRegister: false, registerError: cur.registerError });
+          releaseSerialRegister(profile.id);
           return;
         }
       }
@@ -2400,6 +2532,26 @@ function createAuthSync({
       lastPushedQueueDigest.delete(profile.id);
       if (cur.registerQueueWaiting) {
         await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 1800).catch(() => {});
+      }
+
+      // Full-lifecycle One-by-One Serial Registration Gate:
+      // Ensure ONLY ONE screen at a time allocates SmailPro email, submits Step 1, and finishes Step 2 OTP
+      // before the next unregistered screen begins!
+      const serialAccess = requestSerialRegisterAccess(profile, allProfiles);
+      if (!serialAccess.allowed) {
+        const waitMsg = `⏳ รอคิวสมัครทีละจอ (คิว #${serialAccess.position}/${serialAccess.totalWaiting} · กำลังสมัคร: ${serialAccess.activeProfileName})...`;
+        if (lastSerialWaitMsgByProfile.get(profile.id) !== waitMsg) {
+          lastSerialWaitMsgByProfile.set(profile.id, waitMsg);
+          await evalProfilePort(profile.debugPort, pushJs({
+            enabled: true,
+            emailVerifySystemEnabled: isEmailSysPre,
+            register: false,
+            registerDone: false,
+            outlookStatusMsg: waitMsg
+          }), 2500).catch(() => {});
+        }
+        scheduleReadyWakeup(profile.id, nowFn() + 4000);
+        return;
       }
 
       // If Proxy is enabled and not in browser fallback, use proxy registration (even if cur.register was previously set)
@@ -3440,7 +3592,7 @@ function createAuthSync({
         .sort((a, b) => {
           const score = (x) => {
             if (!x) return 9;
-            if (forceBypassQueueIds.has(x.id)) return 0;
+            if (x.id === activeSerialRegisterId || forceBypassQueueIds.has(x.id)) return 0;
             if (x.pendingAccountSyncEmail || x.forceEmailChangeFromSmailPro) return 1;
             if (x.autoRegister || x.loginSyncPending) return 2;
             if (!x.emailVerified && x.account) return 3;
@@ -3471,6 +3623,7 @@ function createAuthSync({
   function resetProfileRegistration(profileId) {
     if (!profileId) return;
     pendingCreds.delete(profileId);
+    releaseSerialRegister(profileId, { kickNext: true });
     if (inviteCodeService && typeof inviteCodeService.releaseAssignment === 'function') {
       inviteCodeService.releaseAssignment(profileId);
     }

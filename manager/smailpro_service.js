@@ -2619,6 +2619,19 @@ function createSmailProService({
             message: `⏳ SmailPro ติดคูลดาวน์ชั่วคราว — รออัตโนมัติอีก ${rlErr.retryAfterSec} วินาที แล้วระบบจะเช็กรหัส OTP ต่อให้เอง...`
           };
         }
+        const isTransientTimeout = Boolean(
+          err?.statusCode === 408 ||
+          err?.status === 408 ||
+          /inbox fetch timeout|ไม่สามารถติดต่อ SmailPro \/app\/inbox|timeout/i.test(String(err?.message || ''))
+        );
+        if (isTransientTimeout && !err?.sessionExpired) {
+          return {
+            success: true,
+            status: 'polling_otp',
+            email: cleanEmail,
+            message: '⏳ กล่องจดหมาย SmailPro ตอบช้าชั่วคราว — กำลังเช็ก OTP ใหม่อัตโนมัติ...'
+          };
+        }
         return {
           success: false,
           status: err.sessionExpired ? 'session_expired' : 'polling_otp',

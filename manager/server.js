@@ -8439,6 +8439,7 @@ const smailproService = createSmailProService({
 const REGISTER_QUEUE_SETTINGS_FILE = path.join(__dirname, "data", "register_queue_settings.json");
 const DEFAULT_REGISTER_QUEUE_SETTINGS = {
   enabled: false, // Default OFF: register continuously without wave delay; toggle ON to enable 1-3 screens / 1-30 min wave delay
+  serialOneByOne: true, // Default ON: when registering multiple blank screens, process 1 screen end-to-end before starting the next
   minBatchSize: 1,
   maxBatchSize: 3,
   minCooldownMin: 1,
@@ -8460,6 +8461,7 @@ function sanitizeRegisterQueueSettings(raw) {
   const intraWaveStaggerMaxSec = Math.max(intraWaveStaggerMinSec, Math.min(120, Math.round(Number(src.intraWaveStaggerMaxSec ?? DEFAULT_REGISTER_QUEUE_SETTINGS.intraWaveStaggerMaxSec) || 0)));
   return {
     enabled: src.enabled !== undefined ? Boolean(src.enabled) : DEFAULT_REGISTER_QUEUE_SETTINGS.enabled,
+    serialOneByOne: src.serialOneByOne !== undefined ? Boolean(src.serialOneByOne) : DEFAULT_REGISTER_QUEUE_SETTINGS.serialOneByOne,
     minBatchSize,
     maxBatchSize,
     minCooldownMin,
@@ -8531,6 +8533,7 @@ const authSync = createAuthSync({
   requireOnlineWindowForQueue: true,
   waveOptions: {
     enabled: initialRegQueueCfg.enabled,
+    serialOneByOne: initialRegQueueCfg.serialOneByOne,
     minBatchSize: initialRegQueueCfg.minBatchSize,
     maxBatchSize: initialRegQueueCfg.maxBatchSize,
     minCooldownMs: initialRegQueueCfg.minCooldownMin * 60 * 1000,
@@ -8915,13 +8918,23 @@ const DEFAULT_AUTO_RENEW_SETTINGS = {
   vaultWithdrawAtLv31Enabled: true,
   vaultWithdrawLevel: 31,
   noPremMarketTransferEnabled: true,
-  noPremMarketMinCoins: 2000
+  noPremMarketMinCoins: 2000,
+  maxConcurrentRenews: 2
 };
 let cachedAutoRenewSettings = null;
 const deathTrackerByProfile = new Map();
 const renewStateByProfile = new Map();
 const renewTriggerInFlight = new Set();
 const renewRunTokenByProfile = new Map();
+const renewPendingQueue = [];
+let renewQueueDraining = false;
+
+function isProfileWindowOpen(profileId) {
+  const pid = String(profileId || "");
+  if (!pid) return false;
+  const proc = runningProcesses[pid];
+  return Boolean((proc && isProcessAlive(proc.pid)) || (browserMode && typeof browserMode.isOpen === "function" && browserMode.isOpen(pid)));
+}
 
 function sanitizeAutoRenewSettings(raw) {
   const src = (raw && typeof raw === "object") ? raw : {};
@@ -8952,6 +8965,10 @@ function sanitizeAutoRenewSettings(raw) {
   const noPremMarketMinCoins = Number.isFinite(rawNoPremMin)
     ? Math.max(500, Math.min(10000000, Math.round(rawNoPremMin)))
     : DEFAULT_AUTO_RENEW_SETTINGS.noPremMarketMinCoins;
+  const rawMaxConc = Number(src.maxConcurrentRenews);
+  const maxConcurrentRenews = Number.isFinite(rawMaxConc)
+    ? Math.max(1, Math.min(10, Math.round(rawMaxConc)))
+    : DEFAULT_AUTO_RENEW_SETTINGS.maxConcurrentRenews;
   return {
     enabled: Boolean(src.enabled),
     deathTriggerEnabled: src.deathTriggerEnabled !== undefined ? Boolean(src.deathTriggerEnabled) : DEFAULT_AUTO_RENEW_SETTINGS.deathTriggerEnabled,
@@ -8971,7 +8988,8 @@ function sanitizeAutoRenewSettings(raw) {
     vaultWithdrawAtLv31Enabled: src.vaultWithdrawAtLv31Enabled !== undefined ? Boolean(src.vaultWithdrawAtLv31Enabled) : DEFAULT_AUTO_RENEW_SETTINGS.vaultWithdrawAtLv31Enabled,
     vaultWithdrawLevel,
     noPremMarketTransferEnabled: src.noPremMarketTransferEnabled !== undefined ? Boolean(src.noPremMarketTransferEnabled) : DEFAULT_AUTO_RENEW_SETTINGS.noPremMarketTransferEnabled,
-    noPremMarketMinCoins
+    noPremMarketMinCoins,
+    maxConcurrentRenews
   };
 }
 
@@ -9067,11 +9085,14 @@ function getRenewStateSnapshot(profileId) {
   }
   const now = Date.now();
   const activeTimeoutMs = rs.phase === "market_transfer" ? 600000 : 240000;
-  if (rs.active && rs.startedAt > 0 && (now - rs.startedAt > activeTimeoutMs)) {
+  if (rs.active && rs.phase !== "queued" && rs.startedAt > 0 && (now - rs.startedAt > activeTimeoutMs)) {
     rs.active = false;
     rs.phase = "error";
     rs.error = "หมดเวลารอ Renew (4 นาที)";
     rs.statusText = "⚠️ หมดเวลารอ Renew (4 นาที)";
+    if (renewPendingQueue.length > 0) {
+      setImmediate(() => drainRenewQueue().catch(() => {}));
+    }
   }
   return {
     active: Boolean(rs.active),
@@ -9090,6 +9111,163 @@ function getRenewStateSnapshot(profileId) {
     completedAt: rs.completedAt || 0
   };
 }
+
+function getActiveRunningRenewCount() {
+  const runningIds = new Set();
+  for (const [pid, rs] of renewStateByProfile.entries()) {
+    if (!rs || !rs.active || rs.phase === "queued") continue;
+    const snap = getRenewStateSnapshot(pid);
+    if (!snap.active) continue;
+    if (!isProfileWindowOpen(pid)) {
+      rs.active = false;
+      rs.phase = "idle";
+      rs.statusText = "";
+      continue;
+    }
+    runningIds.add(String(pid));
+  }
+  for (const pid of renewTriggerInFlight) {
+    runningIds.add(String(pid));
+  }
+  return runningIds.size;
+}
+
+function refreshQueuedRenewStatuses() {
+  for (let i = renewPendingQueue.length - 1; i >= 0; i--) {
+    const entry = renewPendingQueue[i];
+    if (!entry || !isProfileWindowOpen(entry.pid)) {
+      const staleRs = entry ? renewStateByProfile.get(entry.pid) : null;
+      if (staleRs && staleRs.phase === "queued") {
+        staleRs.active = false;
+        staleRs.phase = "idle";
+        staleRs.statusText = "";
+      }
+      renewPendingQueue.splice(i, 1);
+    }
+  }
+  const maxConc = loadAutoRenewSettings().maxConcurrentRenews || 2;
+  const runningCount = getActiveRunningRenewCount();
+  const total = renewPendingQueue.length;
+  for (let i = 0; i < total; i++) {
+    const entry = renewPendingQueue[i];
+    const rs = renewStateByProfile.get(entry.pid);
+    if (rs && rs.phase === "queued") {
+      rs.active = true;
+      rs.queuePosition = i + 1;
+      rs.queueTotal = total;
+      rs.statusText = `⏳ รอคิว Renew (${i + 1}/${total}) · ทำพร้อมกันไม่เกิน ${maxConc} จอ (กำลังทำ ${runningCount}/${maxConc})`;
+    }
+  }
+}
+
+async function drainRenewQueue() {
+  if (renewQueueDraining) return;
+  renewQueueDraining = true;
+  try {
+    refreshQueuedRenewStatuses();
+    while (renewPendingQueue.length > 0) {
+      const maxConc = loadAutoRenewSettings().maxConcurrentRenews || 2;
+      if (getActiveRunningRenewCount() >= maxConc) break;
+      const entry = renewPendingQueue.shift();
+      if (!entry || !isProfileWindowOpen(entry.pid)) {
+        const staleRs = entry ? renewStateByProfile.get(entry.pid) : null;
+        if (staleRs && staleRs.phase === "queued") {
+          staleRs.active = false;
+          staleRs.phase = "idle";
+          staleRs.statusText = "";
+        }
+        continue;
+      }
+      const rs = renewStateByProfile.get(entry.pid);
+      if (rs && rs.phase === "queued") {
+        rs.phase = "leaving_world";
+      }
+      await triggerProfileRenew(entry.pid, entry.opts).catch(() => {});
+      refreshQueuedRenewStatuses();
+      if (renewPendingQueue.length > 0 && getActiveRunningRenewCount() < maxConc) {
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+    }
+  } finally {
+    renewQueueDraining = false;
+    refreshQueuedRenewStatuses();
+  }
+}
+
+async function enqueueProfileRenew(profileId, opts = {}) {
+  const pid = String(profileId || "");
+  if (!pid) return { success: false, error: "ไม่พบรหัสโปรไฟล์" };
+  const profiles = loadProfiles() || [];
+  const profile = profiles.find(p => p && String(p.id) === pid);
+  if (!profile) return { success: false, error: "ไม่พบโปรไฟล์ที่ต้องการ" };
+  if (!profile.debugPort) return { success: false, error: "โปรไฟล์นี้ยังไม่มี Debug Port" };
+  if (!isProfileWindowOpen(pid)) {
+    return { success: false, error: "จอเกมนี้ปิดอยู่ กรุณาเปิดจอเกมก่อนกด Renew" };
+  }
+  const existingRs = renewStateByProfile.get(pid);
+  if (renewTriggerInFlight.has(pid) || (existingRs && existingRs.active && existingRs.phase !== "queued")) {
+    return { success: false, error: "กำลังดำเนินการสั่ง Renew จอนี้อยู่แล้ว" };
+  }
+  const existingQIdx = renewPendingQueue.findIndex(x => x && x.pid === pid);
+  if (existingQIdx !== -1) {
+    refreshQueuedRenewStatuses();
+    return {
+      success: true,
+      queued: true,
+      queuePosition: existingQIdx + 1,
+      renewState: getRenewStateSnapshot(pid)
+    };
+  }
+  const maxConc = loadAutoRenewSettings().maxConcurrentRenews || 2;
+  const runningCount = getActiveRunningRenewCount();
+  if (runningCount < maxConc && renewPendingQueue.length === 0) {
+    return await triggerProfileRenew(pid, opts);
+  }
+  const plansData = loadPlans();
+  const rawPlanId = String(opts.planId || "").trim();
+  const resolvedPid = (rawPlanId && rawPlanId !== "__keep__") ? rawPlanId : (plansData.assignments?.[pid] || "");
+  const resolvedPlan = resolvedPid ? (plansData.profiles || []).find(pl => pl && String(pl.id) === resolvedPid) : null;
+  const planName = resolvedPlan ? (resolvedPlan.name || resolvedPlan.id) : "คง Plan เดิม";
+  const source = opts.source === "auto_renew" ? "auto_renew" : (opts.source === "bulk_manual" ? "bulk_manual" : "manual");
+  const prevRs = renewStateByProfile.get(pid) || {};
+  renewStateByProfile.set(pid, {
+    ...prevRs,
+    active: true,
+    phase: "queued",
+    source,
+    planId: resolvedPlan ? resolvedPlan.id : "",
+    planName,
+    oldCharName: String(opts.oldCharName || profile.lastCharName || "").trim(),
+    newCharName: "",
+    deletedOldChar: false,
+    deleteNote: "",
+    marketTransferSummary: "",
+    vaultDepositSummary: "",
+    statusText: "⏳ รอคิว Renew...",
+    error: "",
+    startedAt: Date.now(),
+    completedAt: 0,
+    celebratingUntil: 0
+  });
+  renewPendingQueue.push({ pid, opts: { ...opts }, queuedAt: Date.now() });
+  refreshQueuedRenewStatuses();
+  return {
+    success: true,
+    queued: true,
+    queuePosition: renewPendingQueue.length,
+    planId: resolvedPlan ? resolvedPlan.id : "",
+    planName,
+    source,
+    renewState: getRenewStateSnapshot(pid)
+  };
+}
+
+const renewQueueWatchdogTimer = setInterval(() => {
+  if (renewPendingQueue.length > 0 && !renewQueueDraining) {
+    drainRenewQueue().catch(() => {});
+  }
+}, 4000);
+if (typeof renewQueueWatchdogTimer.unref === "function") renewQueueWatchdogTimer.unref();
 
 function pickNextAutoRenewPlan() {
   const settings = loadAutoRenewSettings();
@@ -9784,6 +9962,7 @@ async function triggerProfileRenew(profileId, opts = {}) {
           curRs.error = errMsg;
           curRs.statusText = `⚠️ ${errMsg}`;
         }
+        setImmediate(() => drainRenewQueue().catch(() => {}));
         return { success: false, error: errMsg };
       }
       return {
@@ -9847,6 +10026,7 @@ async function triggerProfileRenew(profileId, opts = {}) {
           }
         } finally {
           renewTriggerInFlight.delete(pid);
+          setImmediate(() => drainRenewQueue().catch(() => {}));
         }
       });
       return {
@@ -9866,6 +10046,7 @@ async function triggerProfileRenew(profileId, opts = {}) {
     }
   } catch (err) {
     renewTriggerInFlight.delete(pid);
+    setImmediate(() => drainRenewQueue().catch(() => {}));
     throw err;
   }
 }
@@ -9896,6 +10077,9 @@ async function dismissProfileTrash(profileId) {
 async function cancelProfileRenew(profileId) {
   const pid = String(profileId || "");
   renewRunTokenByProfile.set(pid, (renewRunTokenByProfile.get(pid) || 0) + 1);
+  for (let i = renewPendingQueue.length - 1; i >= 0; i--) {
+    if (renewPendingQueue[i]?.pid === pid) renewPendingQueue.splice(i, 1);
+  }
   const rs = renewStateByProfile.get(pid);
   if (rs) {
     rs.active = false;
@@ -9904,6 +10088,8 @@ async function cancelProfileRenew(profileId) {
     rs.error = "";
     rs.statusText = "⏹️ ยกเลิกการ Renew แล้ว";
   }
+  refreshQueuedRenewStatuses();
+  setImmediate(() => drainRenewQueue().catch(() => {}));
   try {
     const profile = loadProfiles().find(p => p && String(p.id) === pid);
     if (profile && profile.debugPort) {
@@ -9946,7 +10132,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
   const cr = (isOnline && liveState && liveState.charRenew && typeof liveState.charRenew === "object")
     ? liveState.charRenew
     : null;
-  if (cr && !(rs && rs.active && rs.phase === "market_transfer")) {
+  if (cr && !(rs && rs.active && (rs.phase === "market_transfer" || rs.phase === "queued"))) {
     if (cr.active && cr.phase && cr.phase !== "idle" && cr.phase !== "done" && cr.phase !== "error") {
       if (!rs) {
         rs = {
@@ -10056,12 +10242,14 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
             });
           }
         }
+        setImmediate(() => drainRenewQueue().catch(() => {}));
       }
     } else if (cr.phase === "error" && rs && rs.active) {
       rs.active = false;
       rs.phase = "error";
       rs.error = cr.error || "Renew ไม่สำเร็จ";
       rs.statusText = cr.statusText || `⚠️ ${rs.error}`;
+      setImmediate(() => drainRenewQueue().catch(() => {}));
     }
   }
 
@@ -10099,6 +10287,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
       if (profile.debugPort && !liveState.isBotRunning) {
         evalProfilePort(profile.debugPort, `(() => { try { localStorage.removeItem('pelican_char_renew_state_v1'); if (typeof window.startMasterBot === 'function') window.startMasterBot('bot'); } catch (_) {} return true; })()`, 3000).catch(() => {});
       }
+      setImmediate(() => drainRenewQueue().catch(() => {}));
     }
   }
 
@@ -10272,7 +10461,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
         ? `ขยะ + Lv.${curLevel} > ${settings.levelTriggerMinLevel}`
         : (levelTriggerHit ? `Lv.${curLevel} > ${settings.levelTriggerMinLevel}` : 'ขยะ');
       setImmediate(() => {
-        triggerProfileRenew(pid, {
+        enqueueProfileRenew(pid, {
           planId: nextPlan.planId,
           source: "auto_renew",
           triggerReason,
@@ -10336,7 +10525,9 @@ function getAutoRenewPublicSummary(enrichedProfiles = []) {
     ...settings,
     resolvedPlans,
     trashCount,
-    activeRenewCount
+    activeRenewCount,
+    queuedRenewCount: renewPendingQueue.length,
+    runningRenewCount: getActiveRunningRenewCount()
   };
 }
 
@@ -16066,7 +16257,10 @@ const server = http.createServer(async (req, res) => {
         const profileMap = new Map(allProfiles.map(p => [String(p?.id || ""), p]));
         const results = [];
         let triggeredCount = 0;
+        let startedCount = 0;
+        let queuedCount = 0;
         let failedCount = 0;
+        const maxConcurrentRenews = loadAutoRenewSettings().maxConcurrentRenews || 2;
 
         for (let i = 0; i < uniqueIds.length; i++) {
           const pid = uniqueIds[i];
@@ -16078,21 +16272,28 @@ const server = http.createServer(async (req, res) => {
           } else if (planMode === "specific" && specificPlanId) {
             targetPid = specificPlanId;
           }
-          const r = await triggerProfileRenew(pid, {
+          const r = await enqueueProfileRenew(pid, {
             planId: targetPid,
             source: "bulk_manual",
             ...vaultOpts
           });
-          if (r && r.success) triggeredCount++;
-          else failedCount++;
+          if (r && r.success) {
+            triggeredCount++;
+            if (r.queued) queuedCount++;
+            else startedCount++;
+          } else {
+            failedCount++;
+          }
           results.push({
             profileId: pid,
             profileName: prof?.name || pid,
             success: Boolean(r && r.success),
+            queued: Boolean(r && r.queued),
+            queuePosition: r?.queuePosition || 0,
             planName: r?.planName || "",
             error: r?.error || ""
           });
-          if (i < uniqueIds.length - 1) {
+          if (r && r.success && !r.queued && i < uniqueIds.length - 1) {
             await new Promise(resolve => setTimeout(resolve, 350));
           }
         }
@@ -16100,7 +16301,10 @@ const server = http.createServer(async (req, res) => {
           success: true,
           total: uniqueIds.length,
           triggeredCount,
+          startedCount,
+          queuedCount,
           failedCount,
+          maxConcurrentRenews,
           results
         });
       } catch (e) {
@@ -16140,7 +16344,7 @@ const server = http.createServer(async (req, res) => {
         if (payload.vaultProtectFreeValuables !== undefined) renewOpts.vaultProtectFreeValuables = Boolean(payload.vaultProtectFreeValuables);
         if (payload.noPremMarketTransferEnabled !== undefined) renewOpts.noPremMarketTransferEnabled = Boolean(payload.noPremMarketTransferEnabled);
         if (payload.noPremMarketMinCoins !== undefined) renewOpts.noPremMarketMinCoins = Number(payload.noPremMarketMinCoins);
-        const result = await triggerProfileRenew(id, renewOpts);
+        const result = await enqueueProfileRenew(id, renewOpts);
         return sendJSON(result, result.success ? 200 : 400);
       } catch (e) {
         return sendJSON({ success: false, error: e.message }, 400);

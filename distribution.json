@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "933d71206016ccfa91426a9b90f06635924cc27a",
+  "sourceCommit": "57968941a051b74ee3bd3bff5cccd9bc5ba0dd5f",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "0cce5d108c08b364a2679646ecbfda3630e858ed",
-      "sha256": "54e65de0afa2cb214e6d0a122fa113db541e6d4a449f5f201bb1ba565a41f156"
+      "sha": "6fcfa283b0f0491124bb8047d6bde462eedb6b54",
+      "sha256": "aed81eb997dc320868fc6c5ba41ae7ac918acc087f93e2b498f62fcddfd4476f"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "6a5567963b453f0ae353cbf005048a4f2adbc789",
-      "sha256": "4b2fabb471784be7236ab4df0c7db5bbdf95cce3256cdcd6a4d8b12917bc890d"
+      "sha": "fb1e1d5d1e6af4afd280d6a98f373d7cb3749d40",
+      "sha256": "8cf56ebbed57f235bb96d18c378902844ba63ddda1bd1af392ea4ba358a351c8"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -559,8 +559,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "bb8165e9d5968b90ccd9ce1231cc2774d4d1d45e",
-      "sha256": "9bac3a3e9bf07517d0f4d1d7ee634017d9845d76e613d6e15fc1499c21a41f54"
+      "sha": "b16bc58369b28a44b5ecb5006bb07c4f1ff07b1a",
+      "sha256": "948cf99bdbb651fd7ca55f01db4677f452b1722def2e2c2bdb15278c2cd12d67"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -694,8 +694,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "fe3caa9e88eae2e9fe989ae0ffa604b711276da0",
-      "sha256": "d22dbc5dee21eef05aff319d5bc6553cc3f1351f59a9b09f1f8853545fcbac60"
+      "sha": "7600069cc552c076184ae9cce23f11f3c9877f78",
+      "sha256": "ff235402aa47368c91111957f0b27b6c840133b15d0c725e66f5096674a354c7"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -784,8 +784,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "b9073363677a66d4de70ef1cd03f7541f949657d",
-      "sha256": "0140db14bd4812fc31d63fd0bd09aefd2d1f312ba650c73a063c7cc6bb7e7925"
+      "sha": "376fba37209a0b5a643b3cb0a8d3e0c7cd4c838e",
+      "sha256": "508d9b7452af2eedca2bb3dd0f1092162483959fd5f0fb5a25369210abc90a74"
     },
     {
       "path": "manager/sim_api.js",
@@ -794,8 +794,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "bcd20cf00ea45e4d023ecafaeca35f6285d74cab",
-      "sha256": "890b30d4a8d165e168432bab2888cce27684469dac59983765c11a9cf5369775"
+      "sha": "8fa4d51b7a3ad31dc33987762c9864f1bc4714e3",
+      "sha256": "51afec96baa0e4b719c2a17c8e55e848fec760326cd357322eede4cff20be46c"
     },
     {
       "path": "manager/slip_ocr.js",

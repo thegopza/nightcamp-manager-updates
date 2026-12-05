@@ -8799,7 +8799,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         skipHarvestIfFresh: true
       });
 
-      const evalTimeoutMs = (forceRestoreKey || !key) ? 28000 : 20000;
+      const evalTimeoutMs = (forceRestoreKey || !key) ? 36000 : 28000;
       let evalRes = null;
       try {
         evalRes = await send('Runtime.evaluate', {
@@ -8989,7 +8989,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   headers,
                   credentials: 'same-origin',
                   body: JSON.stringify([{ address: addr, timestamp: queryTs, key: curKey }])
-                }, 6500).catch(() => null);
+                }, 12000).catch(() => null);
                 if (!pRes) {
                   return { ok: false, status: 408, error: 'ไม่สามารถติดต่อ SmailPro /app/inbox ได้' };
                 }
@@ -9009,7 +9009,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                 if (!payloadToken) {
                   return { ok: false, status: 0, error: 'ไม่สามารถขอ payload เปิดกล่องจดหมายจาก SmailPro Web ได้ (กรุณาเช็กว่าล็อกอิน SmailPro Premium แล้ว)' };
                 }
-                const mRes = await fetchWithTimeout(inboxUrl + '?payload=' + encodeURIComponent(payloadToken), {}, 6500).catch(() => null);
+                const mRes = await fetchWithTimeout(inboxUrl + '?payload=' + encodeURIComponent(payloadToken), {}, 12000).catch(() => null);
                 if (!mRes) {
                   return { ok: false, status: 408, error: 'SmailPro inbox fetch timeout' };
                 }
@@ -9029,7 +9029,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
               };
 
               let resultTry = await fetchPayloadAndMessages();
-              if (!resultTry.ok && !restoredDuringCall && !restoreRateLimited && resultTry.status !== 429) {
+              if (!resultTry.ok && !restoredDuringCall && !restoreRateLimited && resultTry.status !== 429 && resultTry.status !== 408) {
                 const ok = await restoreKey();
                 if (ok) {
                   resultTry = await fetchPayloadAndMessages();
