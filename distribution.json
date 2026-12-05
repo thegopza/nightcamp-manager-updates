@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "7de702c198fabf47bdd305d54f6864e2bc2de17d",
+  "sourceCommit": "e8241cff19da18e63e800d6df4eee21b3b919a61",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -94,8 +94,8 @@
     },
     {
       "path": "manager/human_check_solver.js",
-      "sha": "49f4d75021d8c0cfdaaf7090864c7846f0f7c33d",
-      "sha256": "7aa6e9bcd636b56bc9186e18500543a9955d8ff8753fde78f69689a8a08bf7fd"
+      "sha": "f70eedb2f98c743d98a4515e65c3c26ee6e630c3",
+      "sha256": "858bafbcf575af72603f13dac2807ba39f1c59fcfc1d727cb7c24e242c48cf12"
     },
     {
       "path": "manager/image_board_solver.js",
@@ -141,6 +141,11 @@
       "path": "manager/nc_consolidation_engine.js",
       "sha": "bf7142e50f56de236c1591cf8b1a4cc46b3f93ff",
       "sha256": "30a4a3a4b12d0142b8aac095d9ada065abf409fd19bca8b531a7b5babd6fc5df"
+    },
+    {
+      "path": "manager/nc_item_sniper_api.js",
+      "sha": "7ce43bad4ea91ad16eb20d44cebad4dc3652820d",
+      "sha256": "f04d706cecaba09798b781eba3e4b23e509a506c77fd299a981f10c0f1ef4629"
     },
     {
       "path": "manager/nc_market_fallback_transfer.js",
@@ -214,8 +219,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "727ce8c7a804cd21d29bbcc37bca20e1c76f83de",
-      "sha256": "6b1c51927ed18205711425eec922c1c9877b62dcadd96070725690c1e067080b"
+      "sha": "6328cbd548afdc98c11c0d28b5d872b19e8a7f8a",
+      "sha256": "d0c651ba7fb65657d4593fe0fa758d13d7901aef4f90ddad2451c1120e1079ba"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -493,6 +498,11 @@
       "sha256": "e20d1b0419684cba46aaa6c9037a43962f40c8a1af3a40ac3ce481712f200cae"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23113_autosell_rune_grade.svg",
+      "sha": "34535a2a35e4d2274dce5d68a4b24e89c4660eee",
+      "sha256": "cb17471c7546deb0bf35ae4620c1c08d5a1a14509ed4cd050a1cd9c5d35e6058"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -614,8 +624,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "1d08bcd400ab6a05765cc58d9b28a164053729d3",
-      "sha256": "231ef8668923c558bcd117e087288f0c32d3c451c0efae25730694dfda749207"
+      "sha": "477d8d19944b8e492a0c07a49efa69eb14938159",
+      "sha256": "140d3d8bcb38a0a8463b851bbcaee18cd669287612a1cf4c39bd314779cd10a8"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -656,6 +666,16 @@
       "path": "manager/public/market_sniper.js",
       "sha": "80f6781613d0b3f2953e14e26adf4c4b6a2453f8",
       "sha256": "ceeb1ad1fd13f2ba7f5dcfc6863eb1697dddc97f435766c78ba6d84e4ca84554"
+    },
+    {
+      "path": "manager/public/nc_item_sniper.css",
+      "sha": "9de2dc878146ca0a71df9d2d74fa546b6d709c08",
+      "sha256": "f8b9bfe211004a5fe7dd784ed7a7a276caf25365e75fe2cdbf6c00fe25cc8b7b"
+    },
+    {
+      "path": "manager/public/nc_item_sniper.js",
+      "sha": "b5ae336c26d2e0c6e71e2ccb8a9a32a558ff05af",
+      "sha256": "ad0c01215e7226316f2fbdf94f18d253c3267aeca7d4c6e2261cf5465ec0dd77"
     },
     {
       "path": "manager/public/party_manager.css",
@@ -749,8 +769,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "091c58ad160b828eac14a67e8437ef6bd200debb",
-      "sha256": "70ce53d285e0392d62ce7a913cdf308bb0986a8750956198aeecda71425799f4"
+      "sha": "e747c359a440ee302f2ef4b5698e9e1c7f2d4e00",
+      "sha256": "df55fba88f0c69295b17a9a9460a52b99dc0d77d1583817dc356f19d0d8222ef"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -839,8 +859,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "93fb9fb03af3ff78e3b5ebd059ddc82a7a7389e1",
-      "sha256": "8b8dbc12e583bb7c8bc01a9b656d8a5c973284a22d6b51bce2d97e786a5d3e9b"
+      "sha": "cc51b3794cb231709d3cfe89f8c0a51230e289d6",
+      "sha256": "1d2adba8607650cad4dacb6e295b264c265a04d1ca4caea2af32f0db9674ed61"
     },
     {
       "path": "manager/sim_api.js",

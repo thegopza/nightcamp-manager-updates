@@ -131,6 +131,7 @@ const { createRedeemCodeApi } = require('./redeem_code_api');
 const { createInviteCodeService } = require('./invite_code_service');
 const { createVaultWithdrawService } = require('./vault_withdraw_api');
 const { createGlobalItemTradeService } = require('./global_item_trade_api');
+const { createNcItemSniperService } = require('./nc_item_sniper_api');
 const { createRenewMarketTransferService } = require('./renew_market_transfer');
 const { createEmbeddedHumanCheckBridge, buildClientCaptchaPolicyInstallSnippet } = require('./embedded_human_check_bridge');
 const PROFILES_BACKUP_FILE = path.join(__dirname, "data", "profiles.backup.json");
@@ -299,15 +300,25 @@ const DEFAULT_CMARKET_AUTOSELL_RULES = [
   { id: 'cmrule_def_card_zombie', itemId: 'bl_card_zombie', itemName: 'การ์ดซอมบี้ชาวนา', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true }
 ];
 
+function normalizeCMarketRuneGradeKey(val) {
+  const s = String(val || "").trim().toLowerCase();
+  if (s === "normal" || s === "non_gold" || s === "nogold") return "no_gold";
+  return ["inherit", "no_gold", "grey", "plain", "gold", "all"].includes(s) ? s : "inherit";
+}
+
 function mergeCMarketRulesDedup(existingRules, incomingRules) {
   const out = [];
   const seenIds = new Set();
   const seenNames = new Set();
   const addIfNew = (r) => {
     if (!r || typeof r !== "object") return;
-    const idKey = String(r.itemId || "").trim().toLowerCase();
-    const nmKey = String(r.itemName || "").trim().toLowerCase();
-    if (!idKey && !nmKey) return;
+    const baseId = String(r.itemId || "").trim().toLowerCase();
+    const baseNm = String(r.itemName || "").trim().toLowerCase();
+    if (!baseId && !baseNm) return;
+    const isRune = r.kind === "rune" || /^bl_rune_/i.test(baseId) || /^รูน/i.test(baseNm);
+    const rgSuffix = isRune ? `::${normalizeCMarketRuneGradeKey(r.runeGrade)}` : "";
+    const idKey = baseId ? (baseId + rgSuffix) : "";
+    const nmKey = baseNm ? (baseNm + rgSuffix) : "";
     if ((idKey && seenIds.has(idKey)) || (nmKey && seenNames.has(nmKey))) return;
     if (idKey) seenIds.add(idKey);
     if (nmKey) seenNames.add(nmKey);
@@ -9086,6 +9097,22 @@ const globalItemTradeService = createGlobalItemTradeService({
   activeConsolidationChannels
 });
 
+const ncItemSniperService = createNcItemSniperService({
+  loadProfiles,
+  evalProfilePort,
+  isProfileWindowOpen,
+  isProfileBusy: (pid) => isProfileActivelyRunningAutoFarm(pid)
+    || Boolean(renewStateByProfile.get(String(pid))?.active || renewTriggerInFlight.has(String(pid)))
+    || Boolean(globalItemTradeService.getStatus()?.active),
+  hasAccess: () => {
+    const accSt = typeof humanCheckSolver?.getAccessState === "function" ? humanCheckSolver.getAccessState() : null;
+    const sa = accSt && accSt.secretAccess ? accSt.secretAccess : null;
+    return Boolean(sa && (sa.itemSniper || sa.itemsniper || sa.features?.itemSniper || sa.features?.itemsniper));
+  },
+  normalizeServerName: normalizeNightcampServerName,
+  getLiveState: (p) => (p && p.debugPort ? clientStateCacheByPort.get(p.debugPort)?.state || null : null)
+});
+
 const renewMarketTransferService = createRenewMarketTransferService({
   evalProfilePort,
   loadProfiles,
@@ -16503,6 +16530,11 @@ const server = http.createServer(async (req, res) => {
     return sendJSON({ success: true, status: globalItemTradeService.cancelItemTrade() });
   }
 
+  // Access-only Custom Item & Rune Market Sniper (/api/nc-item-sniper/*)
+  if (await ncItemSniperService.handleRoute(req, res, pathname, sendJSON)) {
+    return;
+  }
+
   // POST /api/profiles/:id/renew
   if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/renew$/)) {
     const id = pathname.split("/")[3];
@@ -17992,11 +18024,20 @@ const server = http.createServer(async (req, res) => {
                     const out = [];
                     const seenIds = new Set();
                     const seenNames = new Set();
+                    const normRg = (v) => {
+                      const s = String(v || '').trim().toLowerCase();
+                      if (s === 'normal' || s === 'non_gold' || s === 'nogold') return 'no_gold';
+                      return ['inherit', 'no_gold', 'grey', 'plain', 'gold', 'all'].includes(s) ? s : 'inherit';
+                    };
                     const addIfNew = (r) => {
                       if (!r || typeof r !== 'object') return;
-                      const idKey = String(r.itemId || '').trim().toLowerCase();
-                      const nmKey = String(r.itemName || '').trim().toLowerCase();
-                      if (!idKey && !nmKey) return;
+                      const baseId = String(r.itemId || '').trim().toLowerCase();
+                      const baseNm = String(r.itemName || '').trim().toLowerCase();
+                      if (!baseId && !baseNm) return;
+                      const isRune = r.kind === 'rune' || /^bl_rune_/i.test(baseId) || /^รูน/i.test(baseNm);
+                      const rgSuffix = isRune ? ('::' + normRg(r.runeGrade)) : '';
+                      const idKey = baseId ? (baseId + rgSuffix) : '';
+                      const nmKey = baseNm ? (baseNm + rgSuffix) : '';
                       if ((idKey && seenIds.has(idKey)) || (nmKey && seenNames.has(nmKey))) return;
                       if (idKey) seenIds.add(idKey);
                       if (nmKey) seenNames.add(nmKey);
@@ -21978,6 +22019,7 @@ server.listen(PORT, "127.0.0.1", () => {
   guildService.start();
   cardMarketService.start();
   marketSniperService.start();
+  ncItemSniperService.start();
   towerCarryService.start();
   scriptCoordinator.start();
   if (!TEST_INSTANCE || process.env.PMHEE_ENABLE_FLEET_WORKER === '1') remoteFleet.start();

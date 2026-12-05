@@ -8471,6 +8471,9 @@ function updateZenyConsolidationView() {
 }
 
 function switchMainTab(tabName) {
+  if (tabName === "item-sniper" && !window.__secretItemSniperUnlocked) {
+    tabName = "profiles";
+  }
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-tab") === tabName);
   });
@@ -8510,6 +8513,10 @@ function switchMainTab(tabName) {
   } else if (tabName === "autofarm") {
     if (typeof window.loadAutoFarmDashboard === "function") {
       window.loadAutoFarmDashboard(true);
+    }
+  } else if (tabName === "item-sniper") {
+    if (window.NCItemSniper && typeof window.NCItemSniper.onTabShown === "function") {
+      window.NCItemSniper.onTabShown();
     }
   } else if (tabName === "wiki") {
     const wikiFrame = document.getElementById("nc-wiki-iframe");
@@ -8593,6 +8600,23 @@ window.switchMainTab = switchMainTab;
           code: `(typeof window.__setTrainerAccessUnlocked === 'function' ? window.__setTrainerAccessUnlocked(${nextTrainerUnlocked}) : (window.__trainerAccessUnlocked = ${nextTrainerUnlocked}))`
         }).catch(() => {});
       }
+    }
+
+    const nextSniperUnlocked = Boolean(
+      secretAccess.itemSniper ||
+      secretAccess.itemsniper ||
+      (secretAccess.features && (secretAccess.features.itemSniper || secretAccess.features.itemsniper))
+    );
+    window.__secretItemSniperUnlocked = nextSniperUnlocked;
+    const sniperTabBtn = document.getElementById("tab-btn-item-sniper");
+    if (sniperTabBtn) {
+      sniperTabBtn.style.display = nextSniperUnlocked ? "" : "none";
+    }
+    if (!nextSniperUnlocked && localStorage.getItem("manager.activeTab") === "item-sniper" && typeof window.switchMainTab === "function") {
+      window.switchMainTab("profiles");
+    }
+    if (window.NCItemSniper && typeof window.NCItemSniper.onAccessChanged === "function") {
+      window.NCItemSniper.onAccessChanged(nextSniperUnlocked);
     }
   };
 
@@ -11559,14 +11583,14 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
           <input type="checkbox" id="p-nc-cm-smart-quality" ${state?.cmarketAutoSellConfig?.smartQualityPricing !== false ? 'checked' : ''} style="accent-color:#f59e0b;">
           <span>🎯 เทียบราคาตาม % รูน</span>
         </label>
-        <div style="display:flex; align-items:center; gap:3px; min-width:0;" title="กันไม่ขายรูนท็อปอัตโนมัติถ้าคะแนนสุ่มถึงเกณฑ์ที่ตั้งไว้">
+        <div style="display:flex; align-items:center; gap:3px; min-width:0;" title="กันไม่ขายรูนท็อป/รูนทองอัตโนมัติ (ค่าเริ่มต้นไม่ขายรูนทอง +5%+)">
           <span style="white-space:nowrap;">🔒 รูนท็อป:</span>
           <select id="p-nc-cm-keep-top-rune" style="flex:1; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(251,191,36,0.45); color:#fde68a; border-radius:4px; font-size:9.5px; font-weight:700; padding:1px 3px;">
-            <option value="0" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 90) === 0 ? 'selected' : ''}>ขายหมด</option>
-            <option value="80" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 90) === 80 ? 'selected' : ''}>เก็บ ≥80%</option>
-            <option value="85" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 90) === 85 ? 'selected' : ''}>เก็บ ≥85%</option>
-            <option value="90" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 90) === 90 ? 'selected' : ''}>เก็บ ≥90%</option>
-            <option value="95" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 90) === 95 ? 'selected' : ''}>เก็บ ≥95%</option>
+            <option value="86" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 86) === 86 ? 'selected' : ''}>🟡 ไม่ขายรูนทอง (+5%+)</option>
+            <option value="72" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 86) === 72 ? 'selected' : ''}>⚪ เฉพาะต่ำ (&lt;0%)</option>
+            <option value="90" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 86) === 90 ? 'selected' : ''}>เก็บ ≥90% (+6.5%+)</option>
+            <option value="95" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 86) === 95 ? 'selected' : ''}>เก็บ ≥95% (+8.25%+)</option>
+            <option value="0" ${Number(state?.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 86) === 0 ? 'selected' : ''}>💸 ขายหมด</option>
           </select>
         </div>
         <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">
@@ -11604,6 +11628,17 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
       <div id="p-nc-cm-add-box" style="display:none; flex-direction:column; gap:5px; background:rgba(2,6,23,0.78); border:1px solid rgba(52,211,153,0.45); border-radius:6px; padding:6px;">
         <input type="text" id="p-nc-cm-add-input" placeholder="🔍 พิมพ์ค้นหาไอเทม เช่น การ์ดซอม, รูนแยก, หินออปชัน..." autocomplete="off" style="width:100%; box-sizing:border-box; background:#090d16; border:1px solid rgba(56,189,248,0.45); color:#fff; border-radius:4px; font-size:10.5px; padding:4px 6px;">
         <div id="p-nc-cm-add-suggest" style="display:flex; flex-direction:column; gap:3px; max-height:140px; overflow-y:auto;"></div>
+        <div id="p-nc-cm-add-rune-row" style="display:none; align-items:center; gap:4px;">
+          <span style="font-size:9.5px; color:#fde68a; white-space:nowrap;">🎨 ระดับรูน:</span>
+          <select id="p-nc-cm-add-rune-grade" style="flex:1; background:#090d16; border:1px solid rgba(251,191,36,0.5); color:#fde68a; border-radius:4px; font-size:9.8px; font-weight:700; padding:2px 4px;">
+            <option value="no_gold" selected>⚪ เฉพาะรูนปกติ/เทา (ไม่ขายรูนทอง +5%+)</option>
+            <option value="inherit">🔒 ตามตั้งค่าหลัก (ค่าเริ่มต้นไม่ขายทอง)</option>
+            <option value="grey">🪨 เฉพาะรูนเทา (&lt;0%)</option>
+            <option value="plain">🔵 เฉพาะรูนขาว-ฟ้า (0% ~ +4.9%)</option>
+            <option value="gold">🟡 เฉพาะรูนทอง (+5.0% ~ +10%)</option>
+            <option value="all">💸 ขายรูนนี้ทุกระดับสี (รวมทอง!)</option>
+          </select>
+        </div>
         <div style="display:flex; align-items:center; gap:4px;">
           <span style="font-size:9.5px; color:#cbd5e1; white-space:nowrap;">ครบ ≥</span>
           <input type="number" id="p-nc-cm-add-min" value="10" min="1" max="9999" style="width:52px; background:#090d16; border:1px solid rgba(129,140,248,0.5); color:#fde047; font-weight:700; border-radius:4px; font-size:10.5px; padding:2px 4px; text-align:center;">
@@ -12965,7 +13000,8 @@ async function openWebBotHUD(profileId) {
     cmKeepTopSel.onchange = () => {
       if (cmKeepTopSel.value === '__MIXED__') return;
       markCentralControlEdited(cmKeepTopSel);
-      sendCMarketPatch({ keepTopRuneQualityPct: Number(cmKeepTopSel.value) || 0 });
+      const v = Number(cmKeepTopSel.value);
+      sendCMarketPatch({ keepTopRuneQualityPct: Number.isFinite(v) ? v : 86 });
     };
   }
 
@@ -13007,10 +13043,21 @@ async function openWebBotHUD(profileId) {
   const cmAddSuggest = hudEl.querySelector('#p-nc-cm-add-suggest');
   const cmAddMin = hudEl.querySelector('#p-nc-cm-add-min');
   const cmAddMode = hudEl.querySelector('#p-nc-cm-add-mode');
+  const cmAddRuneRow = hudEl.querySelector('#p-nc-cm-add-rune-row');
+  const cmAddRuneGrade = hudEl.querySelector('#p-nc-cm-add-rune-grade');
   const cmAddSaveBtn = hudEl.querySelector('#p-btn-nc-cm-add-save');
   let hudPickedItem = null;
   let hudSuggestItems = [];
   let hudSuggestSeq = 0;
+  const syncHudAddRuneRowVisibility = (itemObj, typedName) => {
+    if (!cmAddRuneRow) return;
+    const isRune = Boolean(
+      itemObj?.kind === 'rune' ||
+      /^bl_rune_/i.test(String(itemObj?.id || '')) ||
+      /^รูน/i.test(String(typedName || '').trim())
+    );
+    cmAddRuneRow.style.display = isRune ? 'flex' : 'none';
+  };
 
   const refreshWebHudMarketSuggest = async (qStr) => {
     if (!cmAddSuggest) return;
@@ -13069,6 +13116,8 @@ async function openWebBotHUD(profileId) {
       if (cmAddInput) cmAddInput.value = item.name;
       if (cmAddMin) cmAddMin.value = (item.isSingle || item.kindTh === 'การ์ดวิชา' || /^bl_card_/.test(item.id)) ? '1' : '10';
       if (cmAddMode) cmAddMode.value = item.isSingle ? 'single' : 'all';
+      if (cmAddRuneGrade) cmAddRuneGrade.value = 'no_gold';
+      syncHudAddRuneRowVisibility(item, item.name);
       cmAddSuggest.innerHTML = '';
     };
   }
@@ -13076,6 +13125,7 @@ async function openWebBotHUD(profileId) {
     let hudFilterTimer = null;
     cmAddInput.oninput = () => {
       hudPickedItem = null;
+      syncHudAddRuneRowVisibility(null, cmAddInput.value);
       if (hudFilterTimer) clearTimeout(hudFilterTimer);
       hudFilterTimer = setTimeout(() => refreshWebHudMarketSuggest(cmAddInput.value), 120);
     };
@@ -13100,12 +13150,17 @@ async function openWebBotHUD(profileId) {
         return;
       }
       const picked = hudPickedItem && String(hudPickedItem.name || '').toLowerCase() === rawName.toLowerCase() ? hudPickedItem : null;
+      const isRuneItem = Boolean(picked?.kind === 'rune' || /^bl_rune_/i.test(String(picked?.id || '')) || /^รูน/i.test(rawName));
+      const pickedRuneGrade = isRuneItem
+        ? normalizeLocalCMRuneGrade(cmAddRuneGrade?.value || 'no_gold')
+        : 'inherit';
       const rulePayload = {
         itemId: picked ? picked.id : rawName,
         itemName: picked ? picked.name : rawName,
-        kind: picked ? picked.kind : 'auto',
+        kind: picked ? picked.kind : (isRuneItem ? 'rune' : 'auto'),
         minQty: Math.max(1, Math.min(9999, Math.floor(Number(cmAddMin?.value) || 1))),
         sellMode: ['all', 'min', 'single'].includes(cmAddMode?.value) ? cmAddMode.value : 'all',
+        runeGrade: pickedRuneGrade,
         reserveQty: 0,
         customPrice: 0,
         enabled: true
@@ -13119,6 +13174,7 @@ async function openWebBotHUD(profileId) {
         hideNightcampCatalogHoverCard();
         if (cmAddInput) cmAddInput.value = '';
         if (cmAddSuggest) cmAddSuggest.innerHTML = '';
+        if (cmAddRuneRow) cmAddRuneRow.style.display = 'none';
         if (cmAddBox) cmAddBox.style.display = 'none';
         if (typeof showToast === 'function') showToast(`🏪 เพิ่ม "${rulePayload.itemName}" ลง WL ตลาดแล้ว!`, 'success');
       } catch (_) {}
@@ -13134,7 +13190,9 @@ async function openWebBotHUD(profileId) {
       if (!rid || !field) return;
       const val = field === 'enabled'
         ? Boolean(el.checked)
-        : (field === 'minQty' ? Math.max(1, Math.min(9999, Math.floor(Number(el.value) || 1))) : String(el.value || 'all'));
+        : (field === 'minQty'
+            ? Math.max(1, Math.min(9999, Math.floor(Number(el.value) || 1)))
+            : (field === 'runeGrade' ? normalizeLocalCMRuneGrade(el.value) : String(el.value || 'all')));
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
@@ -13711,7 +13769,7 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-cm-autosell-enabled', 'bool', st => (st.cmarketAutoSellConfig ? st.cmarketAutoSellConfig.enabled !== false : true)],
   ['#p-nc-cm-price-strategy', 'select', st => String(st.cmarketAutoSellConfig?.priceStrategy || 'undercut_1')],
   ['#p-nc-cm-smart-quality', 'bool', st => st.cmarketAutoSellConfig?.smartQualityPricing !== false],
-  ['#p-nc-cm-keep-top-rune', 'select', st => String(Number(st.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 90))],
+  ['#p-nc-cm-keep-top-rune', 'select', st => String(Number(st.cmarketAutoSellConfig?.keepTopRuneQualityPct ?? 86))],
   ['#p-nc-cm-auto-claim', 'bool', st => st.cmarketAutoSellConfig?.autoClaimMail !== false],
   ['#p-nc-cm-auto-unlist', 'bool', st => st.cmarketAutoSellConfig?.autoUnlistExpired !== false],
   ['#p-nc-cm-auto-cancel-early', 'bool', st => Boolean(st.cmarketAutoSellConfig?.autoCancelEnabled)],
@@ -14053,7 +14111,7 @@ function populateWebHudData(profileId, data) {
     setField('#p-nc-cm-autosell-enabled', Boolean(cmc.enabled), true);
     setField('#p-nc-cm-price-strategy', cmc.priceStrategy || 'undercut_1', false);
     setField('#p-nc-cm-smart-quality', cmc.smartQualityPricing !== false, true);
-    setField('#p-nc-cm-keep-top-rune', String(Number(cmc.keepTopRuneQualityPct ?? 90)), false);
+    setField('#p-nc-cm-keep-top-rune', String(Number(cmc.keepTopRuneQualityPct ?? 86)), false);
     setField('#p-nc-cm-auto-claim', cmc.autoClaimMail !== false, true);
     setField('#p-nc-cm-auto-unlist', cmc.autoUnlistExpired !== false, true);
     setField('#p-nc-cm-auto-cancel-early', Boolean(cmc.autoCancelEnabled), true);
@@ -14093,7 +14151,7 @@ function populateWebHudData(profileId, data) {
     const rawRules = Array.isArray(st.cmarketSummary?.ruleStates) && st.cmarketSummary.ruleStates.length > 0
       ? st.cmarketSummary.ruleStates
       : (Array.isArray(st.cmarketAutoSellConfig?.rules) ? st.cmarketAutoSellConfig.rules : []);
-    const sig = JSON.stringify(rawRules.map(r => [r.id, r.itemId, r.itemName, r.kind, r.isSingle, r.minQty, r.sellMode, r.enabled, r.statusLabel]));
+    const sig = JSON.stringify(rawRules.map(r => [r.id, r.itemId, r.itemName, r.kind, r.isSingle, r.minQty, r.sellMode, r.runeGrade || 'inherit', Number(r.customPrice || 0), r.enabled, r.statusLabel]));
     if (cmListEl.dataset.sig !== sig) {
       const hudBodyEl = hud.querySelector('#pelican-content');
       const prevHudScroll = hudBodyEl ? hudBodyEl.scrollTop : 0;
@@ -14103,9 +14161,24 @@ function populateWebHudData(profileId, data) {
       } else {
         cmListEl.innerHTML = rawRules.map((r, idx) => {
           const isSingle = Boolean(r.isSingle || r.kind === 'item' || r.kind === 'rune');
+          const isRune = Boolean(r.kind === 'rune' || /^bl_rune_/i.test(String(r.itemId || '')));
+          const rgVal = isRune ? normalizeLocalCMRuneGrade(r.runeGrade) : 'inherit';
           const stCol = r.statusKey === 'ready' ? '#6ee7b7' : (r.statusKey === 'waiting' ? '#fde68a' : (r.statusKey === 'listed' ? '#7dd3fc' : '#94a3b8'));
+          const runeGradeCtrl = isRune
+            ? `<div style="display:flex; align-items:center; gap:4px; font-size:9.5px; color:#fde68a; background:rgba(2,6,23,0.48); border-radius:4px; padding:3px 5px;">` +
+                `<span style="white-space:nowrap;">🎨 ระดับรูน:</span>` +
+                `<select data-wcm-field="runeGrade" data-wcm-id="${escapeHTML(r.id)}" style="flex:1; min-width:0; background:#090d16; border:1px solid rgba(251,191,36,0.45); color:#fde68a; border-radius:4px; font-size:9.2px; font-weight:700; padding:1px 3px;">` +
+                  `<option value="inherit" ${rgVal === 'inherit' ? 'selected' : ''}>ตามตั้งค่าหลัก</option>` +
+                  `<option value="no_gold" ${rgVal === 'no_gold' ? 'selected' : ''}>⚪ ไม่ขายรูนทอง</option>` +
+                  `<option value="grey" ${rgVal === 'grey' ? 'selected' : ''}>🪨 เฉพาะเทา (&lt;0%)</option>` +
+                  `<option value="plain" ${rgVal === 'plain' ? 'selected' : ''}>🔵 เฉพาะขาว-ฟ้า</option>` +
+                  `<option value="gold" ${rgVal === 'gold' ? 'selected' : ''}>🟡 เฉพาะรูนทอง</option>` +
+                  `<option value="all" ${rgVal === 'all' ? 'selected' : ''}>💸 ทุกระดับ</option>` +
+                `</select>` +
+              `</div>`
+            : '';
           const ctrl = isSingle
-            ? `<div style="font-size:9.5px; color:#fcd34d; background:rgba(2,6,23,0.48); border-radius:4px; padding:3px 6px;">⚔️ ขายทีละ 1 ชิ้น (ข้ามชิ้นที่สวมใส่/ล็อก)</div>`
+            ? `<div style="font-size:9.5px; color:#fcd34d; background:rgba(2,6,23,0.48); border-radius:4px; padding:3px 6px;">⚔️ ขายทีละ 1 ชิ้น (ข้ามชิ้นที่สวมใส่/ล็อก)${Number(r.customPrice) > 0 ? ` · ${Number(r.customPrice).toLocaleString()}g` : ''}</div>${runeGradeCtrl}`
             : `<div style="display:flex; align-items:center; gap:5px; font-size:10px; color:#cbd5e1;">` +
                 `<span style="white-space:nowrap;">ครบ ≥</span>` +
                 `<input type="number" data-wcm-field="minQty" data-wcm-id="${escapeHTML(r.id)}" min="1" max="9999" value="${Number(r.minQty) || 1}" style="width:48px; background:#090d16; border:1px solid rgba(129,140,248,0.45); color:#7dd3fc; font-weight:800; border-radius:4px; font-size:10px; padding:2px 4px; text-align:center;">` +
@@ -22200,18 +22273,38 @@ let activeCMRules = [];
 let activeWLTabMode = 'whitelist'; // 'whitelist' | 'forceSell' | 'cmarket'
 let activeWLViewMode = 'chips'; // 'chips' or 'text'
 
+const VALID_CM_RUNE_GRADES = ['inherit', 'no_gold', 'grey', 'plain', 'gold', 'all'];
+function normalizeLocalCMRuneGrade(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'normal' || s === 'non_gold' || s === 'nogold') return 'no_gold';
+  return VALID_CM_RUNE_GRADES.includes(s) ? s : 'inherit';
+}
+function getCMRuneGradeMeta(val) {
+  const g = normalizeLocalCMRuneGrade(val);
+  switch (g) {
+    case 'no_gold': return { key: 'no_gold', short: '⚪ ไม่ขายทอง', color: '#e2e8f0', bg: 'rgba(148,163,184,0.16)', border: 'rgba(148,163,184,0.4)' };
+    case 'grey': return { key: 'grey', short: '🪨 เฉพาะเทา (<0%)', color: '#cbd5e1', bg: 'rgba(100,116,139,0.2)', border: 'rgba(148,163,184,0.4)' };
+    case 'plain': return { key: 'plain', short: '🔵 เฉพาะขาว-ฟ้า', color: '#93c5fd', bg: 'rgba(59,130,246,0.18)', border: 'rgba(96,165,250,0.45)' };
+    case 'gold': return { key: 'gold', short: '🟡 เฉพาะทอง (+5%+)', color: '#fbbf24', bg: 'rgba(245,158,11,0.2)', border: 'rgba(251,191,36,0.55)' };
+    case 'all': return { key: 'all', short: '💸 ทุกระดับ (รวมทอง!)', color: '#fca5a5', bg: 'rgba(239,68,68,0.18)', border: 'rgba(248,113,113,0.45)' };
+    default: return { key: 'inherit', short: '🔒 ตามตั้งค่าหลัก', color: '#fde68a', bg: 'rgba(251,191,36,0.12)', border: 'rgba(251,191,36,0.35)' };
+  }
+}
+
 function normalizeLocalCMRule(entry, idx = 0) {
   if (!entry) return null;
   if (typeof entry === 'string') {
     const name = entry.trim();
     if (!name) return null;
+    const isRuneName = /^รูน/i.test(name);
     return {
       id: 'cmrule_' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 1000),
       itemId: '',
       itemName: name,
-      kind: 'auto',
+      kind: isRuneName ? 'rune' : 'auto',
       minQty: 1,
-      sellMode: 'all',
+      sellMode: isRuneName ? 'single' : 'all',
+      runeGrade: isRuneName ? 'no_gold' : 'inherit',
       customPrice: 0,
       reserveQty: 0,
       enabled: true
@@ -22225,6 +22318,7 @@ function normalizeLocalCMRule(entry, idx = 0) {
   const kind = ['mat', 'pot', 'item', 'rune', 'auto'].includes(rawKind) ? rawKind : 'auto';
   const rawMode = String(entry.sellMode || 'all').toLowerCase();
   const sellMode = rawMode === 'min' || rawMode === 'pack' ? 'min' : (rawMode === 'single' ? 'single' : 'all');
+  const isRune = kind === 'rune' || /^bl_rune_/i.test(itemId) || /^รูน/i.test(itemName);
   return {
     id: String(entry.id || ('cmrule_' + Date.now() + '_' + idx)),
     itemId,
@@ -22232,6 +22326,7 @@ function normalizeLocalCMRule(entry, idx = 0) {
     kind,
     minQty: Math.max(1, Math.min(9999, Math.floor(Number(entry.minQty) || 1))),
     sellMode,
+    runeGrade: isRune ? normalizeLocalCMRuneGrade(entry.runeGrade) : 'inherit',
     customPrice: Math.max(0, Math.floor(Number(entry.customPrice) || 0)),
     reserveQty: Math.max(0, Math.min(9999, Math.floor(Number(entry.reserveQty) || 0))),
     enabled: entry.enabled !== false
@@ -22247,7 +22342,10 @@ function getCMRuleDisplayName(rule) {
 function getCMRuleKey(rule) {
   if (!rule) return '';
   if (typeof rule === 'string') return rule.trim().toLowerCase();
-  return String(rule.itemId || rule.itemName || '').trim().toLowerCase();
+  const base = String(rule.itemId || rule.itemName || '').trim().toLowerCase();
+  if (!base) return '';
+  const isRune = rule.kind === 'rune' || /^bl_rune_/i.test(String(rule.itemId || ''));
+  return isRune ? `${base}::${normalizeLocalCMRuneGrade(rule.runeGrade)}` : base;
 }
 
 function getActiveListArray() {
@@ -22639,14 +22737,17 @@ function renderCardWhitelistChips() {
   if (isCm) {
     container.innerHTML = activeCMRules.map((rule, idx) => {
       const name = getCMRuleDisplayName(rule);
+      const isRune = rule.kind === 'rune' || /^bl_rune_/i.test(String(rule.itemId || ''));
+      const rgMeta = isRune ? getCMRuneGradeMeta(rule.runeGrade) : null;
       const badges = [];
+      if (rgMeta && rgMeta.key !== 'inherit') badges.push(rgMeta.short);
       if (Number(rule.minQty) > 1) badges.push(`≥${Number(rule.minQty)}`);
       if (Number(rule.customPrice) > 0) badges.push(`${Number(rule.customPrice).toLocaleString()}g`);
       if (rule.sellMode === 'min') badges.push('Pack');
       else if (rule.sellMode === 'single') badges.push('ทีละ1');
       if (rule.enabled === false) badges.push('ปิด');
       const metaText = badges.length > 0 ? ` <span style="font-size: 9.5px; color: #5eead4; opacity: 0.9;">(${escapeHTML(badges.join(' · '))})</span>` : '';
-      const tip = `${name}${rule.itemId ? ' [' + rule.itemId + ']' : ''} | ขั้นต่ำ: ${rule.minQty || 1} | โหมด: ${rule.sellMode || 'all'}${rule.customPrice ? ' | ราคา: ' + rule.customPrice + 'g' : ''}`;
+      const tip = `${name}${rule.itemId ? ' [' + rule.itemId + ']' : ''}${rgMeta ? ' | ระดับ: ' + rgMeta.short : ''} | ขั้นต่ำ: ${rule.minQty || 1} | โหมด: ${rule.sellMode || 'all'}${rule.customPrice ? ' | ราคา: ' + rule.customPrice + 'g' : ''}`;
       return `
         <div class="wl-chip" title="${escapeHTML(tip)}" style="border-color: rgba(45, 212, 191, 0.5); background: rgba(15, 118, 110, 0.22); ${rule.enabled === false ? 'opacity: 0.6;' : ''}">
           <span class="wl-chip-icon">🏪</span>
@@ -22674,17 +22775,13 @@ function addCardWhitelistItems(inputStr) {
 
   if (activeWLTabMode === 'cmarket') {
     parts.forEach((name, idx) => {
-      const lower = name.toLowerCase();
-      const exists = activeCMRules.some(r =>
-        String(r?.itemName || '').trim().toLowerCase() === lower ||
-        String(r?.itemId || '').trim().toLowerCase() === lower
-      );
+      const rule = normalizeLocalCMRule(name, idx);
+      if (!rule) return;
+      const newKey = getCMRuleKey(rule);
+      const exists = activeCMRules.some(r => getCMRuleKey(r) === newKey);
       if (!exists) {
-        const rule = normalizeLocalCMRule(name, idx);
-        if (rule) {
-          activeCMRules.push(rule);
-          addedCount++;
-        }
+        activeCMRules.push(rule);
+        addedCount++;
       }
     });
     renderCardWhitelistChips();
@@ -24097,7 +24194,7 @@ function loadLocalNightcampCMarketCfg(profileId) {
         enabled: Boolean(raw.enabled),
         priceStrategy: raw.priceStrategy || 'undercut_1',
         smartQualityPricing: raw.smartQualityPricing !== false,
-        keepTopRuneQualityPct: raw.keepTopRuneQualityPct !== undefined ? Number(raw.keepTopRuneQualityPct) : 90,
+        keepTopRuneQualityPct: raw.keepTopRuneQualityPct !== undefined ? Number(raw.keepTopRuneQualityPct) : 86,
         autoClaimMail: raw.autoClaimMail !== false,
         autoUnlistExpired: raw.autoUnlistExpired !== false,
         rules: Array.isArray(raw.rules) ? raw.rules : []
@@ -24108,7 +24205,7 @@ function loadLocalNightcampCMarketCfg(profileId) {
     enabled: false,
     priceStrategy: 'undercut_1',
     smartQualityPricing: true,
-    keepTopRuneQualityPct: 90,
+    keepTopRuneQualityPct: 86,
     autoClaimMail: true,
     autoUnlistExpired: true,
     rules: []
@@ -24975,11 +25072,18 @@ async function quickAddNightcampCMarketRule(itemId, itemName, kind = 'mat', defa
   const cleanId = String(itemId || itemName || '').trim();
   const cleanName = String(itemName || itemId || '').trim();
   if (!cleanId && !cleanName) return;
+  const isRune = kind === 'rune' || /^bl_rune_/i.test(cleanId) || /^รูน/i.test(cleanName);
+  const defRuneGrade = isRune ? 'no_gold' : 'inherit';
 
-  const existsIdx = cur.rules.findIndex(r =>
-    (cleanId && String(r.itemId || '').toLowerCase() === cleanId.toLowerCase()) ||
-    (cleanName && String(r.itemName || '').toLowerCase() === cleanName.toLowerCase())
-  );
+  const existsIdx = cur.rules.findIndex(r => {
+    const idOrNameMatch =
+      (cleanId && String(r.itemId || '').toLowerCase() === cleanId.toLowerCase()) ||
+      (cleanName && String(r.itemName || '').toLowerCase() === cleanName.toLowerCase());
+    if (!idOrNameMatch) return false;
+    if (!isRune) return true;
+    const rg = normalizeLocalCMRuneGrade(r.runeGrade);
+    return rg === defRuneGrade || rg === 'inherit';
+  });
   if (existsIdx >= 0) {
     cur.rules[existsIdx].enabled = true;
     showToast(`ℹ️ "${cleanName}" อยู่ในรายการ Auto-Sell ตลาดกลางแล้ว`, 'info');
@@ -24988,15 +25092,16 @@ async function quickAddNightcampCMarketRule(itemId, itemName, kind = 'mat', defa
       id: 'cmrule_' + Date.now() + '_' + Math.floor(Math.random() * 999),
       itemId: cleanId,
       itemName: cleanName,
-      kind: kind || 'mat',
+      kind: isRune ? 'rune' : (kind || 'mat'),
       minQty: Math.max(1, Number(defaultMinQty) || 1),
-      sellMode: 'all',
+      sellMode: isRune ? 'single' : 'all',
+      runeGrade: defRuneGrade,
       customPrice: 0,
       reserveQty: 0,
       enabled: true
     });
     cur.enabled = true;
-    showToast(`✅ เพิ่ม "${cleanName}" เข้า Auto-Sell ตลาดกลางแล้ว`, 'success');
+    showToast(`✅ เพิ่ม "${cleanName}" เข้า Auto-Sell ตลาดกลางแล้ว${isRune ? ' (ค่าเริ่มต้น: ไม่ขายรูนทอง +5%+)' : ''}`, 'success');
   }
   await persistAndSyncNightcampCMarketConfig(cur, false);
 }
@@ -25235,9 +25340,22 @@ function renderNightcampCMarketPickerDropdown() {
   `;
   box.style.display = 'block';
 }
+function syncNightcampModalAddRuneGradeVisibility(itemObj, typedName) {
+  const wrap = document.getElementById('nc-cm-add-rune-grade-wrap');
+  if (!wrap) return;
+  const isRune = Boolean(
+    itemObj?.kind === 'rune' ||
+    /^bl_rune_/i.test(String(itemObj?.id || '')) ||
+    /^รูน/i.test(String(typedName || '').trim())
+  );
+  wrap.style.display = isRune ? 'inline-flex' : 'none';
+}
+
 window.openNightcampCMarketPickerDropdown = () => renderNightcampCMarketPickerDropdown();
 window.filterNightcampCMarketPicker = () => {
   ncCharModalState.pickedCatalogItem = null;
+  const inp = document.getElementById('nc-cm-add-name');
+  syncNightcampModalAddRuneGradeVisibility(null, inp?.value || '');
   renderNightcampCMarketPickerDropdown();
 };
 window.setNightcampCMarketPickerCat = (catKey) => {
@@ -25262,6 +25380,9 @@ window.pickNightcampCMarketCatalogItem = (idx) => {
   const isCardOrSingle = Boolean(it.isSingle || it.kind === 'item' || it.kind === 'rune' || /^bl_card_/.test(it.id) || it.kindTh === 'การ์ดวิชา');
   if (minEl) minEl.value = isCardOrSingle ? '1' : '10';
   if (modeEl) modeEl.value = (it.isSingle || it.kind === 'item' || it.kind === 'rune') ? 'single' : 'all';
+  const gradeEl = document.getElementById('nc-cm-add-rune-grade');
+  if (gradeEl) gradeEl.value = 'no_gold';
+  syncNightcampModalAddRuneGradeVisibility(it, it.name);
   const box = document.getElementById('nc-cm-catalog-dropdown');
   if (box) box.style.display = 'none';
   hideNightcampCatalogHoverCard();
@@ -25306,22 +25427,31 @@ async function addNightcampCMarketAutoSellRuleFromForm() {
       kind = catHit.kind || 'mat';
     }
   }
+  const isRuneItem = Boolean(kind === 'rune' || /^bl_rune_/i.test(String(itemId || '')) || /^รูน/i.test(String(itemName || '')));
+  if (isRuneItem && kind === 'auto') kind = 'rune';
+  const runeGrade = isRuneItem
+    ? normalizeLocalCMRuneGrade(document.getElementById('nc-cm-add-rune-grade')?.value || 'no_gold')
+    : 'inherit';
   ncCharModalState.pickedCatalogItem = null;
   hideNightcampCatalogHoverCard();
 
   const cur = JSON.parse(JSON.stringify(ncCharModalState.data?.cmarket?.autoSellConfig || loadLocalNightcampCMarketCfg(pid)));
   if (!Array.isArray(cur.rules)) cur.rules = [];
-  const existingIdx = cur.rules.findIndex(r =>
-    String(r.itemId || '').toLowerCase() === itemId.toLowerCase() ||
-    String(r.itemName || '').toLowerCase() === itemName.toLowerCase()
-  );
+  const existingIdx = cur.rules.findIndex(r => {
+    const idOrNm =
+      String(r.itemId || '').toLowerCase() === itemId.toLowerCase() ||
+      String(r.itemName || '').toLowerCase() === itemName.toLowerCase();
+    if (!idOrNm) return false;
+    return !isRuneItem || normalizeLocalCMRuneGrade(r.runeGrade) === runeGrade;
+  });
   const newRule = {
-    id: existingIdx >= 0 ? cur.rules[existingIdx].id : ('cmrule_' + Date.now()),
+    id: existingIdx >= 0 ? cur.rules[existingIdx].id : ('cmrule_' + Date.now() + '_' + Math.floor(Math.random() * 999)),
     itemId,
     itemName,
     kind,
     minQty,
-    sellMode,
+    sellMode: isRuneItem ? 'single' : sellMode,
+    runeGrade,
     customPrice,
     reserveQty,
     enabled: true
@@ -25348,6 +25478,7 @@ async function updateNightcampCMarketRuleField(ruleId, field, rawVal) {
   else if (field === 'reserveQty') rule.reserveQty = Math.max(0, Math.min(9999, Math.floor(Number(rawVal) || 0)));
   else if (field === 'customPrice') rule.customPrice = Math.max(0, Math.floor(Number(rawVal) || 0));
   else if (field === 'sellMode') rule.sellMode = ['all', 'min', 'single'].includes(rawVal) ? rawVal : 'all';
+  else if (field === 'runeGrade') rule.runeGrade = normalizeLocalCMRuneGrade(rawVal);
   await persistAndSyncNightcampCMarketConfig(cur, false);
 }
 window.updateNightcampCMarketRuleField = updateNightcampCMarketRuleField;
@@ -25386,9 +25517,13 @@ async function executeNightcampCMarketCopyToProfiles() {
       const seenNames = new Set();
       const addIfNew = (r) => {
         if (!r || typeof r !== 'object') return;
-        const idKey = String(r.itemId || '').trim().toLowerCase();
-        const nmKey = String(r.itemName || '').trim().toLowerCase();
-        if (!idKey && !nmKey) return;
+        const baseId = String(r.itemId || '').trim().toLowerCase();
+        const baseNm = String(r.itemName || '').trim().toLowerCase();
+        if (!baseId && !baseNm) return;
+        const isRune = r.kind === 'rune' || /^bl_rune_/i.test(baseId) || /^รูน/i.test(baseNm);
+        const rgSuffix = isRune ? `::${normalizeLocalCMRuneGrade(r.runeGrade)}` : '';
+        const idKey = baseId ? (baseId + rgSuffix) : '';
+        const nmKey = baseNm ? (baseNm + rgSuffix) : '';
         if ((idKey && seenIds.has(idKey)) || (nmKey && seenNames.has(nmKey))) return;
         if (idKey) seenIds.add(idKey);
         if (nmKey) seenNames.add(nmKey);
@@ -25402,7 +25537,7 @@ async function executeNightcampCMarketCopyToProfiles() {
       enabled: srcCfg.enabled,
       priceStrategy: srcCfg.priceStrategy,
       smartQualityPricing: srcCfg.smartQualityPricing !== false,
-      keepTopRuneQualityPct: srcCfg.keepTopRuneQualityPct !== undefined ? Number(srcCfg.keepTopRuneQualityPct) : 90,
+      keepTopRuneQualityPct: srcCfg.keepTopRuneQualityPct !== undefined ? Number(srcCfg.keepTopRuneQualityPct) : 86,
       autoClaimMail: srcCfg.autoClaimMail,
       autoUnlistExpired: srcCfg.autoUnlistExpired,
       rules: mergedRules
@@ -26016,14 +26151,14 @@ function renderNightcampCMarketTabHtml(d) {
               <input type="checkbox" ${cfg.smartQualityPricing !== false ? 'checked' : ''} onchange="updateNightcampCMarketMasterSetting('smartQualityPricing', this.checked)" style="accent-color:#f59e0b;">
               <span>🎯 เทียบราคาตาม % รูน</span>
             </label>
-            <div style="display:inline-flex; align-items:center; gap:4px; color:#fde68a; font-weight:700;">
+            <div style="display:inline-flex; align-items:center; gap:4px; color:#fde68a; font-weight:700;" title="กันไม่ขายรูนทอง (+5% ขึ้นไป) หรือรูนคะแนนท็อปอัตโนมัติ (ตั้งระดับแยกรายชิ้นได้ด้วย)">
               <span>🔒 กันรูนท็อป:</span>
               <select onchange="updateNightcampCMarketMasterSetting('keepTopRuneQualityPct', Number(this.value) || 0)" style="background:#090d16; border:1px solid rgba(251,191,36,0.45); color:#fde68a; border-radius:5px; font-size:10px; font-weight:700; padding:2px 5px;">
-                <option value="0" ${Number(cfg.keepTopRuneQualityPct ?? 90) === 0 ? 'selected' : ''}>ปิด</option>
-                <option value="80" ${Number(cfg.keepTopRuneQualityPct ?? 90) === 80 ? 'selected' : ''}>≥ 80%</option>
-                <option value="85" ${Number(cfg.keepTopRuneQualityPct ?? 90) === 85 ? 'selected' : ''}>≥ 85%</option>
-                <option value="90" ${Number(cfg.keepTopRuneQualityPct ?? 90) === 90 ? 'selected' : ''}>≥ 90%</option>
-                <option value="95" ${Number(cfg.keepTopRuneQualityPct ?? 90) === 95 ? 'selected' : ''}>≥ 95%</option>
+                <option value="86" ${Number(cfg.keepTopRuneQualityPct ?? 86) === 86 ? 'selected' : ''}>🟡 ไม่ขายรูนทอง (+5%+)</option>
+                <option value="72" ${Number(cfg.keepTopRuneQualityPct ?? 86) === 72 ? 'selected' : ''}>⚪ ขายเฉพาะต่ำ (&lt;0%)</option>
+                <option value="90" ${Number(cfg.keepTopRuneQualityPct ?? 86) === 90 ? 'selected' : ''}>≥ 90% (+6.5%+)</option>
+                <option value="95" ${Number(cfg.keepTopRuneQualityPct ?? 86) === 95 ? 'selected' : ''}>≥ 95% (+8.25%+)</option>
+                <option value="0" ${Number(cfg.keepTopRuneQualityPct ?? 86) === 0 ? 'selected' : ''}>💸 ปิด (ขายหมด)</option>
               </select>
             </div>
             <label style="display:inline-flex; align-items:center; gap:4px; color:#cbd5e1; cursor:pointer;">
@@ -26134,6 +26269,17 @@ function renderNightcampCMarketTabHtml(d) {
             <option value="min">ขายเป็นชุด (ตามขั้นต่ำ)</option>
             <option value="single">ขายทีละ 1 ชิ้น</option>
           </select>
+          <div id="nc-cm-add-rune-grade-wrap" style="display:none; align-items:center; gap:4px;" title="เลือกระดับสีรูนที่จะให้ขายลงตลาด (สามารถเพิ่ม 2 กฎแยกกัน เช่น ไม่ขายทอง vs เฉพาะทองได้)">
+            <span style="font-size:10.5px; color:#fde68a; white-space:nowrap;">ระดับรูน:</span>
+            <select id="nc-cm-add-rune-grade" style="background:#090d16; border:1px solid rgba(251,191,36,0.5); color:#fde68a; border-radius:7px; padding:6px 8px; font-size:10.8px; font-weight:700;">
+              <option value="no_gold" selected>⚪ ไม่ขายรูนทอง (+5%+)</option>
+              <option value="inherit">🔒 ตามตั้งค่าหลัก</option>
+              <option value="grey">🪨 เฉพาะเทา (&lt;0%)</option>
+              <option value="plain">🔵 เฉพาะขาว-ฟ้า (0~4.9%)</option>
+              <option value="gold">🟡 เฉพาะรูนทอง (+5%+)</option>
+              <option value="all">💸 ทุกระดับ (รวมทอง!)</option>
+            </select>
+          </div>
           <span style="font-size:11px; color:#94a3b8; white-space:nowrap;">ราคา (0=ออโต้):</span>
           <input type="number" id="nc-cm-add-price" value="0" min="0" step="10"
                  style="width:72px; box-sizing:border-box; background:#090d16; border:1px solid rgba(148,163,184,0.35); color:#86efac; font-weight:800; border-radius:7px; padding:6px 7px; font-size:11.5px; text-align:right;">
@@ -26238,6 +26384,9 @@ function renderNightcampCMarketTabHtml(d) {
             icon: r.icon || '',
             extra: bandTxt
           });
+          const isRuneRule = Boolean(r.kind === 'rune' || /^bl_rune_/i.test(String(r.itemId || '')) || /^รูน/i.test(String(r.itemName || '')));
+          const rgKey = isRuneRule ? normalizeLocalCMRuneGrade(r.runeGrade) : 'inherit';
+          const rgMeta = isRuneRule ? getCMRuneGradeMeta(rgKey) : null;
 
           return `
             <div ${rHoverAttrs} style="background:rgba(15,23,42,0.84); border:1px solid ${r.ready ? 'rgba(52,211,153,0.55)' : 'rgba(129,140,248,0.26)'}; border-radius:9px; padding:7px 10px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; opacity:${r.enabled ? '1' : '0.58'};">
@@ -26251,6 +26400,7 @@ function renderNightcampCMarketTabHtml(d) {
                 <div style="min-width:0;">
                   <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
                     <span style="font-size:12px; font-weight:800; color:#f8fafc;">${escapeHTML(r.itemName)}</span>
+                    ${rgMeta ? `<span style="font-size:9.5px; font-weight:800; color:${rgMeta.color}; background:${rgMeta.bg}; border:1px solid ${rgMeta.border}; padding:1px 7px; border-radius:999px;">${escapeHTML(rgMeta.short)}</span>` : ''}
                     ${buildNcInlineMarketPricePillHtml(rMk)}
                     <span style="font-size:9.5px; font-weight:700; color:${badgeColor.text}; background:${badgeColor.bg}; border:1px solid ${badgeColor.border}; padding:1px 7px; border-radius:999px;">
                       ${escapeHTML(r.statusLabel)}
@@ -26285,6 +26435,17 @@ function renderNightcampCMarketTabHtml(d) {
                   <option value="min" ${r.sellMode === 'min' ? 'selected' : ''}>เป็นชุด (${r.minQty})</option>
                   <option value="single" ${r.sellMode === 'single' ? 'selected' : ''}>ทีละ 1 ชิ้น</option>
                 </select>
+                ${isRuneRule ? `
+                  <select onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'runeGrade', this.value)" title="กำหนดระดับสีของรูนที่จะขายตามกฎนี้"
+                          style="background:#090d16; border:1px solid rgba(251,191,36,0.48); color:#fde68a; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:700;">
+                    <option value="inherit" ${rgKey === 'inherit' ? 'selected' : ''}>🔒 ตามตั้งค่าหลัก</option>
+                    <option value="no_gold" ${rgKey === 'no_gold' ? 'selected' : ''}>⚪ ไม่ขายรูนทอง (+5%+)</option>
+                    <option value="grey" ${rgKey === 'grey' ? 'selected' : ''}>🪨 เฉพาะเทา (&lt;0%)</option>
+                    <option value="plain" ${rgKey === 'plain' ? 'selected' : ''}>🔵 เฉพาะขาว-ฟ้า</option>
+                    <option value="gold" ${rgKey === 'gold' ? 'selected' : ''}>🟡 เฉพาะรูนทอง (+5%+)</option>
+                    <option value="all" ${rgKey === 'all' ? 'selected' : ''}>💸 ทุกระดับ (รวมทอง!)</option>
+                  </select>
+                ` : ''}
                 <label style="display:inline-flex; align-items:center; gap:4px; font-size:10px; color:#cbd5e1; background:rgba(2,6,23,0.6); padding:3px 7px; border-radius:6px; border:1px solid rgba(148,163,184,0.18);" title="ตั้งเป็น 0 เพื่อให้บอทคำนวณตัดราคาตลาดอัตโนมัติ">
                   <span>ราคา</span>
                   <input type="number" value="${r.customPrice || 0}" min="0" step="10" onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'customPrice', this.value)"

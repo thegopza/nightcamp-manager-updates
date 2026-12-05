@@ -67,7 +67,14 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
   let accessNote = '';
   let username = null;
   let isUserAccount = false;
-  let secretAccess = { autofarm: false, features: { autofarm: false }, statuses: { autofarm: 'none' } };
+  let secretAccess = {
+    autofarm: false,
+    trainer: false,
+    itemSniper: false,
+    itemsniper: false,
+    features: { autofarm: false, trainer: false, itemsniper: false, itemSniper: false },
+    statuses: { autofarm: 'none', trainer: 'none', itemsniper: 'none', itemSniper: 'none' }
+  };
   let loggedOutExplicitly = false;
   try {
     const saved = JSON.parse(fs.readFileSync(accountFile, 'utf8'));

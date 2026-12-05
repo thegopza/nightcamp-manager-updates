@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 440" width="860" height="440">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b18"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="goldHeader" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#78350f" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#451a03" stop-opacity="0.45"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="860" height="440" rx="16" fill="url(#bgGrad)"/>
+  <rect x="14" y="14" width="832" height="412" rx="12" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="34" y="50" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="21" font-weight="800">🏪 Auto-Sell ตลาดกลาง: แยกระดับสีรูน &amp; ป้องกันขายรูนทอง (+5%+)</text>
+  <text x="34" y="74" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="13">ป้องกันรูนทองหลุดขายโดยไม่ตั้งใจ และตั้งกฎขายรูนชนิดเดียวกันแยกตามสีได้พร้อมกัน 2 ระดับ</text>
+
+  <!-- Layer 1 Global Protection Card -->
+  <rect x="34" y="92" width="792" height="72" rx="10" fill="url(#goldHeader)" stroke="#f59e0b" stroke-opacity="0.65" stroke-width="1.4"/>
+  <text x="52" y="121" fill="#fde68a" font-family="Segoe UI, Tahoma, sans-serif" font-size="15" font-weight="800">🔒 ชั้นที่ 1: ระบบป้องกันรูนท็อปหลัก (เปิดเป็นค่าเริ่มต้นทุกจอ)</text>
+  <rect x="505" y="105" width="302" height="32" rx="7" fill="#090d16" stroke="#fbbf24" stroke-width="1.2"/>
+  <text x="520" y="126" fill="#fde047" font-family="Segoe UI, Tahoma, sans-serif" font-size="13" font-weight="700">🔒 กันรูนท็อป: 🟡 ไม่ขายรูนทอง (+5%+) ▾</text>
+  <text x="52" y="149" fill="#fed7aa" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">บังคับตรวจระดับสีก่อนลงขายเสมอ แม้ตั้งราคาขายแบบกำหนดเอง (custom price) ก็จะไม่เผลอขายรูนทอง +5% ขึ้นไป</text>
+
+  <!-- Layer 2 Split Rules Section -->
+  <text x="34" y="194" fill="#e2e8f0" font-family="Segoe UI, Tahoma, sans-serif" font-size="15" font-weight="800">🎨 ชั้นที่ 2: ตัวอย่างการตั้งกฎขายรูนก้อง I แยกตามระดับสี (ซ้าย = ขายเฉพาะรูนธรรมดา · ขวา = ขายรูนทองราคาพิเศษ)</text>
+
+  <!-- Rule Card 1: Normal / Non-Gold -->
+  <rect x="34" y="210" width="386" height="194" rx="11" fill="#0b1224" stroke="#64748b" stroke-width="1.4"/>
+  <rect x="50" y="226" width="110" height="24" rx="12" fill="#1e293b" stroke="#94a3b8"/>
+  <text x="64" y="242" fill="#e2e8f0" font-family="Segoe UI, Tahoma, sans-serif" font-size="12" font-weight="700">⚪ ไม่ขายรูนทอง</text>
+  <text x="172" y="243" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="16" font-weight="800">รูนก้อง I (ทั่วไป)</text>
+
+  <text x="50" y="274" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="12.5">• รูนเทา (&lt;0%) และ รูนขาว-ฟ้า (0% ~ +4.9%):</text>
+  <text x="62" y="294" fill="#6ee7b7" font-family="Segoe UI, Tahoma, sans-serif" font-size="13" font-weight="700">✔ ลงขายอัตโนมัติ (ตัดราคาต่ำสุดในตลาด)</text>
+
+  <text x="50" y="324" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="12.5">• รูนทอง (+5.0% ~ +10.0% เช่น +6.9%):</text>
+  <text x="62" y="344" fill="#fbbf24" font-family="Segoe UI, Tahoma, sans-serif" font-size="13" font-weight="700">🛡️ ข้ามและเก็บไว้ในกระเป๋า ไม่นำไปลงขาย</text>
+
+  <rect x="50" y="360" width="354" height="30" rx="6" fill="#020617" stroke="#334155"/>
+  <text x="62" y="379" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="12" font-weight="700">ระดับสีที่เลือก: ⚪ ไม่ขายรูนทอง (+5%+)  |  ราคา: ออโต้ (0)</text>
+
+  <!-- Rule Card 2: Gold Specific -->
+  <rect x="440" y="210" width="386" height="194" rx="11" fill="#181207" stroke="#f59e0b" stroke-width="1.6"/>
+  <rect x="456" y="226" width="128" height="24" rx="12" fill="#451a03" stroke="#fbbf24"/>
+  <text x="468" y="242" fill="#fbbf24" font-family="Segoe UI, Tahoma, sans-serif" font-size="12" font-weight="700">🟡 เฉพาะทอง (+5%+)</text>
+  <text x="595" y="243" fill="#fef3c7" font-family="Segoe UI, Tahoma, sans-serif" font-size="16" font-weight="800">รูนก้อง I (รูนทอง)</text>
+
+  <text x="456" y="274" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="12.5">• เพิ่มเป็นกฎที่ 2 แยกกันได้ด้วยปุ่ม "➕ เพิ่มกฎอีกระดับสี"</text>
+  <text x="468" y="294" fill="#fde047" font-family="Segoe UI, Tahoma, sans-serif" font-size="13" font-weight="700">✔ ตั้งราคาขั้นต่ำ/กำหนดเองเฉพาะรูนทองเท่านั้น</text>
+
+  <text x="456" y="324" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="12.5">• รูนเทาและขาว-ฟ้า:</text>
+  <text x="468" y="344" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="13" font-weight="700">⏭️ ไม่ยุ่งกับกฎนี้ (ปล่อยให้กฎฝั่งซ้ายจัดการ)</text>
+
+  <rect x="456" y="360" width="354" height="30" rx="6" fill="#090d16" stroke="#d97706"/>
+  <text x="468" y="379" fill="#86efac" font-family="Segoe UI, Tahoma, sans-serif" font-size="12" font-weight="700">ระดับสีที่เลือก: 🟡 เฉพาะรูนทอง (+5%+)  |  ราคา: กำหนดเองได้</text>
+</svg>
