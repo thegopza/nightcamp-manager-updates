@@ -1508,7 +1508,8 @@ function createPartyService(opts) {
       if (isAutoFarmProtected(id, S)) continue;
       if (!S || !S.ok || !S.name || (id !== party.leaderId && !inGame.has(S.name))) continue;
       if (id === party.leaderId && (!priest || S.follow !== priest.name)) continue;
-      const ft = id === party.leaderId
+      const suppressHardFollowForTactic = (party.teamTactic === 'tank_pull');
+      const ft = (id === party.leaderId || suppressHardFollowForTactic)
         ? { mode: 'none', targetId: null, targetName: null, targetSnap: null }
         : resolveFollowTarget(party, id, profiles, states);
       if (ft.mode === 'none' || ft.viaPriest) {

@@ -11078,7 +11078,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         </label>
         <button type="button" id="p-btn-nc-toggle-upgrade-ai" title="ย่อ/ขยายเมนูย่อยของ Upgrade BOT AI" style="padding:2px 8px; border-radius:4px; border:1px solid rgba(56,189,248,0.48); background:rgba(2,6,23,0.65); color:#bae6fd; font-size:9.5px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;">${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? '▶ แสดง' : '▼ ซ่อน'}</button>
       </div>
-      <div id="p-nc-upgrade-ai-summary" style="display:${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? 'block' : 'none'}; font-size:9px; color:#93c5fd; padding-left:18px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">👑 Premium · 🎁 Event · 📦 กล่อง · 🛡️ หลบบอส · ⚰️ Respawn · ⚔️ Gear · 🔨 ซ่อม (กด "แสดง" เพื่อตั้งค่า)</div>
+      <div id="p-nc-upgrade-ai-summary" style="display:${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? 'block' : 'none'}; font-size:9px; color:#93c5fd; padding-left:18px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">👑 Premium · 🎁 Event · 🛡️ หลบบอส · ⚰️ Respawn · ⚔️ Gear · 🔨 ซ่อม (กด "แสดง" เพื่อตั้งค่า)</div>
       <div id="p-nc-upgrade-ai-subpanel" style="display:${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? 'none' : 'flex'}; flex-direction:column; gap:6px;">
       <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#fde68a; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะกดใช้ไอเทมที่ได้ Premium ทั้งหมดในกระเป๋าอัตโนมัติ (ตั๋วบัตรกองไฟ 12 ชม./1/3/7/14/15/30 วัน และตั๋ว AUTO Premium รวมถึงแบบผูกตัว)">
         <input type="checkbox" id="p-nc-auto-use-premium-items" ${state?.autoUsePremiumItemsEnabled !== false ? 'checked' : ''} style="accent-color:#f59e0b;">
@@ -11088,8 +11088,8 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         <input type="checkbox" id="p-nc-auto-claim-events" ${state?.autoClaimEventsEnabled !== false ? 'checked' : ''} style="accent-color:#22c55e;">
         <span>🎁 รับรางวัล Event / กิจกรรมทั้งหมดอัตโนมัติ</span>
       </label>
-      <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#c4b5fd; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะเปิดกล่องสุ่มในกระเป๋าให้อัตโนมัติ (กล่องรูน · ถุงสุ่มรายวัน · กล่องหินออปชัน · ลังยา · ถุงแร่ · หีบธาตุ · ข้ามกล่องที่กดล็อกไว้และเช็คช่องกระเป๋ารูนก่อนเปิด)">
-        <input type="checkbox" id="p-nc-auto-open-boxes" ${state?.autoOpenBoxesEnabled !== false ? 'checked' : ''} style="accent-color:#8b5cf6;">
+      <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#c4b5fd; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะเปิดกล่องสุ่มในกระเป๋าให้อัตโนมัติ (กล่องรูน · ถุงสุ่มรายวัน · กล่องหินออปชัน · ลังยา · ถุงแร่ · หีบธาตุ · ข้ามกล่องที่กดล็อกไว้และเช็คช่องกระเป๋ารูนก่อนเปิด · ค่าเริ่มต้น: ปิด)">
+        <input type="checkbox" id="p-nc-auto-open-boxes" ${state?.autoOpenBoxesEnabled === true ? 'checked' : ''} style="accent-color:#8b5cf6;">
         <span>📦 เปิดกล่องสุ่มในกระเป๋าอัตโนมัติ (กล่องรูน/กล่องสุ่ม)</span>
       </label>
       <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:700; color:#67e8f9; cursor:pointer; padding-left:18px;" title="เมื่อเจอบอสในแมพฟาร์มเดินเข้ามาใกล้ตัวละคร ระบบจะย้ายไปแชนแนลอื่นให้อัตโนมัติ (กรณีอยู่ปาร์ตี้ หัวตี้/ตัวนำจะเป็นคนย้ายแนลให้ทั้งตี้ · ค่าเริ่มต้น: ปิด)">
@@ -13636,7 +13636,7 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-upgrade-ai-enabled', 'bool', st => Boolean(st.upgradeBotAiEnabled)],
   ['#p-nc-auto-use-premium-items', 'bool', st => st.autoUsePremiumItemsEnabled !== false],
   ['#p-nc-auto-claim-events', 'bool', st => st.autoClaimEventsEnabled !== false],
-  ['#p-nc-auto-open-boxes', 'bool', st => st.autoOpenBoxesEnabled !== false],
+  ['#p-nc-auto-open-boxes', 'bool', st => st.autoOpenBoxesEnabled === true],
   ['#p-nc-avoid-boss-enabled', 'bool', st => st.avoidBossEnabled === true],
   ['#p-nc-auto-boost-exp', 'bool', st => st.autoUseBoostConfig?.exp === true],
   ['#p-nc-auto-boost-job', 'bool', st => st.autoUseBoostConfig?.job === true],
@@ -14170,7 +14170,7 @@ function populateWebHudData(profileId, data) {
     const parts = [];
     if (st.autoUsePremiumItemsEnabled !== false) parts.push('👑 Premium');
     if (st.autoClaimEventsEnabled !== false) parts.push('🎁 Event');
-    if (st.autoOpenBoxesEnabled !== false) parts.push('📦 กล่อง');
+    if (st.autoOpenBoxesEnabled === true) parts.push('📦 กล่อง');
     if (st.avoidBossEnabled === true) parts.push('🛡️ หลบบอส');
     const bOn = [];
     if (st.autoUseBoostConfig?.exp) bOn.push('EXP');
