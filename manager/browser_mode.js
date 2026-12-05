@@ -8659,6 +8659,18 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
                   error: 'WRONG_PROVIDER_DOMAIN'
                 };
               }
+              const atIdxCand = candAddr.indexOf('@');
+              if (String(query && query.type || 'real') !== 'alias' && atIdxCand > 0 && candAddr.slice(0, atIdxCand).includes('+')) {
+                return {
+                  success: false,
+                  status: 422,
+                  plusAliasRejected: true,
+                  returnedAddress: candAddr,
+                  fetchCount,
+                  usedCaptchaRetry,
+                  error: 'PLUS_ALIAS_REJECTED'
+                };
+              }
               if (excludeSet.has(candAddr)) {
                 // CRITICAL FIX: NEVER call requestServerDelete / deleteEmail on a collided pool email!
                 // Another screen on this PC may currently be using candAddr and waiting for its 6-digit OTP!

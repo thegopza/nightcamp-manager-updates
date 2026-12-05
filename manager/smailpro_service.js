@@ -25,6 +25,13 @@ function isNightcampAllowedSignupEmail(email) {
   return NIGHTCAMP_ALLOWED_SIGNUP_DOMAINS.has(clean.slice(at + 1));
 }
 
+function isPlusAliasEmail(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  const at = clean.indexOf('@');
+  if (at <= 0) return false;
+  return clean.slice(0, at).includes('+');
+}
+
 function emailToCentralLockProfileId(email) {
   const clean = String(email || '').trim().toLowerCase();
   const hex = crypto.createHash('sha256').update('pmhee-smailpro-lock-v1|' + clean).digest('hex').slice(0, 11);
@@ -1641,6 +1648,12 @@ function createSmailProService({
             mismatchErr.returnedAddress = cand;
             throw mismatchErr;
           }
+          if ((addressType || 'real') !== 'alias' && isPlusAliasEmail(cand)) {
+            const plusErr = new Error(`PLUS_ALIAS_REJECTED:${cand}`);
+            plusErr.plusAliasRejected = true;
+            plusErr.returnedAddress = cand;
+            throw plusErr;
+          }
           if (!excludeSet.has(cand)) {
             createdAddr = cand;
             createdTs = Number(data.timestamp) || Math.floor(Date.now() / 1000);
@@ -1650,7 +1663,7 @@ function createSmailProService({
           }
         }
       } catch (hErr) {
-        if (hErr?.wrongProviderDomain) throw hErr;
+        if (hErr?.wrongProviderDomain || hErr?.plusAliasRejected) throw hErr;
         const rlErr = hErr?.rateLimited ? hErr : recordSmailProRateLimit(hErr, { scope: 'create' });
         if (rlErr) throw rlErr;
         // Headless Node TLS often receives 403/captcha/419; skip it for 15m so we don't fire 2x /app/create hits!
@@ -1698,10 +1711,21 @@ function createSmailProService({
           mismatchErr.returnedAddress = candAddr;
           throw mismatchErr;
         }
+        if ((addressType || 'real') !== 'alias' && isPlusAliasEmail(candAddr)) {
+          const plusErr = new Error(`PLUS_ALIAS_REJECTED:${candAddr}`);
+          plusErr.plusAliasRejected = true;
+          plusErr.returnedAddress = candAddr;
+          throw plusErr;
+        }
         createdAddr = candAddr;
         createdTs = Number(res.timestamp) || Math.floor(Date.now() / 1000);
         createdKey = String(res.key || '');
         via = 'web_premium';
+      } else if (res && (res.plusAliasRejected || res.error === 'PLUS_ALIAS_REJECTED')) {
+        const plusErr = new Error(`PLUS_ALIAS_REJECTED:${res.returnedAddress || ''}`);
+        plusErr.plusAliasRejected = true;
+        plusErr.returnedAddress = res.returnedAddress || '';
+        throw plusErr;
       } else if (res && (res.wrongProviderDomain || res.error === 'WRONG_PROVIDER_DOMAIN')) {
         const mismatchErr = new Error(`WRONG_PROVIDER_DOMAIN:${res.returnedAddress || ''}`);
         mismatchErr.wrongProviderDomain = true;
@@ -1769,6 +1793,12 @@ function createSmailProService({
         err.returnedAddress = email;
         throw err;
       }
+      if (email && (addressType || 'real') !== 'alias' && isPlusAliasEmail(email)) {
+        const err = new Error(`PLUS_ALIAS_REJECTED:${email}`);
+        err.plusAliasRejected = true;
+        err.returnedAddress = email;
+        throw err;
+      }
       return {
         email,
         providerFamily: 'gmail',
@@ -1781,6 +1811,12 @@ function createSmailProService({
       if (email && !isEmailMatchingProviderFamily(email, 'outlook')) {
         const err = new Error(`WRONG_PROVIDER_DOMAIN:${email}`);
         err.wrongProviderDomain = true;
+        err.returnedAddress = email;
+        throw err;
+      }
+      if (email && (addressType || 'real') !== 'alias' && isPlusAliasEmail(email)) {
+        const err = new Error(`PLUS_ALIAS_REJECTED:${email}`);
+        err.plusAliasRejected = true;
         err.returnedAddress = email;
         throw err;
       }
@@ -1845,39 +1881,61 @@ function createSmailProService({
     const outlookServers = srvPref === 'auto' ? ['2', '1'] : [srvPref === '3' ? '2' : srvPref, '2', '1'];
     const gmailServers = srvPref === 'auto' ? ['2', '3', '1'] : [srvPref, '2', '3', '1'];
 
-    // Build ordered candidate sequence: honor strict Outlook-only / Gmail-only preference without cross-provider fallback
+    // Build ordered candidate sequence: honor strict Outlook-only / Gmail-only preference without cross-provider fallback,
+    // AND when baseType === 'real' NEVER rotate into type='alias' (+ aliases fail to receive Nightcamp OTPs!).
     const sequence = [];
     if (pref === 'auto') {
-      sequence.push(
-        { providerFamily: 'outlook', addressType: baseType, server: outlookServers[0] },
-        { providerFamily: 'gmail', addressType: baseType, server: gmailServers[0] },
-        { providerFamily: 'outlook', addressType: baseType, server: outlookServers[1] || '1' },
-        { providerFamily: 'gmail', addressType: baseType, server: gmailServers[1] || '3' },
-        { providerFamily: 'gmail', addressType: baseType, server: '1' },
-        { providerFamily: 'outlook', addressType: 'alias', server: outlookServers[0] },
-        { providerFamily: 'gmail', addressType: 'alias', server: gmailServers[0] },
-        { providerFamily: 'outlook', addressType: 'alias', server: '1' },
-        { providerFamily: 'gmail', addressType: 'alias', server: '3' },
-        { providerFamily: 'gmail', addressType: 'alias', server: '1' },
-        { providerFamily: 'outlook', addressType: baseType, server: '2' },
-        { providerFamily: 'gmail', addressType: baseType, server: '2' }
-      );
+      if (baseType === 'alias') {
+        sequence.push(
+          { providerFamily: 'outlook', addressType: 'alias', server: outlookServers[0] },
+          { providerFamily: 'gmail', addressType: 'alias', server: gmailServers[0] },
+          { providerFamily: 'outlook', addressType: 'real', server: outlookServers[0] },
+          { providerFamily: 'gmail', addressType: 'real', server: gmailServers[0] }
+        );
+      } else {
+        sequence.push(
+          { providerFamily: 'outlook', addressType: 'real', server: outlookServers[0] },
+          { providerFamily: 'gmail', addressType: 'real', server: gmailServers[0] },
+          { providerFamily: 'outlook', addressType: 'real', server: outlookServers[1] || '1' },
+          { providerFamily: 'gmail', addressType: 'real', server: gmailServers[1] || '3' },
+          { providerFamily: 'gmail', addressType: 'real', server: '1' },
+          { providerFamily: 'outlook', addressType: 'real', server: '2' },
+          { providerFamily: 'gmail', addressType: 'real', server: '2' }
+        );
+      }
     } else if (pref === 'gmail' || pref === 'outlook') {
       const srvs = [...new Set(pref === 'gmail' ? gmailServers : outlookServers)];
-      const otherType = baseType === 'alias' ? 'real' : 'alias';
-      for (const srv of srvs) {
-        sequence.push({ providerFamily: pref, addressType: baseType, server: srv });
-      }
-      for (const srv of srvs) {
-        sequence.push({ providerFamily: pref, addressType: otherType, server: srv });
+      if (baseType === 'alias') {
+        for (const srv of srvs) {
+          sequence.push({ providerFamily: pref, addressType: 'alias', server: srv });
+        }
+        for (const srv of srvs) {
+          sequence.push({ providerFamily: pref, addressType: 'real', server: srv });
+        }
+      } else {
+        for (const srv of srvs) {
+          sequence.push({ providerFamily: pref, addressType: 'real', server: srv });
+        }
+        for (const srv of srvs) {
+          sequence.push({ providerFamily: pref, addressType: 'real', server: srv });
+        }
       }
     } else {
-      sequence.push(
-        { providerFamily: 'outlook', addressType: baseType, server: outlookServers[0] },
-        { providerFamily: 'gmail', addressType: baseType, server: gmailServers[0] },
-        { providerFamily: 'outlook', addressType: 'alias', server: outlookServers[0] },
-        { providerFamily: 'gmail', addressType: 'alias', server: gmailServers[0] }
-      );
+      if (baseType === 'alias') {
+        sequence.push(
+          { providerFamily: 'outlook', addressType: 'alias', server: outlookServers[0] },
+          { providerFamily: 'gmail', addressType: 'alias', server: gmailServers[0] },
+          { providerFamily: 'outlook', addressType: 'real', server: outlookServers[0] },
+          { providerFamily: 'gmail', addressType: 'real', server: gmailServers[0] }
+        );
+      } else {
+        sequence.push(
+          { providerFamily: 'outlook', addressType: 'real', server: outlookServers[0] },
+          { providerFamily: 'gmail', addressType: 'real', server: gmailServers[0] },
+          { providerFamily: 'outlook', addressType: 'real', server: outlookServers[1] || '1' },
+          { providerFamily: 'gmail', addressType: 'real', server: gmailServers[1] || '3' }
+        );
+      }
     }
 
     let lastErr = null;
@@ -1933,6 +1991,10 @@ function createSmailProService({
             });
           } catch (webErr) {
             lastErr = webErr;
+            if (webErr?.plusAliasRejected) {
+              console.warn(`[SmailPro] 🛡️ ข้ามอีเมลแบบมีเครื่องหมาย + ("${webErr.returnedAddress || ''}") เพราะมักไม่ได้รับรหัส OTP -> ขอเมลปกติแทน...`);
+              continue;
+            }
             if (webErr?.duplicatePoolEmail || webErr?.wrongProviderDomain) {
               continue;
             }
@@ -1949,7 +2011,7 @@ function createSmailProService({
                   apiKey: settings.smailproApiKey
                 });
               } catch (apiErr) {
-                if (apiErr?.wrongProviderDomain) {
+                if (apiErr?.wrongProviderDomain || apiErr?.plusAliasRejected) {
                   lastErr = apiErr;
                   continue;
                 }
@@ -1971,7 +2033,7 @@ function createSmailProService({
               apiKey: settings.smailproApiKey
             });
           } catch (apiErr) {
-            if (apiErr?.wrongProviderDomain) {
+            if (apiErr?.wrongProviderDomain || apiErr?.plusAliasRejected) {
               lastErr = apiErr;
               continue;
             }
@@ -2004,6 +2066,14 @@ function createSmailProService({
           whitelistErr.returnedAddress = email;
           lastErr = whitelistErr;
           console.warn(`[SmailPro] 🛡️ ข้ามอีเมล "${email}" เพราะโดเมนไม่อยู่ใน Whitelist ที่เกม Nightcamp รองรับ`);
+          continue;
+        }
+        if (baseType !== 'alias' && isPlusAliasEmail(email)) {
+          const plusErr = new Error(`PLUS_ALIAS_REJECTED:${email}`);
+          plusErr.plusAliasRejected = true;
+          plusErr.returnedAddress = email;
+          lastErr = plusErr;
+          console.warn(`[SmailPro] 🛡️ ข้ามอีเมลแบบมีเครื่องหมาย + ("${email}") เพราะมักไม่ได้รับรหัส OTP -> ขอเมลปกติแทน...`);
           continue;
         }
 
@@ -2073,6 +2143,11 @@ function createSmailProService({
           lastErr = err;
           continue;
         }
+        if (err?.plusAliasRejected) {
+          lastErr = err;
+          console.warn(`[SmailPro] 🛡️ ข้ามอีเมลแบบมีเครื่องหมาย + ("${err.returnedAddress || ''}") เพราะมักไม่ได้รับรหัส OTP -> ขอเมลปกติแทน...`);
+          continue;
+        }
         if (err?.transientCdpTimeout) {
           throw err;
         }
@@ -2087,6 +2162,9 @@ function createSmailProService({
       }
     }
 
+    if (lastErr?.plusAliasRejected) {
+      throw new Error(`⚠️ SmailPro ส่งกลับมาเฉพาะอีเมลแบบมีเครื่องหมาย + (${lastErr.returnedAddress || ''}) ซึ่งมักไม่ได้รับ OTP — ระบบข้ามให้แล้วและจะลองขอเมลปกติใหม่อัตโนมัติ`);
+    }
     if (lastErr?.wrongProviderDomain) {
       const wantedLabel = pref === 'outlook' ? 'Outlook ล้วน (@outlook.com)' : (pref === 'gmail' ? 'Gmail ล้วน (@gmail.com)' : pref);
       const gotAddr = lastErr.returnedAddress ? ` (${lastErr.returnedAddress})` : '';
@@ -2868,7 +2946,8 @@ function createSmailProService({
     markProfileEmailVerified,
     getProtectedActiveEmails,
     buildSmailProRestorePlan,
-    isNightcampAllowedSignupEmail
+    isNightcampAllowedSignupEmail,
+    isPlusAliasEmail
   };
 }
 
@@ -2876,5 +2955,6 @@ module.exports = {
   createSmailProService,
   emailToCentralLockProfileId,
   buildSmailProRestorePlan,
-  isNightcampAllowedSignupEmail
+  isNightcampAllowedSignupEmail,
+  isPlusAliasEmail
 };

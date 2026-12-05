@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "84fb6fdfb25c4f65ee748a5bca05e8a21db4f365",
+  "sourceCommit": "9689be7ef806c0f33966d55b33c9573e7e73383c",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "fb1e1d5d1e6af4afd280d6a98f373d7cb3749d40",
-      "sha256": "8cf56ebbed57f235bb96d18c378902844ba63ddda1bd1af392ea4ba358a351c8"
+      "sha": "9514102f6b5bc640ca9fdfb66c989c7659eccfad",
+      "sha256": "728e63c306ceef7a0d951e064098421200199b874c9c116af3c91a05cbac8a3d"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -559,8 +559,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "4c808a97fc1d166c5349be2e94dce7c7988393b8",
-      "sha256": "a3a2030ce9faaa34ea440de2ac8671fa3e10f65ed2845d39da4d2fa1d3805d1a"
+      "sha": "e4ddda502f29a236074a8fd45365367ef5c53922",
+      "sha256": "f726106864b9dcd27f30e093a651850f93bbac6098da31756a55d0e6cb3dba53"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -694,8 +694,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "50e560850f85df2b94a06b512cbf254431fbd7c9",
-      "sha256": "b0c718fd6da187a4339423a2ad5d0e6a9c66242d3df3d51194db7d048301a448"
+      "sha": "15b7302471d41204201d5ac4049fd13e6f095308",
+      "sha256": "1ba3cda8068aeb3464edfa4616befc132a8016576d553a2fe2e7a075b851a763"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -794,8 +794,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "8fa4d51b7a3ad31dc33987762c9864f1bc4714e3",
-      "sha256": "51afec96baa0e4b719c2a17c8e55e848fec760326cd357322eede4cff20be46c"
+      "sha": "9d5c938774626b96406a08a1ae2a4a4f1470ba34",
+      "sha256": "44ebe1e3bebe86972515c358d3ae57379d95b939662fdd740cc891e6f00603d3"
     },
     {
       "path": "manager/slip_ocr.js",
