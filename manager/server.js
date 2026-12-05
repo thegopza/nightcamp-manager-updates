@@ -96,6 +96,7 @@ const PLANS_FILE = path.join(__dirname, "plans.json");
 const PRESETS_FILE = path.join(__dirname, "presets.json");
 const installer = require("./installer");
 const { handleInventoryMarketRoute } = require("./inventory_market_api");
+const { handleGlobalInventoryRoute } = require("./global_inventory_api");
 const { createPartyService } = require("./party_api");
 const { createPremiumService } = require("./premium_api");
 const { createGuildService } = require("./guild_api");
@@ -13345,7 +13346,13 @@ const remoteFleet = createRemoteFleetService({
   },
   managerVersion: '4.63.15'
 });
-humanCheckSolver.addAccountChangedListener?.(() => { remoteFleet.poke(); });
+humanCheckSolver.addAccountChangedListener?.((newId, prevId) => {
+  remoteFleet.poke();
+  if (prevId && !newId && !TEST_INSTANCE) {
+    console.warn('[Auth] Session revoked/logged out — stopping all profiles');
+    stopAllProfiles().catch(() => {});
+  }
+});
 
 const fleetZenyService = createFleetZenyConsolidationService({
   dataDir: path.join(__dirname, "data"),
@@ -14697,6 +14704,9 @@ const server = http.createServer(async (req, res) => {
 
   // Bag (inventory) & market endpoints — see inventory_market_api.js
   if (await handleInventoryMarketRoute(req, res, pathname, { loadProfiles, evalProfilePort, sendJSON })) return;
+
+  // Global multi-screen inventory overview — see global_inventory_api.js
+  if (await handleGlobalInventoryRoute(req, res, pathname, { loadProfiles, evalProfilePort, sendJSON, isProfileWindowOpen })) return;
 
   // Party system — see party_api.js
   if (await partyService.handleRoute(req, res, pathname, sendJSON)) return;
@@ -18862,7 +18872,7 @@ public class PmFocus {
     return sendJSON({ success: true, isHidden, zeroRender: isHidden });
   }
 
-  // POST /api/profiles/:id/reload-page (Reload game page on specific client)
+  // POST /api/profiles/:id/reload-page (Reload game page or repair broken proxy channel cleanly)
   if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/reload-page$/)) {
     const id = pathname.split("/")[3];
     const profiles = loadAllRuntimeProfiles();
@@ -18871,6 +18881,15 @@ public class PmFocus {
     if (!profile.debugPort) return sendJSON({ success: false, error: "Client debug port not set" }, 400);
 
     clientStateCacheByPort.delete(profile.debugPort);
+    if (browserMode && typeof browserMode.reloadProfilePage === "function" && browserMode.isOpen(profile.id)) {
+      const reloadRes = await browserMode.reloadProfilePage(profile.id).catch(e => ({
+        success: false,
+        error: e?.message || "รีเฟรชจอไม่สำเร็จ"
+      }));
+      clientStateCacheByPort.delete(profile.debugPort);
+      return sendJSON(reloadRes, reloadRes && reloadRes.success ? 200 : 502);
+    }
+
     const evalRes = await evalProfilePort(profile.debugPort, `(() => {
       try { sessionStorage.setItem('__pm_last_auto_reload_at', String(Date.now())); } catch (_) {}
       setTimeout(() => { try { window.location.reload(); } catch (_) {} }, 50);

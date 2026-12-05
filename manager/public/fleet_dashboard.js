@@ -571,8 +571,8 @@
         rolePill = '<span class="fleet-role-pill legacy">📦 เวอร์ชันเก่า (ดูสถานะ)</span>';
       }
 
-      const removeBtn = (!m.isOnline && !m.isCurrentMachine)
-        ? `<button type="button" class="fleet-icon-btn danger" data-fleet-remove="${esc(m.machineKey)}" title="ลบการ์ดเครื่องออฟไลน์นี้ออก">🗑️</button>`
+      const removeBtn = (!m.isCurrentMachine)
+        ? `<button type="button" class="fleet-icon-btn danger" data-fleet-remove="${esc(m.machineKey)}" title="${m.isOnline ? "ลบเครื่องนี้ออกจากบัญชีและบังคับ Logout ทันที" : "ลบเครื่องนี้ออกจากบัญชีและตัดสิทธิ์เซสชัน"}">🗑️</button>`
         : "";
 
       const isEditing = editingMachineKey === m.machineKey;
@@ -759,7 +759,10 @@
     if (!machineKey) return;
     const target = machines.find(m => m.machineKey === machineKey);
     const label = target ? (target.deviceName || target.machineKey) : machineKey;
-    if (!confirm(`ยืนยันลบการ์ดเครื่อง "${label}" ออกจากรายการ?`)) return;
+    const confirmText = target && target.isOnline
+      ? `ยืนยันลบเครื่อง "${label}" ออกจากบัญชีผู้ใช้?\n\n⚠️ เครื่องนี้กำลังออนไลน์อยู่ — ระบบจะลบออกจากรายการและบังคับ Logout ทันที (เครื่องดังกล่าวต้อง Login ใหม่)`
+      : `ยืนยันลบการ์ดเครื่อง "${label}" ออกจากบัญชีผู้ใช้?\n(ระบบจะลบเครื่องนี้ออกจากรายการและตัดสิทธิ์เซสชันเดิม — หากเปิดใช้อีกครั้งต้อง Login ใหม่)`;
+    if (!confirm(confirmText)) return;
     try {
       const res = await fetch("/api/fleet/remove", {
         method: "POST",
@@ -768,7 +771,21 @@
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "ลบเครื่องไม่สำเร็จ");
+      if (activeRemoteKey === machineKey) {
+        closeRemote();
+      }
+      machines = machines.filter(m => m.machineKey !== machineKey);
+      renderKpis();
+      renderCards();
       await fetchMachines(true);
+      if (typeof window.showToast === "function") {
+        window.showToast(
+          data.forcedLogout
+            ? `🗑️ ลบเครื่อง "${label}" และบังคับ Logout แล้ว`
+            : `🗑️ ลบเครื่อง "${label}" ออกจากรายการแล้ว`,
+          "success"
+        );
+      }
     } catch (e) {
       alert(e.message || "ลบการ์ดเครื่องไม่สำเร็จ");
     }
@@ -965,6 +982,8 @@
       setTimeout(() => fetchMachines(false), 350);
     }
   }
+
+  window.__closeFleetRemoteOverlay = closeRemote;
 
   window.FleetDashboard = {
     onTabShown: onTabShown,

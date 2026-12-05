@@ -3774,13 +3774,13 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
   const current=(c,token)=>clients.get(c.profileId)===c&&!stoppedProfiles.has(c.profileId)&&c.generation===token.generation&&c.sessionId===token.sessionId;
   function classify(c,h) {
     const devId = ensureProfileDeviceId(c.profileId);
-    if(h.version&&h.liveHook&&(h.hud||isRealSession)){
+      if(h.version&&h.liveHook&&(h.hud||isRealSession)){
       if (Date.now() - (c.lastCrashReloadAt || 0) > 120000) c.crashReloadCount=0;
-      c.stateFailCount=0;c.firstStateFailAt=0;c.attempts=0;c.probeFailCount=0;c.evalTimeouts=0;c.evalCooldownUntil=0;c.initialHealthChecked=true;
+      c.stateFailCount=0;c.firstStateFailAt=0;c.attempts=0;c.probeFailCount=0;c.evalTimeouts=0;c.evalCooldownUntil=0;c.initialHealthChecked=true;c.proxyReloadFailStreak=0;
       diagnostic(c,'ready',{version:h.version,documentId:h.documentId,deviceId:h.deviceId||devId,hud:h.hud,liveHook:h.liveHook});
       return true;
     }
-    if(h.version||h.hud||h.liveHook||(isRealSession ? h.payloadInitialized : (h.initialized&&h.bootstrapPhase!=='waiting'))){c.stateFailCount=0;c.firstStateFailAt=0;c.probeFailCount=0;if(h.liveHook)c.initialHealthChecked=true;diagnostic(c,'partial-runtime',{version:h.version,documentId:h.documentId,deviceId:h.deviceId||devId,hud:h.hud,liveHook:h.liveHook});return true;}
+    if(h.version||h.hud||h.liveHook||(isRealSession ? h.payloadInitialized : (h.initialized&&h.bootstrapPhase!=='waiting'))){c.stateFailCount=0;c.firstStateFailAt=0;c.probeFailCount=0;c.proxyReloadFailStreak=0;if(h.liveHook)c.initialHealthChecked=true;diagnostic(c,'partial-runtime',{version:h.version,documentId:h.documentId,deviceId:h.deviceId||devId,hud:h.hud,liveHook:h.liveHook});return true;}
     return false;
   }
 
@@ -4171,7 +4171,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     }
     if(stoppedProfiles.has(profileId))throw Error('PROFILE_STOPPED');
     const initScriptId = (addedInit && addedInit.identifier) ? addedInit.identifier : null;
-    const c = { profileId, targetId, sessionId, browserContextId: browserContextId || null, createdAt: Date.now(), generation:0,documentId:null,attempts:0,injectionInFlight:null,injectionInFlightPromise:null,retryTimer:null,crashReloadCount:0,lastCrashReloadAt:0,crashReloadInFlight:false,stateFailCount:0,firstStateFailAt:0,lastStorageSyncAt:0,initScriptId,initScriptIds:initScriptId?[initScriptId]:[],stateEvalPromise:null,inFlightEvals:new Map(),lastGoodState:null,lastGoodStateAt:0,initialHealthChecked:!fastRediscover,evalInFlightCount:0,evalWaiters:[],evalTimeouts:0,evalCooldownUntil:0,probeFailCount:0 };
+    const c = { profileId, targetId, sessionId, browserContextId: browserContextId || null, proxyServerUrl: null, proxyReloadFailStreak: 0, createdAt: Date.now(), generation:0,documentId:null,attempts:0,injectionInFlight:null,injectionInFlightPromise:null,retryTimer:null,crashReloadCount:0,lastCrashReloadAt:0,crashReloadInFlight:false,stateFailCount:0,firstStateFailAt:0,lastStorageSyncAt:0,initScriptId,initScriptIds:initScriptId?[initScriptId]:[],stateEvalPromise:null,inFlightEvals:new Map(),lastGoodState:null,lastGoodStateAt:0,initialHealthChecked:!fastRediscover,evalInFlightCount:0,evalWaiters:[],evalTimeouts:0,evalCooldownUntil:0,probeFailCount:0 };
     clients.set(profileId, c);
     knownTargets.set(profileId,targetId);saveKnownTargets();
     if (browserContextId) {
@@ -6209,6 +6209,8 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       : { url: 'about:blank', newWindow: true };
     const { targetId } = await send('Target.createTarget', createParams);
     const c = await attach(profile.id, targetId, true, browserContextId);
+    c.proxyServerUrl = tunnelInfo?.proxyServerUrl || null;
+    c.proxyReloadFailStreak = 0;
     c.initialHealthChecked = true;
     startProxy(c, profile.debugPort);
     if (isRealSession) {
@@ -6328,6 +6330,229 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     }
   }
 
+  async function recreateProxyContextForClient(c, profile, tunnelInfo, reason = 'proxy-recover') {
+    if (!c || !c.profileId || !tunnelInfo || !tunnelInfo.proxyServerUrl) {
+      return { ok: false, error: 'Missing client or tunnelInfo' };
+    }
+    const pid = c.profileId;
+    const oldTargetId = c.targetId;
+    const oldCtxId = c.browserContextId || null;
+    let newTargetId = null;
+    let browserContextId = null;
+    try {
+      await syncClientStorage(c).catch(() => {});
+      let savedBounds = null;
+      let savedCookies = [];
+      try {
+        const winInfo = await send('Browser.getWindowForTarget', { targetId: oldTargetId });
+        if (winInfo && winInfo.bounds) savedBounds = winInfo.bounds;
+      } catch (_) {}
+      try {
+        const cookieRes = await send('Network.getCookies', { urls: [gameUrl] }, c.sessionId, 3000);
+        if (Array.isArray(cookieRes?.cookies)) savedCookies = cookieRes.cookies;
+      } catch (_) {}
+      const ctxRes = await send('Target.createBrowserContext', {
+        disposeOnDetach: false,
+        proxyServer: tunnelInfo.proxyServerUrl,
+        proxyBypassList: 'localhost,127.0.0.1'
+      });
+      browserContextId = ctxRes?.browserContextId || null;
+      if (!browserContextId) {
+        throw new Error('CREATE_BROWSER_CONTEXT_FAILED');
+      }
+      if (savedCookies.length > 0) {
+        await send('Storage.setCookies', { cookies: savedCookies, browserContextId }, undefined, 3000).catch(() => {});
+      }
+      const created = await send('Target.createTarget', { url: 'about:blank', newWindow: true, browserContextId });
+      newTargetId = created?.targetId || null;
+      if (!newTargetId) throw new Error('CREATE_TARGET_FAILED');
+      // Only drop the old client AFTER the new target exists and attaches cleanly
+      stopProxy(c);
+      await new Promise(r => setTimeout(r, 80));
+      const newClient = await attach(pid, newTargetId, false, browserContextId);
+      newClient.proxyServerUrl = tunnelInfo.proxyServerUrl;
+      newClient.proxyReloadFailStreak = 0;
+      c.generation++;
+      clearTimeout(c.retryTimer);
+      c.retryTimer = null;
+      startProxy(newClient, profile.debugPort);
+      if (savedBounds) {
+        try {
+          const { windowId: newWinId } = await send('Browser.getWindowForTarget', { targetId: newTargetId });
+          await send('Browser.setWindowBounds', { windowId: newWinId, bounds: { windowState: 'normal' } }).catch(() => {});
+          await send('Browser.setWindowBounds', {
+            windowId: newWinId,
+            bounds: {
+              left: savedBounds.left,
+              top: savedBounds.top,
+              width: savedBounds.width,
+              height: savedBounds.height
+            }
+          }).catch(() => {});
+        } catch (_) {}
+      }
+      if (tunnelInfo?.lease?.proxyHost || tunnelInfo?.lease?.ip) {
+        await waitSameProxyIpLaunchStagger(tunnelInfo.lease.proxyHost || tunnelInfo.lease.ip);
+      }
+      if (isRealSession) {
+        const navPromise = send('Page.navigate', { url: gameUrl }, newClient.sessionId, 25000).catch(() => {});
+        await Promise.race([navPromise, new Promise(r => setTimeout(r, 2000))]);
+      } else {
+        await send('Page.navigate', { url: gameUrl }, newClient.sessionId);
+      }
+      if (oldTargetId && knownProxyContexts.delete(oldTargetId)) saveKnownProxyContexts();
+      await send('Target.closeTarget', { targetId: oldTargetId }).catch(() => {});
+      if (oldCtxId && oldCtxId !== browserContextId) {
+        await send('Target.disposeBrowserContext', { browserContextId: oldCtxId }).catch(() => {});
+      }
+      return {
+        ok: true,
+        reason,
+        newClient,
+        newTargetId,
+        browserContextId,
+        proxyHost: tunnelInfo?.lease?.proxyHost || null
+      };
+    } catch (e) {
+      if (newTargetId) await send('Target.closeTarget', { targetId: newTargetId }).catch(() => {});
+      if (browserContextId) await send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
+      if (clients.get(pid) === c && !c.server) {
+        startProxy(c, profile.debugPort);
+      }
+      return { ok: false, error: e.message || String(e) };
+    }
+  }
+
+  async function reloadProfilePage(profileId, opts = {}) {
+    const c = clients.get(profileId);
+    if (!c || stoppedProfiles.has(profileId)) {
+      return { success: false, error: 'หน้าต่างเกมนี้ยังไม่ได้เปิดอยู่' };
+    }
+    const allProfiles = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
+    const profile = allProfiles.find(p => p && p.id === profileId) || { id: profileId, debugPort: c.port || 48876 };
+
+    let targetUrl = '';
+    try {
+      const tRes = await send('Target.getTargets', {}, undefined, 3000);
+      const tInfo = Array.isArray(tRes?.targetInfos) ? tRes.targetInfos.find(t => t && t.targetId === c.targetId) : null;
+      if (tInfo && typeof tInfo.url === 'string') targetUrl = tInfo.url;
+    } catch (_) {}
+
+    let isNetErrorPage = !targetUrl || /^(chrome-error:\/\/|about:blank|data:)/i.test(targetUrl);
+    let isInGame = false;
+    if (!isNetErrorPage) {
+      try {
+        const probe = await evaluate(c, `(() => {
+          const href = String(window.location?.href || '');
+          const text = String(document.body?.innerText || '').slice(0, 1200);
+          const hasGameCanvas = Boolean(document.querySelector('canvas'));
+          const inWorld = Boolean(window.NC?.Online?.char || window.NC?.Online?.inWorld);
+          return { href, text, hasGameCanvas, inWorld };
+        })()`, 2000, true);
+        if (probe && typeof probe === 'object') {
+          if (/^(chrome-error:\/\/|about:blank|data:)/i.test(probe.href || '')) {
+            isNetErrorPage = true;
+          } else if (/ERR_PROXY_|ERR_TUNNEL_|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION_TIMED_OUT|ERR_CONNECTION_RESET|ERR_TIMED_OUT|ไม่มีอินเทอร์เน็ต|ไม่มีอินเตอร์เน็ต|No internet|ไม่สามารถเข้าถึงเว็บไซต์นี้|ไม่สามารถเชื่อมต่อพร็อกซี|This site can.t be reached/i.test(probe.text || '')) {
+            isNetErrorPage = true;
+          }
+          isInGame = Boolean(probe.inWorld || (probe.hasGameCanvas && !isNetErrorPage));
+        }
+      } catch (_) {}
+    }
+
+    let repair = null;
+    if (screenProxy && (screenProxy.isEnabled() || (typeof screenProxy.hasSignupOnlyLease === 'function' && screenProxy.hasSignupOnlyLease(profileId)))) {
+      if (typeof screenProxy.verifyOrRepairProfileProxy === 'function') {
+        repair = await screenProxy.verifyOrRepairProfileProxy(profileId, {
+          debugPort: profile.debugPort,
+          allowAutoRotate: true
+        }).catch(err => ({ ok: false, error: err?.message || 'PROXY_REPAIR_FAILED' }));
+      }
+    }
+
+    const proxyIsActive = Boolean(repair && repair.proxyServerUrl && repair.mode !== 'direct' && repair.mode !== 'home-ip');
+    const portMismatched = Boolean(c.browserContextId && c.proxyServerUrl && repair?.proxyServerUrl && c.proxyServerUrl !== repair.proxyServerUrl);
+    const needRecreateContext = Boolean(
+      proxyIsActive && (
+        isNetErrorPage ||
+        repair.rotated === true ||
+        portMismatched ||
+        opts?.forceRecreateContext === true ||
+        (Number(c.proxyReloadFailStreak || 0) >= 1 && !isInGame)
+      )
+    );
+
+    if (needRecreateContext && !migratingProxyProfiles.has(profileId)) {
+      migratingProxyProfiles.add(profileId);
+      try {
+        const leaseSnap = typeof screenProxy?.getProfileLeaseSnapshot === 'function'
+          ? screenProxy.getProfileLeaseSnapshot(profileId)
+          : null;
+        const recRes = await recreateProxyContextForClient(
+          c,
+          profile,
+          { proxyServerUrl: repair.proxyServerUrl, lease: leaseSnap },
+          'reload-proxy-recover'
+        );
+        if (recRes && recRes.ok) {
+          return {
+            success: true,
+            recreatedContext: true,
+            rotatedIp: repair.rotated ? (repair.ip || null) : null,
+            message: repair.rotated
+              ? `🔄 เปลี่ยน Proxy IP ใหม่ (${repair.ip}) และสร้างช่องทางเชื่อมต่อจอใหม่แล้ว`
+              : '🔄 รีเซ็ตช่องทาง Proxy และรีเฟรชหน้าจอใหม่แล้ว'
+          };
+        }
+      } finally {
+        migratingProxyProfiles.delete(profileId);
+      }
+    }
+
+    c.proxyReloadFailStreak = Number(c.proxyReloadFailStreak || 0) + 1;
+    c.evalCooldownUntil = 0;
+    c.generation++;
+    c.documentId = null;
+    c.attempts = 0;
+    clearTimeout(c.retryTimer);
+    c.retryTimer = null;
+
+    await ensureSessionHooks(c.sessionId, profileId, c).catch(() => {});
+    let navigated = false;
+    if (isNetErrorPage || (targetUrl && !isGameUrl(targetUrl))) {
+      await send('Page.navigate', { url: gameUrl }, c.sessionId, isRealSession ? 8000 : 12000).catch(() => {});
+      navigated = true;
+    } else {
+      try {
+        await send('Page.reload', { ignoreCache: true }, c.sessionId, isRealSession ? 5000 : 10000);
+        navigated = true;
+      } catch (_) {
+        await send('Page.navigate', { url: gameUrl }, c.sessionId, isRealSession ? 8000 : 12000).catch(() => {});
+        navigated = true;
+      }
+    }
+
+    if (navigated) {
+      const t = setTimeout(() => {
+        if (clients.get(profileId) && !stoppedProfiles.has(profileId)) {
+          const cur = clients.get(profileId);
+          cur.evalCooldownUntil = 0;
+          ensureSessionHooks(cur.sessionId, profileId, cur).finally(() => injectBot(cur).catch(() => {}));
+        }
+      }, 1500);
+      t.unref?.();
+    }
+
+    return {
+      success: true,
+      recreatedContext: false,
+      rotatedIp: repair?.rotated ? (repair.ip || null) : null,
+      message: repair?.rotated
+        ? `🔄 เปลี่ยน Proxy IP ใหม่ (${repair.ip}) และรีเฟรชจอแล้ว`
+        : '🔄 สั่งรีเฟรชหน้าจอเกมแล้ว'
+    };
+  }
+
   async function applyProxyModeToOpenWindows({ onlyProfileIds, signupOnlyTunnelByProfile } = {}) {
     if (!screenProxy) return { switched: 0, updatedTunnels: 0, details: [] };
     await connect().catch(() => {});
@@ -6371,85 +6596,22 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           details.push({ profileId: c.profileId, action: 'home-ip-direct' });
           continue;
         }
-        if (c.browserContextId && (customContexts.has(c.browserContextId) || knownProxyContexts.get(c.targetId) === c.browserContextId)) {
+        const portMatches = !c.proxyServerUrl || !tunnelInfo?.proxyServerUrl || c.proxyServerUrl === tunnelInfo.proxyServerUrl;
+        if (portMatches && c.browserContextId && (customContexts.has(c.browserContextId) || knownProxyContexts.get(c.targetId) === c.browserContextId)) {
           // Already running in a proxy-enabled BrowserContext pointing to 127.0.0.1:<tunnelPort>
+          if (tunnelInfo?.proxyServerUrl) c.proxyServerUrl = tunnelInfo.proxyServerUrl;
           updatedTunnels++;
           details.push({ profileId: c.profileId, action: 'tunnel-updated', proxyHost: tunnelInfo?.lease?.proxyHost || null });
           continue;
         }
-        // Migrate from default context to isolated proxy BrowserContext while preserving window bounds
+        // Migrate from default context or mismatched tunnel port to isolated proxy BrowserContext
         if (tunnelInfo && tunnelInfo.proxyServerUrl) {
-          let newTargetId = null;
-          let browserContextId = null;
-          try {
-            let savedBounds = null;
-            let savedCookies = [];
-            try {
-              const winInfo = await send('Browser.getWindowForTarget', { targetId: c.targetId });
-              if (winInfo && winInfo.bounds) savedBounds = winInfo.bounds;
-            } catch (_) {}
-            try {
-              const cookieRes = await send('Network.getCookies', { urls: [gameUrl] }, c.sessionId, 3000);
-              if (Array.isArray(cookieRes?.cookies)) savedCookies = cookieRes.cookies;
-            } catch (_) {}
-            const ctxRes = await send('Target.createBrowserContext', {
-              disposeOnDetach: false,
-              proxyServer: tunnelInfo.proxyServerUrl,
-              proxyBypassList: 'localhost,127.0.0.1'
-            });
-            browserContextId = ctxRes?.browserContextId || null;
-            if (browserContextId) {
-              if (savedCookies.length > 0) {
-                await send('Storage.setCookies', { cookies: savedCookies, browserContextId }, undefined, 3000).catch(() => {});
-              }
-              const oldTargetId = c.targetId;
-              const created = await send('Target.createTarget', { url: 'about:blank', newWindow: true, browserContextId });
-              newTargetId = created?.targetId || null;
-              if (!newTargetId) throw new Error('CREATE_TARGET_FAILED');
-              // Only drop the old client AFTER the new target exists and attaches cleanly
-              stopProxy(c);
-              await new Promise(r => setTimeout(r, 80));
-              const newClient = await attach(profile.id, newTargetId, false, browserContextId);
-              // Clean up old client timers/state without deleting the newly attached clients.get(profile.id)
-              c.generation++; clearTimeout(c.retryTimer); c.retryTimer = null;
-              startProxy(newClient, profile.debugPort);
-              if (savedBounds) {
-                try {
-                  const { windowId: newWinId } = await send('Browser.getWindowForTarget', { targetId: newTargetId });
-                  await send('Browser.setWindowBounds', { windowId: newWinId, bounds: { windowState: 'normal' } }).catch(() => {});
-                  await send('Browser.setWindowBounds', {
-                    windowId: newWinId,
-                    bounds: {
-                      left: savedBounds.left,
-                      top: savedBounds.top,
-                      width: savedBounds.width,
-                      height: savedBounds.height
-                    }
-                  }).catch(() => {});
-                } catch (_) {}
-              }
-              if (tunnelInfo?.lease?.proxyHost || tunnelInfo?.lease?.ip) {
-                await waitSameProxyIpLaunchStagger(tunnelInfo.lease.proxyHost || tunnelInfo.lease.ip);
-              }
-              if (isRealSession) {
-                const navPromise = send('Page.navigate', { url: gameUrl }, newClient.sessionId, 25000).catch(() => {});
-                await Promise.race([navPromise, new Promise(r => setTimeout(r, 2000))]);
-              } else {
-                await send('Page.navigate', { url: gameUrl }, newClient.sessionId);
-              }
-              if (oldTargetId && knownProxyContexts.delete(oldTargetId)) saveKnownProxyContexts();
-              await send('Target.closeTarget', { targetId: oldTargetId }).catch(() => {});
-              switched++;
-              details.push({ profileId: c.profileId, action: 'recreated-with-proxy', proxyHost: tunnelInfo?.lease?.proxyHost || null });
-            }
-          } catch (e) {
-            if (newTargetId) await send('Target.closeTarget', { targetId: newTargetId }).catch(() => {});
-            if (browserContextId) await send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
-            // Restore HTTP proxy on the surviving original window if migration failed mid-way
-            if (clients.get(c.profileId) === c && !c.server) {
-              startProxy(c, profile.debugPort);
-            }
-            details.push({ profileId: c.profileId, action: 'error', error: e.message });
+          const rec = await recreateProxyContextForClient(c, profile, tunnelInfo, 'migrate-or-port-mismatch');
+          if (rec.ok) {
+            switched++;
+            details.push({ profileId: c.profileId, action: 'recreated-with-proxy', proxyHost: rec.proxyHost || null });
+          } else {
+            details.push({ profileId: c.profileId, action: 'error', error: rec.error });
           }
         }
       } finally {
@@ -9378,7 +9540,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     return { flushed: activeClients.length };
   }
 
-  return { launch, stop, stopAll, isOpen, hasProxyContext, ensureProxyListening, evalByPort, rediscover, start, dispose, findBrowser, rebalanceDeviceGroups, ensureProfileDeviceId, ensureProfileMachineId, ensureProfileDeviceGroupIndex, ensureProfileDeviceSpec, resolveDeviceSpec, getDeviceGroupsSnapshot, rotateDeviceGroup, rotateSingleProfileDeviceId, rotateProfileDeviceId, rotateAllDeviceIds, getCustomIpDeviceConfig, getProfileIpIsolationMeta, mutateCustomIpDevices, pruneDeletedProfilesFromCustomGroups, applyProxyModeToOpenWindows, syncAssetCacheToOpenWindows, harvestAllFromBrowserLevelDb, flushAllClientStorage, launchUnbanSession, stopUnbanSession, stopAllUnbanSessions, getUnbanStatus, setUnbanCallback, addProfilesToUnbanPool, removeProfileFromUnbanPool, rotateUnbanDevice, setUnbanProxyMode, loadUnbanConfig, saveUnbanConfig, setSmailProSessionCallback, smailproWebAction, status:()=>Object.fromEntries(diagnostics) };
+  return { launch, stop, stopAll, isOpen, hasProxyContext, ensureProxyListening, evalByPort, reloadProfilePage, rediscover, start, dispose, findBrowser, rebalanceDeviceGroups, ensureProfileDeviceId, ensureProfileMachineId, ensureProfileDeviceGroupIndex, ensureProfileDeviceSpec, resolveDeviceSpec, getDeviceGroupsSnapshot, rotateDeviceGroup, rotateSingleProfileDeviceId, rotateProfileDeviceId, rotateAllDeviceIds, getCustomIpDeviceConfig, getProfileIpIsolationMeta, mutateCustomIpDevices, pruneDeletedProfilesFromCustomGroups, applyProxyModeToOpenWindows, syncAssetCacheToOpenWindows, harvestAllFromBrowserLevelDb, flushAllClientStorage, launchUnbanSession, stopUnbanSession, stopAllUnbanSessions, getUnbanStatus, setUnbanCallback, addProfilesToUnbanPool, removeProfileFromUnbanPool, rotateUnbanDevice, setUnbanProxyMode, loadUnbanConfig, saveUnbanConfig, setSmailProSessionCallback, smailproWebAction, status:()=>Object.fromEntries(diagnostics) };
 }
 
 module.exports = { createBrowserMode, findBrowser, HEALTH_JS, MAX_SCREENS_PER_DEVICE, resolveDeviceSpec, extractPelicanStorageFromLevelDb, mergeAuthConfigString, mergeSellConfigString };

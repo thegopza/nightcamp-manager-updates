@@ -1,0 +1,1202 @@
+// manager/public/global_inventory.js — Global Multi-Screen Inventory Tab (🎒 กระเป๋ารวมทุกจอ)
+// Works both in browser (window.GlobalInventory) and in Node tests (module.exports pure helpers).
+(function (root) {
+  'use strict';
+
+  const CATEGORY_META = [
+    { key: 'all', label: 'ทั้งหมด', icon: '📦' },
+    { key: 'weapon', label: 'อาวุธ', icon: '⚔️' },
+    { key: 'armor', label: 'ชุดเกราะ', icon: '🛡️' },
+    { key: 'acc', label: 'ประดับ', icon: '💍' },
+    { key: 'fashion', label: 'แฟชั่น', icon: '✨' },
+    { key: 'potion', label: 'ยา/กล่อง', icon: '🧪' },
+    { key: 'card', label: 'การ์ด', icon: '🃏' },
+    { key: 'rune', label: 'รูน', icon: '💎' },
+    { key: 'mat', label: 'วัตถุดิบ', icon: '🪨' }
+  ];
+
+  const RARITY_RANK = {
+    common: 1,
+    uncommon: 2,
+    rare: 3,
+    epic: 4,
+    legendary: 5,
+    mythic: 6,
+    fashion: 4
+  };
+
+  const RARITY_LABEL = {
+    common: { text: 'ทั่วไป', color: '#cbd5e1' },
+    uncommon: { text: 'ไม่ธรรมดา', color: '#4ade80' },
+    rare: { text: 'แรร์', color: '#38bdf8' },
+    epic: { text: 'อีปิค', color: '#c084fc' },
+    legendary: { text: 'ตำนาน', color: '#fbbf24' },
+    mythic: { text: 'เทวตำนาน', color: '#fb7185' },
+    fashion: { text: 'แฟชั่น', color: '#f472b6' }
+  };
+
+  const MAX_TILES_COLLAPSED = 36;
+
+  function matchesRarityFilter(rarityRaw, filter) {
+    if (!filter || filter === 'all') return true;
+    const r = String(rarityRaw || 'common').toLowerCase();
+    if (filter === 'fashion') return r === 'fashion';
+    const rank = RARITY_RANK[r] || 1;
+    if (filter === 'rare+') return rank >= 3 && r !== 'fashion';
+    if (filter === 'epic+') return rank >= 4 && r !== 'fashion';
+    if (filter === 'legendary+') return rank >= 5;
+    return r === filter;
+  }
+
+  function itemSearchHaystack(it) {
+    const opts = Array.isArray(it?.options) ? it.options.join(' ') : '';
+    return `${it?.name || ''} ${it?.baseName || ''} ${it?.id || ''} ${it?.slot || ''} ${it?.desc || ''} ${opts}`.toLowerCase();
+  }
+
+  function filterInventoryData(clients, filters = {}) {
+    const f = {
+      query: String(filters.query || '').trim().toLowerCase(),
+      category: String(filters.category || 'all'),
+      server: String(filters.server || 'all'),
+      rarity: String(filters.rarity || 'all'),
+      trade: String(filters.trade || 'all'), // 'all' | 'tradable' | 'bound'
+      sort: String(filters.sort || 'screen_asc'), // 'screen_asc' | 'match_desc' | 'value_desc'
+      includeBag: filters.includeBag !== false,
+      includeStorage: Boolean(filters.includeStorage),
+      includeEquipped: Boolean(filters.includeEquipped),
+      onlineOnly: Boolean(filters.onlineOnly),
+      showEmptyScreens: Boolean(filters.showEmptyScreens)
+    };
+
+    const enabledSources = new Set();
+    if (f.includeBag) enabledSources.add('bag');
+    if (f.includeStorage) enabledSources.add('storage');
+    if (f.includeEquipped) enabledSources.add('equipped');
+    if (enabledSources.size === 0) enabledSources.add('bag');
+
+    const hasItemFilter = Boolean(
+      f.query !== '' ||
+      f.category !== 'all' ||
+      f.rarity !== 'all' ||
+      f.trade !== 'all'
+    );
+
+    const catCounts = {};
+    for (const c of CATEGORY_META) catCounts[c.key] = 0;
+
+    const allList = Array.isArray(clients) ? clients : [];
+    const serverScoped = [];
+
+    for (const cl of allList) {
+      if (!cl) continue;
+      if (f.onlineOnly && !cl.online) continue;
+      if (f.server !== 'all' && String(cl.serverName || '') !== f.server) continue;
+      serverScoped.push(cl);
+    }
+
+    const filteredClients = [];
+    let hiddenEmptyScreens = 0;
+    let totalQty = 0;
+    let totalValue = 0;
+    const distinctKeys = new Set();
+    let matchedScreens = 0;
+
+    for (const cl of serverScoped) {
+      const charHay = `${cl.profileName || ''} ${cl.charName || ''} ${cl.serverName || ''} ${cl.profileId || ''}`.toLowerCase();
+      const charNameMatchesQuery = Boolean(f.query && charHay.includes(f.query));
+
+      const sourceItems = (Array.isArray(cl.items) ? cl.items : []).filter(it => it && enabledSources.has(it.source || 'bag'));
+
+      // Count category totals matching current non-category filters (source + query + rarity + trade)
+      const matchedItems = [];
+      for (const it of sourceItems) {
+        if (!matchesRarityFilter(it.rarity, f.rarity)) continue;
+        if (f.trade === 'tradable' && !it.tradable) continue;
+        if (f.trade === 'bound' && it.tradable) continue;
+        if (f.query) {
+          const itemMatches = itemSearchHaystack(it).includes(f.query);
+          if (!itemMatches && !charNameMatchesQuery) continue;
+        }
+        const qty = Math.max(1, Number(it.qty) || 1);
+        catCounts.all += qty;
+        if (catCounts[it.category] !== undefined) catCounts[it.category] += qty;
+
+        if (f.category !== 'all' && it.category !== f.category) continue;
+        matchedItems.push(it);
+      }
+
+      // Sort items inside each ID card: highest value/rarity/qty first
+      matchedItems.sort((a, b) => {
+        const va = Number(a.totalPrice || 0);
+        const vb = Number(b.totalPrice || 0);
+        if (vb !== va) return vb - va;
+        const ra = RARITY_RANK[a.rarity] || 1;
+        const rb = RARITY_RANK[b.rarity] || 1;
+        if (rb !== ra) return rb - ra;
+        return (Number(b.qty) || 1) - (Number(a.qty) || 1);
+      });
+
+      let cardQty = 0;
+      let cardValue = 0;
+      for (const it of matchedItems) {
+        const q = Math.max(1, Number(it.qty) || 1);
+        cardQty += q;
+        cardValue += Math.max(0, Number(it.totalPrice) || (Number(it.unitPrice) || 0) * q);
+        distinctKeys.add(it.marketKey || `${it.category}:${it.baseName || it.name}`);
+      }
+
+      if (hasItemFilter && matchedItems.length === 0 && !f.showEmptyScreens) {
+        hiddenEmptyScreens++;
+        continue;
+      }
+
+      if (matchedItems.length > 0) matchedScreens++;
+      totalQty += cardQty;
+      totalValue += cardValue;
+
+      filteredClients.push({
+        ...cl,
+        matchedItems,
+        matchedCount: matchedItems.length,
+        matchedQty: cardQty,
+        matchedValue: cardValue
+      });
+    }
+
+    filteredClients.sort((a, b) => {
+      if (f.sort === 'match_desc') {
+        if (b.matchedQty !== a.matchedQty) return b.matchedQty - a.matchedQty;
+      } else if (f.sort === 'value_desc') {
+        if (b.matchedValue !== a.matchedValue) return b.matchedValue - a.matchedValue;
+      }
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      const na = parseInt(String(a.profileName || '').match(/\d+/)?.[0] || '99999', 10);
+      const nb = parseInt(String(b.profileName || '').match(/\d+/)?.[0] || '99999', 10);
+      if (na !== nb) return na - nb;
+      return String(a.profileName || '').localeCompare(String(b.profileName || ''), 'th');
+    });
+
+    return {
+      hasItemFilter,
+      clients: filteredClients,
+      summary: {
+        totalQty,
+        distinctItemCount: distinctKeys.size,
+        matchedScreens,
+        totalScreens: serverScoped.length,
+        onlineScreens: serverScoped.filter(c => c.online).length,
+        hiddenEmptyScreens,
+        totalValue,
+        categoryCounts: catCounts
+      }
+    };
+  }
+
+  function aggregateFilteredItems(filteredClients, sortBy = 'value_desc') {
+    const groups = new Map();
+    for (const cl of (filteredClients || [])) {
+      const items = Array.isArray(cl.matchedItems) ? cl.matchedItems : [];
+      if (items.length === 0) continue;
+      for (const it of items) {
+        const key = `${it.category}|${String(it.baseName || it.name || it.id).trim().toLowerCase()}`;
+        let g = groups.get(key);
+        if (!g) {
+          g = {
+            key,
+            category: it.category,
+            name: it.baseName || it.name || it.id,
+            rarity: it.rarity || 'common',
+            icon: it.icon || '',
+            unitPrice: Number(it.unitPrice) || 0,
+            totalQty: 0,
+            tradableQty: 0,
+            totalValue: 0,
+            holdersMap: new Map(),
+            sampleItem: it
+          };
+          groups.set(key, g);
+        }
+        const qty = Math.max(1, Number(it.qty) || 1);
+        const freeQty = Number.isFinite(Number(it.freeQty)) ? Number(it.freeQty) : (it.tradable ? qty : 0);
+        const val = Math.max(0, Number(it.totalPrice) || (Number(it.unitPrice) || 0) * qty);
+        g.totalQty += qty;
+        g.tradableQty += it.locked ? 0 : freeQty;
+        g.totalValue += val;
+        if (!g.icon && it.icon) g.icon = it.icon;
+        if ((Number(it.unitPrice) || 0) > g.unitPrice) g.unitPrice = Number(it.unitPrice) || 0;
+        if ((RARITY_RANK[it.rarity] || 1) > (RARITY_RANK[g.rarity] || 1)) g.rarity = it.rarity;
+
+        let h = g.holdersMap.get(cl.profileId);
+        if (!h) {
+          h = {
+            profileId: cl.profileId,
+            profileName: cl.profileName,
+            charName: cl.charName,
+            baseLv: cl.baseLv,
+            serverName: cl.serverName,
+            online: cl.online,
+            qty: 0,
+            tradableQty: 0,
+            value: 0,
+            bestRefine: Number(it.refine) || 0,
+            sources: new Set(),
+            sampleItem: it
+          };
+          g.holdersMap.set(cl.profileId, h);
+        }
+        h.qty += qty;
+        h.tradableQty += it.locked ? 0 : freeQty;
+        h.value += val;
+        if ((Number(it.refine) || 0) > h.bestRefine) h.bestRefine = Number(it.refine) || 0;
+        h.sources.add(it.source || 'bag');
+      }
+    }
+
+    const out = Array.from(groups.values()).map(g => {
+      const holders = Array.from(g.holdersMap.values()).map(h => ({
+        ...h,
+        sources: Array.from(h.sources)
+      })).sort((a, b) => b.qty - a.qty || b.value - a.value);
+      return {
+        key: g.key,
+        category: g.category,
+        name: g.name,
+        rarity: g.rarity,
+        icon: g.icon,
+        unitPrice: g.unitPrice,
+        totalQty: g.totalQty,
+        tradableQty: g.tradableQty,
+        totalValue: g.totalValue,
+        holderCount: holders.length,
+        holders,
+        sampleItem: g.sampleItem
+      };
+    });
+
+    out.sort((a, b) => {
+      if (sortBy === 'match_desc') {
+        if (b.totalQty !== a.totalQty) return b.totalQty - a.totalQty;
+      } else if (sortBy === 'screen_asc') {
+        if (b.holderCount !== a.holderCount) return b.holderCount - a.holderCount;
+      }
+      if (b.totalValue !== a.totalValue) return b.totalValue - a.totalValue;
+      return b.totalQty - a.totalQty || a.name.localeCompare(b.name, 'th');
+    });
+
+    return out;
+  }
+
+  // Export pure helpers immediately if running under Node tests (no DOM)
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+      CATEGORY_META,
+      filterInventoryData,
+      aggregateFilteredItems
+    };
+  }
+  if (typeof document === 'undefined') return;
+
+  // ============================================================================
+  // BROWSER UI RUNTIME
+  // ============================================================================
+  const AUTOSYNC_LS_KEY = 'nightcamp.globalInventory.autoSync';
+  const FALLBACK_CACHE_LS_KEY = 'nightcamp.globalInventory.fallbackCache.v1';
+  const CLIENT_FALLBACK_SCAN_CODE = `(() => {
+    const NC = window.NC, game = NC?.game, p = game?.player;
+    if (!NC || !game || !p) return { ok: false, inWorld: false, error: 'ตัวละครยังไม่เข้าสู่โลกเกม' };
+    const inWorld = Boolean(NC.Online?.inWorld || (typeof window.isEnteredWorld === 'function' ? window.isEnteredWorld() : Boolean(p.name || p.lv)));
+    if (!inWorld) return { ok: false, inWorld: false, error: 'อยู่หน้าเลือกตัวละครหรือยังไม่ได้เข้าโลกเกม' };
+    const G = NC.GEAR || {}, BD = NC.Bound || null, FT = NC.FreeTrade || {}, RP = NC.RunePouch || null;
+    const cmMed = (typeof NC.CMarket?.state === 'function' ? NC.CMarket.state()?.med : null) || {};
+    const OPT = NC.GEAROPT?.OPT || {}, STAT_TH = { str: 'STR', agi: 'AGI', vit: 'VIT', int: 'INT', dex: 'DEX', luk: 'LUK' };
+    const resolveSrv = () => {
+      try {
+        const origin = String(NC.Online?.origin || '').replace(/\\/+$/, '').toLowerCase();
+        const dyn = Array.isArray(NC.ServerSelect?.list) ? NC.ServerSelect.list : [];
+        const hit = origin ? dyn.find(s => String(s?.url || '').replace(/\\/+$/, '').toLowerCase() === origin) : null;
+        if (hit?.name) return String(hit.name).trim();
+        const rawSrv = NC.Online?.server?.name || NC.Online?.serverName || window.__authConfig?.serverName || '';
+        if (rawSrv) return String(rawSrv).trim();
+      } catch (_) {}
+      return String(window.__authConfig?.serverName || '').trim();
+    };
+    const abs = (u) => { if (!u) return ''; if (/^(https?:|data:|blob:)/i.test(u)) return u; try { return new URL(u, window.location.origin).href; } catch (_) { return u; } };
+    const iconOf = (id, kind) => {
+      try {
+        if (kind === 'gear' && typeof NC.itemIconURL === 'function') { const u = NC.itemIconURL(id, 44); if (u) return abs(String(u)); }
+        if (typeof NC.matIcon === 'function') { const m = NC.matIcon(id); if (typeof m === 'string' && m.trim()) return abs(NC.casOf ? NC.casOf(m.trim()) : m.trim()); if (m?.src) return abs(m.src); }
+        if (typeof NC.itemIconURL === 'function') { const u2 = NC.itemIconURL(id, 40); if (u2) return abs(String(u2)); }
+        if (NC.ASSET_MANIFEST?.[id]?.src) { const s = String(NC.ASSET_MANIFEST[id].src); return abs(NC.casOf ? NC.casOf(s) : s); }
+        if (NC.PackItems?.ITEMS?.[id]?.pic) { const s2 = String(NC.PackItems.ITEMS[id].pic); return abs(NC.casOf ? NC.casOf(s2) : s2); }
+        if (typeof NC.BL?.icon === 'function' && /^bl_/.test(String(id))) { const s3 = String(NC.BL.icon(String(id).replace(/_\\d+$/, '')) || ''); if (s3) return abs(NC.casOf ? NC.casOf(s3) : s3); }
+      } catch (_) {}
+      return '';
+    };
+    const mkOf = (k, id) => {
+      const raw = String(id || '').trim();
+      if (!raw) return '';
+      if (/^(item|mat|pot|rune):/.test(raw)) return raw;
+      if (k === 'rune' || /^bl_rune_/.test(raw)) return 'rune:' + raw;
+      if (k === 'pot' || ['red', 'red_m', 'red_l', 'blue', 'blue_m', 'blue_l'].includes(raw)) return 'pot:' + raw;
+      const itDef = NC.ITEMS?.[raw];
+      if (k === 'item' || itDef) return (itDef && itDef.slot === 'glasses') ? ('mat:fc_' + raw) : ('item:' + raw);
+      return 'mat:' + raw;
+    };
+    const priceOf = (mk, ref = 0) => {
+      try {
+        const uiC = typeof window.__getCachedNightcampMarketPrice === 'function' ? window.__getCachedNightcampMarketPrice('', mk) : null;
+        if (uiC) { const pv = Number(uiC.last || uiC.median7d || uiC.avg24h || 0); if (pv > 0) return Math.round(pv); }
+      } catch (_) {}
+      const rec = cmMed[mk];
+      if (rec) { const pv = Number(rec.median || rec.last || rec.med7d || 0); if (pv > 0) return Math.round(pv); }
+      return Math.max(0, Math.round(Number(ref) || 0));
+    };
+    const optsOf = (c) => (!c || !Array.isArray(c.rows)) ? [] : c.rows.filter(r => r && r.k).map(r => {
+      const def = OPT[r.k] || {};
+      let lbl = def.th || r.k;
+      if (r.k === 'stat' && r.sub) lbl = STAT_TH[r.sub] || String(r.sub).toUpperCase();
+      else if (r.sub) lbl = lbl + ' (' + r.sub + ')';
+      const pct = !['stat', 'atk', 'matk', 'def', 'mdef', 'hp', 'sp', 'hit', 'flee'].includes(r.k);
+      return lbl + ' +' + r.v + (pct ? '%' : '');
+    });
+    const catOf = (kind, rawId, slot, meta, nm) => {
+      const id = String(rawId || ''), sl = String(slot || '').toLowerCase(), mk = String(meta?.kind || '').toLowerCase(), mkTh = String(meta?.kindTh || ''), mr = String(meta?.rarity || '').toLowerCase();
+      if (kind === 'gear') { if (sl === 'weapon' || sl === 'shield' || sl === 'offhand') return 'weapon'; if (sl === 'acc' || sl === 'acc1' || sl === 'acc2') return 'acc'; if (sl === 'fhat' || sl === 'frobe' || mr === 'fashion' || meta?.isFashion) return 'fashion'; return 'armor'; }
+      if (kind === 'rune') return 'rune';
+      if (kind === 'potion') return 'potion';
+      if (mr === 'fashion' || /^lk_/i.test(id) || mkTh === 'หาง' || mkTh === 'แฟชั่น') return 'fashion';
+      if (/^bl_card_|^card_|^mc_/i.test(id) || mk === 'card' || mkTh === 'การ์ดวิชา' || /การ์ด/.test(nm || '')) return 'card';
+      if (/^bl_rune_/i.test(id) || mk === 'rune' || mkTh === 'รูน') return 'rune';
+      if (id === 'bl_runebox' || /^(box_|pk_|wb_|mb_|fd_|gx_|bp_|th_|ap_|tk_|bl_oil_|bl_ammo_)/i.test(id) || (/^si_/i.test(id) && mk !== 'guild') || ['food', 'box', 'potion', 'consumable', 'boost'].includes(mk) || mkTh === 'กล่องสุ่ม' || Boolean(meta?.food) || /กล่อง/.test(nm || '')) return 'potion';
+      return 'mat';
+    };
+    const items = [], wornUids = new Set();
+    const pushGear = (c, source, wornSlotKey) => {
+      if (!c || !c.id) return;
+      const it = NC.ITEMS?.[c.id] || {}, baseName = String(it.name || c.id);
+      const dispName = typeof NC.copyName === 'function' ? String(NC.copyName(c)) : (String(c.sh ? '✦ ' : '') + baseName + (c.ref ? ' +' + c.ref : ''));
+      const locked = Boolean((typeof NC.GearKeep?.kept === 'function' && NC.GearKeep.kept(c)) || (typeof G.kept === 'function' && G.kept(c)) || (typeof NC.invLocked === 'function' && c.u && NC.invLocked(c.u)));
+      const bound = Boolean(c.bd || (NC.isKitPiece && NC.isKitPiece(c.id)) || (NC.isHeroBound && NC.isHeroBound(c.id)));
+      const mk = mkOf('item', c.id), unitPrice = bound ? 0 : priceOf(mk, typeof FT.refOf === 'function' ? Number(FT.refOf('item', c.id, c)) || 0 : 0);
+      items.push({ uid: String(c.u || ''), id: String(c.id), source, wornSlot: wornSlotKey || '', kind: 'gear', category: catOf('gear', c.id, it.slot || wornSlotKey, it, dispName), name: dispName, baseName, rarity: String(it.rarity || 'common').toLowerCase(), qty: 1, freeQty: bound ? 0 : 1, boundQty: bound ? 1 : 0, locked, bound, tradable: !bound && !locked && source !== 'equipped', refine: Number(c.ref) || 0, options: optsOf(c), desc: String(it.abilText || it.desc || ''), icon: iconOf(c.id, 'gear'), marketKey: mk, unitPrice, totalPrice: bound ? 0 : unitPrice, npcPrice: Number(it.price || 0) });
+    };
+    try { for (const sk of ['weapon','shield','hat','glasses','top','pants','cape','robe','acc1','acc2','fhat','frobe']) { let copy = typeof G.wornIn === 'function' ? G.wornIn(p, sk) : null; const rawId = p.equip?.[sk]; if (!copy && rawId && NC.ITEMS?.[rawId]) copy = { u: 0, id: rawId, ref: 0, sh: 0, g: 0, rows: [] }; if (copy) { if (copy.u) wornUids.add(Number(copy.u)); pushGear(copy, 'equipped', sk); } } } catch (_) {}
+    try { for (const c of ((typeof G.bag === 'function' ? G.bag(p) : p.bag) || [])) { if (!c || !c.id || (c.u && wornUids.has(Number(c.u)))) continue; pushGear(c, 'bag', ''); } } catch (_) {}
+    try {
+      for (const bp of [{ id: 'red', f: 'potions', nm: 'ยาแดงขวดเล็ก' }, { id: 'red_m', f: 'potionsM', nm: 'ยาแดงขวดกลาง' }, { id: 'red_l', f: 'potionsL', nm: 'ยาแดงขวดใหญ่' }, { id: 'blue', f: 'spPotions', nm: 'ยาฟ้าขวดเล็ก' }, { id: 'blue_m', f: 'spPotionsM', nm: 'ยาฟ้าขวดกลาง' }, { id: 'blue_l', f: 'spPotionsL', nm: 'ยาฟ้าขวดใหญ่' }]) {
+        const qty = Math.max(0, Number(p[bp.f] || 0) | 0); if (qty <= 0) continue;
+        const it = NC.ITEMS?.[bp.id] || NC.MATERIALS?.[bp.id] || {}, nm = String(it.name || bp.nm), mk = mkOf('pot', bp.id), up = priceOf(mk, Number(it.price || 0));
+        items.push({ id: bp.id, source: 'bag', kind: 'builtin_potion', category: 'potion', name: nm, baseName: nm, rarity: String(it.rarity || 'common').toLowerCase(), qty, freeQty: qty, boundQty: 0, tradable: true, desc: String(it.desc || ''), icon: iconOf(bp.id, 'mat'), marketKey: mk, unitPrice: up, totalPrice: up * qty, npcPrice: Number(it.price || 0) });
+      }
+    } catch (_) {}
+    const hasRP = Boolean(RP && typeof RP.list === 'function');
+    try {
+      for (const [mid, rawQ] of Object.entries(p.mats || {})) {
+        const qty = Math.max(0, Number(rawQ) || 0); if (qty <= 0) continue;
+        const isRuneMat = Boolean((typeof NC.BL?.isRune === 'function' && NC.BL.isRune(mid)) || /^bl_rune_/.test(mid)); if (isRuneMat && hasRP) continue;
+        const it = NC.MATERIALS?.[mid] || NC.ITEMS?.[mid] || {}, nm = String(it.name || mid), locked = Boolean(typeof NC.invLocked === 'function' && NC.invLocked(mid));
+        const freeQty = BD?.free ? Math.max(0, Math.min(qty, BD.free(p, 'mat:' + mid) | 0)) : qty, boundQty = Math.max(0, qty - freeQty), cat = catOf('mat', mid, '', it, nm), mk = mkOf(isRuneMat ? 'rune' : 'mat', mid);
+        const up = freeQty > 0 ? priceOf(mk, typeof FT.refOf === 'function' ? Number(FT.refOf(isRuneMat ? 'rune' : 'mat', mid)) || 0 : 0) : 0;
+        items.push({ id: mid, source: 'bag', kind: 'mat', category: cat, name: nm, baseName: nm, rarity: String(it.rarity || (cat === 'card' || cat === 'rune' ? 'epic' : (it.rare ? 'rare' : 'common'))).toLowerCase(), qty, freeQty, boundQty, locked, bound: freeQty <= 0, tradable: freeQty > 0 && !locked, desc: String(it.abilText || it.desc || it.line || ''), icon: iconOf(mid, 'mat'), marketKey: mk, unitPrice: up, totalPrice: up * freeQty, npcPrice: Number(it.sell || it.price || 0) });
+      }
+    } catch (_) {}
+    try {
+      for (const r of (hasRP ? (RP.list() || []) : [])) {
+        if (!r || !r.id || !r.kind) continue;
+        const tier = Math.max(1, Number(r.tier) || 1), kindId = 'bl_rune_' + r.kind, mkId = kindId + '_' + tier;
+        const baseName = String((typeof RP.name === 'function' ? RP.name(r) : '') || NC.BL?.RUNES?.[r.kind]?.n || r.kind), dispName = String((typeof RP.nameQ === 'function' ? RP.nameQ(r) : '') || baseName);
+        const grade = typeof RP.grade === 'function' ? String(RP.grade(r) || '') : '', rarity = grade === 'gold' ? 'legendary' : (grade === 'plain' ? 'epic' : 'rare');
+        const locked = Boolean(r.lk || (typeof NC.invLocked === 'function' && NC.invLocked('r:' + r.id))), bound = Boolean(r.bd), mk = 'rune:' + mkId;
+        const up = bound ? 0 : priceOf(mk, typeof FT.refOf === 'function' ? Number(FT.refOf('rune', mkId)) || 0 : 0);
+        items.push({ uid: String(r.id), id: 'r:' + r.id, source: 'bag', kind: 'rune', category: 'rune', name: dispName, baseName, rarity, tier, grade, qty: 1, freeQty: bound ? 0 : 1, boundQty: bound ? 1 : 0, locked, bound, tradable: !bound && !locked, desc: [typeof RP.words === 'function' ? RP.words(r) : '', typeof RP.fitsWords === 'function' ? RP.fitsWords(r) : ''].filter(Boolean).join(' · '), icon: iconOf(kindId, 'mat') || iconOf(mkId, 'mat'), marketKey: mk, unitPrice: up, totalPrice: up, npcPrice: typeof RP.priceOf === 'function' ? Number(RP.priceOf(r) || 0) : 0 });
+      }
+    } catch (_) {}
+    try { for (const c of ((typeof G.store === 'function' ? G.store(p) : p.store) || [])) { if (c && c.id) pushGear(c, 'storage', ''); } } catch (_) {}
+    try {
+      for (const [mid, rawQ] of Object.entries(p.matStore || p.storeMats || {})) {
+        const qty = typeof rawQ === 'object' ? ((Number(rawQ.f) || 0) + (Number(rawQ.b) || 0)) : (Number(rawQ) || 0); if (qty <= 0) continue;
+        const freeQty = typeof rawQ === 'object' ? Math.max(0, Number(rawQ.f) || 0) : qty, it = NC.MATERIALS?.[mid] || NC.ITEMS?.[mid] || {}, nm = String(it.name || mid), cat = catOf('mat', mid, '', it, nm), mk = mkOf('mat', mid);
+        const up = freeQty > 0 ? priceOf(mk, typeof FT.refOf === 'function' ? Number(FT.refOf('mat', mid)) || 0 : 0) : 0;
+        items.push({ id: mid, source: 'storage', kind: 'mat', category: cat, name: nm, baseName: nm, rarity: String(it.rarity || (cat === 'card' ? 'epic' : (it.rare ? 'rare' : 'common'))).toLowerCase(), qty, freeQty, boundQty: Math.max(0, qty - freeQty), bound: freeQty <= 0, tradable: freeQty > 0, desc: String(it.abilText || it.desc || it.line || ''), icon: iconOf(mid, 'mat'), marketKey: mk, unitPrice: up, totalPrice: up * freeQty, npcPrice: Number(it.sell || it.price || 0) });
+      }
+    } catch (_) {}
+    return { ok: true, inWorld: true, charName: String(p.name || 'นักเดินทาง'), baseLv: Number(p.lv) || 1, serverName: resolveSrv(), items };
+  })()`;
+  const state = {
+    clients: [],
+    loading: false,
+    fromCache: false,
+    fallbackMode: false,
+    lastUpdated: 0,
+    viewMode: 'chars', // 'chars' | 'items'
+    autoSync: (() => {
+      try { return localStorage.getItem(AUTOSYNC_LS_KEY) === '1'; } catch (_) { return false; }
+    })(),
+    autoSyncTimer: null,
+    expandedProfiles: new Set(),
+    expandedAggKeys: new Set(),
+    filters: {
+      query: '',
+      category: 'all',
+      server: 'all',
+      rarity: 'all',
+      trade: 'all',
+      sort: 'screen_asc',
+      includeBag: true,
+      includeStorage: false,
+      includeEquipped: false,
+      onlineOnly: false,
+      showEmptyScreens: false
+    }
+  };
+
+  let shellBuilt = false;
+  let searchDebounce = null;
+  let activeTipEl = null;
+
+  function esc(str) {
+    if (typeof escapeHTML === 'function') return escapeHTML(str == null ? '' : String(str));
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtG(n) {
+    return `${Math.round(Number(n) || 0).toLocaleString()} g`;
+  }
+
+  function fmtAgo(ts) {
+    const t = Number(ts) || 0;
+    if (!t) return 'ยังไม่เคยสแกน';
+    const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+    if (sec < 10) return 'เมื่อสักครู่';
+    if (sec < 60) return `${sec} วิก่อน`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min} นาทีก่อน`;
+    const hr = Math.floor(min / 60);
+    return `${hr} ชม.ก่อน`;
+  }
+
+  function isTabVisible() {
+    const pane = document.getElementById('global-inventory-pane');
+    return Boolean(pane && pane.classList.contains('active'));
+  }
+
+  function catIcon(cat) {
+    const found = CATEGORY_META.find(c => c.key === cat);
+    return found ? found.icon : '📦';
+  }
+
+  function sourceLabel(src) {
+    if (src === 'storage') return 'คลัง';
+    if (src === 'equipped') return 'ใส่อยู่';
+    return 'กระเป๋า';
+  }
+
+  function ensureTooltipEl() {
+    let tip = document.getElementById('gi-hover-tooltip');
+    if (tip) return tip;
+    tip = document.createElement('div');
+    tip.id = 'gi-hover-tooltip';
+    tip.className = 'gi-tooltip';
+    document.body.appendChild(tip);
+    return tip;
+  }
+
+  function positionTooltip(x, y) {
+    const tip = document.getElementById('gi-hover-tooltip');
+    if (!tip || tip.style.display === 'none') return;
+    const rect = tip.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const tw = rect.width || 310;
+    const th = rect.height || 160;
+    let left = x + 14;
+    let top = y + 14;
+    if (left + tw > vw - 10) left = Math.max(10, x - tw - 14);
+    if (top + th > vh - 10) top = Math.max(10, y - th - 14);
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  }
+
+  function hideTooltip() {
+    activeTipEl = null;
+    const tip = document.getElementById('gi-hover-tooltip');
+    if (tip) tip.style.display = 'none';
+  }
+
+  function showTooltip(el, x, y) {
+    const pid = el.getAttribute('data-gi-pid');
+    const idx = Number(el.getAttribute('data-gi-idx'));
+    const cl = state.clients.find(c => String(c.profileId) === String(pid));
+    if (!cl || !Number.isFinite(idx)) return;
+    const result = filterInventoryData([cl], state.filters);
+    const matched = result.clients[0]?.matchedItems?.[idx];
+    if (!matched) return;
+
+    activeTipEl = el;
+    const tip = ensureTooltipEl();
+    const rMeta = RARITY_LABEL[matched.rarity] || RARITY_LABEL.common;
+    const optsHtml = Array.isArray(matched.options) && matched.options.length > 0
+      ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.18);display:flex;flex-direction:column;gap:2px;">
+          ${matched.options.map(o => `<div style="font-size:11px;color:#7dd3fc;">• ${esc(o)}</div>`).join('')}
+         </div>`
+      : '';
+    const descHtml = matched.desc
+      ? `<div style="margin-top:5px;font-size:11px;color:#cbd5e1;line-height:1.4;">${esc(matched.desc)}</div>`
+      : '';
+
+    tip.innerHTML = `
+      <div style="display:flex;align-items:center;gap:9px;">
+        <div style="width:36px;height:36px;border-radius:8px;background:#020617;border:1px solid rgba(148,163,184,0.3);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+          ${matched.icon ? `<img src="${esc(matched.icon)}" alt="" style="width:30px;height:30px;object-fit:contain;">` : `<span>${catIcon(matched.category)}</span>`}
+        </div>
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:13px;font-weight:800;color:${rMeta.color};">${esc(matched.name)}</div>
+          <div style="font-size:10.5px;color:#94a3b8;display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+            <span>${esc(rMeta.text)}</span>
+            <span>· 📍 ${esc(sourceLabel(matched.source))}</span>
+            <span>· ${esc(cl.charName)}</span>
+          </div>
+        </div>
+      </div>
+      ${descHtml}
+      ${optsHtml}
+      <div style="margin-top:7px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.18);display:flex;justify-content:space-between;gap:8px;font-size:11px;">
+        <span>จำนวน: <b style="color:#fde68a;">${(Number(matched.qty) || 1).toLocaleString()}</b>${matched.bound ? ' <span style="color:#f87171;">(ผูกมัด)</span>' : (matched.locked ? ' <span style="color:#fbbf24;">(🔒 ล็อค)</span>' : ' <span style="color:#6ee7b7;">(เทรดได้)</span>')}</span>
+        <span>${matched.unitPrice > 0 ? `<b style="color:#fbbf24;">~${fmtG(matched.totalPrice || matched.unitPrice)}</b>` : (matched.npcPrice > 0 ? `ร้าน ${fmtG(matched.npcPrice)}` : '')}</span>
+      </div>
+      <div style="margin-top:4px;font-size:10px;color:#7dd3fc;">👆 คลิกเพื่อเปิดหน้าต่างกระเป๋าของ ${esc(cl.charName)}</div>
+    `;
+    tip.style.display = 'block';
+    positionTooltip(x, y);
+  }
+
+  function ensureShell(pane) {
+    if (shellBuilt && pane.querySelector('.gi-wrap')) return;
+    shellBuilt = true;
+    pane.innerHTML = `
+      <div class="gi-wrap">
+        <div class="gi-toolbar">
+          <div class="gi-row">
+            <div class="gi-search-wrap">
+              <span class="gi-search-icon">🔍</span>
+              <input type="text" id="gi-search-input" class="gi-search-input" placeholder="ค้นหาชื่อไอเทม, การ์ด, รูน, ออปชัน หรือชื่อตัวละคร..." autocomplete="off">
+              <button type="button" id="gi-search-clear" class="gi-search-clear" title="ล้างคำค้นหา" style="display:none;">✕</button>
+            </div>
+            <select id="gi-filter-server" class="gi-select" title="กรองตามเซิร์ฟเวอร์">
+              <option value="all">🌐 ทุกเซิร์ฟเวอร์</option>
+            </select>
+            <select id="gi-filter-rarity" class="gi-select" title="กรองระดับความหายาก">
+              <option value="all">⭐ ทุกระดับ</option>
+              <option value="legendary+">🟨 ตำนาน+</option>
+              <option value="epic+">🟪 อีปิค+</option>
+              <option value="rare+">🟦 แรร์+</option>
+              <option value="fashion">🌸 แฟชั่น</option>
+            </select>
+            <select id="gi-filter-trade" class="gi-select" title="กรองสถานะการเทรด">
+              <option value="all">🏷️ เทรดได้ & ผูกมัด</option>
+              <option value="tradable">✅ เฉพาะเทรดได้</option>
+              <option value="bound">🔒 ผูกมัด / ล็อค</option>
+            </select>
+            <select id="gi-sort-select" class="gi-select" title="เรียงลำดับ">
+              <option value="screen_asc">🖥️ เรียงตามจอ / ผู้ถือ</option>
+              <option value="match_desc">📦 จำนวนมาก → น้อย</option>
+              <option value="value_desc">💰 มูลค่าสูงสุด</option>
+            </select>
+            <div class="gi-sync-box">
+              <label class="gi-toggle-pill ${state.autoSync ? 'active' : ''}" id="gi-autosync-lbl" title="อัปเดตกระเป๋าทุกจอออนไลน์อัตโนมัติทุก 30 วินาทีเฉพาะตอนเปิดแท็บนี้">
+                <input type="checkbox" id="gi-chk-autosync" ${state.autoSync ? 'checked' : ''}> Auto 30 วิ
+              </label>
+              <button type="button" id="gi-btn-refresh" class="gi-btn-sync">🔄 สแกนใหม่</button>
+            </div>
+          </div>
+
+          <div class="gi-cat-bar" id="gi-cat-bar"></div>
+
+          <div class="gi-row gi-row-between">
+            <div class="gi-view-switch" role="group" aria-label="สลับมุมมองกระเป๋ารวม">
+              <button type="button" class="gi-view-btn active" data-gi-view="chars">👥 แยกตามตัวละคร (ราย ID)</button>
+              <button type="button" class="gi-view-btn" data-gi-view="items">📦 รวมตามชื่อไอเทม</button>
+            </div>
+            <div class="gi-row">
+              <label class="gi-toggle-pill active" id="gi-src-bag-lbl">
+                <input type="checkbox" id="gi-src-bag" checked> 🎒 กระเป๋า
+              </label>
+              <label class="gi-toggle-pill" id="gi-src-storage-lbl">
+                <input type="checkbox" id="gi-src-storage"> 🏦 คลังค่าย
+              </label>
+              <label class="gi-toggle-pill" id="gi-src-equipped-lbl">
+                <input type="checkbox" id="gi-src-equipped"> 👕 ของสวมใส่
+              </label>
+              <label class="gi-toggle-pill" id="gi-src-online-lbl">
+                <input type="checkbox" id="gi-src-online"> 🟢 ออนไลน์เท่านั้น
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="gi-summary-strip" id="gi-summary-strip">⏳ กำลังโหลดข้อมูลกระเป๋าทุกจอ...</div>
+        <div id="gi-results-body"></div>
+      </div>
+    `;
+
+    const searchInput = pane.querySelector('#gi-search-input');
+    const clearBtn = pane.querySelector('#gi-search-clear');
+    searchInput.addEventListener('input', () => {
+      const v = searchInput.value || '';
+      clearBtn.style.display = v ? 'flex' : 'none';
+      clearTimeout(searchDebounce);
+      searchDebounce = setTimeout(() => {
+        state.filters.query = v;
+        renderResults();
+      }, 100);
+    });
+    clearBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      clearBtn.style.display = 'none';
+      state.filters.query = '';
+      renderResults();
+    });
+
+    pane.querySelector('#gi-filter-server').addEventListener('change', (e) => {
+      state.filters.server = e.target.value || 'all';
+      renderResults();
+    });
+    pane.querySelector('#gi-filter-rarity').addEventListener('change', (e) => {
+      state.filters.rarity = e.target.value || 'all';
+      renderResults();
+    });
+    pane.querySelector('#gi-filter-trade').addEventListener('change', (e) => {
+      state.filters.trade = e.target.value || 'all';
+      renderResults();
+    });
+    pane.querySelector('#gi-sort-select').addEventListener('change', (e) => {
+      state.filters.sort = e.target.value || 'screen_asc';
+      renderResults();
+    });
+
+    pane.querySelector('#gi-btn-refresh').addEventListener('click', () => fetchOverview(true));
+
+    const bindSourceCb = (id, lblId, key) => {
+      const cb = pane.querySelector(id);
+      const lbl = pane.querySelector(lblId);
+      cb.addEventListener('change', () => {
+        state.filters[key] = cb.checked;
+        if (!state.filters.includeBag && !state.filters.includeStorage && !state.filters.includeEquipped && key !== 'onlineOnly') {
+          state.filters.includeBag = true;
+          pane.querySelector('#gi-src-bag').checked = true;
+          pane.querySelector('#gi-src-bag-lbl').classList.add('active');
+        }
+        lbl.classList.toggle('active', cb.checked);
+        renderResults();
+      });
+    };
+    bindSourceCb('#gi-src-bag', '#gi-src-bag-lbl', 'includeBag');
+    bindSourceCb('#gi-src-storage', '#gi-src-storage-lbl', 'includeStorage');
+    bindSourceCb('#gi-src-equipped', '#gi-src-equipped-lbl', 'includeEquipped');
+    bindSourceCb('#gi-src-online', '#gi-src-online-lbl', 'onlineOnly');
+
+    const autoCb = pane.querySelector('#gi-chk-autosync');
+    const autoLbl = pane.querySelector('#gi-autosync-lbl');
+    autoCb.addEventListener('change', () => {
+      state.autoSync = autoCb.checked;
+      autoLbl.classList.toggle('active', state.autoSync);
+      try { localStorage.setItem(AUTOSYNC_LS_KEY, state.autoSync ? '1' : '0'); } catch (_) {}
+      syncAutoSyncTimer();
+    });
+
+    pane.querySelectorAll('[data-gi-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.viewMode = btn.getAttribute('data-gi-view') || 'chars';
+        pane.querySelectorAll('[data-gi-view]').forEach(b => b.classList.toggle('active', b === btn));
+        renderResults();
+      });
+    });
+
+    const bodyEl = pane.querySelector('#gi-results-body');
+    bodyEl.addEventListener('mouseover', (e) => {
+      const tile = e.target?.closest?.('[data-gi-tip]');
+      if (!tile) {
+        if (activeTipEl) hideTooltip();
+        return;
+      }
+      if (tile !== activeTipEl) showTooltip(tile, e.clientX, e.clientY);
+    });
+    bodyEl.addEventListener('mousemove', (e) => {
+      if (!activeTipEl) return;
+      positionTooltip(e.clientX, e.clientY);
+    });
+    bodyEl.addEventListener('mouseleave', hideTooltip);
+    pane.addEventListener('scroll', hideTooltip, true);
+
+    bodyEl.addEventListener('click', (e) => {
+      const actBtn = e.target?.closest?.('[data-gi-action]');
+      if (actBtn) {
+        const action = actBtn.getAttribute('data-gi-action');
+        const pid = actBtn.getAttribute('data-gi-pid');
+        if (action === 'bag' && pid && typeof window.openNightcampCharacterModal === 'function') {
+          window.openNightcampCharacterModal(pid, 'bag');
+        } else if (action === 'open-item' && pid && typeof window.openNightcampCharacterModal === 'function') {
+          const src = actBtn.getAttribute('data-gi-src') || 'bag';
+          const cat = actBtn.getAttribute('data-gi-cat') || 'all';
+          const q = actBtn.getAttribute('data-gi-q') || '';
+          hideTooltip();
+          window.openNightcampCharacterModal(
+            pid,
+            src === 'storage' ? 'storage' : 'bag',
+            undefined,
+            { searchQuery: q, bagSubCat: src === 'storage' ? 'all' : cat }
+          );
+        } else if (action === 'market' && pid && typeof window.openNightcampCharacterModal === 'function') {
+          window.openNightcampCharacterModal(pid, 'cmarket', 'sell');
+        } else if (action === 'focus' && pid) {
+          fetch(`/api/profiles/${encodeURIComponent(pid)}/focus-window`, { method: 'POST' }).catch(() => {});
+        } else if (action === 'expand-card' && pid) {
+          if (state.expandedProfiles.has(pid)) state.expandedProfiles.delete(pid);
+          else state.expandedProfiles.add(pid);
+          renderResults();
+        } else if (action === 'toggle-agg') {
+          const key = actBtn.getAttribute('data-gi-agg-key');
+          if (key) {
+            if (state.expandedAggKeys.has(key)) state.expandedAggKeys.delete(key);
+            else state.expandedAggKeys.add(key);
+            renderResults();
+          }
+        } else if (action === 'show-empty') {
+          state.filters.showEmptyScreens = !state.filters.showEmptyScreens;
+          renderResults();
+        }
+        return;
+      }
+
+      const tile = e.target?.closest?.('[data-gi-tip]');
+      if (tile && typeof window.openNightcampCharacterModal === 'function') {
+        const pid = tile.getAttribute('data-gi-pid');
+        const src = tile.getAttribute('data-gi-src') || 'bag';
+        const cat = tile.getAttribute('data-gi-cat') || 'all';
+        const q = tile.getAttribute('data-gi-q') || '';
+        hideTooltip();
+        window.openNightcampCharacterModal(
+          pid,
+          src === 'storage' ? 'storage' : 'bag',
+          undefined,
+          { searchQuery: q, bagSubCat: src === 'storage' ? 'all' : cat }
+        );
+      }
+    });
+  }
+
+  function updateServerDropdown() {
+    const sel = document.getElementById('gi-filter-server');
+    if (!sel) return;
+    const prev = state.filters.server;
+    const servers = Array.from(new Set(state.clients.map(c => String(c.serverName || '').trim()).filter(Boolean))).sort();
+    sel.innerHTML = `<option value="all">🌐 ทุกเซิร์ฟเวอร์</option>` +
+      servers.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    sel.value = servers.includes(prev) ? prev : 'all';
+    state.filters.server = sel.value;
+  }
+
+  function renderCategoryBar(catCounts) {
+    const bar = document.getElementById('gi-cat-bar');
+    if (!bar) return;
+    bar.innerHTML = CATEGORY_META.map(c => {
+      const cnt = Number(catCounts?.[c.key] || 0);
+      const active = state.filters.category === c.key;
+      return `<button type="button" class="gi-cat-btn ${active ? 'active' : ''}" data-gi-cat-btn="${c.key}">
+        <span>${c.icon}</span><span>${esc(c.label)}</span><span class="gi-cat-count">${cnt.toLocaleString()}</span>
+      </button>`;
+    }).join('');
+    bar.querySelectorAll('[data-gi-cat-btn]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.filters.category = btn.getAttribute('data-gi-cat-btn') || 'all';
+        renderResults();
+      });
+    });
+  }
+
+  function renderItemTileHtml(pid, it, idx) {
+    const rCls = `rarity-${esc(it.rarity || 'common')}`;
+    const showSrc = it.source === 'storage' || it.source === 'equipped';
+    return `
+      <div class="gi-item-tile ${rCls}" data-gi-tip="1" data-gi-pid="${esc(pid)}" data-gi-idx="${idx}" data-gi-src="${esc(it.source || 'bag')}" data-gi-cat="${esc(it.category || 'all')}" data-gi-q="${esc(it.baseName || it.name || '')}">
+        ${it.refine > 0 ? `<span class="gi-tile-ref">+${it.refine}</span>` : (it.tier > 0 ? `<span class="gi-tile-ref">T${it.tier}</span>` : '')}
+        ${Number(it.qty) > 1 ? `<span class="gi-tile-qty">×${Number(it.qty).toLocaleString()}</span>` : ''}
+        ${showSrc ? `<span class="gi-tile-src ${esc(it.source)}">${sourceLabel(it.source)}</span>` : ''}
+        ${it.bound ? `<span class="gi-tile-lock" title="ผูกมัดตัวละคร">⛔</span>` : (it.locked ? `<span class="gi-tile-lock" title="ล็อคไว้">🔒</span>` : '')}
+        <div class="gi-tile-icon-box">
+          ${it.icon ? `<img src="${esc(it.icon)}" alt="" loading="lazy">` : `<span class="gi-tile-emoji">${catIcon(it.category)}</span>`}
+        </div>
+        <div class="gi-tile-name">${esc(it.name)}</div>
+        ${it.unitPrice > 0 ? `<div class="gi-tile-price">~${fmtG(it.totalPrice || it.unitPrice)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  function renderResults() {
+    const pane = document.getElementById('global-inventory-pane');
+    if (!pane) return;
+    ensureShell(pane);
+
+    const { hasItemFilter, clients, summary } = filterInventoryData(state.clients, state.filters);
+    renderCategoryBar(summary.categoryCounts);
+
+    const tabBadge = document.getElementById('tab-count-inventory');
+    if (tabBadge) tabBadge.textContent = summary.totalQty.toLocaleString();
+
+    const strip = document.getElementById('gi-summary-strip');
+    if (strip) {
+      strip.classList.toggle('filtered', hasItemFilter);
+      const syncTag = state.loading
+        ? `<span style="color:#7dd3fc;">⏳ กำลังสแกนสดทุกจอออนไลน์...</span>`
+        : `<span style="color:#94a3b8;">${state.fallbackMode ? '⚡ โหมดสำรอง (รีสตาร์ท Manager เพื่อใช้สแกนเร็วเต็มรูปแบบ) · ' : ''}อัปเดต ${fmtAgo(state.lastUpdated)}</span>`;
+      strip.innerHTML = `
+        <div class="gi-kpis">
+          <span>${hasItemFilter ? '🎯 ผลที่กรอง:' : '🎒 แสดงไอเทมทั้งหมด:'}</span>
+          <span class="gi-kpi-pill">รวม ${summary.totalQty.toLocaleString()} ชิ้น (${summary.distinctItemCount.toLocaleString()} ชนิด)</span>
+          <span class="gi-kpi-pill">พบใน ${summary.matchedScreens}/${summary.totalScreens} จอ (ออนไลน์ ${summary.onlineScreens})</span>
+          ${summary.totalValue > 0 ? `<span class="gi-kpi-pill gold">💰 มูลค่าตลาดประเมิน ~${fmtG(summary.totalValue)}</span>` : ''}
+          ${hasItemFilter ? `<button type="button" id="gi-btn-reset-all" class="gi-btn-reset">✕ ล้างฟิลเตอร์</button>` : ''}
+        </div>
+        <div>${syncTag}</div>
+      `;
+      const rstBtn = strip.querySelector('#gi-btn-reset-all');
+      if (rstBtn) {
+        rstBtn.addEventListener('click', () => {
+          state.filters.query = '';
+          state.filters.category = 'all';
+          state.filters.rarity = 'all';
+          state.filters.trade = 'all';
+          state.filters.showEmptyScreens = false;
+          const inp = document.getElementById('gi-search-input');
+          const clr = document.getElementById('gi-search-clear');
+          if (inp) inp.value = '';
+          if (clr) clr.style.display = 'none';
+          const rr = document.getElementById('gi-filter-rarity');
+          const tr = document.getElementById('gi-filter-trade');
+          if (rr) rr.value = 'all';
+          if (tr) tr.value = 'all';
+          renderResults();
+        });
+      }
+    }
+
+    const bodyEl = document.getElementById('gi-results-body');
+    if (!bodyEl) return;
+
+    if (state.clients.length === 0 && state.loading) {
+      bodyEl.innerHTML = `<div class="gi-empty-state"><div style="font-size:28px;">⏳</div><div>กำลังสแกนกระเป๋าจากทุกจอที่ออนไลน์...</div></div>`;
+      return;
+    }
+
+    if (clients.length === 0) {
+      bodyEl.innerHTML = `
+        <div class="gi-empty-state">
+          <div style="font-size:32px;">🎒</div>
+          <div style="font-size:14px;font-weight:700;color:#e2e8f0;">ไม่พบไอเทมที่ตรงกับเงื่อนไขที่เลือก</div>
+          <div style="font-size:12px;">${summary.hiddenEmptyScreens > 0 ? `ซ่อน ${summary.hiddenEmptyScreens} จอที่ไม่มีไอเทมตรงกับเงื่อนไข` : 'ลองเปลี่ยนหมวดหมู่หรือกด "🔄 สแกนใหม่" เพื่ออัปเดตข้อมูล'}</div>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.viewMode === 'items') {
+      const agg = aggregateFilteredItems(clients, state.filters.sort);
+      if (agg.length === 0) {
+        bodyEl.innerHTML = `<div class="gi-empty-state"><div style="font-size:28px;">📦</div><div>ยังไม่มีไอเทมสำหรับรวมรายการในเงื่อนไขนี้</div></div>`;
+        return;
+      }
+      bodyEl.innerHTML = `<div class="gi-agg-list">` + agg.map(g => {
+        const expanded = state.expandedAggKeys.has(g.key);
+        const rMeta = RARITY_LABEL[g.rarity] || RARITY_LABEL.common;
+        return `
+          <div class="gi-agg-card">
+            <div class="gi-agg-head" data-gi-action="toggle-agg" data-gi-agg-key="${esc(g.key)}">
+              <div class="gi-agg-left">
+                <div style="width:36px;height:36px;border-radius:8px;background:#020617;border:1px solid rgba(148,163,184,0.3);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  ${g.icon ? `<img src="${esc(g.icon)}" alt="" style="width:30px;height:30px;object-fit:contain;">` : `<span>${catIcon(g.category)}</span>`}
+                </div>
+                <div>
+                  <div style="font-size:13.5px;font-weight:800;color:${rMeta.color};">${esc(g.name)}</div>
+                  <div style="font-size:11px;color:#94a3b8;">${catIcon(g.category)} ${esc(CATEGORY_META.find(c => c.key === g.category)?.label || '')}${g.unitPrice > 0 ? ` · ตลาด ~${fmtG(g.unitPrice)}/ชิ้น` : ''}</div>
+                </div>
+              </div>
+              <div class="gi-agg-right">
+                <span class="gi-kpi-pill">รวม ×${g.totalQty.toLocaleString()} ชิ้น</span>
+                <span class="gi-kpi-pill">👥 ${g.holderCount} จอ</span>
+                ${g.totalValue > 0 ? `<span class="gi-kpi-pill gold">~${fmtG(g.totalValue)}</span>` : ''}
+                <span style="color:#7dd3fc;font-size:12px;font-weight:700;">${expanded ? '▲ ซ่อนรายจอ' : '▼ ดูรายจอ'}</span>
+              </div>
+            </div>
+            ${expanded ? `
+              <div class="gi-agg-holders">
+                ${g.holders.map(h => `
+                  <div class="gi-holder-row">
+                    <div class="gi-char-title-row">
+                      <span class="gi-screen-badge">${esc(h.profileName)}</span>
+                      <span style="font-weight:700;color:#f8fafc;">${esc(h.charName)}</span>
+                      <span class="gi-lv-pill">Lv.${h.baseLv}</span>
+                      ${h.serverName ? `<span class="gi-srv-pill">${esc(h.serverName)}</span>` : ''}
+                      <span class="gi-status-pill ${h.online ? 'online' : 'cached'}">${h.online ? '🟢 ออนไลน์' : '⚪ ออฟไลน์'}</span>
+                    </div>
+                    <div class="gi-char-actions">
+                      <span class="gi-match-badge">×${h.qty.toLocaleString()} (${h.sources.map(sourceLabel).join(', ')})</span>
+                      ${h.value > 0 ? `<span class="gi-kpi-pill gold">~${fmtG(h.value)}</span>` : ''}
+                      <button type="button" class="gi-act-btn" data-gi-action="open-item" data-gi-pid="${esc(h.profileId)}" data-gi-src="${esc(h.sources[0] || 'bag')}" data-gi-cat="${esc(g.category)}" data-gi-q="${esc(g.name)}">🎒 เปิดกระเป๋า</button>
+                      ${h.online ? `<button type="button" class="gi-act-btn" data-gi-action="focus" data-gi-pid="${esc(h.profileId)}">🪟 โฟกัสจอ</button>` : ''}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('') + `</div>`;
+      return;
+    }
+
+    // Per-ID view (Draft A default)
+    let html = `<div class="gi-char-list">` + clients.map(cl => {
+      const expanded = state.expandedProfiles.has(cl.profileId);
+      const visibleItems = expanded ? cl.matchedItems : cl.matchedItems.slice(0, MAX_TILES_COLLAPSED);
+      const remaining = Math.max(0, cl.matchedItems.length - visibleItems.length);
+      return `
+        <div class="gi-char-card ${cl.online ? 'online' : 'offline'}">
+          <div class="gi-char-head">
+            <div class="gi-char-title-row">
+              <span class="gi-screen-badge">${esc(cl.profileName)}</span>
+              <span class="gi-char-name">${esc(cl.charName)}</span>
+              <span class="gi-lv-pill">Lv.${cl.baseLv}</span>
+              ${cl.serverName ? `<span class="gi-srv-pill">${esc(cl.serverName)}</span>` : ''}
+              <span class="gi-status-pill ${cl.online ? 'online' : 'cached'}">${cl.online ? '🟢 ออนไลน์' : `⚪ แคช (${fmtAgo(cl.lastScannedAt)})`}</span>
+            </div>
+            <div class="gi-char-actions">
+              <span class="gi-match-badge">พบ ${cl.matchedCount} รายการ (${cl.matchedQty.toLocaleString()} ชิ้น)${cl.matchedValue > 0 ? ` · ~${fmtG(cl.matchedValue)}` : ''}</span>
+              <button type="button" class="gi-act-btn" data-gi-action="bag" data-gi-pid="${esc(cl.profileId)}">🎒 กระเป๋า</button>
+              <button type="button" class="gi-act-btn" data-gi-action="market" data-gi-pid="${esc(cl.profileId)}">🏪 ตลาดกลาง</button>
+              ${cl.online ? `<button type="button" class="gi-act-btn" data-gi-action="focus" data-gi-pid="${esc(cl.profileId)}">🪟 โฟกัสจอ</button>` : ''}
+            </div>
+          </div>
+          ${visibleItems.length > 0 ? `
+            <div class="gi-item-grid">
+              ${visibleItems.map((it, idx) => renderItemTileHtml(cl.profileId, it, idx)).join('')}
+            </div>
+            ${cl.matchedItems.length > MAX_TILES_COLLAPSED ? `
+              <button type="button" class="gi-show-more-btn" data-gi-action="expand-card" data-gi-pid="${esc(cl.profileId)}">
+                ${expanded ? '▲ ย่อรายการลง' : `▼ ดูเพิ่มอีก ${remaining} รายการ (ทั้งหมด ${cl.matchedItems.length})`}
+              </button>
+            ` : ''}
+          ` : `
+            <div style="font-size:12px;color:#64748b;padding:4px 2px;">${esc(cl.scanError || 'ไม่มีไอเทมในเงื่อนไขที่เลือก')}</div>
+          `}
+        </div>
+      `;
+    }).join('') + `</div>`;
+
+    if (summary.hiddenEmptyScreens > 0) {
+      html += `
+        <div class="gi-hidden-footer">
+          <span>ซ่อน ${summary.hiddenEmptyScreens} จอที่ไม่มีไอเทมตรงกับตัวกรองอยู่</span>
+          <button type="button" class="gi-act-btn" data-gi-action="show-empty">👁️ แสดงจอที่ไม่มีของด้วย</button>
+        </div>
+      `;
+    }
+    bodyEl.innerHTML = html;
+  }
+
+  async function fetchOverviewViaClientFallback(cachedOnly = false) {
+    let profiles = Array.isArray(window.currentProfiles) && window.currentProfiles.length > 0 ? window.currentProfiles : [];
+    if (profiles.length === 0) {
+      const pRes = await fetch('/api/profiles');
+      const pJson = await pRes.json();
+      profiles = Array.isArray(pJson) ? pJson : (Array.isArray(pJson?.profiles) ? pJson.profiles : []);
+    }
+    let stored = {};
+    try { stored = JSON.parse(localStorage.getItem(FALLBACK_CACHE_LS_KEY) || '{}') || {}; } catch (_) { stored = {}; }
+
+    if (cachedOnly) {
+      state.clients = profiles.map(p => {
+        const pid = String(p.id);
+        const c = stored[pid];
+        return {
+          profileId: pid,
+          profileName: p.name || pid,
+          charName: c?.charName || p.charName || p.lastCharName || p.name || pid,
+          serverName: c?.serverName || p.serverName || '',
+          baseLv: Number(c?.baseLv ?? p.liveState?.baseLv ?? p.baseLv ?? 1) || 1,
+          online: Boolean(p.isRunning),
+          hasData: Boolean(c && Array.isArray(c.items)),
+          fromCache: true,
+          lastScannedAt: Number(c?.lastScannedAt || 0),
+          items: Array.isArray(c?.items) ? c.items : []
+        };
+      });
+      state.fromCache = true;
+      state.fallbackMode = true;
+      updateServerDropdown();
+      renderResults();
+      return;
+    }
+
+    const out = new Array(profiles.length);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < profiles.length) {
+        const idx = cursor++;
+        const p = profiles[idx];
+        const pid = String(p.id);
+        const prev = stored[pid];
+        const online = Boolean(p.isRunning);
+        let live = null;
+        if (online) {
+          try {
+            const evRes = await fetch(`/api/profiles/${encodeURIComponent(pid)}/client-action`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ type: 'eval', code: CLIENT_FALLBACK_SCAN_CODE })
+            });
+            if (evRes.ok) {
+              const evJson = await evRes.json();
+              const candidate = evJson?.result?.result || evJson?.result || evJson;
+              if (candidate && candidate.ok && Array.isArray(candidate.items)) live = candidate;
+            }
+          } catch (_) {}
+        }
+        if (live) {
+          const snap = {
+            profileId: pid,
+            profileName: p.name || pid,
+            charName: live.charName || p.charName || p.lastCharName || p.name || pid,
+            serverName: live.serverName || p.serverName || '',
+            baseLv: Number(live.baseLv) || 1,
+            online: true,
+            hasData: true,
+            fromCache: false,
+            lastScannedAt: Date.now(),
+            items: live.items
+          };
+          stored[pid] = snap;
+          out[idx] = snap;
+        } else if (prev && Array.isArray(prev.items)) {
+          out[idx] = Object.assign({}, prev, {
+            profileName: p.name || prev.profileName || pid,
+            online,
+            fromCache: true
+          });
+        } else {
+          out[idx] = {
+            profileId: pid,
+            profileName: p.name || pid,
+            charName: p.charName || p.lastCharName || p.name || pid,
+            serverName: p.serverName || '',
+            baseLv: Number(p.liveState?.baseLv ?? p.baseLv ?? 1) || 1,
+            online,
+            hasData: false,
+            fromCache: false,
+            lastScannedAt: 0,
+            scanError: online ? 'ตัวละครยังไม่ได้เข้าโลกเกม' : 'ยังไม่มีข้อมูลแคชของจอนี้',
+            items: []
+          };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, Math.max(1, profiles.length)) }, () => worker()));
+    try { localStorage.setItem(FALLBACK_CACHE_LS_KEY, JSON.stringify(stored)); } catch (_) {}
+    state.clients = out;
+    state.fromCache = false;
+    state.fallbackMode = true;
+    state.lastUpdated = Date.now();
+    updateServerDropdown();
+    renderResults();
+  }
+
+  async function fetchOverview(forceRefresh = true, cachedOnly = false) {
+    if (state.loading && !cachedOnly) return;
+    if (!cachedOnly) state.loading = true;
+    const btn = document.getElementById('gi-btn-refresh');
+    if (btn && !cachedOnly) {
+      btn.disabled = true;
+      btn.textContent = '⏳ กำลังสแกน...';
+    }
+    try {
+      const qs = cachedOnly ? '?cachedOnly=1' : `?refresh=${forceRefresh ? '1' : '0'}`;
+      const res = await fetch(`/api/inventory/overview${qs}`);
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/json')) {
+        await fetchOverviewViaClientFallback(cachedOnly);
+        return;
+      }
+      const data = await res.json();
+      if (data && data.success && Array.isArray(data.clients)) {
+        state.clients = data.clients;
+        state.fromCache = Boolean(data.fromCache);
+        state.fallbackMode = false;
+        state.lastUpdated = Number(data.timestamp) || Date.now();
+        updateServerDropdown();
+        renderResults();
+      }
+    } catch (_) {
+      try { await fetchOverviewViaClientFallback(cachedOnly); } catch (__) {}
+    } finally {
+      if (!cachedOnly) {
+        state.loading = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '🔄 สแกนใหม่';
+        }
+        renderResults();
+      }
+    }
+  }
+
+  function syncAutoSyncTimer() {
+    if (state.autoSyncTimer) {
+      clearInterval(state.autoSyncTimer);
+      state.autoSyncTimer = null;
+    }
+    if (state.autoSync && isTabVisible()) {
+      state.autoSyncTimer = setInterval(() => {
+        if (!isTabVisible()) {
+          syncAutoSyncTimer();
+          return;
+        }
+        fetchOverview(true, false);
+      }, 30000);
+    }
+  }
+
+  async function onTabShown() {
+    const pane = document.getElementById('global-inventory-pane');
+    if (!pane) return;
+    ensureShell(pane);
+    syncAutoSyncTimer();
+    if (state.clients.length === 0) {
+      await fetchOverview(false, true);
+    } else {
+      renderResults();
+    }
+    // Kick off fresh scan when tab opens (respecting short cooldown 8s so tab-switching doesn't spam)
+    if (!state.lastUpdated || state.fromCache || (Date.now() - state.lastUpdated) > 8000) {
+      fetchOverview(true, false);
+    }
+  }
+
+  window.addEventListener('pm-main-tab-changed', (e) => {
+    if (e?.detail?.tabName !== 'inventory') {
+      hideTooltip();
+      syncAutoSyncTimer();
+    }
+  });
+
+  root.GlobalInventory = {
+    onTabShown,
+    refresh: () => fetchOverview(true, false),
+    getState: () => state,
+    filterInventoryData,
+    aggregateFilteredItems,
+    CATEGORY_META
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -2219,7 +2219,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     };
   }
 
-  const EXPECTED_DAEMON_VERSION = 12;
+  const EXPECTED_DAEMON_VERSION = 13;
   let daemonVerifiedAt = 0;
 
   async function ensureDaemonRunning(forcePing = false) {
@@ -2285,11 +2285,14 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
               await daemonRequest('POST', '/sync', buildDaemonSyncPayload(), 2000).catch(() => {});
               for (const dt of prevTunnelsToRestore) {
                 if (dt && dt.profileId && dt.port) {
-                  const inferredDebugPort = dt.port >= 52000 ? (48876 + (dt.port - 52000)) : 48876;
+                  const inferredDebugPort = dt.port >= 53000
+                    ? (48876 + (dt.port - 53000))
+                    : (dt.port >= 52000 ? (48876 + (dt.port - 52000)) : 48876);
                   await daemonRequest('POST', '/ensure-tunnel', {
                     supervisorPid,
                     profileId: dt.profileId,
                     debugPort: inferredDebugPort,
+                    exactPort: dt.port,
                     settings: loadSettings(),
                     lease: activeLeases.get(dt.profileId) || null
                   }, 2000).catch(() => {});
@@ -2491,7 +2494,10 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     t.sockets.clear();
   }
 
-  async function ensureProfileTunnel(profileId, debugPort = 48876) {
+  async function ensureProfileTunnel(profileId, debugPort = 48876, opts = {}) {
+    const exactPort = (Number(opts?.exactPort) >= 1024 && Number(opts?.exactPort) <= 65535)
+      ? Math.floor(Number(opts.exactPort))
+      : 0;
     if (usePersistentDaemon) {
       try {
         const daemonOk = await ensureDaemonRunning();
@@ -2500,6 +2506,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
             supervisorPid,
             profileId,
             debugPort,
+            ...(exactPort ? { exactPort } : {}),
             settings: loadSettings(),
             lease: activeLeases.get(profileId) || null
           }, 3000);
@@ -2735,13 +2742,26 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       }
     });
 
-    const preferredPort = 52000 + Math.max(0, (Number(debugPort) || 48876) - 48876);
+    const preferredPort = 53000 + Math.max(0, (Number(debugPort) || 48876) - 48876);
     const starting = new Promise((resolve, reject) => {
-      const tryListen = portToTry => {
+      const candidates = [];
+      const pushPort = p => {
+        if (p === 0 || (p >= 1024 && p <= 65000)) {
+          if (!candidates.includes(p)) candidates.push(p);
+        }
+      };
+      if (exactPort) pushPort(exactPort);
+      pushPort(preferredPort);
+      for (const off of [200, 400, 600]) pushPort(preferredPort + off);
+      pushPort(0);
+      let idx = 0;
+      const tryListen = () => {
+        const portToTry = candidates[idx];
         const onError = err => {
           server.removeListener('listening', onListening);
-          if (portToTry !== 0 && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
-            tryListen(0);
+          if (portToTry !== 0 && idx + 1 < candidates.length && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
+            idx++;
+            tryListen();
           } else {
             reject(err);
           }
@@ -2757,11 +2777,163 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
         server.once('listening', onListening);
         server.listen(portToTry, '127.0.0.1');
       };
-      tryListen(preferredPort);
+      tryListen();
     });
 
     tunnels.set(profileId, { profileId, server, port: 0, sockets, starting });
     return starting;
+  }
+
+  async function probeProfileUpstream(profileId, { timeoutMs = 4500 } = {}) {
+    if (!profileId) return { ok: false, error: 'INVALID_PROFILE' };
+    if (usePersistentDaemon) {
+      try {
+        const ok = await ensureDaemonRunning();
+        if (ok) {
+          const res = await daemonRequest('POST', '/probe-upstream', {
+            profileId,
+            targetHost: 'play.nightcamp.app',
+            targetPort: 443,
+            timeoutMs
+          }, Math.max(2500, timeoutMs + 1500));
+          if (res && typeof res.ok === 'boolean') {
+            return res;
+          }
+        }
+      } catch (_) {}
+    }
+    const lease = activeLeases.get(profileId) || null;
+    if (!lease || !lease.assigned) {
+      return { ok: false, missingLease: true, error: 'MISSING_LEASE' };
+    }
+    if (lease.useHomeIp || lease.directHomeIp) {
+      return { ok: true, mode: 'home-ip', ip: lease.ip || 'home', latencyMs: 0 };
+    }
+    if (isProxyBlocked(lease)) {
+      return { ok: false, ip: lease.ip || lease.proxyHost, error: 'PROXY_BLOCKED' };
+    }
+    const startAt = now();
+    try {
+      const { socket } = await connectUpstream({
+        lease,
+        targetHost: 'play.nightcamp.app',
+        targetPort: 443,
+        timeoutMs,
+        maxAttempts: 1
+      });
+      try { socket.destroy(); } catch (_) {}
+      return {
+        ok: true,
+        ip: lease.ip || lease.proxyHost,
+        latencyMs: Math.max(0, now() - startAt)
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        ip: lease.ip || lease.proxyHost,
+        error: err?.message || 'UPSTREAM_PROBE_FAILED'
+      };
+    }
+  }
+
+  async function verifyOrRepairProfileProxy(profileId, { debugPort = 48876, allowAutoRotate = true } = {}) {
+    if (!profileId) return { ok: false, mode: 'invalid', rotated: false, error: 'INVALID_PROFILE' };
+    const settings = loadSettings();
+    const isSignupOnly = hasSignupOnlyLease(profileId);
+    if (!settings.enabled && !isSignupOnly) {
+      return { ok: true, mode: 'direct', rotated: false };
+    }
+
+    if (usePersistentDaemon) {
+      await ensureDaemonRunning(true).catch(() => {});
+    }
+
+    let acq = null;
+    if (!settings.enabled && isSignupOnly) {
+      const existingLease = activeLeases.get(profileId) || null;
+      const t = await ensureProfileTunnel(profileId, debugPort);
+      acq = {
+        enabled: true,
+        tunnelPort: t.port,
+        proxyServerUrl: t.proxyUrl,
+        lease: existingLease
+      };
+    } else {
+      acq = await acquireForProfile(profileId, { debugPort });
+    }
+
+    let lease = acq?.lease || activeLeases.get(profileId) || null;
+    if (!lease || !lease.assigned || isProxyBlocked(lease)) {
+      return {
+        ok: false,
+        mode: 'missing-lease',
+        rotated: false,
+        error: acq?.error || lease?.error || 'ไม่มี Proxy Lease สำหรับจอนี้'
+      };
+    }
+
+    const tunnel = await ensureProfileTunnel(profileId, debugPort);
+    await syncDaemonState().catch(() => {});
+    resetProfileSockets(profileId);
+
+    if (lease.useHomeIp || lease.directHomeIp) {
+      return {
+        ok: true,
+        mode: 'home-ip',
+        rotated: false,
+        ip: lease.ip || 'IP บ้าน',
+        tunnelPort: tunnel.port,
+        proxyServerUrl: tunnel.proxyUrl
+      };
+    }
+
+    const probe = await probeProfileUpstream(profileId, { timeoutMs: 4500 });
+    if (!probe.ok && allowAutoRotate) {
+      const prevIp = lease.ip || lease.proxyHost || '';
+      const isCustom = Boolean(lease.isCustomIp || (lease.ipGroupKey && String(lease.ipGroupKey).startsWith('custom:')));
+      const customGroupId = isCustom ? String(lease.ipGroupKey || '').replace(/^custom:/, '') : undefined;
+      let rotatedOk = false;
+      try {
+        if (!settings.enabled && isSignupOnly) {
+          const rotSignup = await acquireForSignupOnly(profileId, { debugPort, forceRotate: true });
+          rotatedOk = Boolean(rotSignup && rotSignup.proxyServerUrl && rotSignup.lease);
+        } else {
+          const rotRes = await rotateIp({
+            scope: isCustom ? 'custom_group' : 'auto_block',
+            ...(customGroupId ? { customGroupId } : {}),
+            profileIds: [profileId],
+            ...(lease.proxyId ? { currentProxyId: lease.proxyId } : {}),
+            ...(prevIp ? { currentIp: prevIp } : {})
+          });
+          rotatedOk = Boolean(rotRes && rotRes.success);
+        }
+      } catch (_) {}
+      await syncDaemonState().catch(() => {});
+      const nextTunnel = await ensureProfileTunnel(profileId, debugPort);
+      resetProfileSockets(profileId);
+      const nextLease = activeLeases.get(profileId) || lease;
+      const nextIp = nextLease?.ip || nextLease?.proxyHost || prevIp;
+      return {
+        ok: rotatedOk,
+        mode: 'proxy',
+        rotated: Boolean(rotatedOk && (nextLease?.proxyId !== lease.proxyId || nextIp !== prevIp)),
+        previousIp: prevIp,
+        ip: nextIp,
+        tunnelPort: nextTunnel.port,
+        proxyServerUrl: nextTunnel.proxyUrl,
+        probeError: probe.error || null
+      };
+    }
+
+    return {
+      ok: Boolean(probe.ok),
+      mode: 'proxy',
+      rotated: false,
+      ip: lease.ip || lease.proxyHost || '',
+      tunnelPort: tunnel.port,
+      proxyServerUrl: tunnel.proxyUrl,
+      probeError: probe.ok ? null : (probe.error || null)
+    };
   }
 
   async function acquireForProfile(profileId, { debugPort = 48876 } = {}) {
@@ -4069,6 +4241,8 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     stopAllTunnels,
     ensureProfileTunnel,
     resetProfileSockets,
+    probeProfileUpstream,
+    verifyOrRepairProfileProxy,
     testConnection,
     testProxy,
     getStatus,

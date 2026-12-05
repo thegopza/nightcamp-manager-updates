@@ -549,6 +549,11 @@ function createRemoteFleetService(deps) {
         }, { timeoutMs: 25000 });
 
         errStreak = 0;
+        if (res && res.forceLogout === true) {
+          try { await humanCheckSolver.logoutUserAccount?.(); } catch (_) {}
+          await sleepInterruptible(2000);
+          continue;
+        }
         activeViewers = Boolean(res && res.activeViewers);
         if (res && typeof res.assignedDeviceName === "string" && res.assignedDeviceName.trim()) {
           const assigned = res.assignedDeviceName.trim().slice(0, 32);
@@ -564,9 +569,15 @@ function createRemoteFleetService(deps) {
         }
         await sleepInterruptible(activeViewers ? 150 : 1500);
       } catch (e) {
-        errStreak = Math.min(4, errStreak + 1);
         const status = Number(e && e.status);
-        const delay = (status === 401 || status === 403)
+        const code = String(e && e.code || "");
+        if (status === 401 || code === "AUTH_LOGIN_REQUIRED" || code === "MACHINE_FORCE_LOGOUT") {
+          errStreak = 0;
+          await sleepInterruptible(3000);
+          continue;
+        }
+        errStreak = Math.min(4, errStreak + 1);
+        const delay = status === 403
           ? 5000
           : Math.min(8000, 1500 * Math.pow(2, errStreak - 1));
         await sleepInterruptible(delay);

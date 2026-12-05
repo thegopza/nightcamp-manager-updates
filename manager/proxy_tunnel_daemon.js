@@ -9,7 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const { createAssetCache } = require('./asset_cache');
 
-const DAEMON_VERSION = 12;
+const DAEMON_VERSION = 13;
+const TUNNEL_PORT_BASE = 53000;
 const DEFAULT_CONTROL_PORT = Number(process.env.NIGHTCAMP_TUNNEL_DAEMON_PORT || process.env.PELICAN_TUNNEL_DAEMON_PORT) || 18991;
 
 function isJailOnlyBlockRecord(obj) {
@@ -261,7 +262,7 @@ function connectViaSocks5Proxy({ proxyHost, proxyPort, proxyUser, proxyPass, tar
 
 async function connectUpstream({ lease, targetHost, targetPort, timeoutMs = 12000, maxAttempts = 3 }) {
   const attempts = Math.max(1, Number(maxAttempts) || 1);
-  const perAttemptTimeout = attempts > 1 ? Math.max(3500, Math.min(timeoutMs, 5500)) : timeoutMs;
+  const perAttemptTimeout = attempts > 1 ? Math.max(3000, Math.min(timeoutMs, 4500)) : timeoutMs;
   let lastErr = null;
   for (let i = 0; i < attempts; i++) {
     try {
@@ -295,14 +296,21 @@ async function connectUpstream({ lease, targetHost, targetPort, timeoutMs = 1200
   throw lastErr || new Error('UPSTREAM_PROXY_FAILED');
 }
 
-function startDaemon() {
-  const cfg = parseArgs(process.argv);
+function startDaemon(overrideCfg = null) {
+  const cfg = (overrideCfg && typeof overrideCfg === 'object')
+    ? {
+        dataDir: overrideCfg.dataDir || path.join(__dirname, 'data'),
+        controlPort: Number(overrideCfg.controlPort) || DEFAULT_CONTROL_PORT,
+        supervisorPid: Number(overrideCfg.supervisorPid) || 0
+      }
+    : parseArgs(process.argv);
   fs.mkdirSync(cfg.dataDir, { recursive: true });
 
   const settingsFile = path.join(cfg.dataDir, 'screen_proxy_settings.json');
   const leasesFile = path.join(cfg.dataDir, 'screen_proxy_leases.json');
   const blockedFile = path.join(cfg.dataDir, 'screen_proxy_blocked.json');
   const emailRegSettingsFile = path.join(cfg.dataDir, 'email_reg_settings.json');
+  const portsFile = path.join(cfg.dataDir, 'proxy_tunnel_ports.json');
   const assetCache = createAssetCache({ dataDir: cfg.dataDir });
 
   let supervisorPid = cfg.supervisorPid || 0;
@@ -318,7 +326,55 @@ function startDaemon() {
   const activeLeases = new Map();
   const blockedProxies = new Map();
   const tunnels = new Map(); // profileId -> { profileId, server, port, proxyUrl, sockets: Set }
+  const tunnelHealth = new Map(); // profileId -> { consecutiveErrors, lastError, lastErrorAt, lastOkAt, lastIp }
+  const persistedPorts = {}; // profileId -> port
   const pendingTraffic = {}; // profileId -> { proxyRxBytes, proxyTxBytes, directRxBytes, directTxBytes }
+
+  function recordUpstreamOk(profileId, lease) {
+    if (!profileId) return;
+    const prev = tunnelHealth.get(profileId) || {};
+    tunnelHealth.set(profileId, {
+      consecutiveErrors: 0,
+      lastError: null,
+      lastErrorAt: prev.lastErrorAt || 0,
+      lastOkAt: Date.now(),
+      lastIp: String((lease && (lease.ip || lease.proxyHost)) || prev.lastIp || '').trim() || null
+    });
+  }
+
+  function recordUpstreamError(profileId, lease, err) {
+    if (!profileId) return;
+    const prev = tunnelHealth.get(profileId) || {};
+    tunnelHealth.set(profileId, {
+      consecutiveErrors: Number(prev.consecutiveErrors || 0) + 1,
+      lastError: err ? String(err.message || err).slice(0, 160) : 'UPSTREAM_ERROR',
+      lastErrorAt: Date.now(),
+      lastOkAt: prev.lastOkAt || 0,
+      lastIp: String((lease && (lease.ip || lease.proxyHost)) || prev.lastIp || '').trim() || null
+    });
+  }
+
+  function loadPersistedPorts() {
+    try {
+      const raw = readJson(portsFile, null);
+      if (raw && typeof raw === 'object' && raw.ports && typeof raw.ports === 'object') {
+        for (const [pid, p] of Object.entries(raw.ports)) {
+          const portNum = Number(p);
+          if (pid && Number.isInteger(portNum) && portNum >= 1024 && portNum <= 65535) {
+            persistedPorts[pid] = portNum;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  function savePersistedPorts() {
+    try {
+      const tmp = portsFile + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({ updatedAt: Date.now(), ports: persistedPorts }, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmp, portsFile);
+    } catch (_) {}
+  }
 
   function loadOutlookProxyConfig() {
     const now = Date.now();
@@ -410,6 +466,7 @@ function startDaemon() {
   }
 
   reloadFromDisk();
+  loadPersistedPorts();
 
   function isProxyBlocked(proxyOrLease) {
     if (!proxyOrLease || blockedProxies.size === 0) return false;
@@ -524,10 +581,20 @@ function startDaemon() {
     return count;
   }
 
-  async function ensureProfileTunnel(profileId, debugPort = 48876) {
+  async function ensureProfileTunnel(profileId, debugPort = 48876, exactPort = 0) {
+    const cleanExact = (Number(exactPort) >= 1024 && Number(exactPort) <= 65535) ? Math.floor(Number(exactPort)) : 0;
     const existing = tunnels.get(profileId);
     if (existing && existing.server && existing.server.listening) {
-      return existing;
+      if (!cleanExact || existing.port === cleanExact) {
+        return existing;
+      }
+      for (const sock of Array.from(existing.sockets || [])) {
+        try { sock.destroy(); } catch (_) {}
+      }
+      await new Promise(resolve => {
+        try { existing.server.close(() => resolve()); } catch (_) { resolve(); }
+      });
+      tunnels.delete(profileId);
     }
     if (existing && existing.starting) return existing.starting;
 
@@ -563,6 +630,7 @@ function startDaemon() {
       const targetPort = Number(parsed.port) || 80;
       const { lease, missingRequiredLease, useProxy } = resolveTunnelRouting(profileId, targetHost);
       if (missingRequiredLease) {
+        recordUpstreamError(profileId, lease, new Error('MISSING_REQUIRED_LEASE'));
         res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
         return res.end('Proxy lease unavailable (Fail-Closed)');
       }
@@ -576,6 +644,7 @@ function startDaemon() {
             timeoutMs: 12000,
             maxAttempts: 2
           });
+          recordUpstreamOk(profileId, lease);
           trackSocket(upstream);
           const headerLines = [`${req.method} ${parsed.pathname + parsed.search} HTTP/1.1`];
           for (const [hk, hv] of Object.entries(req.headers)) {
@@ -595,7 +664,8 @@ function startDaemon() {
           upstream.pipe(res.socket || upstream);
           upstream.on('error', () => { try { res.destroy(); } catch (_) {} });
           return;
-        } catch (_) {
+        } catch (err) {
+          recordUpstreamError(profileId, lease, err);
           if (!res.headersSent) res.writeHead(502);
           return res.end('Bad Gateway');
         }
@@ -615,6 +685,7 @@ function startDaemon() {
         headers,
         timeout: 15000
       }, proxyRes => {
+        if (useProxy) recordUpstreamOk(profileId, lease);
         proxyRes.on('data', chunk => {
           addTraffic(profileId, chunk.length, 0, useProxy);
         });
@@ -624,7 +695,8 @@ function startDaemon() {
       req.on('data', chunk => {
         addTraffic(profileId, 0, chunk.length, useProxy);
       });
-      proxyReq.on('error', () => {
+      proxyReq.on('error', err => {
+        if (useProxy) recordUpstreamError(profileId, lease, err);
         if (!res.headersSent) res.writeHead(502);
         res.end('Bad Gateway');
       });
@@ -645,6 +717,7 @@ function startDaemon() {
 
       const { lease, missingRequiredLease, useProxy: shouldRouteViaProxy } = resolveTunnelRouting(profileId, targetHost);
       if (missingRequiredLease) {
+        recordUpstreamError(profileId, lease, new Error('MISSING_REQUIRED_LEASE'));
         // Fail-Closed: never fall back to Direct Home IP when Proxy Mode is ON (unless ring is explicitly Home IP)
         clientSocket.destroy();
         return;
@@ -683,6 +756,7 @@ function startDaemon() {
           upstream.destroy();
           return;
         }
+        recordUpstreamOk(profileId, lease);
         trackSocket(upstream);
         clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head && head.length) {
@@ -699,24 +773,58 @@ function startDaemon() {
         clientSocket.pipe(upstream);
         upstream.on('error', () => clientSocket.destroy());
         clientSocket.on('error', () => upstream.destroy());
-      } catch (_) {
+      } catch (err) {
+        recordUpstreamError(profileId, lease, err);
         clientSocket.destroy();
       }
     });
 
-    const preferredPort = 52000 + Math.max(0, (Number(debugPort) || 48876) - 48876);
+    const preferredPort = TUNNEL_PORT_BASE + Math.max(0, (Number(debugPort) || 48876) - 48876);
+    const savedPort = (Number(persistedPorts[profileId]) >= 1024 && Number(persistedPorts[profileId]) <= 65535)
+      ? Math.floor(Number(persistedPorts[profileId]))
+      : 0;
+    const isPortTakenByOther = (p) => {
+      if (!p) return false;
+      for (const [otherPid, entry] of tunnels.entries()) {
+        if (otherPid !== profileId && entry && Number(entry.port) === Number(p)) return true;
+      }
+      return false;
+    };
+    const candidates = [];
+    const seenCand = new Set();
+    const pushCand = (p, maxRetries) => {
+      if (p !== 0 && (p < 1024 || p > 65535 || isPortTakenByOther(p))) return;
+      if (seenCand.has(p)) return;
+      seenCand.add(p);
+      candidates.push({ port: p, maxRetries });
+    };
+    if (cleanExact) pushCand(cleanExact, 10);
+    if (savedPort) pushCand(savedPort, 3);
+    pushCand(preferredPort, 3);
+    for (const off of [200, 400, 600]) {
+      if (preferredPort + off <= 65000) pushCand(preferredPort + off, 1);
+    }
+    pushCand(0, 1);
+
     const starting = new Promise((resolve, reject) => {
-      let retries = 0;
-      const tryListen = portToTry => {
+      let candIdx = 0;
+      let retryCount = 0;
+      const attemptNext = () => {
+        if (candIdx >= candidates.length) {
+          return reject(new Error('NO_AVAILABLE_TUNNEL_PORT'));
+        }
+        const cand = candidates[candIdx];
         const onError = err => {
           server.removeListener('listening', onListening);
-          if (portToTry !== 0 && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
-            if (retries < 10) {
-              retries++;
-              setTimeout(() => tryListen(preferredPort), 150);
+          if (cand.port !== 0 && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
+            if (retryCount < cand.maxRetries) {
+              retryCount++;
+              setTimeout(attemptNext, cand.maxRetries >= 10 ? 150 : 100);
               return;
             }
-            tryListen(0);
+            candIdx++;
+            retryCount = 0;
+            attemptNext();
           } else {
             reject(err);
           }
@@ -726,13 +834,15 @@ function startDaemon() {
           const boundPort = server.address().port;
           const entry = { profileId, server, port: boundPort, proxyUrl: `http://127.0.0.1:${boundPort}`, sockets };
           tunnels.set(profileId, entry);
+          persistedPorts[profileId] = boundPort;
+          savePersistedPorts();
           resolve(entry);
         };
         server.once('error', onError);
         server.once('listening', onListening);
-        server.listen(portToTry, '127.0.0.1');
+        server.listen(cand.port, '127.0.0.1');
       };
-      tryListen(preferredPort);
+      attemptNext();
     });
 
     tunnels.set(profileId, { profileId, server, port: 0, sockets, starting });
@@ -789,7 +899,13 @@ function startDaemon() {
       const tunnelList = [];
       for (const [pid, t] of tunnels.entries()) {
         if (t && t.port) {
-          tunnelList.push({ profileId: pid, port: t.port, proxyUrl: t.proxyUrl, activeSockets: t.sockets ? t.sockets.size : 0 });
+          tunnelList.push({
+            profileId: pid,
+            port: t.port,
+            proxyUrl: t.proxyUrl,
+            activeSockets: t.sockets ? t.sockets.size : 0,
+            health: tunnelHealth.get(pid) || null
+          });
         }
       }
       return sendJson({
@@ -823,11 +939,12 @@ function startDaemon() {
           applySyncPayload(body);
           const profileId = String(body.profileId || '').trim();
           const debugPort = Number(body.debugPort) || 48876;
+          const exactPort = Number(body.exactPort) || 0;
           if (!profileId) return sendJson({ ok: false, error: 'MISSING_PROFILE_ID' }, 400);
           if (body.lease && body.lease.assigned) {
             activeLeases.set(profileId, body.lease);
           }
-          const t = await ensureProfileTunnel(profileId, debugPort);
+          const t = await ensureProfileTunnel(profileId, debugPort, exactPort);
           return sendJson({
             ok: true,
             profileId,
@@ -835,6 +952,48 @@ function startDaemon() {
             proxyUrl: t.proxyUrl,
             activeSockets: t.sockets ? t.sockets.size : 0
           });
+        }
+
+        if (req.method === 'POST' && req.url === '/probe-upstream') {
+          const profileId = String(body.profileId || '').trim();
+          const targetHost = String(body.targetHost || 'play.nightcamp.app').trim();
+          const targetPort = Number(body.targetPort) || 443;
+          const timeoutMs = Math.max(1500, Math.min(10000, Number(body.timeoutMs) || 4500));
+          if (!profileId) return sendJson({ ok: false, error: 'MISSING_PROFILE_ID' }, 400);
+          const lease = getLeaseForProfile(profileId);
+          if (!lease || !lease.assigned) {
+            return sendJson({ ok: false, missingLease: true, error: 'MISSING_LEASE' });
+          }
+          if (lease.useHomeIp || lease.directHomeIp) {
+            return sendJson({ ok: true, mode: 'home-ip', ip: lease.ip || 'home', latencyMs: 0 });
+          }
+          if (isProxyBlocked(lease)) {
+            return sendJson({ ok: false, ip: lease.ip || lease.proxyHost, error: 'PROXY_BLOCKED' });
+          }
+          const startAt = Date.now();
+          try {
+            const { socket } = await connectUpstream({
+              lease,
+              targetHost,
+              targetPort,
+              timeoutMs,
+              maxAttempts: 1
+            });
+            try { socket.destroy(); } catch (_) {}
+            recordUpstreamOk(profileId, lease);
+            return sendJson({
+              ok: true,
+              ip: lease.ip || lease.proxyHost,
+              latencyMs: Math.max(0, Date.now() - startAt)
+            });
+          } catch (probeErr) {
+            recordUpstreamError(profileId, lease, probeErr);
+            return sendJson({
+              ok: false,
+              ip: lease.ip || lease.proxyHost,
+              error: probeErr?.message || 'UPSTREAM_PROBE_FAILED'
+            });
+          }
         }
 
         if (req.method === 'POST' && req.url === '/reset-sockets') {
@@ -859,9 +1018,14 @@ function startDaemon() {
               counts.directTxBytes = 0;
             }
           }
+          const healthObj = {};
+          for (const [pid, h] of tunnelHealth.entries()) {
+            healthObj[pid] = h;
+          }
           return sendJson({
             ok: true,
             byProfile: drained,
+            tunnelHealth: healthObj,
             assetCacheStatus: assetCache ? assetCache.getStatus() : null
           });
         }
@@ -881,7 +1045,16 @@ function startDaemon() {
 
   controlServer.on('error', () => {
     // Another daemon instance is already listening on controlPort
-    process.exit(0);
+    if (!overrideCfg) process.exit(0);
+  });
+
+  controlServer.once('listening', () => {
+    // Pre-bind persisted tunnels that still have active leases so open Chrome contexts survive daemon restarts
+    for (const [pid, savedPort] of Object.entries(persistedPorts)) {
+      if (pid && savedPort >= 1024 && savedPort <= 65535 && activeLeases.has(pid)) {
+        ensureProfileTunnel(pid, 48876, savedPort).catch(() => {});
+      }
+    }
   });
 
   controlServer.listen(cfg.controlPort, '127.0.0.1');
@@ -913,10 +1086,24 @@ function startDaemon() {
     }
   }, 10000);
   watchdog.unref?.();
+
+  return {
+    close: () => {
+      clearInterval(watchdog);
+      for (const t of tunnels.values()) {
+        for (const s of (t.sockets || [])) { try { s.destroy(); } catch (_) {} }
+        try { t.server?.closeAllConnections?.(); } catch (_) {}
+        try { t.server?.close(); } catch (_) {}
+      }
+      tunnels.clear();
+      try { controlServer.closeAllConnections?.(); } catch (_) {}
+      try { controlServer.close(); } catch (_) {}
+    }
+  };
 }
 
 if (require.main === module) {
   startDaemon();
 }
 
-module.exports = { startDaemon, DEFAULT_CONTROL_PORT };
+module.exports = { startDaemon, DEFAULT_CONTROL_PORT, DAEMON_VERSION, TUNNEL_PORT_BASE };

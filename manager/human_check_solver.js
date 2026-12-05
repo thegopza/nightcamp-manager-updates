@@ -375,6 +375,43 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
     })().finally(() => { enrollment = null; });
     return enrollment;
   }
+  function clearUserSessionLocalState(prevAccountId, { deleteAccessState = true } = {}) {
+    account = null;
+    username = null;
+    isUserAccount = false;
+    loggedOutExplicitly = true;
+    accessStatus = 'approved';
+    customRateUnits = null;
+    effectiveRateUnits = null;
+    accessRequestedAt = null;
+    accessNote = '';
+    balanceUnits = null;
+    points = 0;
+    machineMerit = null;
+    try { atomicWrite(accountFile, { origin: base.origin, machineHwid, loggedOutExplicitly: true }); } catch (_) {}
+    try { fs.unlinkSync(walletSnapshotFile); } catch (_) {}
+    if (deleteAccessState) {
+      try { fs.unlinkSync(accessStateFile); } catch (_) {}
+    }
+    if (prevAccountId) {
+      emitAccountChanged(null, prevAccountId);
+    }
+  }
+  function isSessionRevoked401(e) {
+    return Boolean(e && e.status === 401 && (e.code === 'ACCOUNT_HWID_MISMATCH' || e.code === 'UNAUTHORIZED' || e.code === 'MACHINE_FORCE_LOGOUT'));
+  }
+  function throwForcedReloginIfRevoked(e) {
+    if (!isSessionRevoked401(e)) return;
+    const prevAccountId = account?.accountId || null;
+    clearUserSessionLocalState(prevAccountId);
+    const err = new Error(e.code === 'MACHINE_FORCE_LOGOUT'
+      ? 'เครื่องนี้ถูกลบออกจากบัญชีและถูกบังคับออกจากระบบ กรุณาเข้าสู่ระบบใหม่อีกครั้ง'
+      : 'เซสชันบัญชีผู้ใช้หมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+    err.status = 401;
+    err.code = 'AUTH_LOGIN_REQUIRED';
+    err.causeCode = e.code;
+    throw err;
+  }
   async function call(route, payload) {
     const credential = await ensureAccount();
     try {
@@ -388,25 +425,15 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
         applyAccessMeta({ accessStatus: e.code === 'ACCESS_REVOKED' ? 'revoked' : 'pending' });
         throw e;
       }
-      if (e && e.status === 401 && (e.code === 'ACCOUNT_HWID_MISMATCH' || e.code === 'UNAUTHORIZED')) {
+      if (isSessionRevoked401(e)) {
         const prevAccountId = account?.accountId || null;
         const wasUserAccount = Boolean(isUserAccount || account?.isUserAccount);
+        if (wasUserAccount || requireUserLogin) {
+          throwForcedReloginIfRevoked(e);
+        }
         account = null;
         machineMerit = null;
         try { fs.unlinkSync(walletSnapshotFile); } catch (_) {}
-        if (wasUserAccount || requireUserLogin) {
-          username = null;
-          isUserAccount = false;
-          loggedOutExplicitly = true;
-          try { atomicWrite(accountFile, { origin: base.origin, machineHwid, loggedOutExplicitly: true }); } catch (_) {}
-          if (prevAccountId) {
-            emitAccountChanged(null, prevAccountId);
-          }
-          const err = new Error('เซสชันบัญชีผู้ใช้หมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
-          err.status = 401;
-          err.code = 'AUTH_LOGIN_REQUIRED';
-          throw err;
-        }
         try { fs.unlinkSync(accountFile); } catch (_) {}
         try {
           const fresh = await ensureAccount();
@@ -547,25 +574,22 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
     if (prevToken) {
       try { await requestJSON('/v1/aetheria/pmheenc/machine/auth-logout', {}, prevToken); } catch (_) {}
     }
-    account = null;
-    username = null;
-    isUserAccount = false;
-    loggedOutExplicitly = true;
-    accessStatus = 'approved';
-    customRateUnits = null;
-    effectiveRateUnits = null;
-    accessRequestedAt = null;
-    accessNote = '';
-    balanceUnits = null;
-    points = 0;
-    machineMerit = null;
-    try { atomicWrite(accountFile, { origin: base.origin, machineHwid, loggedOutExplicitly: true }); } catch (_) {}
-    try { fs.unlinkSync(walletSnapshotFile); } catch (_) {}
-    try { fs.unlinkSync(accessStateFile); } catch (_) {}
-    if (prevAccountId) {
-      emitAccountChanged(null, prevAccountId);
-    }
+    clearUserSessionLocalState(prevAccountId);
     return { success: true, ...getAccessState() };
+  }
+  async function sendAuthorizedUserRoute(route, payload, { timeoutMs, responseLimit } = {}) {
+    try {
+      const result = await requestJSON(route, payload, account.token, {
+        machineHwid,
+        timeoutMs,
+        responseLimit
+      });
+      if (result && typeof result === 'object') applyAccessMeta(result);
+      return result;
+    } catch (e) {
+      throwForcedReloginIfRevoked(e);
+      throw e;
+    }
   }
   async function fleetRequest(route, payload, opts = {}) {
     if (!/^\/v1\/aetheria\/(?:pmheenc\/)?machine\/fleet\/(?:poll|reply|machines|request|rename|remove)$/.test(route)) {
@@ -577,13 +601,10 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
       err.code = 'USER_ACCOUNT_REQUIRED';
       throw err;
     }
-    const result = await requestJSON(route, payload, account.token, {
-      machineHwid,
+    return sendAuthorizedUserRoute(route, payload, {
       timeoutMs: Math.max(5000, Math.min(40000, Number(opts && opts.timeoutMs) || 25000)),
       responseLimit: Math.max(131072, Math.min(16 * 1024 * 1024, Number(opts && opts.responseLimit) || 8 * 1024 * 1024))
     });
-    if (result && typeof result === 'object') applyAccessMeta(result);
-    return result;
   }
   async function stockMoneyRequest(route, payload = null, opts = {}) {
     if (!/^\/v1\/aetheria\/(?:pmheenc\/)?machine\/stock-money\/[a-z0-9/_-]+(?:\?.*)?$/i.test(route)) {
@@ -595,13 +616,10 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
       err.code = 'USER_ACCOUNT_REQUIRED';
       throw err;
     }
-    const result = await requestJSON(route, payload, account.token, {
-      machineHwid,
+    return sendAuthorizedUserRoute(route, payload, {
       timeoutMs: Math.max(5000, Math.min(45000, Number(opts && opts.timeoutMs) || 22000)),
       responseLimit: Math.max(262144, Math.min(12 * 1024 * 1024, Number(opts && opts.responseLimit) || 8 * 1024 * 1024))
     });
-    if (result && typeof result === 'object') applyAccessMeta(result);
-    return result;
   }
   async function supportRequest(route, payload = null, opts = {}) {
     if (!/^\/v1\/aetheria\/(?:pmheenc\/)?machine\/support\/(?:poll|send|read)(?:\?.*)?$/.test(route)) {
@@ -613,13 +631,10 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
       err.code = 'USER_ACCOUNT_REQUIRED';
       throw err;
     }
-    const result = await requestJSON(route, payload, account.token, {
-      machineHwid,
+    return sendAuthorizedUserRoute(route, payload, {
       timeoutMs: Math.max(5000, Math.min(30000, Number(opts && opts.timeoutMs) || 15000)),
       responseLimit: Math.max(262144, Math.min(8 * 1024 * 1024, Number(opts && opts.responseLimit) || 4 * 1024 * 1024))
     });
-    if (result && typeof result === 'object') applyAccessMeta(result);
-    return result;
   }
   async function announcementRequest(route, payload = null, opts = {}) {
     if (!/^\/v1\/aetheria\/(?:pmheenc\/)?machine\/(?:announcements\/(?:poll|ack)|cloud-plans(?:\/(?:upload|download|delete))?)(?:\?.*)?$/.test(route)) {
@@ -633,13 +648,10 @@ function createHumanCheckSolver({ dataDir, requestJSON: testRequest, serviceUrl:
         historyAnnouncements: []
       };
     }
-    const result = await requestJSON(route, payload, account.token, {
-      machineHwid,
+    return sendAuthorizedUserRoute(route, payload, {
       timeoutMs: Math.max(5000, Math.min(25000, Number(opts && opts.timeoutMs) || 12000)),
       responseLimit: Math.max(262144, Math.min(8 * 1024 * 1024, Number(opts && opts.responseLimit) || 4 * 1024 * 1024))
     });
-    if (result && typeof result === 'object') applyAccessMeta(result);
-    return result;
   }
   async function solveHumanCheck(prompt, options = [], items = null, requestId = crypto.randomUUID()) {
     if (account && Date.now() - lastCatalogAttempt > 3600000) {

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" width="760" height="270">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070d1f"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#111c36"/>
+      <stop offset="100%" stop-color="#0b1329"/>
+    </linearGradient>
+    <linearGradient id="btnRed" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#dc2626"/>
+      <stop offset="100%" stop-color="#991b1b"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="760" height="270" rx="14" fill="url(#bgGrad)" stroke="#1e3a5f" stroke-width="1.5"/>
+  <text x="24" y="34" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="16" font-weight="700">
+    🌐 จัดการเครื่องหลายเครื่อง (Multi-PC) · ลบเครื่องถาวร + บังคับ Logout ทันที
+  </text>
+  <text x="24" y="54" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5">
+    ลบได้ทั้งเครื่องที่ออฟไลน์และเครื่องที่กำลังออนไลน์อยู่ ไม่ค้างชื่อเครื่องเก่าอีกต่อไป และบังคับกลับหน้า Login ทันที
+  </text>
+
+  <!-- Left Card: Online Remote PC with Delete Button -->
+  <rect x="24" y="70" width="335" height="176" rx="12" fill="url(#cardGrad)" stroke="#10b981" stroke-opacity="0.55" stroke-width="1.4"/>
+  <rect x="38" y="84" width="74" height="22" rx="11" fill="#064e3b" stroke="#34d399" stroke-opacity="0.6"/>
+  <circle cx="51" cy="95" r="4" fill="#34d399"/>
+  <text x="61" y="99" fill="#6ee7b7" font-family="Segoe UI, Tahoma, sans-serif" font-size="11" font-weight="700">ออนไลน์</text>
+
+  <rect x="118" y="84" width="92" height="22" rx="11" fill="#172554" stroke="#38bdf8" stroke-opacity="0.55"/>
+  <text x="128" y="99" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5" font-weight="700">🛰️ พร้อมรีโมท</text>
+
+  <!-- Highlighted Trash Button on Online Card -->
+  <rect x="315" y="82" width="30" height="26" rx="7" fill="url(#btnRed)" stroke="#fca5a5" stroke-width="1.4"/>
+  <text x="323" y="100" fill="#ffffff" font-family="Segoe UI Emoji, sans-serif" font-size="13">🗑️</text>
+
+  <text x="38" y="131" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="15" font-weight="800">VPS-Farm-02</text>
+  <text x="38" y="149" fill="#94a3b8" font-family="Consolas, monospace" font-size="11">HWID: B4E1-9920-7A1C • ออนไลน์อยู่</text>
+
+  <rect x="38" y="162" width="307" height="32" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="50" y="182" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="11">💳 ส่วนบุญเครื่องนี้ • ใช้วันนี้ 12 บุญ • สะสม 580 บุญ</text>
+
+  <rect x="38" y="204" width="307" height="28" rx="7" fill="#0f172a" stroke="#ef4444" stroke-opacity="0.5"/>
+  <text x="50" y="222" fill="#fca5a5" font-family="Segoe UI, Tahoma, sans-serif" font-size="11" font-weight="700">กด 🗑️ → ลบการ์ดเครื่องหายทันที + ตัดเซสชันเครื่องนั้น</text>
+
+  <!-- Center Arrow -->
+  <path d="M 369 156 L 403 156" stroke="#f87171" stroke-width="2.5" stroke-linecap="round"/>
+  <polygon points="400,150 412,156 400,162" fill="#f87171"/>
+  <text x="372" y="142" fill="#fca5a5" font-family="Segoe UI, Tahoma, sans-serif" font-size="10" font-weight="700">Force</text>
+  <text x="370" y="176" fill="#fca5a5" font-family="Segoe UI, Tahoma, sans-serif" font-size="10" font-weight="700">Logout</text>
+
+  <!-- Right Card: Target Machine Kicked to Login Screen -->
+  <rect x="422" y="70" width="314" height="176" rx="12" fill="url(#cardGrad)" stroke="#f87171" stroke-opacity="0.65" stroke-width="1.4"/>
+  <rect x="438" y="84" width="136" height="22" rx="11" fill="#450a0a" stroke="#f87171" stroke-opacity="0.7"/>
+  <text x="448" y="99" fill="#fecaca" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5" font-weight="700">🔐 บังคับออกจากระบบแล้ว</text>
+
+  <text x="438" y="130" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="14" font-weight="800">VPS-Farm-02 ถูกดีดกลับหน้า Login</text>
+  <rect x="438" y="142" width="282" height="32" rx="7" fill="#7f1d1d" fill-opacity="0.35" stroke="#f87171" stroke-opacity="0.55"/>
+  <text x="449" y="162" fill="#fecaca" font-family="Segoe UI, Tahoma, sans-serif" font-size="11">เครื่องนี้ถูกลบออกจากบัญชี กรุณาเข้าสู่ระบบใหม่</text>
+
+  <rect x="438" y="182" width="136" height="24" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="448" y="198" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">Username: ________</text>
+  <rect x="582" y="182" width="138" height="24" rx="6" fill="#0f172a" stroke="#475569"/>
+  <text x="592" y="198" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">Password: ••••••••</text>
+
+  <rect x="438" y="213" width="282" height="22" rx="6" fill="#1d4ed8" fill-opacity="0.8"/>
+  <text x="515" y="228" fill="#ffffff" font-family="Segoe UI, Tahoma, sans-serif" font-size="11" font-weight="700">🔓 เข้าสู่ระบบใหม่อีกครั้ง</text>
+</svg>

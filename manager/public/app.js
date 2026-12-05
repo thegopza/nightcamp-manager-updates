@@ -3462,7 +3462,7 @@ async function reloadClientPage(id, event, btnEl) {
     const res = await fetch(`${API_BASE}/api/profiles/${id}/reload-page`, { method: "POST" });
     const data = await res.json();
     if (data && data.success) {
-      showToast("🔄 สั่งรีเฟรชหน้าจอเกมแล้ว", "success");
+      showToast(data.message || "🔄 สั่งรีเฟรชหน้าจอเกมแล้ว", "success");
     } else {
       showToast("❌ รีเฟรชจอไม่สำเร็จ: " + (data?.error || "เกิดข้อผิดพลาด"), "error");
     }
@@ -6960,6 +6960,7 @@ function initDeviceNickname() {
       statusMsg.style.color = isErr ? "#fca5a5" : "#6ee7b7";
       statusMsg.textContent = msg;
     };
+    overlay._showLockMsg = showLockMsg;
 
     const doLockLogin = async () => {
       const btn = overlay.querySelector("#btn-lock-login-submit");
@@ -7220,6 +7221,7 @@ function initDeviceNickname() {
     const wasHydrated = initialAccessHydrated;
     const prevStatus = currentAccessStatus;
     const prevReqLogin = currentRequiresLogin;
+    const prevUsername = currentUsername;
     if (["approved", "pending", "revoked"].includes(res.accessStatus)) {
       currentAccessStatus = res.accessStatus;
     }
@@ -7243,6 +7245,21 @@ function initDeviceNickname() {
     }));
     if (initialAccessHydrated && typeof window.__pmNotifyAccessHydrated === "function") {
       window.__pmNotifyAccessHydrated();
+    }
+    if (wasHydrated && !prevReqLogin && prevUsername && currentRequiresLogin) {
+      if (typeof window.__closeFleetRemoteOverlay === "function") {
+        try { window.__closeFleetRemoteOverlay(); } catch (_) {}
+      }
+      const lockOverlay = document.getElementById("access-lock-overlay");
+      if (lockOverlay && typeof lockOverlay._setLockTab === "function") {
+        try { lockOverlay._setLockTab("login"); } catch (_) {}
+      }
+      if (lockOverlay && typeof lockOverlay._showLockMsg === "function") {
+        try { lockOverlay._showLockMsg("🔐 เครื่องนี้ถูกออกจากระบบหรือถูกลบออกจากบัญชี กรุณาเข้าสู่ระบบใหม่อีกครั้ง", true); } catch (_) {}
+      }
+      if (typeof showToast === "function") {
+        showToast("🔐 เครื่องนี้ถูกออกจากระบบหรือถูกลบออกจากบัญชี กรุณาเข้าสู่ระบบใหม่อีกครั้ง", "warning");
+      }
     }
     if (((prevStatus === "pending" || prevStatus === "revoked") || prevReqLogin) && currentAccessStatus === "approved" && !currentRequiresLogin) {
       refreshPointsFromServer();
@@ -8477,6 +8494,10 @@ function switchMainTab(tabName) {
   } else if (tabName === "market") {
     if (window.MarketOverview && typeof window.MarketOverview.onTabShown === "function") {
       window.MarketOverview.onTabShown();
+    }
+  } else if (tabName === "inventory") {
+    if (window.GlobalInventory && typeof window.GlobalInventory.onTabShown === "function") {
+      window.GlobalInventory.onTabShown();
     }
   } else if (tabName === "fleet") {
     if (window.FleetDashboard && typeof window.FleetDashboard.onTabShown === "function") {
@@ -24547,13 +24568,14 @@ async function fetchNightcampCharacterInspectData(profileId, opts = null) {
   return data;
 }
 
-async function openNightcampCharacterModal(profileId, initialTab = 'bag', initialMarketSubTab = 'autosell') {
+async function openNightcampCharacterModal(profileId, initialTab = 'bag', initialMarketSubTab = 'autosell', initialOpts = null) {
   const modal = ensureNightcampCharacterModalDom();
   ncCharModalState.profileId = profileId;
   ncCharModalState.activeTab = (initialTab === 'market' ? 'cmarket' : (initialTab || 'bag'));
   if (initialMarketSubTab) ncCharModalState.marketSubTab = initialMarketSubTab;
   ncCharModalState.selectedSlot = 'all';
-  ncCharModalState.searchQuery = '';
+  ncCharModalState.bagSubCat = (initialOpts && initialOpts.bagSubCat) ? String(initialOpts.bagSubCat) : 'all';
+  ncCharModalState.searchQuery = (initialOpts && initialOpts.searchQuery) ? String(initialOpts.searchQuery) : '';
   ncCharModalState.cmRuleSearch = '';
   modal.style.display = 'flex';
 
