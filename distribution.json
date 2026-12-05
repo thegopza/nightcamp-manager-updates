@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "e8241cff19da18e63e800d6df4eee21b3b919a61",
+  "sourceCommit": "66b0936deb529ac229d6eeafec40e16c197698f3",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -56,6 +56,11 @@
       "path": "manager/discord_bot.js",
       "sha": "8144c3a35ef2a339b3debdce9395b6e33010215f",
       "sha256": "053ba61350ef5f3f6281e2f4d4d5880117039a80acd4ebc62d7107d54cec15dd"
+    },
+    {
+      "path": "manager/echo_gold_scan_api.js",
+      "sha": "e247e060cfd59ee993d69a7efa7a8d6c043911e0",
+      "sha256": "0722ffb056fbcb62b8182295a47a700b66f78e3a1cd7cb60554b2df678823661"
     },
     {
       "path": "manager/embedded_human_check_bridge.js",
@@ -503,6 +508,11 @@
       "sha256": "cb17471c7546deb0bf35ae4620c1c08d5a1a14509ed4cd050a1cd9c5d35e6058"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23114_echo_gold_scan.svg",
+      "sha": "d2857a34f8f8620336a2a9b92fcaf3fc2c4a9396",
+      "sha256": "455abf90a81d7ee5a94d3acb131d9ea09af3c53cf3140a1222076c2ea9008d8b"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -594,13 +604,13 @@
     },
     {
       "path": "manager/public/global_inventory.css",
-      "sha": "15f37b6184a7447a1ce0288dd7aad21584d7a3e3",
-      "sha256": "df403b3716747260798cb8ee580a16294468b236be146ab5bee1e825721682b8"
+      "sha": "1865d6418d7668ee2a87bfa528368cb85201ef5f",
+      "sha256": "89c5f105c4ec7c09e00c5e76a2b30023e41b4782c3fb93e90563ab2a61f3d337"
     },
     {
       "path": "manager/public/global_inventory.js",
-      "sha": "dc277058bf3704b6db8b797d6126de16fba84a79",
-      "sha256": "ddf3e89348087c1b3651350a36d4b065b8f0d5003becdebd5fc57ed73da86a2f"
+      "sha": "dc37a233f0dcb71ba49fb5d508748863bfda13af",
+      "sha256": "3f2c0c14e0a98690a043a94cc9849f3604f6f4330121835fddf716df0b97c64e"
     },
     {
       "path": "manager/public/nightcamp_gear_catalog.json",
@@ -624,8 +634,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "477d8d19944b8e492a0c07a49efa69eb14938159",
-      "sha256": "140d3d8bcb38a0a8463b851bbcaee18cd669287612a1cf4c39bd314779cd10a8"
+      "sha": "15e91a162a2d13f433539db16011fdd42495b089",
+      "sha256": "4e411286033af277aa187a7b71c75acf3a06e2e4fc9f995211faf14de17f2715"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -769,8 +779,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "e747c359a440ee302f2ef4b5698e9e1c7f2d4e00",
-      "sha256": "df55fba88f0c69295b17a9a9460a52b99dc0d77d1583817dc356f19d0d8222ef"
+      "sha": "851e053fe81eb865e630037a512fba6e753503af",
+      "sha256": "20542e11a136f6021313c09a6ec45397daf09f9c7f102eaf5fbfca7323c24436"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -859,8 +869,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "cc51b3794cb231709d3cfe89f8c0a51230e289d6",
-      "sha256": "1d2adba8607650cad4dacb6e295b264c265a04d1ca4caea2af32f0db9674ed61"
+      "sha": "eee037c0149cf47ecddadce8a3551d4342356240",
+      "sha256": "7f19942a1b1f17355b153ff3b52e5b12aaf1fefbb8e2c7193829024da04403a3"
     },
     {
       "path": "manager/sim_api.js",

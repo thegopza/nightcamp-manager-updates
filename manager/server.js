@@ -131,6 +131,7 @@ const { createRedeemCodeApi } = require('./redeem_code_api');
 const { createInviteCodeService } = require('./invite_code_service');
 const { createVaultWithdrawService } = require('./vault_withdraw_api');
 const { createGlobalItemTradeService } = require('./global_item_trade_api');
+const { createEchoGoldScanService } = require('./echo_gold_scan_api');
 const { createNcItemSniperService } = require('./nc_item_sniper_api');
 const { createRenewMarketTransferService } = require('./renew_market_transfer');
 const { createEmbeddedHumanCheckBridge, buildClientCaptchaPolicyInstallSnippet } = require('./embedded_human_check_bridge');
@@ -9097,6 +9098,13 @@ const globalItemTradeService = createGlobalItemTradeService({
   activeConsolidationChannels
 });
 
+const echoGoldScanService = createEchoGoldScanService({
+  loadProfiles,
+  evalProfilePort,
+  isProfileWindowOpen,
+  dataDir: path.join(__dirname, 'data')
+});
+
 const ncItemSniperService = createNcItemSniperService({
   loadProfiles,
   evalProfilePort,
@@ -16528,6 +16536,58 @@ const server = http.createServer(async (req, res) => {
   // POST /api/inventory/item-trade-cancel — Cancel ongoing global item trade queue
   if (req.method === "POST" && pathname === "/api/inventory/item-trade-cancel") {
     return sendJSON({ success: true, status: globalItemTradeService.cancelItemTrade() });
+  }
+
+  // GET /api/inventory/echo-gold-scan-status — Temporary Echo Gold Rune checker status & Pass state
+  if (req.method === "GET" && pathname === "/api/inventory/echo-gold-scan-status") {
+    return sendJSON({ success: true, status: echoGoldScanService.getStatus() });
+  }
+
+  // POST /api/inventory/echo-gold-scan-start — Start checking selected screens (2 concurrent) for Echo Gold Runes
+  if (req.method === "POST" && pathname === "/api/inventory/echo-gold-scan-start") {
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 65536) req.destroy();
+    });
+    req.on("end", () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        const ids = Array.isArray(payload.profileIds) ? payload.profileIds : [];
+        const out = echoGoldScanService.startScan(ids);
+        return sendJSON(out, out.success ? 200 : 400);
+      } catch (e) {
+        return sendJSON({ success: false, error: e.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // POST /api/inventory/echo-gold-scan-cancel — Cancel active Echo Gold Rune scan queue
+  if (req.method === "POST" && pathname === "/api/inventory/echo-gold-scan-cancel") {
+    return sendJSON({ success: true, status: echoGoldScanService.cancelScan() });
+  }
+
+  // POST /api/inventory/echo-gold-scan-resolve — Mark Pass / Return to origin & Pass / Reset Pass state
+  if (req.method === "POST" && pathname === "/api/inventory/echo-gold-scan-resolve") {
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 16384) req.destroy();
+    });
+    req.on("end", async () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        const out = await echoGoldScanService.resolveProfile({
+          profileId: payload.profileId,
+          action: payload.action || "mark_pass"
+        });
+        return sendJSON(out, out.success ? 200 : 400);
+      } catch (e) {
+        return sendJSON({ success: false, error: e.message }, 400);
+      }
+    });
+    return;
   }
 
   // Access-only Custom Item & Rune Market Sniper (/api/nc-item-sniper/*)

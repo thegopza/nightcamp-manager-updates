@@ -540,6 +540,10 @@
     tradeStatus: null,
     tradePollTimer: null,
     localTradeCancel: false,
+    echoGoldStatus: null,
+    echoGoldPollTimer: null,
+    echoGoldModalRenderFn: null,
+    echoGoldAlertedIds: new Set(),
     filters: {
       query: '',
       category: 'all',
@@ -715,6 +719,7 @@
               <label class="gi-toggle-pill ${state.autoSync ? 'active' : ''}" id="gi-autosync-lbl" title="อัปเดตกระเป๋าทุกจอออนไลน์อัตโนมัติทุก 30 วินาทีเฉพาะตอนเปิดแท็บนี้">
                 <input type="checkbox" id="gi-chk-autosync" ${state.autoSync ? 'checked' : ''}> Auto 30 วิ
               </label>
+              <button type="button" id="gi-btn-echo-gold" class="gi-btn-echo-gold" title="เช็ครูนก้องสีทอง (+5% ขึ้นไป) ในคลังร่วมและตัวรอง Lv>1 ทีละ 2 จอ">✨ เช็ครูนก้องทอง</button>
               <button type="button" id="gi-btn-item-trade" class="gi-btn-trade" title="เลือกตัวละครผู้รับ แล้วค้นหาไอเทมจากทุกจอมาเทรดรวมที่ตัวเดียว">🤝 เทรดรวมไอเทม</button>
               <button type="button" id="gi-btn-bulk-vault" class="gi-btn-vault" title="เลือกหลายจอเพื่อทยอยกลับค่ายไปดึงของจากคลังทั้งหมดทีละ 1 ตัวตามลำดับ">🏦 ดึงคลังหลายจอ</button>
               <button type="button" id="gi-btn-refresh" class="gi-btn-sync">🔄 สแกนใหม่</button>
@@ -746,6 +751,7 @@
         </div>
 
         <div class="gi-summary-strip" id="gi-summary-strip">⏳ กำลังโหลดข้อมูลกระเป๋าทุกจอ...</div>
+        <div id="gi-echo-gold-progress-bar"></div>
         <div id="gi-item-trade-progress-bar"></div>
         <div id="gi-bulk-progress-bar"></div>
         <div id="gi-results-body"></div>
@@ -788,6 +794,7 @@
     });
 
     pane.querySelector('#gi-btn-refresh').addEventListener('click', () => fetchOverview(true));
+    pane.querySelector('#gi-btn-echo-gold').addEventListener('click', () => openEchoGoldScanDialog());
     pane.querySelector('#gi-btn-item-trade').addEventListener('click', () => openItemTradeDialog());
     pane.querySelector('#gi-btn-bulk-vault').addEventListener('click', () => openBulkVaultDialog());
 
@@ -2144,6 +2151,450 @@
     renderStep();
   }
 
+  function playEchoGoldFoundChime() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      [659.25, 880, 1174.66].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + i * 0.11);
+        gain.gain.setValueAtTime(0.08, now + i * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.34);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.11);
+        osc.stop(now + i * 0.11 + 0.36);
+      });
+    } catch (_) {}
+  }
+
+  function updateEchoGoldToolbarButton() {
+    const btn = document.getElementById('gi-btn-echo-gold');
+    if (!btn) return;
+    const st = state.echoGoldStatus;
+    const byProf = st?.byProfile && typeof st.byProfile === 'object' ? Object.values(st.byProfile) : [];
+    const heldCount = byProf.filter(e => e && e.status === 'found_hold').length;
+    if (st?.active) {
+      btn.innerHTML = `⏳ เช็ครูนก้องทอง (${st.completed}/${st.total})`;
+    } else if (heldCount > 0) {
+      btn.innerHTML = `✨ เช็ครูนก้องทอง <span class="gi-echo-dot">${heldCount}</span>`;
+    } else {
+      btn.innerHTML = `✨ เช็ครูนก้องทอง`;
+    }
+  }
+
+  async function resolveEchoGoldProfile(profileId, action) {
+    try {
+      const res = await fetch('/api/inventory/echo-gold-scan-resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profileId, action })
+      });
+      const data = await res.json();
+      if (data && data.status) {
+        state.echoGoldStatus = data.status;
+        if (action === 'mark_pass' || action === 'return_origin_and_pass' || action === 'reset_all_pass' || action === 'reset_pass') {
+          if (profileId) state.echoGoldAlertedIds.delete(String(profileId));
+          else state.echoGoldAlertedIds.clear();
+        }
+        renderEchoGoldProgressBanner();
+        updateEchoGoldToolbarButton();
+        if (typeof state.echoGoldModalRenderFn === 'function') state.echoGoldModalRenderFn();
+      }
+      if (data && !data.success) {
+        toast(`⚠️ ${data.error || 'ดำเนินการไม่สำเร็จ'}`, 'error');
+      } else if (action === 'return_origin_and_pass') {
+        toast('✅ กลับตัวละครเดิมและติดป้าย Pass แล้ว', 'success');
+      } else if (action === 'mark_pass') {
+        toast('✅ ติดป้าย Pass แล้ว', 'success');
+      }
+      return data;
+    } catch (err) {
+      toast(`⚠️ ${err?.message || 'เชื่อมต่อไม่สำเร็จ'}`, 'error');
+      return null;
+    }
+  }
+
+  function renderEchoGoldProgressBanner() {
+    const host = document.getElementById('gi-echo-gold-progress-bar');
+    if (!host) return;
+    const st = state.echoGoldStatus;
+    const entries = st?.byProfile && typeof st.byProfile === 'object' ? Object.values(st.byProfile) : [];
+    const foundEntries = entries.filter(e => e && e.status === 'found_hold');
+
+    if (!st || (!st.active && foundEntries.length === 0)) {
+      host.innerHTML = '';
+      return;
+    }
+
+    const doneCount = Number(st.completed || 0);
+    const total = Math.max(1, Number(st.total || 0) || foundEntries.length || 1);
+    const pct = Math.min(100, Math.round((doneCount / total) * 100));
+    const activeIds = Array.isArray(st.activeProfileIds) ? st.activeProfileIds : [];
+    const activeHtml = activeIds.map(pid => {
+      const cl = state.clients.find(c => String(c.profileId) === String(pid));
+      const prog = st.activeProgressByProfile?.[pid]?.text || 'กำลังตรวจสอบ...';
+      return `<div style="font-size:11.5px;color:#e0f2fe;background:rgba(2,6,23,0.65);border:1px solid rgba(56,189,248,0.4);border-radius:7px;padding:4px 9px;">
+        ⚙️ <b>${esc(cl?.profileName || pid)}</b>: ${esc(prog)}
+      </div>`;
+    }).join('');
+
+    const foundHtml = foundEntries.map(e => {
+      const chips = (Array.isArray(e.findings) ? e.findings : []).slice(0, 4).map(f =>
+        `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:rgba(251,191,36,0.2);border:1px solid rgba(251,191,36,0.65);color:#fef08a;font-size:11px;font-weight:800;">
+          ✨ ${esc(f.name || 'รูนก้อง')} ${esc(f.pctText || '')} · ${esc(f.locationTh || (f.location === 'vault' ? 'คลังร่วม' : 'ตัวรอง'))}${f.charName ? ` (${esc(f.charName)})` : ''}
+        </span>`
+      ).join('');
+      return `
+        <div class="gi-echo-found-row">
+          <div style="display:flex;flex-direction:column;gap:5px;min-width:240px;flex:1;">
+            <div style="font-size:12.5px;font-weight:800;color:#fde047;">
+              🌟 ${esc(e.profileName || e.profileId)} ${e.heldCharName ? `— ค้างอยู่ที่ตัว "${esc(e.heldCharName)}"` : ''} (${esc(e.heldLocation === 'vault' ? 'พบในคลังร่วมไอดี' : 'พบในตัวรอง')})
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">${chips}</div>
+          </div>
+          <div class="gi-row" style="gap:6px;">
+            <button type="button" class="gi-act-btn" data-echo-focus="${esc(e.profileId)}">🎯 โฟกัสจอ</button>
+            <button type="button" class="gi-btn-trade" style="padding:4px 10px;font-size:11px;" data-echo-return="${esc(e.profileId)}">↩️ กลับตัวเดิม &amp; Pass</button>
+            <button type="button" class="gi-act-btn" data-echo-pass="${esc(e.profileId)}">✅ มาร์ค Pass</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    host.innerHTML = `
+      <div class="gi-echo-alert-banner">
+        <div class="gi-row gi-row-between">
+          <div style="font-size:13px;font-weight:800;color:${foundEntries.length > 0 ? '#fde047' : '#bae6fd'};">
+            ${st.active
+              ? `✨ กำลังเช็ครูนก้องทองทีละ 2 จอ (${doneCount}/${total} จอ · Pass ${st.passedCount || 0} · 🌟 พบของ ${st.foundCount || 0})`
+              : `🌟 พบ "รูนก้องสีทอง" ${foundEntries.length} จอ! ระบบหยุดจอรอให้เข้าไปหยิบแล้ว`}
+          </div>
+          <div class="gi-row">
+            ${st.active ? `<button type="button" id="gi-btn-cancel-echo-gold" class="gi-btn-reset">⏹ หยุดคิวที่เหลือ</button>` : ''}
+            <button type="button" id="gi-btn-open-echo-gold-from-bar" class="gi-act-btn">📋 เปิดหน้าต่างเช็ค</button>
+          </div>
+        </div>
+        ${st.active ? `<div class="gi-bulk-bar-track"><div class="gi-bulk-bar-fill" style="width:${pct}%;background:linear-gradient(90deg,#f59e0b,#eab308);"></div></div>` : ''}
+        ${activeHtml ? `<div class="gi-row" style="gap:8px;flex-wrap:wrap;">${activeHtml}</div>` : ''}
+        ${foundHtml ? `<div style="display:flex;flex-direction:column;gap:6px;">${foundHtml}</div>` : ''}
+      </div>
+    `;
+
+    host.querySelector('#gi-btn-cancel-echo-gold')?.addEventListener('click', async () => {
+      try {
+        const r = await fetch('/api/inventory/echo-gold-scan-cancel', { method: 'POST' });
+        const d = await r.json();
+        if (d?.status) {
+          state.echoGoldStatus = d.status;
+          renderEchoGoldProgressBanner();
+          updateEchoGoldToolbarButton();
+        }
+      } catch (_) {}
+    });
+    host.querySelector('#gi-btn-open-echo-gold-from-bar')?.addEventListener('click', () => openEchoGoldScanDialog());
+    host.querySelectorAll('[data-echo-focus]').forEach(b => {
+      b.addEventListener('click', () => {
+        const pid = b.getAttribute('data-echo-focus');
+        if (pid) fetch(`/api/profiles/${encodeURIComponent(pid)}/focus-window`, { method: 'POST' }).catch(() => {});
+      });
+    });
+    host.querySelectorAll('[data-echo-return]').forEach(b => {
+      b.addEventListener('click', async () => {
+        const pid = b.getAttribute('data-echo-return');
+        if (!pid) return;
+        b.disabled = true;
+        b.textContent = '⏳ กำลังกลับ...';
+        await resolveEchoGoldProfile(pid, 'return_origin_and_pass');
+      });
+    });
+    host.querySelectorAll('[data-echo-pass]').forEach(b => {
+      b.addEventListener('click', async () => {
+        const pid = b.getAttribute('data-echo-pass');
+        if (!pid) return;
+        await resolveEchoGoldProfile(pid, 'mark_pass');
+      });
+    });
+  }
+
+  async function pollEchoGoldScanStatus() {
+    if (state.echoGoldPollTimer) {
+      clearTimeout(state.echoGoldPollTimer);
+      state.echoGoldPollTimer = null;
+    }
+    try {
+      const res = await fetch('/api/inventory/echo-gold-scan-status');
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/json')) return;
+      const data = await res.json();
+      if (data && data.success && data.status) {
+        const wasActive = Boolean(state.echoGoldStatus?.active);
+        state.echoGoldStatus = data.status;
+
+        const entries = data.status.byProfile && typeof data.status.byProfile === 'object'
+          ? Object.values(data.status.byProfile)
+          : [];
+        for (const e of entries) {
+          if (e && e.status === 'found_hold' && !state.echoGoldAlertedIds.has(String(e.profileId))) {
+            state.echoGoldAlertedIds.add(String(e.profileId));
+            playEchoGoldFoundChime();
+            toast(`🌟 พบรูนก้องสีทองใน ${e.profileName || e.profileId} (${e.heldLocation === 'vault' ? 'คลังร่วม' : e.heldCharName}) — หยุดจอรอหยิบแล้ว!`, 'warning');
+          }
+        }
+
+        renderEchoGoldProgressBanner();
+        updateEchoGoldToolbarButton();
+        if (typeof state.echoGoldModalRenderFn === 'function') state.echoGoldModalRenderFn();
+
+        if (data.status.active && (isTabVisible() || document.getElementById('gi-echo-gold-modal'))) {
+          state.echoGoldPollTimer = setTimeout(() => pollEchoGoldScanStatus(), 1800);
+        } else if (wasActive && !data.status.active) {
+          fetchOverview(true, false);
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function openEchoGoldScanDialog() {
+    const existing = document.getElementById('gi-echo-gold-modal');
+    if (existing) existing.remove();
+
+    await pollEchoGoldScanStatus();
+
+    const clients = state.clients.slice();
+    const byProf = () => (state.echoGoldStatus?.byProfile && typeof state.echoGoldStatus.byProfile === 'object'
+      ? state.echoGoldStatus.byProfile
+      : {});
+
+    const selectedIds = new Set(
+      clients
+        .filter(c => c && c.online && !byProf()[c.profileId]?.passed && byProf()[c.profileId]?.status !== 'found_hold')
+        .map(c => c.profileId)
+    );
+    let searchQ = '';
+    let srvFilter = state.filters.server || 'all';
+    const servers = Array.from(new Set(clients.map(c => String(c.serverName || '').trim()).filter(Boolean))).sort();
+
+    const modal = document.createElement('div');
+    modal.id = 'gi-echo-gold-modal';
+    modal.className = 'gi-bulk-modal-backdrop';
+
+    const renderModal = () => {
+      const st = state.echoGoldStatus || {};
+      const map = byProf();
+      const filtered = clients.filter(c => {
+        if (!c) return false;
+        if (srvFilter !== 'all' && String(c.serverName || '') !== srvFilter) return false;
+        if (searchQ) {
+          const h = `${c.profileName || ''} ${c.charName || ''} ${c.serverName || ''}`.toLowerCase();
+          if (!h.includes(searchQ)) return false;
+        }
+        return true;
+      });
+      const onlineCount = clients.filter(c => c && c.online).length;
+      const passCount = clients.filter(c => c && map[c.profileId]?.passed).length;
+      const foundCount = clients.filter(c => c && map[c.profileId]?.status === 'found_hold').length;
+      const activeSet = new Set(Array.isArray(st.activeProfileIds) ? st.activeProfileIds.map(String) : []);
+      const canStart = !st.active && selectedIds.size > 0;
+
+      modal.innerHTML = `
+        <div class="gi-bulk-modal-card" style="width:790px;">
+          <div style="padding:13px 16px;border-bottom:1px solid rgba(251,191,36,0.28);display:flex;justify-content:space-between;align-items:center;gap:10px;background:linear-gradient(135deg,rgba(120,53,15,0.34),rgba(15,23,42,0.95));">
+            <div>
+              <div style="font-size:15.5px;font-weight:800;color:#fde047;">✨ เช็ครูนก้องสีทอง (ตัวรอง Lv&gt;1 + คลังร่วม · ทีละ 2 จอ)</div>
+              <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">
+                ตรวจคลังร่วม + สลับเช็คเฉพาะตัวรองที่เลเวลมากกว่า 1 (ข้าม Lv.1 · กดเกิดให้อัตโนมัติถ้าตาย) · ถ้าเจอจะ<b>หยุดจอรอหยิบ</b> ถ้าไม่เจอจะกลับตัวเดิม &amp; ขึ้น <b>Pass</b>
+              </div>
+            </div>
+            <button type="button" id="gi-eg-close" class="gi-act-btn">✕ ปิด</button>
+          </div>
+
+          <div style="padding:10px 16px;border-bottom:1px solid rgba(148,163,184,0.14);display:flex;flex-direction:column;gap:8px;background:rgba(2,6,23,0.5);">
+            <div class="gi-row gi-row-between">
+              <div class="gi-row" style="gap:6px;">
+                <span class="gi-kpi-pill">🖥️ ออนไลน์ <b>${onlineCount}/${clients.length}</b></span>
+                <span class="gi-echo-pass-badge">✅ Pass <b>${passCount}</b></span>
+                ${foundCount > 0 ? `<span class="gi-echo-found-badge">🌟 พบของ ${foundCount} จอ</span>` : ''}
+                ${st.active ? `<span class="gi-echo-run-badge">⏳ กำลังเช็ค ${st.completed || 0}/${st.total || 0}</span>` : ''}
+              </div>
+              <div class="gi-row" style="gap:6px;">
+                <button type="button" id="gi-eg-sel-unpassed" class="gi-act-btn">⬜ เลือกเฉพาะยังไม่ Pass</button>
+                <button type="button" id="gi-eg-sel-all" class="gi-act-btn">☑️ เลือกทั้งหมด</button>
+                <button type="button" id="gi-eg-sel-none" class="gi-act-btn">❌ ไม่เลือกเลย</button>
+                <button type="button" id="gi-eg-reset-pass" class="gi-act-btn" style="border-color:rgba(248,113,113,0.45);color:#fca5a5;">🔄 ล้าง Pass</button>
+              </div>
+            </div>
+            <div class="gi-row" style="gap:8px;">
+              <input type="text" id="gi-eg-search" class="gi-search-input" style="padding-left:10px;flex:1;" placeholder="🔍 กรองชื่อจอ / ตัวละคร..." value="${esc(searchQ)}">
+              <select id="gi-eg-srv" class="gi-select">
+                <option value="all">🌐 ทุกเซิร์ฟเวอร์</option>
+                ${servers.map(s => `<option value="${esc(s)}" ${srvFilter === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="gi-bulk-modal-list" style="max-height:48vh;">
+            ${filtered.map(c => {
+              const entry = map[c.profileId] || null;
+              const isRunningNow = activeSet.has(String(c.profileId));
+              const isFound = entry?.status === 'found_hold';
+              const isPass = Boolean(entry?.passed);
+              const disabled = !c.online || Boolean(st.active);
+              const checked = selectedIds.has(c.profileId) && c.online;
+              const progText = st.activeProgressByProfile?.[c.profileId]?.text || '';
+              let statusBadge = `<span style="font-size:10.5px;color:#64748b;">รอเช็ค</span>`;
+              if (isRunningNow) {
+                statusBadge = `<span class="gi-echo-run-badge">⏳ ${esc(progText || 'กำลังเช็ค')}</span>`;
+              } else if (isFound) {
+                statusBadge = `<span class="gi-echo-found-badge">🌟 พบของ! รอหยิบ (${esc(entry.heldLocation === 'vault' ? 'คลังร่วม' : entry.heldCharName)})</span>`;
+              } else if (isPass) {
+                statusBadge = `<span class="gi-echo-pass-badge">✅ Pass</span>`;
+              } else if (entry?.status === 'error') {
+                statusBadge = `<span style="font-size:10.5px;color:#fca5a5;">⚠️ ผิดพลาด</span>`;
+              }
+              return `
+                <div class="gi-bulk-pick-row ${!c.online ? 'disabled' : ''}" style="${isFound ? 'border-color:rgba(251,191,36,0.7);background:rgba(120,53,15,0.22);' : ''}">
+                  <label style="display:flex;align-items:center;gap:9px;min-width:0;flex:1;cursor:${disabled ? 'default' : 'pointer'};">
+                    <input type="checkbox" class="gi-eg-chk" value="${esc(c.profileId)}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
+                    <div style="min-width:0;flex:1;">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <b style="font-size:12.5px;color:${c.online ? '#f8fafc' : '#64748b'};">${esc(c.profileName)}</b>
+                        <span style="font-size:11.5px;color:#93c5fd;">${esc(c.charName)} Lv.${Number(c.baseLv || 1)}</span>
+                        <span class="gi-srv-tag" style="font-size:10px;padding:1px 6px;">${esc(c.serverName || 'ไม่ระบุ')}</span>
+                      </div>
+                      ${entry?.message ? `<div style="font-size:10.5px;color:${isFound ? '#fde68a' : (isPass ? '#86efac' : '#94a3b8')};margin-top:2px;">${esc(entry.message)}</div>` : ''}
+                    </div>
+                  </label>
+                  <div class="gi-row" style="gap:5px;flex-shrink:0;">
+                    ${statusBadge}
+                    ${isFound ? `
+                      <button type="button" class="gi-act-btn" data-eg-focus="${esc(c.profileId)}" title="โฟกัสหน้าจอเกมนี้">🎯</button>
+                      <button type="button" class="gi-btn-trade" style="padding:3px 8px;font-size:10.5px;" data-eg-return="${esc(c.profileId)}" title="กลับตัวละครเดิมแล้วมาร์ค Pass">↩️ กลับตัวเดิม &amp; Pass</button>
+                    ` : ''}
+                    ${!c.online ? `<span style="font-size:10px;color:#64748b;">ออฟไลน์</span>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('') || `<div class="gi-empty-state" style="padding:24px;">ไม่พบจอที่ตรงกับตัวกรอง</div>`}
+          </div>
+
+          <div style="padding:12px 16px;border-top:1px solid rgba(148,163,184,0.18);display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(15,23,42,0.95);flex-wrap:wrap;">
+            <span style="font-size:11.5px;color:#cbd5e1;">เลือกแล้ว <b style="color:#fde047;">${selectedIds.size}</b> จอ · รันพร้อมกันสูงสุด <b>2 จอ</b></span>
+            <div class="gi-row">
+              <button type="button" id="gi-eg-cancel-btn" class="gi-act-btn">${st.active ? '⏹ หยุดเช็ค' : 'ปิด'}</button>
+              <button type="button" id="gi-eg-start-btn" class="gi-btn-echo-gold" style="padding:7px 14px;" ${canStart ? '' : 'disabled'}>
+                ✨ เริ่มเช็ครูนก้องทอง (${selectedIds.size} จอ)
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const closeModal = () => {
+        state.echoGoldModalRenderFn = null;
+        modal.remove();
+      };
+      modal.querySelector('#gi-eg-close').addEventListener('click', closeModal);
+      modal.querySelector('#gi-eg-cancel-btn').addEventListener('click', async () => {
+        if (state.echoGoldStatus?.active) {
+          await fetch('/api/inventory/echo-gold-scan-cancel', { method: 'POST' }).catch(() => {});
+          pollEchoGoldScanStatus();
+        } else {
+          closeModal();
+        }
+      });
+      modal.querySelector('#gi-eg-sel-unpassed').addEventListener('click', () => {
+        selectedIds.clear();
+        const m = byProf();
+        filtered.forEach(c => {
+          if (c.online && !m[c.profileId]?.passed && m[c.profileId]?.status !== 'found_hold') selectedIds.add(c.profileId);
+        });
+        renderModal();
+      });
+      modal.querySelector('#gi-eg-sel-all').addEventListener('click', () => {
+        filtered.forEach(c => { if (c.online) selectedIds.add(c.profileId); });
+        renderModal();
+      });
+      modal.querySelector('#gi-eg-sel-none').addEventListener('click', () => {
+        selectedIds.clear();
+        renderModal();
+      });
+      modal.querySelector('#gi-eg-reset-pass').addEventListener('click', async () => {
+        await resolveEchoGoldProfile('', 'reset_all_pass');
+      });
+      modal.querySelector('#gi-eg-search').addEventListener('input', (e) => {
+        searchQ = String(e.target.value || '').trim().toLowerCase();
+        renderModal();
+        const inp = modal.querySelector('#gi-eg-search');
+        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      });
+      modal.querySelector('#gi-eg-srv').addEventListener('change', (e) => {
+        srvFilter = e.target.value || 'all';
+        renderModal();
+      });
+      modal.querySelectorAll('.gi-eg-chk').forEach(cb => {
+        cb.addEventListener('change', () => {
+          if (cb.checked) selectedIds.add(cb.value);
+          else selectedIds.delete(cb.value);
+          renderModal();
+        });
+      });
+      modal.querySelectorAll('[data-eg-focus]').forEach(b => {
+        b.addEventListener('click', () => {
+          const pid = b.getAttribute('data-eg-focus');
+          if (pid) fetch(`/api/profiles/${encodeURIComponent(pid)}/focus-window`, { method: 'POST' }).catch(() => {});
+        });
+      });
+      modal.querySelectorAll('[data-eg-return]').forEach(b => {
+        b.addEventListener('click', async () => {
+          const pid = b.getAttribute('data-eg-return');
+          if (!pid) return;
+          b.disabled = true;
+          b.textContent = '⏳...';
+          await resolveEchoGoldProfile(pid, 'return_origin_and_pass');
+        });
+      });
+      modal.querySelector('#gi-eg-start-btn').addEventListener('click', async () => {
+        const ids = Array.from(selectedIds);
+        if (ids.length === 0) return;
+        try {
+          const res = await fetch('/api/inventory/echo-gold-scan-start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ profileIds: ids })
+          });
+          const data = await res.json();
+          if (data && data.success && data.status) {
+            state.echoGoldStatus = data.status;
+            renderEchoGoldProgressBanner();
+            updateEchoGoldToolbarButton();
+            pollEchoGoldScanStatus();
+            renderModal();
+            toast(`✨ เริ่มเช็ครูนก้องทอง ${ids.length} จอ (ทีละ 2 จอ)`, 'info');
+          } else {
+            toast(`⚠️ ${data?.error || 'เริ่มเช็คไม่สำเร็จ'}`, 'error');
+          }
+        } catch (err) {
+          toast(`⚠️ ${err?.message || 'เริ่มเช็คไม่สำเร็จ'}`, 'error');
+        }
+      });
+    };
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        state.echoGoldModalRenderFn = null;
+        modal.remove();
+      }
+    });
+    document.body.appendChild(modal);
+    state.echoGoldModalRenderFn = renderModal;
+    renderModal();
+  }
+
   function syncAutoSyncTimer() {
     if (state.autoSyncTimer) {
       clearInterval(state.autoSyncTimer);
@@ -2167,6 +2618,7 @@
     syncAutoSyncTimer();
     pollBulkVaultStatus(false);
     pollItemTradeStatus();
+    pollEchoGoldScanStatus();
     if (state.clients.length === 0) {
       await fetchOverview(false, true);
     } else {
@@ -2189,6 +2641,10 @@
       if (state.tradePollTimer) {
         clearTimeout(state.tradePollTimer);
         state.tradePollTimer = null;
+      }
+      if (state.echoGoldPollTimer && !document.getElementById('gi-echo-gold-modal')) {
+        clearTimeout(state.echoGoldPollTimer);
+        state.echoGoldPollTimer = null;
       }
     }
   });
