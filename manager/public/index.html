@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="stealth_consolidate.css?v=nc2.3.65">
   <link rel="stylesheet" href="global_inventory.css?v=nc2.3.114">
   <link rel="stylesheet" href="nc_item_sniper.css?v=nc2.3.113">
+  <link rel="stylesheet" href="cloud_market_list.css?v=nc2.3.120">
   <style id="nc-cleanup-overrides">
     #hw-tab, #hw-scrim, #hw-drawer,
     #pm-tab, #pm-scrim, #pm-drawer,
@@ -1121,6 +1122,9 @@
             </button>
             <button id="btn-global-plan-setup" class="btn btn-ghost btn-sm" title="ตั้งค่าแผนการเล่น & Smart Auto-Quest (Nightcamp Plan Script Builder)" style="border: 1px solid rgba(56, 189, 248, 0.45); background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(168, 85, 247, 0.1)); color: #bae6fd; font-weight: 700;">
               <span class="icon">📜</span> Plan Script
+            </button>
+            <button id="btn-open-cloud-market-list" class="btn btn-ghost btn-sm" title="คลัง List ตลาดกลาง & Cloud ซิงก์อัตโนมัติ (อัปโหลด แชร์ โหลด และกำหนดใช้กับจอ)" style="border: 1px solid rgba(45, 212, 191, 0.48); background: linear-gradient(135deg, rgba(20, 184, 166, 0.18), rgba(56, 189, 248, 0.1)); color: #99f6e4; font-weight: 700;">
+              <span class="icon">☁️</span> Cloud List Market <span id="toolbar-cloud-market-badge" style="display:none; margin-left: 3px; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(20, 184, 166, 0.25); color: #5eead4; border: 1px solid rgba(45, 212, 191, 0.45);"></span>
             </button>
             <button id="btn-open-presets-modal" class="btn btn-ghost btn-sm" title="ระบบ Save List จัดการการตั้งค่าส่วนกลาง (บันทึก/คัดลอก Config, Whitelist, List ตลาดกลาง — ไม่รวม ID/รหัส/ชื่อตัวละคร/เซิร์ฟเวอร์)">
               <span class="icon">💾</span> Save List
@@ -2475,6 +2479,12 @@
       <div id="card-wl-mode-hint" style="font-size: 11px; color: #94a3b8; margin-bottom: 8px; padding: 5px 10px; border-radius: 6px; background: rgba(15, 23, 42, 0.45); border-left: 3px solid #38bdf8;">
         🛡️ <b>โหมด Whitelist (ห้ามขาย):</b> ไอเทมที่มีชื่อในรายการนี้จะถูกป้องกันไม่ให้ขายทิ้งลงร้าน NPC
       </div>
+      <div id="card-wl-cloud-market-bar" style="display: none; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 6px 10px; border-radius: 7px; background: rgba(13, 148, 136, 0.14); border: 1px solid rgba(45, 212, 191, 0.35);">
+        <span style="font-size: 11px; color: #99f6e4; font-weight: 600;">☁️ ต้องการโหลด List ตลาดกลางจาก Cloud หรือซิงก์อัตโนมัติให้จอนี้?</span>
+        <button type="button" id="btn-card-wl-open-cloud-market" class="btn btn-secondary btn-sm" style="padding: 3px 10px; font-size: 11px; font-weight: 700; border-color: rgba(45, 212, 191, 0.55); background: rgba(15, 118, 110, 0.35); color: #5eead4;">
+          ☁️ เปิด Cloud List Market
+        </button>
+      </div>
 
       <!-- Quick Add & Mode Switcher -->
       <div style="display: flex; gap: 8px; margin-bottom: 10px; align-items: stretch;">
@@ -2816,7 +2826,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.119"></script>
+  <script src="app.js?v=nc2.3.120"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2833,7 +2843,7 @@
   <script src="fleet_dashboard.js?v=nc2.3.110"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.119"></script>
+  <script src="update_log.js?v=nc2.3.120"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -5118,6 +5128,216 @@
   <script src="stealth_consolidate.js?v=nc2.3.108"></script>
   <script src="global_inventory.js?v=nc2.3.117"></script>
   <script src="nc_item_sniper.js?v=nc2.3.113"></script>
+  <script src="cloud_market_list.js?v=nc2.3.120"></script>
+
+  <!-- MODAL: CLOUD LIST MARKET (CMarket Auto-Sell Presets & Auto-Sync) -->
+  <div class="modal-overlay" id="cloud-market-list-modal">
+    <div class="modal-card cml-modal-card">
+      <div class="modal-header" style="padding-bottom: 8px; border-bottom: 1px solid rgba(148,163,184,0.14);">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 34px; height: 34px; border-radius: 9px; background: rgba(20, 184, 166, 0.18); border: 1px solid rgba(45, 212, 191, 0.45); display: flex; align-items: center; justify-content: center; font-size: 18px;">
+            🏪
+          </div>
+          <div>
+            <h3 style="margin: 0; font-size: 14.5px; font-weight: 800; color: #f8fafc;">Cloud List Market · คลังรายการตั้งขายตลาดกลาง &amp; ซิงก์อัตโนมัติ</h3>
+            <span style="font-size: 10.5px; color: #94a3b8;">แชร์ List ตลาดกลางขึ้น Cloud · โหลดไปใช้กับจอที่ต้องการ · ผู้แชร์อัปเดตเมื่อไหร่ ทุกเครื่องที่ใช้งานจะซิงก์ตามอัตโนมัติ</span>
+          </div>
+        </div>
+        <button type="button" class="modal-close" onclick="window.closeCloudMarketListModal()" title="ปิดหน้าต่าง">&times;</button>
+      </div>
+
+      <div class="cml-body" style="padding-top: 10px;">
+        <!-- Top Switcher -->
+        <div class="cml-toolbar">
+          <div class="cml-toolbar-left">
+            <button type="button" id="cml-tab-btn-local" class="cml-pill active" onclick="window.__cmlSwitchTab('local')">📝 List ในเครื่อง</button>
+            <button type="button" id="cml-tab-btn-cloud" class="cml-pill" onclick="window.__cmlSwitchTab('cloud')">☁️ คลัง Cloud List Market</button>
+            <button type="button" class="btn btn-primary btn-sm" style="padding: 4px 11px; font-size: 11px; font-weight: 700;" onclick="window.__cmlToggleCreate(true)">➕ สร้าง List ใหม่</button>
+          </div>
+          <div class="cml-toolbar-right">
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px;" onclick="document.getElementById('cml-import-file-input')?.click()">📥 นำเข้า (.json)</button>
+            <input type="file" id="cml-import-file-input" accept=".json" style="display: none;">
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px;" onclick="window.__cmlSyncNow(true)">🔄 ซิงก์ Cloud ทันที</button>
+          </div>
+        </div>
+
+        <!-- Inline Create List Box -->
+        <div id="cml-create-box" class="cml-panel-box" style="display: none;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <b style="font-size: 12.5px; color: #5eead4;">➕ สร้าง List ตลาดกลางใหม่</b>
+            <button type="button" class="btn btn-ghost btn-sm" style="padding: 1px 7px;" onclick="window.__cmlToggleCreate(false)">✕</button>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr auto; gap: 7px; align-items: end;">
+            <div>
+              <label style="font-size: 10.5px; color: #cbd5e1; display: block; margin-bottom: 3px;">ชื่อ List:</label>
+              <input type="text" id="cml-create-name" class="form-input" placeholder="เช่น ขายรูน+การ์ดทำเงิน" style="font-size: 11.5px; padding: 5px 8px;">
+            </div>
+            <div>
+              <label style="font-size: 10.5px; color: #cbd5e1; display: block; margin-bottom: 3px;">รายละเอียด (ไม่บังคับ):</label>
+              <input type="text" id="cml-create-desc" class="form-input" placeholder="เช่น สายฟาร์มแมพ 60-80" style="font-size: 11.5px; padding: 5px 8px;">
+            </div>
+            <div>
+              <label style="font-size: 10.5px; color: #cbd5e1; display: block; margin-bottom: 3px;">แหล่งตั้งต้น:</label>
+              <select id="cml-create-source-mode" class="form-input" style="font-size: 11.5px; padding: 5px 8px;" onchange="document.getElementById('cml-create-profile-wrap').style.visibility = (this.value === 'profile' ? 'visible' : 'hidden')">
+                <option value="profile">คัดลอกจากจอเกม</option>
+                <option value="default">ค่าเริ่มต้นมาตรฐาน (162)</option>
+                <option value="empty">สร้าง List ว่าง</option>
+              </select>
+            </div>
+            <div id="cml-create-profile-wrap">
+              <label style="font-size: 10.5px; color: #cbd5e1; display: block; margin-bottom: 3px;">เลือกจอต้นทาง:</label>
+              <select id="cml-create-source-profile" class="form-input" style="font-size: 11.5px; padding: 5px 8px;"></select>
+            </div>
+            <button type="button" class="btn btn-success btn-sm" style="padding: 6px 12px; font-weight: 700;" onclick="window.__cmlConfirmCreate()">✅ สร้างเลย</button>
+          </div>
+        </div>
+
+        <!-- Inline Upload to Cloud Box -->
+        <div id="cml-cloud-upload-box" class="cml-panel-box" style="display: none; border-color: rgba(56, 189, 248, 0.55);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <b style="font-size: 12.5px; color: #7dd3fc;">☁️ แชร์ / อัปเดต List ตลาดกลางขึ้น Cloud</b>
+            <button type="button" class="btn btn-ghost btn-sm" style="padding: 1px 7px;" onclick="window.__cmlCloseUploadDialog()">✕</button>
+          </div>
+          <input type="hidden" id="cml-upload-local-id">
+          <div style="display: grid; grid-template-columns: 1fr 1.4fr auto auto; gap: 8px; align-items: end;">
+            <div>
+              <label style="font-size: 10.5px; color: #cbd5e1; display: block; margin-bottom: 3px;">ชื่อที่จะแสดงบน Cloud:</label>
+              <input type="text" id="cml-upload-name" class="form-input" style="font-size: 11.5px; padding: 5px 8px;">
+            </div>
+            <div>
+              <label style="font-size: 10.5px; color: #cbd5e1; display: block; margin-bottom: 3px;">คำอธิบายเพิ่มเติม:</label>
+              <input type="text" id="cml-upload-desc" class="form-input" placeholder="บอกจุดเด่นหรือแนวทางของ List นี้" style="font-size: 11.5px; padding: 5px 8px;">
+            </div>
+            <button type="button" class="btn btn-success btn-sm" style="padding: 6px 13px; font-weight: 800;" onclick="window.__cmlConfirmUpload()">☁️ ยืนยันแชร์ขึ้น Cloud</button>
+            <button type="button" id="cml-upload-del-btn" class="btn btn-danger btn-sm" style="display: none; padding: 6px 11px; font-weight: 700;">🗑️ ลบจาก Cloud</button>
+          </div>
+        </div>
+
+        <!-- SUBVIEW 1: Local Lists -->
+        <div id="cml-subview-local" class="cml-subview">
+          <div class="cml-filter-bar">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <input type="text" id="cml-local-search" class="form-input" placeholder="🔍 ค้นหา List ในเครื่อง..." oninput="window.__cmlRenderLocal()" style="font-size: 11.5px; padding: 4px 10px; height: 28px; width: 220px;">
+              <div class="cml-pills" id="cml-local-filter-pills">
+                <button type="button" class="cml-pill active" data-lf="all" onclick="window.__cmlSetLocalFilter('all')">ทั้งหมด</button>
+                <button type="button" class="cml-pill" data-lf="local" onclick="window.__cmlSetLocalFilter('local')">📝 List ของฉัน</button>
+                <button type="button" class="cml-pill" data-lf="cloud" onclick="window.__cmlSetLocalFilter('cloud')">☁️ จาก Cloud (อ่านอย่างเดียว)</button>
+              </div>
+            </div>
+          </div>
+          <div id="cml-local-grid" class="cml-grid"></div>
+        </div>
+
+        <!-- SUBVIEW 2: Cloud Lists -->
+        <div id="cml-subview-cloud" class="cml-subview" style="display: none;">
+          <div class="cml-filter-bar">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <input type="text" id="cml-cloud-search" class="form-input" placeholder="🔍 ค้นหาชื่อ List / ผู้แชร์..." oninput="window.__cmlRenderCloud()" style="font-size: 11.5px; padding: 4px 10px; height: 28px; width: 220px;">
+              <div class="cml-pills" id="cml-cloud-sort-pills">
+                <button type="button" class="cml-pill active" data-cs="updated" onclick="window.__cmlSetCloudSort('updated')">🕒 อัปเดตล่าสุด</button>
+                <button type="button" class="cml-pill" data-cs="downloads" onclick="window.__cmlSetCloudSort('downloads')">📥 โหลดสูงสุด</button>
+                <button type="button" class="cml-pill" data-cs="newest" onclick="window.__cmlSetCloudSort('newest')">✨ อัปมาใหม่</button>
+              </div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px;" onclick="window.__cmlRefreshCloud()">🔄 รีเฟรช Cloud</button>
+          </div>
+          <div id="cml-cloud-grid" class="cml-grid"></div>
+        </div>
+
+        <!-- SUBVIEW 3: Editor / Viewer -->
+        <div id="cml-subview-editor" class="cml-subview" style="display: none;">
+          <div id="cml-edit-ro-banner" style="display: none; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 11px; border-radius: 8px; background: rgba(14, 165, 233, 0.14); border: 1px solid rgba(56, 189, 248, 0.4); color: #7dd3fc; font-size: 11.5px;">
+            <span>🔒 List นี้โหลดมาจาก Cloud (อ่านอย่างเดียว) เพื่อรับอัปเดตอัตโนมัติ — หากต้องการแก้ไขเอง ให้กด "📋 คัดลอกเพื่อแก้ไข"</span>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1.2fr auto; gap: 8px; align-items: center;">
+            <input type="text" id="cml-edit-name" class="form-input" placeholder="ชื่อ List" style="font-size: 12px; font-weight: 700; padding: 5px 9px;">
+            <input type="text" id="cml-edit-desc" class="form-input" placeholder="คำอธิบายเพิ่มเติม" style="font-size: 11.5px; padding: 5px 9px;">
+            <div id="cml-edit-pull-wrap" style="display: inline-flex; gap: 4px; align-items: center;">
+              <select id="cml-edit-pull-profile" class="form-input" style="font-size: 11px; padding: 4px 6px; max-width: 155px;"></select>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 11px;" onclick="window.__cmlPullFromProfile()">🔄 ดึงจากจอ</button>
+            </div>
+          </div>
+
+          <div class="cml-filter-bar">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <input type="text" id="cml-edit-rule-search" class="form-input" placeholder="🔍 ค้นหาไอเทม..." oninput="window.__cmlRenderEditorTable()" style="font-size: 11px; padding: 3px 8px; height: 26px; width: 170px;">
+              <div class="cml-pills" id="cml-edit-filter-pills">
+                <button type="button" class="cml-pill active" data-rf="all" onclick="window.__cmlSetRuleFilter('all')">ทั้งหมด</button>
+                <button type="button" class="cml-pill" data-rf="card" onclick="window.__cmlSetRuleFilter('card')">🃏 การ์ด</button>
+                <button type="button" class="cml-pill" data-rf="rune" onclick="window.__cmlSetRuleFilter('rune')">🔮 รูน</button>
+                <button type="button" class="cml-pill" data-rf="item" onclick="window.__cmlSetRuleFilter('item')">⚔️ ไอเทม</button>
+                <button type="button" class="cml-pill" data-rf="mat" onclick="window.__cmlSetRuleFilter('mat')">📦 วัตถุดิบ</button>
+                <button type="button" class="cml-pill" data-rf="enabled" onclick="window.__cmlSetRuleFilter('enabled')">✅ เปิด</button>
+                <button type="button" class="cml-pill" data-rf="disabled" onclick="window.__cmlSetRuleFilter('disabled')">⛔ ปิด</button>
+              </div>
+            </div>
+            <span id="cml-edit-count-badge" class="cml-badge teal">0 รายการ</span>
+          </div>
+
+          <div id="cml-edit-add-row" style="display: flex; gap: 6px; align-items: center;">
+            <input type="text" id="cml-edit-add-name" class="form-input" placeholder="พิมพ์ชื่อไอเทมที่ต้องการเพิ่ม เช่น การ์ดซอมบี้ชาวนา..." style="font-size: 11.5px; padding: 4px 9px; flex: 1;">
+            <select id="cml-edit-add-kind" class="form-input" style="font-size: 11px; padding: 4px 8px; width: 115px;">
+              <option value="mat">📦 วัตถุดิบ</option>
+              <option value="card">🃏 การ์ด</option>
+              <option value="rune">🔮 รูน</option>
+              <option value="item">⚔️ ไอเทม</option>
+            </select>
+            <button type="button" class="btn btn-warning btn-sm" style="padding: 4px 12px; font-size: 11px; font-weight: 700;" onclick="window.__cmlAddEditRule()">➕ เพิ่มรายการ</button>
+          </div>
+
+          <div class="cml-rules-scroll">
+            <table class="cml-rules-table">
+              <thead>
+                <tr>
+                  <th style="width: 44px; text-align: center;">ขาย</th>
+                  <th>ชื่อไอเทม</th>
+                  <th style="width: 115px;">ชนิด / เกรดรูน</th>
+                  <th style="width: 75px;">ขั้นต่ำ</th>
+                  <th style="width: 95px;">ตั้งราคา (0=Auto)</th>
+                  <th style="width: 40px;"></th>
+                </tr>
+              </thead>
+              <tbody id="cml-edit-rules-tbody"></tbody>
+            </table>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 4px;">
+            <label id="cml-edit-cloud-sync-wrap" style="display: none; align-items: center; gap: 6px; font-size: 11.5px; color: #7dd3fc; cursor: pointer;">
+              <input type="checkbox" id="cml-edit-cloud-sync-cb" checked>
+              <span>☁️ อัปเดตขึ้น Cloud ทันที (ให้ทุกเครื่องที่ใช้ List นี้ซิงก์ตามอัตโนมัติ)</span>
+            </label>
+            <div style="display: flex; gap: 8px; margin-left: auto;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.__cmlCloseEditor()">⬅️ กลับ</button>
+              <button type="button" id="cml-edit-save-btn" class="btn btn-success btn-sm" style="font-weight: 800;" onclick="window.__cmlSaveEditor()">💾 บันทึก &amp; ซิงก์จอที่ใช้</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBVIEW 4: Assign Screens -->
+        <div id="cml-subview-assign" class="cml-subview" style="display: none;">
+          <div class="cml-panel-box">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+              <div>
+                <div style="font-size: 12.5px; font-weight: 800; color: #5eead4;">⚡ เลือกจอที่จะใช้ List: <span id="cml-assign-title" style="color: #f8fafc;">--</span></div>
+                <div style="font-size: 10.5px; color: #94a3b8;">จอที่เลือกไว้จะเปลี่ยนกฎตลาดกลางเป็น List นี้ทันที และอัปเดตตามอัตโนมัติเมื่อ List มีการเปลี่ยนแปลง</div>
+              </div>
+              <div style="display: flex; gap: 5px; align-items: center;">
+                <span id="cml-assign-selected-count" class="cml-badge teal">เลือก 0 จอ</span>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 10.5px;" onclick="window.__cmlAssignSelectMode('online')">เฉพาะออนไลน์</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 10.5px;" onclick="window.__cmlAssignSelectMode('all')">เลือกทุกจอ</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 10.5px;" onclick="window.__cmlAssignSelectMode('none')">ล้างทั้งหมด</button>
+              </div>
+            </div>
+            <div id="cml-assign-screen-grid" class="cml-screen-grid"></div>
+            <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.__cmlCloseAssignPicker()">⬅️ ยกเลิก</button>
+              <button type="button" class="btn btn-primary btn-sm" style="font-weight: 800;" onclick="window.__cmlConfirmAssign()">⚡ ยืนยันใช้กับจอที่เลือกทันที</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
 </body>
 </html>

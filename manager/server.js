@@ -108,6 +108,7 @@ const { createBotAutoUpdater } = require("./bot_auto_update");
 const { createManagerSelfUpdater } = require("./manager_self_update");
 const { handleConfigCopyRoute } = require("./config_copy_api");
 const { createPlanSync } = require("./plan_sync");
+const { createMarketListSync, MARKET_LIST_CLOUD_PREFIX } = require("./market_list_sync");
 const { createAuthSync } = require("./auth_sync");
 const { buildSwitchServerAndLogoutJs } = require("./server_switch_helper");
 const { createSmailProService } = require("./smailpro_service");
@@ -8438,6 +8439,16 @@ function resetBandwidthTracker(profileId) {
 }
 
 const planSync = createPlanSync({ loadPlans, savePlans, loadProfiles, evalProfilePort });
+const marketListSync = createMarketListSync({
+  dataDir: path.join(__dirname, "data"),
+  loadProfiles,
+  saveProfiles,
+  evalProfilePort,
+  humanCheckSolver,
+  mergeCMarketRulesDedup,
+  defaultCMarketRules: DEFAULT_CMARKET_AUTOSELL_RULES,
+  writeJsonAtomic
+});
 // Observation only by default. Pilot keys/profile IDs require a separately reviewed activation.
 const scriptRollout = loadScriptRollout({dataDir:path.join(__dirname,'data'),serviceOrigin:humanCheckSolver.serviceOrigin});
 const legacyScriptCoordinator = createScriptCoordinator({ dataDir: path.join(__dirname, 'data'), loadProfiles, evalProfilePort, service: humanCheckSolver, ...scriptRollout, reloadRollout:()=>loadScriptRollout({dataDir:path.join(__dirname,'data'),serviceOrigin:humanCheckSolver.serviceOrigin}) });
@@ -14348,6 +14359,7 @@ const server = http.createServer(async (req, res) => {
         for (const r of rawPlans) {
           if (!r || !r.planId) continue;
           const pName = String(r.name || '').trim();
+          if (pName.startsWith(MARKET_LIST_CLOUD_PREFIX)) continue;
           if (pName.startsWith(SOCIAL_SYNC_PREFIX) || r.classTag === 'SYSTEM_SYNC') {
             const knownTs = Number(st.remoteSyncVersionByPlanId?.[r.planId] || 0);
             if ((Number(r.updatedAt) || 0) > knownTs) {
@@ -14863,6 +14875,9 @@ const server = http.createServer(async (req, res) => {
 
   // Plan Script live status / on-off switch per client — see plan_sync.js
   if (await planSync.handleRoute(req, res, pathname, sendJSON)) return;
+
+  // Cloud List Market (CMarket Auto-Sell List presets, Cloud sharing & auto-sync) — see market_list_sync.js
+  if (await marketListSync.handleRoute(req, res, pathname, sendJSON)) return;
 
   // Copy bot settings to other clients (no ID/password/character) — see config_copy_api.js
   if (await handleConfigCopyRoute(req, res, pathname, { loadProfiles, saveProfiles, evalProfilePort, sendJSON })) return;
@@ -22257,6 +22272,7 @@ server.listen(PORT, "127.0.0.1", () => {
   if(!TEST_INSTANCE)botAutoUpdater.start();
   if(!TEST_INSTANCE)managerUpdater.start();
   planSync.start();
+  if (!TEST_INSTANCE) marketListSync.start();
   if(!TEST_INSTANCE)authSync.start();
   if (!TEST_INSTANCE) {
     setInterval(() => { runAutoFarmOrchestratorTick().catch(() => {}); }, 3500);

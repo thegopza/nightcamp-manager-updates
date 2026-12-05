@@ -16532,8 +16532,8 @@ async function fetchCloudPlansList(showSuccessToast = false) {
     }
     updateCommunityMeritBadgeUI();
     const rawList = Array.isArray(data.plans) ? data.plans : [];
-    // Filter out any internal social sync payload rows if present
-    cachedCloudPlansList = rawList.filter(p => p && !String(p.name || '').startsWith('__nc_social_sync__:'));
+    // Filter out any internal social sync / market list payload rows if present
+    cachedCloudPlansList = rawList.filter(p => p && !String(p.name || '').startsWith('__nc_social_sync__:') && !String(p.name || '').startsWith('__nc_market_list__:'));
     await autoLinkAndSyncCloudPlansWithLocal(cachedCloudPlansList, false);
     renderCloudPlansList();
     renderPlanProfilesList();
@@ -16707,7 +16707,7 @@ async function pollCloudPlanAutoUpdates() {
     if (!res.ok) return;
     const data = await res.json();
     if (data && data.success && Array.isArray(data.plans)) {
-      cachedCloudPlansList = data.plans.filter(p => p && !String(p.name || '').startsWith('__nc_social_sync__:'));
+      cachedCloudPlansList = data.plans.filter(p => p && !String(p.name || '').startsWith('__nc_social_sync__:') && !String(p.name || '').startsWith('__nc_market_list__:'));
       await autoLinkAndSyncCloudPlansWithLocal(cachedCloudPlansList, true);
     }
   } catch (_) {}
@@ -16724,7 +16724,7 @@ function renderCloudPlansList() {
 
   const q = String(document.getElementById("plan-cloud-search")?.value || '').trim().toLowerCase();
   const filtered = cachedCloudPlansList.filter(p => {
-    if (!p || String(p.name || '').startsWith('__nc_social_sync__:')) return false;
+    if (!p || String(p.name || '').startsWith('__nc_social_sync__:') || String(p.name || '').startsWith('__nc_market_list__:')) return false;
     const soc = getEnrichedPlanSocialStats(p.planId, p);
     if (!matchPlanClassFilter('', soc.cleanClassTag || p.classTag, cloudPlanClassFilter)) return false;
     if (!q) return true;
@@ -22626,6 +22626,8 @@ function updateWLTabModeUI() {
   const copyLabelEl = document.getElementById('card-wl-copy-label');
   const cmCopyModeRowEl = document.getElementById('card-wl-cm-copy-mode-row');
   if (cmCopyModeRowEl) cmCopyModeRowEl.style.display = activeWLTabMode === 'cmarket' ? 'flex' : 'none';
+  const cmCloudBarEl = document.getElementById('card-wl-cloud-market-bar');
+  if (cmCloudBarEl) cmCloudBarEl.style.display = activeWLTabMode === 'cmarket' ? 'flex' : 'none';
   const wlCountEl = document.getElementById('card-wl-tab-count-wl');
   const fsCountEl = document.getElementById('card-wl-tab-count-fs');
   const cmCountEl = document.getElementById('card-wl-tab-count-cm');
