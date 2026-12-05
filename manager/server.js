@@ -11950,18 +11950,22 @@ function syncProfileAuthToBrowserStorage(profileId, profile, password, { clearSe
     let prevCfg = {};
     try { prevCfg = JSON.parse(bsData[authKey] || "{}") || {}; } catch (_) { prevCfg = {}; }
     const enabledVal = profile.autoLoginEnabled !== false;
+    const emailVerifyOn = Boolean(smailproService && typeof smailproService.loadSettings === "function" && smailproService.loadSettings()?.enabled);
+    const hasSavedCreds = Boolean(String(profile.account || "").trim() && String(password || ""));
     bsData[authKey] = JSON.stringify({
       ...prevCfg,
       enabled: enabledVal,
       userDisabledAutoLogin: !enabledVal,
+      emailVerifySystemEnabled: emailVerifyOn,
       username: String(profile.account || "").trim(),
       password: String(password || ""),
       serverName: normalizeNightcampServerName(profile.serverName || ""),
       charName: String(profile.charName || "").trim(),
       autoResumeBot: Boolean(profile.autoResumeBot),
-      register: Boolean(profile.autoRegister),
-      registerDone: !profile.autoRegister && Boolean(String(profile.account || "").trim() && String(password || "")),
+      register: Boolean(profile.autoRegister && hasSavedCreds),
+      registerDone: !profile.autoRegister && hasSavedCreds,
       registerError: "",
+      outlookReady: Boolean(!emailVerifyOn || (hasSavedCreds && profile.outlookCreated)),
       autoCreateChar: true,
       generatedUser: Boolean(profile.generatedAccount),
       serverEditedAt: 0,

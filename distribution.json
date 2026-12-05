@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "820d7fd42afa7175d7d3d7d85e61e3ddc07a853b",
+  "sourceCommit": "933d71206016ccfa91426a9b90f06635924cc27a",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -9,8 +9,8 @@
     },
     {
       "path": "manager/auth_sync.js",
-      "sha": "e1cb59a6284898ad3a183aa6a90239c759c37444",
-      "sha256": "41bee2588f1984f38c279bcec41d719735c75242852523fb552db022b1517003"
+      "sha": "0cce5d108c08b364a2679646ecbfda3630e858ed",
+      "sha256": "54e65de0afa2cb214e6d0a122fa113db541e6d4a449f5f201bb1ba565a41f156"
     },
     {
       "path": "manager/bot_auto_update.js",
@@ -559,8 +559,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "0e3e7660d922b192b20cb9af2e576c89ebedf951",
-      "sha256": "2ff6d288e3000e459ee43d9d815bb7575d75209a1e1e63595e864b9f48cc0577"
+      "sha": "bb8165e9d5968b90ccd9ce1231cc2774d4d1d45e",
+      "sha256": "9bac3a3e9bf07517d0f4d1d7ee634017d9845d76e613d6e15fc1499c21a41f54"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -694,8 +694,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "9c67c8ab5d2809ff82d90275c26489908ba48ff5",
-      "sha256": "6664584a54369aeff0e406a1ad345cd41a8bc15bc8bb4ee9f74603b3b3da16c7"
+      "sha": "fe3caa9e88eae2e9fe989ae0ffa604b711276da0",
+      "sha256": "d22dbc5dee21eef05aff319d5bc6553cc3f1351f59a9b09f1f8853545fcbac60"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -784,8 +784,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "774648ef2bce1d3332c0e9bbf4f88e7d7568d45b",
-      "sha256": "4389c69e5b20b18133f6241748b7c65785c08524dac5c3c7e1fbbb778b553bfa"
+      "sha": "b9073363677a66d4de70ef1cd03f7541f949657d",
+      "sha256": "0140db14bd4812fc31d63fd0bd09aefd2d1f312ba650c73a063c7cc6bb7e7925"
     },
     {
       "path": "manager/sim_api.js",
@@ -794,8 +794,8 @@
     },
     {
       "path": "manager/smailpro_service.js",
-      "sha": "2197b8a75d1ef5a5aa049f15469dcb3196dedca4",
-      "sha256": "fcf6b051ceae4dcacc7ed134848f4e51d4ff9253a024a7985ae8c541e079a045"
+      "sha": "bcd20cf00ea45e4d023ecafaeca35f6285d74cab",
+      "sha256": "890b30d4a8d165e168432bab2888cce27684469dac59983765c11a9cf5369775"
     },
     {
       "path": "manager/slip_ocr.js",

@@ -496,6 +496,17 @@ const READ_JS = `(() => {
     inWorldVerifyAwaiting ||
     lobbyModalVerifyAwaiting
   );
+  const signupStep2CodeSent = Boolean(window.NC?.OnlineLobby?.formMode === 'signup' && window.NC?.OnlineLobby?.codeSent === true);
+  const signupFormEmail = String(
+    document.querySelector('body > .cs-root .cs-form .cs-user')?.value ||
+    document.querySelector('#sq [data-p="door"] input[data-i="user"]')?.value ||
+    ''
+  ).trim().toLowerCase();
+  const signupMailErr = String(
+    document.querySelector('body > .cs-root .cs-form .cs-mail-err')?.textContent ||
+    document.querySelector('#sq [data-p="door"] [data-f="mailerr"]')?.textContent ||
+    ''
+  ).trim();
   const liveOnlineAccount = isSignedInEmail
     ? String(serverAccountEmail || window.NC?.Online?.account?.name || window.NC?.Online?.account?.email || '').trim()
     : '';
@@ -569,6 +580,9 @@ const READ_JS = `(() => {
     generatedUser: !!c.generatedUser,
     outlookReady: !!c.outlookReady,
     awaitingEmailOtp,
+    signupStep2CodeSent,
+    signupFormEmail,
+    signupMailErr,
     inWorldVerifyAwaiting,
     lobbyModalVerifyAwaiting,
     lastRejectedOtpCode: String(window.__ncLastRejectedOtpCode || ''),
@@ -939,6 +953,38 @@ const pushJs = cfg => `(() => {
       window.__pmOutlookFlowStatusMsg = patch.outlookStatusMsg;
       delete patch.outlookStatusMsg;
     }
+    const wantResetStep2 = Boolean(patch.resetSignupStep2);
+    delete patch.resetSignupStep2;
+    const pushedUserLower = String(patch.username || c.username || '').trim().toLowerCase();
+    const curFormEmailLower = String(
+      document.querySelector('body > .cs-root .cs-form .cs-user')?.value ||
+      document.querySelector('#sq [data-p="door"] input[data-i="user"]')?.value ||
+      ''
+    ).trim().toLowerCase();
+    const isStep2MismatchNow = Boolean(
+      window.NC?.OnlineLobby?.formMode === 'signup' &&
+      window.NC?.OnlineLobby?.codeSent === true &&
+      (wantResetStep2 || (pushedUserLower && curFormEmailLower && curFormEmailLower !== pushedUserLower))
+    );
+    if (isStep2MismatchNow) {
+      window.__pendingNightcampOtpCode = '';
+      window.__lastSubmittedNightcampOtpCode = '';
+      window.__ncLastRejectedOtpCode = '';
+      window.__ncLastFailedAuthKey = '';
+      try {
+        const f1 = document.querySelector('body > .cs-root .cs-form .cs-err');
+        const m1 = document.querySelector('body > .cs-root .cs-form .cs-mail-err');
+        const f2 = document.querySelector('#sq [data-p="door"] [data-f="err"]');
+        const m2 = document.querySelector('#sq [data-p="door"] [data-f="mailerr"]');
+        if (f1) f1.textContent = '';
+        if (m1) m1.textContent = '';
+        if (f2) f2.textContent = '';
+        if (m2) m2.textContent = '';
+        if (typeof window.NC?.OnlineLobby?.form === 'function') {
+          window.NC.OnlineLobby.form('signup');
+        }
+      } catch (_) {}
+    }
     if (typeof patch.otpCode === 'string' && patch.otpCode) {
       const otpToSubmit = String(patch.otpCode).trim();
       delete patch.otpCode;
@@ -1038,6 +1084,9 @@ const pushJs = cfg => `(() => {
       if (typeof window.__submitNightcampEmailOtp === 'function') {
         setTimeout(() => { try { window.__submitNightcampEmailOtp(otpToSubmit); } catch (_) {} }, 50);
       }
+    }
+    if (typeof patch.emailVerifySystemEnabled === 'boolean') {
+      window.__ncEmailVerifySystemEnabled = patch.emailVerifySystemEnabled;
     }
     Object.assign(c, patch);
     if (patch.enabled === false) c.userDisabledAutoLogin = true;
@@ -2095,12 +2144,18 @@ function createAuthSync({
       }
       const isEmailTakenOnServer = Boolean(
         cur.takenEmail ||
-        /^EMAIL_TAKEN:/i.test(String(cur.registerError || ''))
+        /^(?:EMAIL_TAKEN|EMAIL_DOMAIN_REJECTED):/i.test(String(cur.registerError || '')) ||
+        (cur.signupMailErr && /ถูกใช้|ซ้ำ|มีบัญชี|เข้าสู่ระบบด้วยอีเมลนี้|อีเมลนี้ใช้สมัครไม่ได้|รับเฉพาะอีเมล|already|taken|exists/i.test(String(cur.signupMailErr)))
+      );
+      const isDomainRejectedOnServer = Boolean(
+        /^EMAIL_DOMAIN_REJECTED:/i.test(String(cur.registerError || '')) ||
+        (cur.signupMailErr && /อีเมลนี้ใช้สมัครไม่ได้|รับเฉพาะอีเมล/i.test(String(cur.signupMailErr)))
       );
       if (isEmailTakenOnServer) {
         const takenAddr = String(
           cur.takenEmail ||
-          String(cur.registerError || '').replace(/^EMAIL_TAKEN:/i, '') ||
+          String(cur.registerError || '').replace(/^(?:EMAIL_TAKEN|EMAIL_DOMAIN_REJECTED):/i, '') ||
+          cur.signupFormEmail ||
           cur.username ||
           profile.account ||
           ''
@@ -2110,7 +2165,7 @@ function createAuthSync({
             email: takenAddr,
             username: takenAddr,
             password: '',
-            status: 'taken_on_server'
+            status: isDomainRejectedOnServer ? 'domain_rejected' : 'taken_on_server'
           });
         }
         const rotated = rotateCandidateUser(profile);
@@ -2124,12 +2179,23 @@ function createAuthSync({
         profile.email = '';
         profile.outlookCreated = false;
         profile.registerError = '';
+        await evalProfilePort(profile.debugPort, `(() => {
+          const f1 = document.querySelector('body > .cs-root .cs-form .cs-err');
+          const m1 = document.querySelector('body > .cs-root .cs-form .cs-mail-err');
+          const f2 = document.querySelector('#sq [data-p="door"] [data-f="err"]');
+          const m2 = document.querySelector('#sq [data-p="door"] [data-f="mailerr"]');
+          if (f1) f1.textContent = '';
+          if (m1) m1.textContent = '';
+          if (f2) f2.textContent = '';
+          if (m2) m2.textContent = '';
+        })()`, 1800).catch(() => {});
         await evalProfilePort(profile.debugPort, pushJs({
           takenEmail: '',
           registerError: '',
+          resetSignupStep2: true,
           outlookReady: rotated.outlookReady
         }), 2500).catch(() => {});
-        console.log(`[AuthSync] ♻️ ${profile.name}: อีเมล "${takenAddr}" มีบัญชีในเซิร์ฟเวอร์แล้ว -> บันทึกกันซ้ำและเปลี่ยนไปใช้อีเมลใหม่ทันที`);
+        console.log(`[AuthSync] ♻️ ${profile.name}: อีเมล "${takenAddr}" ${isDomainRejectedOnServer ? 'ไม่อยู่ในโดเมนที่เกมรองรับ' : 'มีบัญชีในเซิร์ฟเวอร์แล้ว'} -> บันทึกกันซ้ำและเปลี่ยนไปใช้อีเมลใหม่ทันที`);
       } else if (cur.registerDone && cur.username) {
         if (cur.registerQueueWaiting) {
           await evalProfilePort(profile.debugPort, pushQueueOverlayJs(null), 2000);
@@ -2143,22 +2209,52 @@ function createAuthSync({
         console.log(`[AuthSync] ✅ ${profile.name}: สมัครบัญชีผ่านหน้าเกม "${cur.username}" สำเร็จ`);
         return;
       }
-      const isAutoRegEmailVerifyOn = Boolean(smailproService && typeof smailproService.loadSettings === 'function' && smailproService.loadSettings()?.enabled);
-      if (isAutoRegEmailVerifyOn && !isEmailTakenOnServer && cur.awaitingEmailOtp && cur.username) {
+      const emailSettingsPre = smailproService && typeof smailproService.loadSettings === 'function'
+        ? smailproService.loadSettings()
+        : { enabled: false };
+      const isEmailSysPre = Boolean(emailSettingsPre && emailSettingsPre.enabled);
+      const isSmailProPre = Boolean(isEmailSysPre && smailproService && smailproService.getMode() === 'smailpro');
+      const isManagedSmailAddr = (addr) => Boolean(
+        addr &&
+        smailproService &&
+        typeof smailproService.isKnownManagedEmail === 'function' &&
+        smailproService.isKnownManagedEmail(String(addr).trim().toLowerCase())
+      );
+      const isStuckUnmanagedGenEmail = Boolean(
+        isSmailProPre &&
+        cur.generatedUser &&
+        !cur.registerDone &&
+        !cur.verifiedLoginAt &&
+        cur.username &&
+        !isManagedSmailAddr(cur.username)
+      );
+      const isSignupStep2WrongEmail = Boolean(
+        cur.signupStep2CodeSent &&
+        cur.signupFormEmail &&
+        (
+          (isSmailProPre && !isManagedSmailAddr(cur.signupFormEmail)) ||
+          (isEmailSysPre && !isSmailProPre && !/@outlook\.com$/i.test(cur.signupFormEmail)) ||
+          (cur.username && cur.signupFormEmail !== String(cur.username || '').trim().toLowerCase())
+        )
+      );
+      if (isEmailSysPre && !isEmailTakenOnServer && !isSignupStep2WrongEmail && !isStuckUnmanagedGenEmail && cur.awaitingEmailOtp && (cur.username || cur.signupFormEmail)) {
         const cred = getCandidateCreds(profile);
+        const signupOtpEmail = (cur.signupStep2CodeSent && cur.signupFormEmail)
+          ? cur.signupFormEmail
+          : (cur.username || cred.username);
         const isManagedBySmailPro = Boolean(
           smailproService &&
           (
             smailproService.getMode() === 'smailpro' ||
             cred.isSmailPro ||
-            (typeof smailproService.isKnownManagedEmail === 'function' && smailproService.isKnownManagedEmail(cur.username || cred.username)) ||
-            !/@(outlook|hotmail|live)\.com$/i.test(cur.username || '')
+            isManagedSmailAddr(signupOtpEmail) ||
+            !/@(outlook|hotmail|live)\.com$/i.test(signupOtpEmail || '')
           )
         );
         if (isManagedBySmailPro) {
           const otpRes = await smailproService.pollOtp({
             profileId: profile.id,
-            email: cur.username || cred.username,
+            email: signupOtpEmail,
             rejectedCode: cur.lastRejectedOtpCode || ''
           });
           if (otpRes) {
@@ -2167,17 +2263,17 @@ function createAuthSync({
                 otpCode: otpRes.otpCode,
                 outlookStatusMsg: otpRes.message || `✅ พบรหัส OTP 6 หลัก (${otpRes.otpCode}) จาก SmailPro`
               }), 3000);
-              console.log(`[AuthSync] 📨 ${profile.name}: ดึงรหัส OTP 6 หลัก (${otpRes.otpCode}) จาก SmailPro "${cur.username}" -> ส่งเข้าเกมอัตโนมัติ`);
+              console.log(`[AuthSync] 📨 ${profile.name}: ดึงรหัส OTP 6 หลัก (${otpRes.otpCode}) จาก SmailPro "${signupOtpEmail}" -> ส่งเข้าเกมอัตโนมัติ`);
             } else if (otpRes.message) {
               await evalProfilePort(profile.debugPort, pushJs({ outlookStatusMsg: otpRes.message }), 2500).catch(() => {});
             }
             scheduleReadyWakeup(profile.id, nowFn() + 2800);
             return;
           }
-        } else if (/@(outlook|hotmail|live)\.com$/i.test(cur.username || '') && cred.outlookReady) {
+        } else if (/@(outlook|hotmail|live)\.com$/i.test(signupOtpEmail || '') && cred.outlookReady) {
           const otpRes = await callClientOutlookFlow(profile.debugPort, {
             action: 'poll-otp',
-            username: cur.username || cred.username,
+            username: signupOtpEmail,
             password: cur.password || cred.password,
             rejectedCode: cur.lastRejectedOtpCode || ''
           });
@@ -2187,7 +2283,7 @@ function createAuthSync({
                 otpCode: otpRes.otpCode,
                 outlookStatusMsg: otpRes.message || `✅ พบรหัส OTP 6 หลัก (${otpRes.otpCode})`
               }), 3000);
-              console.log(`[AuthSync] 📨 ${profile.name}: ดึงรหัส OTP 6 หลัก (${otpRes.otpCode}) จากเมล Outlook "${cur.username}" -> ส่งเข้าเกมอัตโนมัติ`);
+              console.log(`[AuthSync] 📨 ${profile.name}: ดึงรหัส OTP 6 หลัก (${otpRes.otpCode}) จากเมล Outlook "${signupOtpEmail}" -> ส่งเข้าเกมอัตโนมัติ`);
             } else if (otpRes.message) {
               await evalProfilePort(profile.debugPort, pushJs({ outlookStatusMsg: otpRes.message }), 2500).catch(() => {});
             }
@@ -2197,13 +2293,8 @@ function createAuthSync({
         }
       }
       // CRITICAL FIX: Only early-return as "already submitting signup" if client ACTUALLY has both username & password,
-      // is NOT stuck on a self-generated @outlook.com when Email Verify is OFF or in SmailPro mode,
+      // is NOT stuck on an unmanaged generated email or Step-2 mismatch when SmailPro / Email Verify is ON,
       // and was NOT just forced to re-push via "⚡ สมัครเลย"!
-      const emailSettingsPre = smailproService && typeof smailproService.loadSettings === 'function'
-        ? smailproService.loadSettings()
-        : { enabled: false };
-      const isEmailSysPre = Boolean(emailSettingsPre && emailSettingsPre.enabled);
-      const isSmailProPre = Boolean(isEmailSysPre && smailproService && smailproService.getMode() === 'smailpro');
       const isStuckClientGenOutlook = Boolean(
         cur.generatedUser &&
         !cur.registerDone &&
@@ -2231,6 +2322,8 @@ function createAuthSync({
       if (
         !isEmailTakenOnServer &&
         !proxyAvailable &&
+        !isStuckUnmanagedGenEmail &&
+        !isSignupStep2WrongEmail &&
         !isStuckClientGenOutlook &&
         !isForcedNeedsRepush &&
         !isStalledSubmittingSignup &&
@@ -2527,6 +2620,7 @@ function createAuthSync({
         username: cred.username, email: cred.username, password: cred.password, inviteCode: assignedInviteCode,
         serverName: profile.serverName || '', charName: profile.charName || '', suggestedCharName: profile.charName ? '' : (cred.charName || ''),
         register: true, registerDone: false, outlookReady: true, outlookStatusMsg: '', autoCreateChar: true, generatedUser: !!cred.generatedUser,
+        ...(cur.signupStep2CodeSent ? { resetSignupStep2: true } : {}),
         ...(identityChangedAt > 0 ? { forceResetAuth: true } : {})
       }), 4500);
       if (pushRes?.success && pushRes.result?.abortedByUserCreds && pushRes.result.username && pushRes.result.password) {

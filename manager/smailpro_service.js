@@ -11,6 +11,20 @@ const CENTRAL_SQLITE_CANDIDATES = [
   'C:\\ProgramData\\PMhee\\AetheriaApi\\owner.sqlite'
 ];
 
+const NIGHTCAMP_ALLOWED_SIGNUP_DOMAINS = new Set([
+  'gmail.com', 'googlemail.com',
+  'hotmail.com', 'outlook.com', 'live.com',
+  'hotmail.co.th', 'outlook.co.th', 'windowslive.com', 'msn.com',
+  'icloud.com', 'me.com', 'mac.com'
+]);
+
+function isNightcampAllowedSignupEmail(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  const at = clean.lastIndexOf('@');
+  if (at <= 0) return false;
+  return NIGHTCAMP_ALLOWED_SIGNUP_DOMAINS.has(clean.slice(at + 1));
+}
+
 function emailToCentralLockProfileId(email) {
   const clean = String(email || '').trim().toLowerCase();
   const hex = crypto.createHash('sha256').update('pmhee-smailpro-lock-v1|' + clean).digest('hex').slice(0, 11);
@@ -1859,10 +1873,10 @@ function createSmailProService({
       }
     } else {
       sequence.push(
-        { providerFamily: 'temp_email', addressType: 'alias', server: '1' },
-        { providerFamily: 'temp_email', addressType: 'alias', server: '1' },
-        { providerFamily: 'outlook', addressType: baseType, server: '2' },
-        { providerFamily: 'gmail', addressType: baseType, server: '2' }
+        { providerFamily: 'outlook', addressType: baseType, server: outlookServers[0] },
+        { providerFamily: 'gmail', addressType: baseType, server: gmailServers[0] },
+        { providerFamily: 'outlook', addressType: 'alias', server: outlookServers[0] },
+        { providerFamily: 'gmail', addressType: 'alias', server: gmailServers[0] }
       );
     }
 
@@ -1982,6 +1996,14 @@ function createSmailProService({
           mismatchErr.returnedAddress = email;
           lastErr = mismatchErr;
           console.warn(`[SmailPro] 🛡️ ข้ามอีเมล "${email}" เพราะตั้งค่าเป็น "${pref === 'outlook' ? 'Outlook ล้วน' : 'Gmail ล้วน'}"`);
+          continue;
+        }
+        if (!isNightcampAllowedSignupEmail(email)) {
+          const whitelistErr = new Error(`DISALLOWED_SIGNUP_DOMAIN:${email}`);
+          whitelistErr.wrongProviderDomain = true;
+          whitelistErr.returnedAddress = email;
+          lastErr = whitelistErr;
+          console.warn(`[SmailPro] 🛡️ ข้ามอีเมล "${email}" เพราะโดเมนไม่อยู่ใน Whitelist ที่เกม Nightcamp รองรับ`);
           continue;
         }
 
@@ -2832,12 +2854,14 @@ function createSmailProService({
     isKnownManagedEmail,
     markProfileEmailVerified,
     getProtectedActiveEmails,
-    buildSmailProRestorePlan
+    buildSmailProRestorePlan,
+    isNightcampAllowedSignupEmail
   };
 }
 
 module.exports = {
   createSmailProService,
   emailToCentralLockProfileId,
-  buildSmailProRestorePlan
+  buildSmailProRestorePlan,
+  isNightcampAllowedSignupEmail
 };
