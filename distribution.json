@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "2ee9ad57ab8f38aa302b21307e391ef0350706b3",
+  "sourceCommit": "d2bd1a9e39dd807b6d56aabbb4504191bc0908c4",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "acc3260be1fecd141d3f038674a37b7a134cf253",
-      "sha256": "cdf00fca93916e9453ca6e602862165526faa6195f8891dcbe059fae9c986a75"
+      "sha": "77db96fba00f029543d63333924766f62b2293de",
+      "sha256": "59f086984acedf66a95366177cc81e54f7df89cdbd845669d69ef2c6090c0754"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -224,8 +224,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "6328cbd548afdc98c11c0d28b5d872b19e8a7f8a",
-      "sha256": "d0c651ba7fb65657d4593fe0fa758d13d7901aef4f90ddad2451c1120e1079ba"
+      "sha": "6725a05d69748b511b82dc14ee65dee4b046ed3c",
+      "sha256": "b456bf8545afa2c772e1db711079837cd2c0574f304ea130488854d417c73c35"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -518,6 +518,11 @@
       "sha256": "bbc0c014d066bda9789b67d4c093a3e872ac689047a232e59f1e1298ca48e092"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23118_auto_focus_zero_render_and_ram_opt.svg",
+      "sha": "45a9dd64f4d52843cd74246c674b46e76acc266b",
+      "sha256": "650b31e63855972de65312d4e6a790e9ce47005b7ad35f01e19d714041a98d18"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -639,8 +644,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "0d9f2b2ebe3be8fc26a2596ee7e842003890877d",
-      "sha256": "6eee6bd4133f40fd1566de7855b778eb243b0d56997540a62623d515df4796e7"
+      "sha": "5e66605d17590be59f2c5882b3d4ccaf65244469",
+      "sha256": "91c61528b6cce4b5e9736fe7ce91d414c0f033a76b86dc0d42add6cf4d381127"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -784,8 +789,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "7d8fc3ed46c661c2fbceabbc3d5a89db499679ea",
-      "sha256": "e6a77b8e7cdd1e41affd1630d5ed18d45ff71a4c08b5f9d4ae5fec3481e2e8c5"
+      "sha": "facb28f8ef3e7678bb27fe89f3e2ece97c656707",
+      "sha256": "df4706efcb25b8617b6b8dc43c9c66ff32ab705d8f7ec9c7c070276177b64a59"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -874,8 +879,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "eee037c0149cf47ecddadce8a3551d4342356240",
-      "sha256": "7f19942a1b1f17355b153ff3b52e5b12aaf1fefbb8e2c7193829024da04403a3"
+      "sha": "3de0913d77617af510b5be72a3a294ccda40398a",
+      "sha256": "4414a6545b9ff2a23c311c456b863c63297fa351d4b9f5469ee0e8627a26884a"
     },
     {
       "path": "manager/sim_api.js",

@@ -2314,7 +2314,8 @@ if (!fs.existsSync(SESSIONS_DIR)) {
 // Track running processes in memory: { [profileId]: { pid, startTime } }
 const runningProcesses = {};
 const windowStates = {}; // profileId -> { isHidden: boolean }
-let allWindowsHidden = false;
+let allWindowsHidden = true;
+let autoFocusZeroRender = true;
 
 const DEFAULT_WHITELIST_STR = "Phracon, Rough Elunium, Enchant Rune, Composite Bow, Crossbow, Gakkung, Hunter Bow";
 
@@ -3927,6 +3928,8 @@ const LIVE_STATE_EVAL = `(() => {
   } catch (e) {}
   try {
     s.zeroRender = Boolean(window.__pmZeroRender);
+    s.autoFocusZeroRender = Boolean(window.__pmAutoFocusZeroRender);
+    s.zeroRenderPinned = Boolean(window.__pmZeroRenderPinned);
   } catch (e) {}
   try {
     if (typeof window.recordGrossZeny !== 'function') {
@@ -16236,6 +16239,7 @@ const server = http.createServer(async (req, res) => {
       blockedProxies: typeof screenProxy.getBlockedProxies === "function" ? screenProxy.getBlockedProxies() : [],
       gameExe: getGameExe(),
       allWindowsHidden,
+      autoFocusZeroRender,
       captchaStats: getCaptchaStats(),
       channelCheckMode: getEffectiveChannelCheckMode(),
       lastJailAutoCloseEvent,
@@ -18931,22 +18935,23 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // POST /api/toggle-all-windows (Toggle Smart Zero-Render Mode across all game windows)
+  // POST /api/toggle-all-windows (Toggle Auto Focus-Only Zero-Render Mode across all game windows)
   if (req.method === "POST" && pathname === "/api/toggle-all-windows") {
-    allWindowsHidden = !allWindowsHidden;
+    autoFocusZeroRender = !autoFocusZeroRender;
+    allWindowsHidden = autoFocusZeroRender;
     const profiles = loadProfiles();
     await Promise.all(profiles.map(async p => {
       windowStates[p.id] = { isHidden: allWindowsHidden, zeroRender: allWindowsHidden, updatedAt: Date.now() };
       if (p.debugPort) {
         clientStateCacheByPort.delete(p.debugPort);
-        if (!allWindowsHidden) {
+        if (!autoFocusZeroRender) {
           http.get(`http://127.0.0.1:${p.debugPort}/api/window?action=show`, () => {}).on('error', () => {});
         }
-        await evalProfilePort(p.debugPort, `typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(${allWindowsHidden}) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(${allWindowsHidden}))`, 3000).catch(() => {});
+        await evalProfilePort(p.debugPort, `typeof window.setAutoFocusZeroRender === 'function' ? window.setAutoFocusZeroRender(${autoFocusZeroRender}) : (typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(${autoFocusZeroRender}) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(${autoFocusZeroRender})))`, 3000).catch(() => {});
         clientStateCacheByPort.delete(p.debugPort);
       }
     }));
-    return sendJSON({ success: true, allWindowsHidden, zeroRender: allWindowsHidden });
+    return sendJSON({ success: true, allWindowsHidden, autoFocusZeroRender, zeroRender: allWindowsHidden });
   }
 
   // POST /api/weight-check?apply=0|1&target=7000 — max weight of every online client that runs a plan.
@@ -18998,7 +19003,7 @@ const server = http.createServer(async (req, res) => {
       runPowerShell(`Add-Type 'using System; using System.Runtime.InteropServices; public class PmShow { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }'
         Get-Process -Id ${proc.pid} -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [PmShow]::ShowWindow($_.MainWindowHandle, 9) }`);
     }
-    await evalProfilePort(port, `typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(false) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(false))`, 3000).catch(() => {});
+    await evalProfilePort(port, `typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(false, { source: 'focus' }) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(false, { source: 'focus' }))`, 3000).catch(() => {});
     clientStateCacheByPort.delete(port);
     // Electron loader: restore + always-on-top for a moment + focus. Browser mode: restore + activate tab.
     await new Promise(resolve => {
@@ -19065,7 +19070,8 @@ public class PmFocus {
       if (!isHidden) {
         http.get(`http://127.0.0.1:${profile.debugPort}/api/window?action=show`, () => {}).on('error', () => {});
       }
-      await evalProfilePort(profile.debugPort, `typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(${isHidden}) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(${isHidden}))`, 3000).catch(() => {});
+      const toggleOptsJson = isHidden ? `{ pin: false }` : `{ pin: true, source: 'manual_single_wake' }`;
+      await evalProfilePort(profile.debugPort, `typeof window.setZeroRenderMode === 'function' ? window.setZeroRenderMode(${isHidden}, ${toggleOptsJson}) : (typeof window.setLowPowerMode === 'function' && window.setLowPowerMode(${isHidden}, ${toggleOptsJson}))`, 3000).catch(() => {});
       clientStateCacheByPort.delete(profile.debugPort);
     }
 

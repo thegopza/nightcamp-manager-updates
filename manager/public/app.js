@@ -354,7 +354,22 @@ function openWebConfigModal(profileId, mode, preloadedJson = '') {
 ﻿const API_BASE = typeof window.__PM_REMOTE_API_BASE__ === "string" ? window.__PM_REMOTE_API_BASE__ : "";
 let currentProfiles = [];
 let currentBandwidthSummary = null;
-let allWindowsHidden = false;
+let allWindowsHidden = true;
+let autoFocusZeroRender = true;
+
+function updateZeroRenderToolbarBtn() {
+  const btn = document.getElementById("btn-toggle-all-windows");
+  const lbl = document.getElementById("lbl-toggle-all-windows");
+  const active = Boolean(autoFocusZeroRender);
+  if (lbl) {
+    lbl.innerText = active ? "พักอัตโนมัติ (Focus เพื่อดู)" : "แสดงภาพทุกจอ (เปิดพักอัตโนมัติ)";
+  }
+  if (btn) {
+    btn.style.border = active ? "1px solid rgba(56, 189, 248, 0.55)" : "1px solid rgba(148, 163, 184, 0.35)";
+    btn.style.background = active ? "rgba(14, 165, 233, 0.16)" : "rgba(15, 23, 42, 0.45)";
+    btn.style.color = active ? "#7dd3fc" : "#e2e8f0";
+  }
+}
 
 // DOM Elements
 const gridEl = document.getElementById("profiles-grid");
@@ -425,6 +440,7 @@ async function fetchProfiles() {
         window.currentProfiles = currentProfiles;
         currentBandwidthSummary = data.bandwidthSummary || null;
         allWindowsHidden = !!data.allWindowsHidden;
+        autoFocusZeroRender = typeof data.autoFocusZeroRender === "boolean" ? data.autoFocusZeroRender : allWindowsHidden;
         if (data.autoRenewSummary) {
           window.__autoRenewSummary = data.autoRenewSummary;
           if (typeof updateAutoRenewToolbarBadge === 'function') {
@@ -432,10 +448,7 @@ async function fetchProfiles() {
           }
         }
         
-        const lblHideAll = document.getElementById("lbl-toggle-all-windows");
-        if (lblHideAll) {
-          lblHideAll.innerText = allWindowsHidden ? "แสดงกราฟิกทุกจอ" : "พักกราฟิกทุกจอ (Zero-Render)";
-        }
+        updateZeroRenderToolbarBtn();
 
         if (typeof window.refreshPartyManagerData === 'function' && (Date.now() - (window.__lastPartyPollAt || 0) > 4000)) {
           window.__lastPartyPollAt = Date.now();
@@ -3543,14 +3556,15 @@ if (fabPlanScriptBtn) {
 
 const btnToggleAllWindows = document.getElementById("btn-toggle-all-windows");
 if (btnToggleAllWindows) {
+  updateZeroRenderToolbarBtn();
   btnToggleAllWindows.onclick = async () => {
     try {
       const res = await fetch(`${API_BASE}/api/toggle-all-windows`, { method: "POST" });
       const data = await res.json();
       if (data.success) {
         allWindowsHidden = !!data.allWindowsHidden;
-        const lbl = document.getElementById("lbl-toggle-all-windows");
-        if (lbl) lbl.innerText = allWindowsHidden ? "แสดงกราฟิกทุกจอ" : "พักกราฟิกทุกจอ (Zero-Render)";
+        autoFocusZeroRender = typeof data.autoFocusZeroRender === "boolean" ? data.autoFocusZeroRender : allWindowsHidden;
+        updateZeroRenderToolbarBtn();
         fetchProfiles();
       }
     } catch(e) {

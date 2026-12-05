@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 420" width="860" height="420">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b18"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0369a1" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#1e293b" stop-opacity="0.6"/>
+    </linearGradient>
+  </defs>
+  <rect width="860" height="420" rx="16" fill="url(#bg)"/>
+  <rect x="14" y="14" width="832" height="392" rx="12" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <rect x="30" y="26" width="800" height="62" rx="11" fill="url(#sky)" stroke="#38bdf8" stroke-opacity="0.68"/>
+  <text x="50" y="54" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="18" font-weight="800">⚡ พักกราฟิกอัตโนมัติ (แสดงเฉพาะจอที่ Focus) + ลดการกิน RAM &amp; CPU</text>
+  <text x="50" y="75" fill="#e0f2fe" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">ทุกจอจะเข้าสู่โหมดพักภาพ (GPU 0%) ตลอดเวลา · แสดงภาพทันทีเฉพาะจอที่คลิก/Focus อยู่ · สลับออกปุ๊บพักกลับเองอัตโนมัติ</text>
+
+  <!-- Left Card: Focus-Only Zero Render Flow -->
+  <rect x="30" y="104" width="392" height="172" rx="10" fill="#0b1325" stroke="#38bdf8" stroke-opacity="0.55"/>
+  <text x="48" y="130" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="14.5" font-weight="800">🖱️ ระบบสลับพัก-แสดงอัตโนมัติตาม Focus</text>
+  <rect x="48" y="144" width="356" height="34" rx="7" fill="#0f172a" stroke="#0284c7" stroke-opacity="0.5"/>
+  <text x="60" y="166" fill="#bae6fd" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">1. จอพื้นหลังทุกจอ ➔ พักกราฟิก (GPU 0%) ตลอดเวลา</text>
+  <rect x="48" y="186" width="356" height="34" rx="7" fill="#064e3b" fill-opacity="0.4" stroke="#34d399" stroke-opacity="0.55"/>
+  <text x="60" y="208" fill="#6ee7b7" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">2. คลิกหรือกด Focus จอไหน ➔ แสดงภาพจอนั้นทันที</text>
+  <rect x="48" y="228" width="356" height="34" rx="7" fill="#1e1b4b" fill-opacity="0.55" stroke="#818cf8" stroke-opacity="0.5"/>
+  <text x="60" y="250" fill="#c7d2fe" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">3. คลิกไปจออื่น/ย่อจอ ➔ หน่วง 1.2 วิแล้วพักกลับเอง (+ปุ่ม 📌 ค้างภาพ)</text>
+
+  <!-- Right Card: RAM & CPU Savings -->
+  <rect x="438" y="104" width="392" height="172" rx="10" fill="#0b1325" stroke="#10b981" stroke-opacity="0.58"/>
+  <text x="456" y="130" fill="#6ee7b7" font-family="Segoe UI, Tahoma, sans-serif" font-size="14.5" font-weight="800">🚀 ปรับปรุงลดการกิน RAM &amp; CPU หลายสิบจอ</text>
+  <text x="456" y="158" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">• ลดภาระ GPU &amp; RAM จากโหมดกราฟิกประหยัดสุดอัตโนมัติ (หลายสิบจอลื่นขึ้น)</text>
+  <text x="456" y="182" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">• พักเอฟเฟกต์/เฉดเดอร์เกมขณะซ่อนจอ &amp; ปรับรอบประมวลผลพื้นหลังให้เบาลง</text>
+  <text x="456" y="206" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">• ล้างท่อเชื่อมต่อเก่าค้างและปิด Service Worker ซ้ำซ้อนอัตโนมัติ</text>
+  <text x="456" y="230" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">• สร้างรายการตลาดและตารางบอสเฉพาะตอนกดเปิดแท็บนั้นจริงๆ</text>
+  <text x="456" y="254" fill="#a7f3d0" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="700">✔ บอทตีมอน ฟาร์ม เดินเควส กินยา ขายของ ทำงานเต็ม 100% เหมือนเดิม</text>
+
+  <!-- Bottom Toolbar Pill Preview -->
+  <rect x="30" y="290" width="800" height="100" rx="11" fill="#090d16" stroke="#475569" stroke-opacity="0.7"/>
+  <text x="50" y="318" fill="#fde68a" font-family="Segoe UI, Tahoma, sans-serif" font-size="14" font-weight="800">🎛️ ปุ่มควบคุมบนหน้า Manager &amp; แถบแจ้งบนจอเกม</text>
+  <rect x="50" y="334" width="250" height="38" rx="8" fill="#0e7490" fill-opacity="0.28" stroke="#38bdf8"/>
+  <text x="66" y="358" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="13" font-weight="700">⚡ พักอัตโนมัติ (Focus เพื่อดู)</text>
+  <rect x="320" y="334" width="490" height="38" rx="8" fill="#0f172a" stroke="#0284c7" stroke-opacity="0.65"/>
+  <text x="336" y="358" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">แถบในจอพัก: ⚡ พักกราฟิกอัตโนมัติ · คลิกจอเพื่อดูทันที · [📌 ค้างภาพจอนี้]</text>
+</svg>
