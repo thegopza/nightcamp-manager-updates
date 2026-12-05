@@ -8990,7 +8990,8 @@ const DEFAULT_AUTO_RENEW_SETTINGS = {
   vaultSaveCoins: true,
   vaultProtectFreeValuables: true,
   vaultWithdrawAtLv31Enabled: true,
-  vaultWithdrawLevel: 31,
+  vaultWithdrawLevel: 1,
+  vaultWithdrawImmediateMigrated: true,
   noPremMarketTransferEnabled: true,
   noPremMarketMinCoins: 2000,
   maxConcurrentRenews: 2
@@ -9023,9 +9024,12 @@ function sanitizeAutoRenewSettings(raw) {
     ? Math.max(2, Math.min(120, Math.round(rawMinLv)))
     : DEFAULT_AUTO_RENEW_SETTINGS.levelTriggerMinLevel;
   const rawWithdrawLv = Number(src.vaultWithdrawLevel);
-  const vaultWithdrawLevel = Number.isFinite(rawWithdrawLv)
-    ? Math.max(1, Math.min(120, Math.round(rawWithdrawLv)))
-    : DEFAULT_AUTO_RENEW_SETTINGS.vaultWithdrawLevel;
+  const migratedImmediate = Boolean(src.vaultWithdrawImmediateMigrated);
+  const vaultWithdrawLevel = (!migratedImmediate && rawWithdrawLv === 31)
+    ? 1
+    : (Number.isFinite(rawWithdrawLv)
+      ? Math.max(1, Math.min(120, Math.round(rawWithdrawLv)))
+      : DEFAULT_AUTO_RENEW_SETTINGS.vaultWithdrawLevel);
   const planIds = Array.isArray(src.planIds)
     ? src.planIds.map(x => String(x || "").trim()).filter(Boolean).slice(0, 50)
     : [];
@@ -9061,6 +9065,7 @@ function sanitizeAutoRenewSettings(raw) {
     vaultProtectFreeValuables: src.vaultProtectFreeValuables !== undefined ? Boolean(src.vaultProtectFreeValuables) : DEFAULT_AUTO_RENEW_SETTINGS.vaultProtectFreeValuables,
     vaultWithdrawAtLv31Enabled: src.vaultWithdrawAtLv31Enabled !== undefined ? Boolean(src.vaultWithdrawAtLv31Enabled) : DEFAULT_AUTO_RENEW_SETTINGS.vaultWithdrawAtLv31Enabled,
     vaultWithdrawLevel,
+    vaultWithdrawImmediateMigrated: true,
     noPremMarketTransferEnabled: src.noPremMarketTransferEnabled !== undefined ? Boolean(src.noPremMarketTransferEnabled) : DEFAULT_AUTO_RENEW_SETTINGS.noPremMarketTransferEnabled,
     noPremMarketMinCoins,
     maxConcurrentRenews
@@ -10299,7 +10304,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
         }
         if (settings.vaultWithdrawAtLv31Enabled !== false) {
           vaultWithdrawService.armPendingWithdraw(pid, {
-            targetLevel: settings.vaultWithdrawLevel || 31,
+            targetLevel: settings.vaultWithdrawLevel || 1,
             newCharName: rs.newCharName || "",
             oldCharName: rs.oldCharName || "",
             depositedSummary: cr.vaultDepositSummary || rs.vaultDepositSummary || ""
@@ -10343,7 +10348,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
       syncRenewedCharNameToProfile(pid, liveChar);
       if (settings.vaultWithdrawAtLv31Enabled !== false) {
         vaultWithdrawService.armPendingWithdraw(pid, {
-          targetLevel: settings.vaultWithdrawLevel || 31,
+          targetLevel: settings.vaultWithdrawLevel || 1,
           newCharName: liveChar,
           oldCharName: rs.oldCharName || "",
           depositedSummary: rs.vaultDepositSummary || ""
@@ -16397,11 +16402,61 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // POST /api/profiles/:id/withdraw-vault — Manually trigger Shared Vault item+coin withdrawal
+  // POST /api/profiles/:id/withdraw-vault — Manually trigger Shared Vault + Camp Storage withdrawal
   if (req.method === "POST" && pathname.match(/^\/api\/profiles\/[^/]+\/withdraw-vault$/)) {
-    const id = pathname.split("/")[3];
-    const r = await vaultWithdrawService.triggerVaultWithdraw(id, { force: true });
-    return sendJSON(r, r.success ? 200 : 400);
+    const id = decodeURIComponent(pathname.split("/")[3]);
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 16384) req.destroy();
+    });
+    req.on("end", async () => {
+      let opts = {};
+      try { opts = body ? JSON.parse(body) : {}; } catch (_) {}
+      const r = await vaultWithdrawService.triggerVaultWithdraw(id, {
+        force: true,
+        includeSharedVault: opts.includeSharedVault !== false,
+        includeCampStorage: opts.includeCampStorage !== false
+      });
+      return sendJSON(r, r.success ? 200 : 400);
+    });
+    return;
+  }
+
+  // POST /api/inventory/withdraw-vault-bulk — Sequential multi-screen withdraw from vault/storage
+  if (req.method === "POST" && pathname === "/api/inventory/withdraw-vault-bulk") {
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 65536) req.destroy();
+    });
+    req.on("end", () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        const ids = Array.isArray(payload.profileIds) ? payload.profileIds : [];
+        if (ids.length === 0) {
+          return sendJSON({ success: false, error: "กรุณาเลือกอย่างน้อย 1 จอที่ต้องการดึงของจากคลัง" }, 400);
+        }
+        const status = vaultWithdrawService.startBulkWithdraw(ids, {
+          includeSharedVault: payload.includeSharedVault !== false,
+          includeCampStorage: payload.includeCampStorage !== false
+        });
+        return sendJSON({ success: true, status });
+      } catch (e) {
+        return sendJSON({ success: false, error: e.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // GET /api/inventory/withdraw-vault-status — Live status of sequential bulk vault withdraw
+  if (req.method === "GET" && pathname === "/api/inventory/withdraw-vault-status") {
+    return sendJSON({ success: true, status: vaultWithdrawService.getBulkWithdrawStatus() });
+  }
+
+  // POST /api/inventory/withdraw-vault-cancel — Cancel queued bulk vault withdrawals
+  if (req.method === "POST" && pathname === "/api/inventory/withdraw-vault-cancel") {
+    return sendJSON({ success: true, status: vaultWithdrawService.cancelBulkWithdraw() });
   }
 
   // POST /api/profiles/:id/renew

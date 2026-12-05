@@ -435,6 +435,10 @@
     autoSyncTimer: null,
     expandedProfiles: new Set(),
     expandedAggKeys: new Set(),
+    withdrawingProfileIds: new Set(),
+    bulkStatus: null,
+    bulkPollTimer: null,
+    localBulkCancel: false,
     filters: {
       query: '',
       category: 'all',
@@ -610,6 +614,7 @@
               <label class="gi-toggle-pill ${state.autoSync ? 'active' : ''}" id="gi-autosync-lbl" title="อัปเดตกระเป๋าทุกจอออนไลน์อัตโนมัติทุก 30 วินาทีเฉพาะตอนเปิดแท็บนี้">
                 <input type="checkbox" id="gi-chk-autosync" ${state.autoSync ? 'checked' : ''}> Auto 30 วิ
               </label>
+              <button type="button" id="gi-btn-bulk-vault" class="gi-btn-vault" title="เลือกหลายจอเพื่อทยอยกลับค่ายไปดึงของจากคลังทั้งหมดทีละ 1 ตัวตามลำดับ">🏦 ดึงคลังหลายจอ</button>
               <button type="button" id="gi-btn-refresh" class="gi-btn-sync">🔄 สแกนใหม่</button>
             </div>
           </div>
@@ -639,6 +644,7 @@
         </div>
 
         <div class="gi-summary-strip" id="gi-summary-strip">⏳ กำลังโหลดข้อมูลกระเป๋าทุกจอ...</div>
+        <div id="gi-bulk-progress-bar"></div>
         <div id="gi-results-body"></div>
       </div>
     `;
@@ -679,6 +685,7 @@
     });
 
     pane.querySelector('#gi-btn-refresh').addEventListener('click', () => fetchOverview(true));
+    pane.querySelector('#gi-btn-bulk-vault').addEventListener('click', () => openBulkVaultDialog());
 
     const bindSourceCb = (id, lblId, key) => {
       const cb = pane.querySelector(id);
@@ -739,6 +746,8 @@
         const pid = actBtn.getAttribute('data-gi-pid');
         if (action === 'bag' && pid && typeof window.openNightcampCharacterModal === 'function') {
           window.openNightcampCharacterModal(pid, 'bag');
+        } else if (action === 'withdraw-vault' && pid) {
+          withdrawSingleProfileVault(pid);
         } else if (action === 'open-item' && pid && typeof window.openNightcampCharacterModal === 'function') {
           const src = actBtn.getAttribute('data-gi-src') || 'bag';
           const cat = actBtn.getAttribute('data-gi-cat') || 'all';
@@ -975,6 +984,7 @@
             </div>
             <div class="gi-char-actions">
               <span class="gi-match-badge">พบ ${cl.matchedCount} รายการ (${cl.matchedQty.toLocaleString()} ชิ้น)${cl.matchedValue > 0 ? ` · ~${fmtG(cl.matchedValue)}` : ''}</span>
+              ${cl.online ? `<button type="button" class="gi-act-btn vault" data-gi-action="withdraw-vault" data-gi-pid="${esc(cl.profileId)}" ${state.withdrawingProfileIds.has(cl.profileId) ? 'disabled' : ''} title="ให้ตัวละครกลับค่ายไปดึงของทั้งหมดจากคลังร่วม + คลังค่าย">${state.withdrawingProfileIds.has(cl.profileId) ? '⏳ กำลังดึงคลัง...' : '🏦 ดึงคลังทั้งหมด'}</button>` : ''}
               <button type="button" class="gi-act-btn" data-gi-action="bag" data-gi-pid="${esc(cl.profileId)}">🎒 กระเป๋า</button>
               <button type="button" class="gi-act-btn" data-gi-action="market" data-gi-pid="${esc(cl.profileId)}">🏪 ตลาดกลาง</button>
               ${cl.online ? `<button type="button" class="gi-act-btn" data-gi-action="focus" data-gi-pid="${esc(cl.profileId)}">🪟 โฟกัสจอ</button>` : ''}
@@ -1152,6 +1162,403 @@
     }
   }
 
+  function toast(msg, kind = 'info') {
+    if (typeof showToast === 'function') showToast(msg, kind);
+  }
+
+  async function withdrawCampStorageFallback(pid) {
+    const code = `(async () => {
+      const NC = window.NC, game = NC?.game, p = game?.player;
+      if (!NC || !game || !p) return { ok: false, withdrawnStoreItems: 0 };
+      if (game.mapId === 'puppetroom') return { ok: false, withdrawnStoreItems: 0 };
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      let count = 0;
+      try {
+        const G = NC.GEAR || {};
+        const cap = Number(NC.BAG_CAP || p.bagCap || 40);
+        for (const g of ((typeof G.store === 'function' ? G.store(p) : p.store) || []).slice()) {
+          if (!g || !g.u) continue;
+          if (((typeof G.bag === 'function' ? G.bag(p) : p.bag) || []).length >= cap) break;
+          if (typeof G.withdraw === 'function') { G.withdraw(game, g.u); count++; await sleep(200); }
+        }
+      } catch (_) {}
+      try {
+        for (const [mid, rawQ] of Object.entries(p.matStore || p.storeMats || {})) {
+          const qty = typeof rawQ === 'object' ? ((Number(rawQ.f) || 0) + (Number(rawQ.b) || 0)) : (Number(rawQ) || 0);
+          if (qty <= 0) continue;
+          if (typeof NC.MatStore?.send === 'function') { NC.MatStore.send('take', mid, qty); count++; await sleep(160); }
+        }
+      } catch (_) {}
+      return { ok: true, withdrawnStoreItems: count };
+    })()`;
+    try {
+      const r = await fetch(`/api/profiles/${encodeURIComponent(pid)}/client-action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'eval', code })
+      });
+      if (!r.ok) return 0;
+      const j = await r.json();
+      const out = j?.result?.result || j?.result || j;
+      return Number(out?.withdrawnStoreItems) || 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  async function withdrawSingleProfileVault(pid, opts = {}, silent = false) {
+    if (!pid || state.withdrawingProfileIds.has(pid)) return { success: false, error: 'กำลังดึงของอยู่' };
+    state.withdrawingProfileIds.add(pid);
+    renderResults();
+    const cl = state.clients.find(c => String(c.profileId) === String(pid));
+    const label = cl ? `${cl.profileName} (${cl.charName})` : pid;
+    if (!silent) toast(`🏦 กำลังให้ ${label} กลับค่ายดึงของจากคลังทั้งหมด...`, 'info');
+    try {
+      const includeSharedVault = opts.includeSharedVault !== false;
+      const includeCampStorage = opts.includeCampStorage !== false;
+      const res = await fetch(`/api/profiles/${encodeURIComponent(pid)}/withdraw-vault`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ includeSharedVault, includeCampStorage })
+      });
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      let data = ct.includes('application/json') ? await res.json() : { success: false };
+      if (data && data.success && data.withdrawnStoreItems === undefined && includeCampStorage) {
+        const extraStore = await withdrawCampStorageFallback(pid);
+        data.withdrawnStoreItems = extraStore;
+        if (extraStore > 0) {
+          data.summary = `${data.summary || '🏦 ดึงคลังร่วมสำเร็จ'} · ดึงคลังค่าย ${extraStore} รายการ`;
+        }
+      }
+      if (!silent) {
+        if (data && data.success) {
+          toast(`${label}: ${data.summary || 'ดึงของจากคลังเรียบร้อย'}`, 'success');
+          fetchOverview(true, false);
+        } else {
+          toast(`⚠️ ${label}: ${data?.error || 'ดึงของจากคลังไม่สำเร็จ'}`, 'error');
+        }
+      }
+      return data;
+    } catch (err) {
+      if (!silent) toast(`⚠️ ${label}: ${err?.message || 'เกิดข้อผิดพลาด'}`, 'error');
+      return { success: false, error: err?.message || 'failed' };
+    } finally {
+      state.withdrawingProfileIds.delete(pid);
+      renderResults();
+    }
+  }
+
+  function renderBulkProgressBanner() {
+    const host = document.getElementById('gi-bulk-progress-bar');
+    if (!host) return;
+    const st = state.bulkStatus;
+    if (!st || (!st.active && st.total === 0)) {
+      host.innerHTML = '';
+      return;
+    }
+    const doneCount = (Number(st.completed) || 0) + (Number(st.failed) || 0);
+    const total = Math.max(1, Number(st.total) || 1);
+    const pct = Math.min(100, Math.round((doneCount / total) * 100));
+    const latest = Array.isArray(st.results) ? st.results.slice(0, 4) : [];
+    host.innerHTML = `
+      <div class="gi-bulk-progress ${st.active ? '' : 'done'}">
+        <div class="gi-row gi-row-between">
+          <div style="font-size:12.5px;font-weight:700;color:${st.active ? '#fde68a' : '#6ee7b7'};">
+            ${st.active
+              ? `⏳ กำลังทยอยดึงของจากคลังทีละจอ (${doneCount + 1}/${total}) · ตอนนี้: <b>${esc(st.currentProfileName)}${st.currentCharName ? ` (${esc(st.currentCharName)})` : ''}</b>`
+              : (st.cancelled ? `⏹️ หยุดคิวดึงคลังแล้ว (${doneCount}/${total} จอ)` : `✅ ทยอยดึงของจากคลังครบแล้ว ${st.completed}/${total} จอ${st.failed > 0 ? ` (ข้าม/ไม่สำเร็จ ${st.failed})` : ''}`)}
+          </div>
+          <div class="gi-row">
+            ${st.active
+              ? `<button type="button" id="gi-btn-cancel-bulk" class="gi-btn-reset">⏹ หยุดคิวที่เหลือ</button>`
+              : `<button type="button" id="gi-btn-dismiss-bulk" class="gi-act-btn">✕ ซ่อนแถบนี้</button>`}
+          </div>
+        </div>
+        <div class="gi-bulk-bar-track"><div class="gi-bulk-bar-fill" style="width:${pct}%"></div></div>
+        ${latest.length > 0 ? `
+          <div class="gi-row" style="gap:6px;">
+            ${latest.map(r => `<span class="gi-kpi-pill" style="font-size:11px;border-color:${r.ok ? 'rgba(52,211,153,0.4)' : 'rgba(248,113,113,0.4)'};color:${r.ok ? '#a7f3d0' : '#fca5a5'};">${r.ok ? '✅' : '⚠️'} ${esc(r.profileName)}: ${esc(r.summary || (r.ok ? 'สำเร็จ' : 'ไม่สำเร็จ'))}</span>`).join('')}
+          </div>
+        ` : ''}
+      </div>
+    `;
+    const cancelBtn = host.querySelector('#gi-btn-cancel-bulk');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', async () => {
+        state.localBulkCancel = true;
+        try {
+          const r = await fetch('/api/inventory/withdraw-vault-cancel', { method: 'POST' });
+          const ct = String(r.headers.get('content-type') || '').toLowerCase();
+          if (ct.includes('application/json')) {
+            const j = await r.json();
+            if (j?.status) state.bulkStatus = j.status;
+          }
+        } catch (_) {}
+        renderBulkProgressBanner();
+      });
+    }
+    const dismissBtn = host.querySelector('#gi-btn-dismiss-bulk');
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', () => {
+        state.bulkStatus = null;
+        renderBulkProgressBanner();
+      });
+    }
+  }
+
+  async function pollBulkVaultStatus(onceOnly = false) {
+    if (state.bulkPollTimer && !onceOnly) {
+      clearTimeout(state.bulkPollTimer);
+      state.bulkPollTimer = null;
+    }
+    try {
+      const res = await fetch('/api/inventory/withdraw-vault-status');
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/json')) return;
+      const data = await res.json();
+      if (data && data.success && data.status) {
+        const wasActive = Boolean(state.bulkStatus?.active);
+        state.bulkStatus = data.status;
+        renderBulkProgressBanner();
+        if (data.status.active && isTabVisible()) {
+          state.bulkPollTimer = setTimeout(() => pollBulkVaultStatus(false), 2000);
+        } else if (wasActive && !data.status.active) {
+          fetchOverview(true, false);
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function runLocalSequentialBulkWithdraw(profileIds, opts) {
+    state.localBulkCancel = false;
+    state.bulkStatus = {
+      active: true,
+      cancelled: false,
+      total: profileIds.length,
+      completed: 0,
+      failed: 0,
+      currentProfileId: null,
+      currentProfileName: '',
+      currentCharName: '',
+      options: { ...opts },
+      results: []
+    };
+    renderBulkProgressBanner();
+    for (let i = 0; i < profileIds.length; i++) {
+      if (state.localBulkCancel) {
+        state.bulkStatus.cancelled = true;
+        break;
+      }
+      const pid = profileIds[i];
+      const cl = state.clients.find(c => String(c.profileId) === String(pid));
+      state.bulkStatus.currentProfileId = pid;
+      state.bulkStatus.currentProfileName = cl?.profileName || pid;
+      state.bulkStatus.currentCharName = cl?.charName || '';
+      renderBulkProgressBanner();
+
+      const r = await withdrawSingleProfileVault(pid, opts, true);
+      if (r && r.success) state.bulkStatus.completed++;
+      else state.bulkStatus.failed++;
+      state.bulkStatus.results.unshift({
+        profileId: pid,
+        profileName: state.bulkStatus.currentProfileName,
+        charName: r?.charName || state.bulkStatus.currentCharName,
+        ok: Boolean(r && r.success),
+        summary: String(r?.summary || r?.error || '')
+      });
+      renderBulkProgressBanner();
+      if (i < profileIds.length - 1 && !state.localBulkCancel) {
+        await new Promise(resolve => setTimeout(resolve, 1800));
+      }
+    }
+    state.bulkStatus.active = false;
+    state.bulkStatus.currentProfileId = null;
+    renderBulkProgressBanner();
+    fetchOverview(true, false);
+  }
+
+  function openBulkVaultDialog() {
+    const existing = document.getElementById('gi-bulk-vault-modal');
+    if (existing) existing.remove();
+
+    const onlineClients = state.clients.filter(c => c && c.online);
+    const selectedIds = new Set(onlineClients.map(c => c.profileId));
+    let searchQ = '';
+    let srvFilter = state.filters.server || 'all';
+
+    const modal = document.createElement('div');
+    modal.id = 'gi-bulk-vault-modal';
+    modal.className = 'gi-bulk-modal-backdrop';
+    const servers = Array.from(new Set(state.clients.map(c => String(c.serverName || '').trim()).filter(Boolean))).sort();
+
+    modal.innerHTML = `
+      <div class="gi-bulk-modal-card">
+        <div style="padding:13px 16px;border-bottom:1px solid rgba(148,163,184,0.18);display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#fde68a;">🏦 ดึงของจากคลังหลายจอ (ทยอยกลับเมืองทีละตัว)</div>
+            <div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">เลือกจอที่ต้องการ ระบบจะให้ตัวละครค่อยๆ กลับค่ายไปดึงของทีละ 1 จอตามลำดับ ไม่กลับพร้อมกัน</div>
+          </div>
+          <button type="button" id="gi-bm-close" class="gi-act-btn">✕ ปิด</button>
+        </div>
+
+        <div style="padding:10px 16px;border-bottom:1px solid rgba(148,163,184,0.14);display:flex;flex-direction:column;gap:8px;background:rgba(2,6,23,0.45);">
+          <div class="gi-row">
+            <label class="gi-toggle-pill active"><input type="checkbox" id="gi-bm-shared" checked> 🏦 ดึงคลังร่วมไอดี + เงินจาก Renew</label>
+            <label class="gi-toggle-pill active"><input type="checkbox" id="gi-bm-camp" checked> 📦 ดึงคลังค่ายตัวละครด้วย</label>
+          </div>
+          <div class="gi-row">
+            <input type="text" id="gi-bm-search" class="gi-search-input" style="flex:1 1 200px;padding-left:10px;" placeholder="🔍 ค้นหาชื่อจอ / ชื่อตัวละคร...">
+            <select id="gi-bm-server" class="gi-select">
+              <option value="all">🌐 ทุกเซิร์ฟเวอร์</option>
+              ${servers.map(s => `<option value="${esc(s)}" ${srvFilter === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+            </select>
+            <button type="button" id="gi-bm-sel-online" class="gi-act-btn">✅ เลือกทุกจอออนไลน์</button>
+            <button type="button" id="gi-bm-sel-storage" class="gi-act-btn">📦 จอที่มีของในคลัง</button>
+            <button type="button" id="gi-bm-sel-none" class="gi-act-btn">☐ ล้าง</button>
+          </div>
+        </div>
+
+        <div id="gi-bm-list" class="gi-bulk-modal-list"></div>
+
+        <div style="padding:11px 16px;border-top:1px solid rgba(148,163,184,0.18);display:flex;justify-content:space-between;align-items:center;gap:10px;background:rgba(2,6,23,0.6);">
+          <span id="gi-bm-count" style="font-size:12px;font-weight:700;color:#7dd3fc;">เลือก 0 จอ</span>
+          <div class="gi-row">
+            <button type="button" id="gi-bm-cancel" class="gi-act-btn">ยกเลิก</button>
+            <button type="button" id="gi-bm-start" class="gi-btn-vault" style="padding:8px 16px;">🚀 เริ่มทยอยดึงคลังทีละจอ</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const listEl = modal.querySelector('#gi-bm-list');
+    const countEl = modal.querySelector('#gi-bm-count');
+    const startBtn = modal.querySelector('#gi-bm-start');
+
+    const getVisibleList = () => state.clients.filter(c => {
+      if (!c) return false;
+      if (srvFilter !== 'all' && String(c.serverName || '') !== srvFilter) return false;
+      if (searchQ) {
+        const hay = `${c.profileName || ''} ${c.charName || ''} ${c.serverName || ''}`.toLowerCase();
+        if (!hay.includes(searchQ)) return false;
+      }
+      return true;
+    }).sort((a, b) => (a.online === b.online ? 0 : (a.online ? -1 : 1)));
+
+    const renderList = () => {
+      const rows = getVisibleList();
+      countEl.textContent = `เลือกแล้ว ${selectedIds.size} จอ (ออนไลน์ทั้งหมด ${onlineClients.length} จอ)`;
+      startBtn.disabled = selectedIds.size === 0;
+      startBtn.textContent = `🚀 เริ่มทยอยดึงคลัง (${selectedIds.size} จอ)`;
+      if (rows.length === 0) {
+        listEl.innerHTML = `<div style="padding:20px;text-align:center;color:#94a3b8;">ไม่พบจอที่ตรงกับเงื่อนไข</div>`;
+        return;
+      }
+      listEl.innerHTML = rows.map(c => {
+        const checked = c.online && selectedIds.has(c.profileId);
+        const stCnt = Number(c.storageItemCount) || (Array.isArray(c.items) ? c.items.filter(x => x.source === 'storage').length : 0);
+        const vCnt = c.vaultItemsCount;
+        return `
+          <label class="gi-bulk-pick-row ${c.online ? '' : 'disabled'}">
+            <div class="gi-char-title-row">
+              <input type="checkbox" data-gi-bm-pid="${esc(c.profileId)}" ${checked ? 'checked' : ''} ${c.online ? '' : 'disabled'} style="accent-color:#f59e0b;">
+              <span class="gi-screen-badge">${esc(c.profileName)}</span>
+              <span style="font-weight:700;color:#f8fafc;">${esc(c.charName)}</span>
+              <span class="gi-lv-pill">Lv.${c.baseLv}</span>
+              ${c.serverName ? `<span class="gi-srv-pill">${esc(c.serverName)}</span>` : ''}
+            </div>
+            <div class="gi-row">
+              ${stCnt > 0 ? `<span class="gi-kpi-pill">คลังค่าย ${stCnt}</span>` : ''}
+              ${typeof vCnt === 'number' && vCnt > 0 ? `<span class="gi-kpi-pill gold">คลังร่วม ${vCnt}</span>` : ''}
+              <span class="gi-status-pill ${c.online ? 'online' : 'cached'}">${c.online ? '🟢 ออนไลน์' : '⚪ ออฟไลน์'}</span>
+            </div>
+          </label>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-gi-bm-pid]').forEach(cb => {
+        cb.addEventListener('change', () => {
+          const pid = cb.getAttribute('data-gi-bm-pid');
+          if (cb.checked) selectedIds.add(pid);
+          else selectedIds.delete(pid);
+          countEl.textContent = `เลือกแล้ว ${selectedIds.size} จอ (ออนไลน์ทั้งหมด ${onlineClients.length} จอ)`;
+          startBtn.disabled = selectedIds.size === 0;
+          startBtn.textContent = `🚀 เริ่มทยอยดึงคลัง (${selectedIds.size} จอ)`;
+        });
+      });
+    };
+
+    modal.querySelector('#gi-bm-search').addEventListener('input', (e) => {
+      searchQ = String(e.target.value || '').trim().toLowerCase();
+      renderList();
+    });
+    modal.querySelector('#gi-bm-server').addEventListener('change', (e) => {
+      srvFilter = e.target.value || 'all';
+      renderList();
+    });
+    modal.querySelector('#gi-bm-sel-online').addEventListener('click', () => {
+      for (const c of getVisibleList()) if (c.online) selectedIds.add(c.profileId);
+      renderList();
+    });
+    modal.querySelector('#gi-bm-sel-storage').addEventListener('click', () => {
+      selectedIds.clear();
+      for (const c of getVisibleList()) {
+        if (!c.online) continue;
+        const stCnt = Number(c.storageItemCount) || (Array.isArray(c.items) ? c.items.filter(x => x.source === 'storage').length : 0);
+        const hasV = typeof c.vaultItemsCount === 'number' && c.vaultItemsCount > 0;
+        const hasVc = typeof c.vaultCoins === 'number' && c.vaultCoins > 0;
+        if (stCnt > 0 || hasV || hasVc) selectedIds.add(c.profileId);
+      }
+      renderList();
+    });
+    modal.querySelector('#gi-bm-sel-none').addEventListener('click', () => {
+      selectedIds.clear();
+      renderList();
+    });
+
+    const close = () => modal.remove();
+    modal.querySelector('#gi-bm-close').addEventListener('click', close);
+    modal.querySelector('#gi-bm-cancel').addEventListener('click', close);
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+
+    startBtn.addEventListener('click', async () => {
+      const ids = Array.from(selectedIds);
+      if (ids.length === 0) return;
+      const includeSharedVault = modal.querySelector('#gi-bm-shared').checked;
+      const includeCampStorage = modal.querySelector('#gi-bm-camp').checked;
+      if (!includeSharedVault && !includeCampStorage) {
+        toast('⚠️ กรุณาเลือกอย่างน้อย 1 คลัง (คลังร่วม หรือ คลังค่าย)', 'error');
+        return;
+      }
+      close();
+      try {
+        const res = await fetch('/api/inventory/withdraw-vault-bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profileIds: ids, includeSharedVault, includeCampStorage })
+        });
+        const ct = String(res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || !ct.includes('application/json')) {
+          runLocalSequentialBulkWithdraw(ids, { includeSharedVault, includeCampStorage });
+          return;
+        }
+        const data = await res.json();
+        if (data && data.success && data.status) {
+          state.bulkStatus = data.status;
+          renderBulkProgressBanner();
+          pollBulkVaultStatus(false);
+          toast(`🏦 เริ่มคิวทยอยดึงของจากคลัง ${ids.length} จอ (ทีละ 1 ตัว)`, 'info');
+        } else {
+          toast(`⚠️ ${data?.error || 'เริ่มคิวดึงคลังไม่สำเร็จ'}`, 'error');
+        }
+      } catch (_) {
+        runLocalSequentialBulkWithdraw(ids, { includeSharedVault, includeCampStorage });
+      }
+    });
+
+    renderList();
+  }
+
   function syncAutoSyncTimer() {
     if (state.autoSyncTimer) {
       clearInterval(state.autoSyncTimer);
@@ -1173,6 +1580,7 @@
     if (!pane) return;
     ensureShell(pane);
     syncAutoSyncTimer();
+    pollBulkVaultStatus(false);
     if (state.clients.length === 0) {
       await fetchOverview(false, true);
     } else {
@@ -1188,6 +1596,10 @@
     if (e?.detail?.tabName !== 'inventory') {
       hideTooltip();
       syncAutoSyncTimer();
+      if (state.bulkPollTimer) {
+        clearTimeout(state.bulkPollTimer);
+        state.bulkPollTimer = null;
+      }
     }
   });
 

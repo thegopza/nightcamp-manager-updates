@@ -514,6 +514,9 @@ function buildGlobalInventoryScanCode() {
 
     const rawBagArr = (typeof G.bag === 'function' ? G.bag(p) : p.bag) || [];
     const bagSlotCount = rawBagArr.length + Object.values(p.mats || {}).filter(v => Number(v) > 0).length;
+    const vaultSnap = (NC.PremiumOnline && typeof NC.PremiumOnline.state === 'function') ? NC.PremiumOnline.state()?.vault : null;
+    const vaultItemsCount = Array.isArray(vaultSnap?.items) ? vaultSnap.items.length : null;
+    const vaultCoins = (vaultSnap && typeof vaultSnap.coins === 'number') ? Math.max(0, Math.floor(vaultSnap.coins)) : (typeof window.__lastKnownVaultCoins === 'number' ? window.__lastKnownVaultCoins : null);
     return {
       ok: true,
       inWorld: true,
@@ -527,6 +530,8 @@ function buildGlobalInventoryScanCode() {
       bagCap: Number(NC.BAG_CAP || p.bagCap || 40),
       storeUsed: Array.isArray(p.store) ? p.store.length : 0,
       storeCap: Number(NC.STORE_CAP || 60),
+      vaultItemsCount,
+      vaultCoins,
       items
     };
   })()`;
@@ -614,6 +619,9 @@ function normalizeProfileInventorySnapshot(profile, scanRes, prevCached = null, 
       bagCap: Number(scanRes.bagCap) || 40,
       storeUsed: Number(scanRes.storeUsed) || 0,
       storeCap: Number(scanRes.storeCap) || 60,
+      storageItemCount: items.filter(it => it.source === 'storage').length,
+      vaultItemsCount: scanRes.vaultItemsCount !== undefined ? scanRes.vaultItemsCount : null,
+      vaultCoins: scanRes.vaultCoins !== undefined ? scanRes.vaultCoins : null,
       lastScannedAt: now,
       items
     };
