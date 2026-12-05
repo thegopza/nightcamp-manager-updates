@@ -16,6 +16,15 @@
     g: '🤝 เกาะกลุ่ม (เดินเควส/ด้ายแดง)',
     s: '🏃 แยกตีอิสระ'
   };
+  const TEAM_TACTIC = {
+    default: '⚖️ ปกติ (ไม่ปรับแผนทีม)',
+    tank_pull: '🛡️ ลากมอนเป็นกอง + ทีมค่อยๆ ตาม (Tank Pull)',
+    camp_hold: '🧲 ปักหลักรุมจุดเดียว (Camp Hold)'
+  };
+  const TACTIC_HINTS = {
+    tank_pull: 'ตัวแท๊งค์จะวิ่งออกไปลากมอนเป็นกองแล้วเดินกลับมาหน้ากลุ่ม (เหลือ 1–2 ตัวค่อยออกลากใหม่) · เพื่อนและซัพจะค่อยๆ ขยับตามแท๊งค์โดยไม่วิ่งแตกแถว',
+    camp_hold: 'ทั้งตี้ปักหลักยืนรุมมอนรอบจุดเดียวกันในรัศมีแคบๆ ไม่วิ่งแตกขบวน เพื่อให้สกิลหมู่ ฮีล และบัฟโดนครบทุกคน'
+  };
   const AUTO_MODE_OPTS = [
     { value: 'auto', label: '✨ อัตโนมัติ (ตามอาชีพ)' },
     { value: 'farm', label: '⚔️ ฟาร์ม / ตีมอนปกติ' },
@@ -160,6 +169,22 @@
       if (!other || other.id === m.id) continue;
       const nm = other.charName || other.profileName || other.id;
       opts.push({ value: 'member:' + other.id, label: '👣 เกาะติด ' + nm });
+    }
+    return opts;
+  }
+
+  function buildTankOptions(p) {
+    const autoLabel = '✨ อัตโนมัติ (' + (p && p.resolvedTankName ? p.resolvedTankName : 'สายแท๊งค์ / หัวตี้') + ')';
+    const opts = [{ value: '', label: autoLabel }];
+    const all = [];
+    if (p && p.leader) all.push({ m: p.leader, isLeader: true });
+    for (const mem of (p && p.members) || []) {
+      if (mem) all.push({ m: mem, isLeader: false });
+    }
+    for (const { m, isLeader } of all) {
+      const nm = m.charName || m.profileName || m.id;
+      const lv = m.level ? ` (Lv.${m.level})` : '';
+      opts.push({ value: String(m.id), label: (isLeader ? '👑 ' : '🛡️ ') + nm + lv });
     }
     return opts;
   }
@@ -349,6 +374,15 @@
           <select id="pt-exp-${esc(p.id)}" data-set="expMode" data-party="${esc(p.id)}">${opt(EXP, EXP[p.expMode] ? p.expMode : 'even-share')}</select></div>
         <div class="pt-field" style="grid-column:1 / -1;"><label for="pt-grp-${esc(p.id)}">ออโต้ในตี้</label>
           <select id="pt-grp-${esc(p.id)}" data-set="groupMode" data-party="${esc(p.id)}">${opt(GROUP, GROUP[p.groupMode] ? p.groupMode : 'g')}</select></div>
+        <div class="pt-field" style="grid-column:1 / -1;"><label for="pt-tactic-${esc(p.id)}">🎯 แผนการเล่นทีม (Performance)</label>
+          <select id="pt-tactic-${esc(p.id)}" data-set="teamTactic" data-party="${esc(p.id)}">${opt(TEAM_TACTIC, TEAM_TACTIC[p.teamTactic] ? p.teamTactic : 'default')}</select></div>
+        <div class="pt-tactic-box" hidden style="grid-column:1 / -1;">
+          <div class="pt-tactic-tank-row" hidden>
+            <label for="pt-tank-${esc(p.id)}">🛡️ ตัวแท๊งค์ลากมอน</label>
+            <select id="pt-tank-${esc(p.id)}" data-set="tankProfileId" data-party="${esc(p.id)}"></select>
+          </div>
+          <div class="pt-tactic-hint"></div>
+        </div>
       </div>
       <div class="pt-toggles">
         <label class="pt-toggle"><input type="checkbox" data-set="syncMap" data-party="${esc(p.id)}" ${p.syncMap ? 'checked' : ''}>ซิงค์แมพ + CH คนน้อยสุด</label>
@@ -471,6 +505,35 @@
     const grpSel = cardEl.querySelector('select[data-set="groupMode"]');
     const effGrp = GROUP[p.groupMode] ? p.groupMode : 'g';
     if (grpSel && !isSelBusy(grpSel) && grpSel.value !== effGrp) grpSel.value = effGrp;
+
+    const effTactic = TEAM_TACTIC[p.teamTactic] ? p.teamTactic : 'default';
+    const tacticSel = cardEl.querySelector('select[data-set="teamTactic"]');
+    if (tacticSel && !isSelBusy(tacticSel) && tacticSel.value !== effTactic) tacticSel.value = effTactic;
+    const tacticBox = cardEl.querySelector('.pt-tactic-box');
+    if (tacticBox) {
+      tacticBox.hidden = (effTactic === 'default');
+      tacticBox.classList.toggle('is-tank-pull', effTactic === 'tank_pull');
+      tacticBox.classList.toggle('is-camp-hold', effTactic === 'camp_hold');
+      const tankRow = tacticBox.querySelector('.pt-tactic-tank-row');
+      if (tankRow) tankRow.hidden = (effTactic !== 'tank_pull');
+      const tankSel = tacticBox.querySelector('select[data-set="tankProfileId"]');
+      if (tankSel) {
+        const tankOpts = buildTankOptions(p);
+        const curTank = tankOpts.some(o => o.value === String(p.tankProfileId || '')) ? String(p.tankProfileId || '') : '';
+        if (window.PmUiGuard) {
+          window.PmUiGuard.syncSelect(tankSel, tankOpts.map(o => ({ value: o.value, text: o.label })), curTank);
+        } else if (document.activeElement !== tankSel) {
+          const sig = tankOpts.map(o => o.value + ':' + o.label).join('|');
+          if (tankSel.dataset.optSig !== sig) {
+            tankSel.dataset.optSig = sig;
+            tankSel.innerHTML = tankOpts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+          }
+          if (tankSel.value !== curTank) tankSel.value = curTank;
+        }
+      }
+      const hintEl = tacticBox.querySelector('.pt-tactic-hint');
+      if (hintEl) setText(hintEl, TACTIC_HINTS[effTactic] || '');
+    }
 
     const syncCb = cardEl.querySelector('input[data-set="syncMap"]');
     if (syncCb && syncCb.checked !== Boolean(p.syncMap)) syncCb.checked = Boolean(p.syncMap);
@@ -820,6 +883,10 @@
         toast('อัปเดตกติกาของดรอปเป็น "' + (LOOT[t.value] || t.value) + '" แล้ว', 'success');
       } else if (t.dataset.set === 'groupMode') {
         toast('อัปเดตออโต้ในตี้เป็น "' + (GROUP[t.value] || t.value) + '" แล้ว', 'success');
+      } else if (t.dataset.set === 'teamTactic') {
+        toast('อัปเดตแผนการเล่นทีมเป็น "' + (TEAM_TACTIC[t.value] || t.value) + '" แล้ว', 'success');
+      } else if (t.dataset.set === 'tankProfileId') {
+        toast('อัปเดตตัวแท๊งค์ลากมอนของตี้แล้ว', 'success');
       }
     } finally { busy = false; t.blur(); }
   }

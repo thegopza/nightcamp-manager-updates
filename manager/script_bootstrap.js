@@ -22,7 +22,7 @@
     '__inspectNightcampRuntime', 'getCharacterName', 'syncAllHudInputsFromConfig',
     '__setAutoRespawnEnabled', '__setSmartGearEnabled', '__setSmartGearWeaponType',
     '__setPotionConfig', '__setSmartAutoQuestEnabled', '__setUpgradeBotAiEnabled',
-    '__setAutoUsePremiumItemsEnabled', '__setAutoClaimEventsEnabled', '__setAvoidBossEnabled',
+    '__setAutoUsePremiumItemsEnabled', '__setAutoClaimEventsEnabled', '__setAutoOpenBoxesEnabled', '__setAvoidBossEnabled',
     '__setAutoUseBoostConfig', '__setHumanizeConfig', '__setNoLootMode', '__setMemberAutoFarmMode',
     '__setAutoSellConfig', '__setSellConfig', '__setAutoRepairConfig',
     '__setCMarketAutoSellConfig', '__addOrUpdateCMarketRule', '__removeCMarketRule',

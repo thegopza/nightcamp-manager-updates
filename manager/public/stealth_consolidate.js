@@ -166,12 +166,18 @@
                 เปิดค้างไว้ได้เลย ระบบจะ<b>ทำงานออโต้อัตโนมัติทันทีที่กด Start Bot</b> จนกว่าจะกดปิด · เลือกตัวรับเงินจากปุ่มด้านบนได้ทันที · หากช่องตลาดตัวรับเต็ม ระบบจะ<b>ยกเลิกของเก่าทิ้งให้ก่อนลงขายอัตโนมัติ</b>
               </p>
             </div>
-            <div class="sz-actions">
-              <button type="button" class="sz-btn green" id="sz-btn-start">🚀 เปิดระบบออโต้ (ค้างไว้จนกว่าจะปิด)</button>
-              <button type="button" class="sz-btn danger" id="sz-btn-stop" style="display:none;">⏹️ ปิดระบบออโต้ &amp; ล้างคิว</button>
-              <button type="button" class="sz-btn royal" id="sz-btn-pick-receiver">👑 + เลือกตัวรับเงิน <span id="sz-btn-pick-count" class="sz-btn-count">0</span></button>
-              <button type="button" class="sz-btn gold" id="sz-btn-queue-all">➕ ดึงตัวที่ครบเงื่อนไขเข้าคิวทันที</button>
-              <button type="button" class="sz-btn ghost" id="sz-btn-refresh">🔄 รีเฟรช</button>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:7px;">
+              <div class="sz-actions">
+                <button type="button" class="sz-btn green" id="sz-btn-start">🚀 เปิดระบบออโต้ (ค้างไว้จนกว่าจะปิด)</button>
+                <button type="button" class="sz-btn danger" id="sz-btn-stop" style="display:none;">⏹️ ปิดระบบออโต้ &amp; ล้างคิว</button>
+                <button type="button" class="sz-btn royal" id="sz-btn-pick-receiver">👑 + เลือกตัวรับเงิน <span id="sz-btn-pick-count" class="sz-btn-count">0</span></button>
+                <button type="button" class="sz-btn gold" id="sz-btn-queue-all">➕ ดึงตัวที่ครบเงื่อนไขเข้าคิวทันที</button>
+                <button type="button" class="sz-btn ghost" id="sz-btn-refresh">🔄 รีเฟรช</button>
+              </div>
+              <label id="sz-burst-toggle-wrap" title="เปิดโหมดดึงเงินทันทีเมื่อเงินถึงเกณฑ์ (ไม่ต้องรอคูลดาวน์ ไม่ต้องซื้อสุ่ม ไม่ต้องรอ Start Bot)" style="display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:8px;background:rgba(245,158,11,0.10);border:1px solid rgba(245,158,11,0.38);cursor:pointer;font-size:11.5px;font-weight:700;color:#fde68a;user-select:none;">
+                <input type="checkbox" id="sz-cfg-burst-mode" style="accent-color:#f59e0b;width:14px;height:14px;cursor:pointer;">
+                <span>⚡ โหมด Burst (ดึงรวดเดียว ไม่ต้องเนียน · ไม่ซื้อสุ่ม · ไม่รอคูลดาวน์/Start Bot)</span>
+              </label>
             </div>
           </div>
 
@@ -458,6 +464,24 @@
       el.addEventListener('input', () => { UI.dirtyForm = true; renderSimulatorPreview(); });
       el.addEventListener('change', () => { UI.dirtyForm = true; renderSimulatorPreview(); });
     });
+
+    const burstChk = document.getElementById('sz-cfg-burst-mode');
+    if (burstChk) {
+      burstChk.addEventListener('change', async () => {
+        const nextBurst = Boolean(burstChk.checked);
+        renderSimulatorPreview();
+        try {
+          const res = await api('/config', { burstMode: nextBurst });
+          UI.state = res.state;
+          renderDynamicState();
+          toast(nextBurst
+            ? '⚡ เปิดโหมด Burst แล้ว — เงินถึงเกณฑ์เมื่อไรดึงรวดเดียวทันที!'
+            : '🛡️ ปิดโหมด Burst — กลับสู่โหมดทยอยโยกเงินแบบเนียนปกติ');
+        } catch (e) {
+          toast('⚠️ เปลี่ยนโหมด Burst ไม่สำเร็จ: ' + e.message);
+        }
+      });
+    }
   }
 
   function readFormConfig() {
@@ -483,7 +507,8 @@
       preferHighLvWeapon: chk('sz-cfg-highlv'),
       autoClaimReceiverMail: chk('sz-cfg-claim'),
       autoCleanSenderWeapons: chk('sz-cfg-clean'),
-      withdrawSenderVault: chk('sz-cfg-vault')
+      withdrawSenderVault: chk('sz-cfg-vault'),
+      burstMode: chk('sz-cfg-burst-mode')
     };
   }
 
@@ -511,6 +536,7 @@
     setChk('sz-cfg-claim', cfg.autoClaimReceiverMail);
     setChk('sz-cfg-clean', cfg.autoCleanSenderWeapons);
     setChk('sz-cfg-vault', cfg.withdrawSenderVault !== false);
+    setChk('sz-cfg-burst-mode', Boolean(cfg.burstMode));
   }
 
   function renderSimulatorPreview() {
@@ -532,14 +558,22 @@
     const avgPerWeapon = Math.round(forReceivers / Math.max(1, estRecSplit * avgWeaponPerRec));
     const estDepositPerWeapon = Math.max(1, Math.floor((avgPerWeapon * 2) / 100));
 
-    box.innerHTML = `
-      <div>🧮 <b>จำลองสูตรคำนวณภาษี &amp; การกระจายยอดต่อ 1 รอบของตัวเด็ก:</b></div>
-      <div style="margin-top:4px;color:#e2e8f0;">
-        • ตัวเด็กครบ <b style="color:#fde68a;">${fmtNum(f.triggerCoins)}g</b> − เหลือติดตัว <b>${fmtNum(f.keepCoins)}g</b> = งบโยก <b style="color:#7dd3fc;">${fmtNum(spendable)}g</b><br>
-        • ซื้อสุ่มเนียนๆ ~<b>${avgDecoys} ชิ้น</b> (~${fmtNum(estDecoyCost)}g) ➔ เหลือซื้ออาวุธตัวรับ ~<b style="color:#fde68a;">${fmtNum(forReceivers)}g</b> แบ่งไป ~<b>${estRecSplit} ตัวรับ</b> (~${fmtNum(avgPerWeapon)}g/ชิ้น · มัดจำวางขาย 2% ≈ ${fmtNum(estDepositPerWeapon)}g/ชิ้น)<br>
-        • หักภาษีตลาดกลาง (${avgTax}% · VIP 10% / Free 15%) ≈ <span style="color:#fca5a5;">-${fmtNum(estTax)}g</span> ➔ ตัวรับได้รับสุทธิรวม ≈ <b style="color:#6ee7b7;">${fmtNum(estNet)}g</b> · ทยอยจบใน <b>${f.durationMinMinutes}–${f.durationMaxMinutes} นาที</b>
-      </div>
-    `;
+    box.innerHTML = f.burstMode
+      ? `
+        <div>⚡ <b style="color:#fde68a;">จำลองโหมด Burst (ดึงรวดเดียว ไม่ต้องเนียน):</b></div>
+        <div style="margin-top:4px;color:#e2e8f0;">
+          • ตัวเด็กครบ <b style="color:#fde68a;">${fmtNum(f.triggerCoins)}g</b> − เหลือติดตัว <b>${fmtNum(f.keepCoins)}g</b> = ดึงรวดเดียว <b style="color:#7dd3fc;">${fmtNum(spendable)}g</b> ทันที (อาวุธ 1 ชิ้น · ซื้อสุ่ม <b>0g</b> · ไม่รอคูลดาวน์/Start Bot)<br>
+          • หักภาษีตลาดกลาง (${avgTax}% · VIP 10% / Free 15%) ≈ <span style="color:#fca5a5;">-${fmtNum(Math.round((spendable * avgTax) / 100))}g</span> ➔ ตัวรับได้รับสุทธิรวม ≈ <b style="color:#6ee7b7;">${fmtNum(Math.max(0, spendable - Math.round((spendable * avgTax) / 100)))}g</b>
+        </div>
+      `
+      : `
+        <div>🧮 <b>จำลองสูตรคำนวณภาษี &amp; การกระจายยอดต่อ 1 รอบของตัวเด็ก:</b></div>
+        <div style="margin-top:4px;color:#e2e8f0;">
+          • ตัวเด็กครบ <b style="color:#fde68a;">${fmtNum(f.triggerCoins)}g</b> − เหลือติดตัว <b>${fmtNum(f.keepCoins)}g</b> = งบโยก <b style="color:#7dd3fc;">${fmtNum(spendable)}g</b><br>
+          • ซื้อสุ่มเนียนๆ ~<b>${avgDecoys} ชิ้น</b> (~${fmtNum(estDecoyCost)}g) ➔ เหลือซื้ออาวุธตัวรับ ~<b style="color:#fde68a;">${fmtNum(forReceivers)}g</b> แบ่งไป ~<b>${estRecSplit} ตัวรับ</b> (~${fmtNum(avgPerWeapon)}g/ชิ้น · มัดจำวางขาย 2% ≈ ${fmtNum(estDepositPerWeapon)}g/ชิ้น)<br>
+          • หักภาษีตลาดกลาง (${avgTax}% · VIP 10% / Free 15%) ≈ <span style="color:#fca5a5;">-${fmtNum(estTax)}g</span> ➔ ตัวรับได้รับสุทธิรวม ≈ <b style="color:#6ee7b7;">${fmtNum(estNet)}g</b> · ทยอยจบใน <b>${f.durationMinMinutes}–${f.durationMaxMinutes} นาที</b>
+        </div>
+      `;
   }
 
   function renderPickerModalList() {
@@ -641,7 +675,7 @@
 
     const cfg = st.config || {};
     const profiles = Array.isArray(st.profiles) ? st.profiles : [];
-    const reqBot = cfg.requireStartBot !== false;
+    const reqBot = cfg.requireStartBot !== false && !cfg.burstMode;
     const q = UI.senderQuery;
 
     const allSenders = profiles.filter(p => !p.isReceiver);
@@ -768,12 +802,20 @@
     const profiles = Array.isArray(st.profiles) ? st.profiles : [];
     const queue = Array.isArray(st.queue) ? st.queue : [];
     const cycles = Array.isArray(st.activeCycles) ? st.activeCycles : [];
-    const reqBot = cfg.requireStartBot !== false;
+    const reqBot = cfg.requireStartBot !== false && !cfg.burstMode;
     const startedSenders = Number(st.startedSendersCount || 0);
 
     updateTabBadge(st);
     applyConfigToForm(cfg);
     renderSimulatorPreview();
+
+    const burstWrap = document.getElementById('sz-burst-toggle-wrap');
+    if (burstWrap) {
+      const isB = Boolean(cfg.burstMode);
+      burstWrap.style.background = isB ? 'rgba(245,158,11,0.22)' : 'rgba(245,158,11,0.08)';
+      burstWrap.style.borderColor = isB ? 'rgba(251,191,36,0.85)' : 'rgba(245,158,11,0.32)';
+      burstWrap.style.boxShadow = isB ? '0 0 12px rgba(245,158,11,0.22)' : 'none';
+    }
 
     // Hero status & buttons
     const pill = document.getElementById('sz-engine-pill');

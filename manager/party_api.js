@@ -28,7 +28,43 @@ const MAX_MEMBERS = 5;
 const EXP_MODES = ['individual', 'even-share'];
 const LOOT_MODES = ['personal', 'turn', 'round-robin', 'leader'];
 const GROUP_MODES = ['g', 's'];
+const TEAM_TACTICS = ['default', 'tank_pull', 'camp_hold'];
 const AUTO_FARM_MODES = ['auto', 'farm', 'support_fight', 'support_only'];
+
+function isTankClass(cls) {
+  return /^(knight|paladin|crusader|sentinel|guardian|warrior|swordsman|อัศวิน|พาราดิน|พาลาดิน|นักรบ|นักดาบ|ผู้พิทักษ์)$/i.test(String(cls || '').trim());
+}
+
+function resolvePartyTank(party, profiles, states) {
+  if (!party) return null;
+  const allIds = [party.leaderId].concat(Array.isArray(party.memberIds) ? party.memberIds : []).filter(Boolean).map(String);
+  const explicitId = party.tankProfileId ? String(party.tankProfileId) : '';
+  if (explicitId && allIds.includes(explicitId)) {
+    const S = states && states.get(explicitId);
+    const P = profiles && profiles.get(explicitId);
+    const name = (S && S.name) || (P && P.lastCharName) || (P && P.name) || '';
+    return { id: explicitId, name, snap: S || null, explicit: true };
+  }
+  let autoTank = null;
+  for (const id of allIds) {
+    const S = states && states.get(id);
+    const P = profiles && profiles.get(id);
+    const cls = (S && S.classId) || (P && P.lastCharClass) || '';
+    if (isTankClass(cls)) {
+      const name = (S && S.name) || (P && P.lastCharName) || (P && P.name) || '';
+      if (S && S.ok) {
+        autoTank = { id, name, snap: S, explicit: false };
+        break;
+      }
+      if (!autoTank) autoTank = { id, name, snap: S || null, explicit: false };
+    }
+  }
+  if (autoTank) return autoTank;
+  const lid = String(party.leaderId);
+  const LS = states && states.get(lid);
+  const LP = profiles && profiles.get(lid);
+  return { id: lid, name: (LS && LS.name) || (LP && LP.lastCharName) || (LP && LP.name) || '', snap: LS || null, explicit: false };
+}
 const BUSY_FLAGS = ['__isNavigating', '__isWalkingToMap', '__isShopping', '__isRecovering', '__isConsolidating',
   '__isChangingJob', '__isAutoSellingNow', '__isManualSelling', '__isStoring', '__isGearRefining',
   '__isMarketScanning', '__isWeightScrollBusy', '__isCheckingPostSellChannel', '__pendingPostSellChannelCheck',
@@ -549,6 +585,8 @@ function sanitizeParty(p) {
     expMode: EXP_MODES.includes(p.expMode) ? p.expMode : 'even-share',
     lootMode: LOOT_MODES.includes(p.lootMode) ? p.lootMode : 'personal',
     groupMode: GROUP_MODES.includes(p.groupMode) ? p.groupMode : 'g',
+    teamTactic: TEAM_TACTICS.includes(p.teamTactic) ? p.teamTactic : 'default',
+    tankProfileId: (p.tankProfileId && (String(p.tankProfileId) === leaderId || memberIds.includes(String(p.tankProfileId)))) ? String(p.tankProfileId) : '',
     syncMap: p.syncMap !== false,
     autoFill: Boolean(p.autoFill === true),
     priestFlow: Boolean(p.priestFlow === true),
@@ -1780,6 +1818,7 @@ function createPartyService(opts) {
         ownPartyCountByCh[ms.channel] = (ownPartyCountByCh[ms.channel] || 0) + 1;
       }
     }
+    const resolvedTank = resolvePartyTank(party, profiles, states);
     for (const id of [party.leaderId].concat(party.memberIds)) {
       const P = profiles.get(id), S = states.get(id);
       if (isAutoFarmProtected(id, S)) {
@@ -1839,7 +1878,10 @@ function createPartyService(opts) {
         channelCheckMode: typeof getChannelCheckMode === 'function' ? (getChannelCheckMode() || 'no_overlap') : 'no_overlap',
         partyNames: allPartyNames,
         membersNeedingBuff,
-        buffQueue
+        buffQueue,
+        teamTactic: TEAM_TACTICS.includes(party.teamTactic) ? party.teamTactic : 'default',
+        tankName: resolvedTank ? (resolvedTank.name || L.name) : L.name,
+        isTank: Boolean(resolvedTank && String(resolvedTank.id) === String(id))
       };
       const mState = mrt(party.id, id);
       const syncSig = !opts.timing ? JSON.stringify(syncPayload) : '';
@@ -2490,8 +2532,13 @@ function createPartyService(opts) {
       const outsiders = (L && L.party && L.party.leader === L.name && Array.isArray(L.party.members))
         ? L.party.members.filter(m => m && m.name && m.name !== L.name && !assignedNames.has(m.name)).map(m => m.name)
         : [];
+      const resolvedTank = resolvePartyTank(p, profiles, states);
       return {
         id: p.id, index: i + 1, expMode: p.expMode, lootMode: p.lootMode, groupMode: p.groupMode || 'g', syncMap: p.syncMap, autoFill: p.autoFill,
+        teamTactic: TEAM_TACTICS.includes(p.teamTactic) ? p.teamTactic : 'default',
+        tankProfileId: p.tankProfileId || '',
+        resolvedTankId: resolvedTank ? resolvedTank.id : String(p.leaderId),
+        resolvedTankName: resolvedTank ? (resolvedTank.name || '') : '',
         priestFlow: Boolean(p.priestFlow === true),
         shareGear: Boolean(p.shareGear === true),
         sharingGear: Boolean(rt.sharingGear),
@@ -2680,6 +2727,18 @@ function createPartyService(opts) {
       if (body.expMode !== undefined) { if (!EXP_MODES.includes(body.expMode)) { sendJSON({ success: false, error: 'โหมด EXP ไม่ถูกต้อง' }, 400); return true; } party.expMode = body.expMode; }
       if (body.lootMode !== undefined) { if (!LOOT_MODES.includes(body.lootMode)) { sendJSON({ success: false, error: 'โหมดไอเทมไม่ถูกต้อง' }, 400); return true; } party.lootMode = body.lootMode; }
       if (body.groupMode !== undefined) { if (!GROUP_MODES.includes(body.groupMode)) { sendJSON({ success: false, error: 'โหมดออโต้ในตี้ไม่ถูกต้อง' }, 400); return true; } party.groupMode = body.groupMode; }
+      if (body.teamTactic !== undefined) { if (!TEAM_TACTICS.includes(body.teamTactic)) { sendJSON({ success: false, error: 'แผนการเล่นทีมไม่ถูกต้อง' }, 400); return true; } party.teamTactic = body.teamTactic; }
+      if (body.tankProfileId !== undefined) {
+        const rawTank = String(body.tankProfileId || '').trim();
+        const validIds = [String(party.leaderId)].concat((party.memberIds || []).map(String));
+        if (!rawTank || rawTank === 'auto') {
+          party.tankProfileId = '';
+        } else if (!validIds.includes(rawTank)) {
+          sendJSON({ success: false, error: 'ตัวแท๊งค์ที่เลือกไม่ได้อยู่ในตี้นี้' }, 400); return true;
+        } else {
+          party.tankProfileId = rawTank;
+        }
+      }
       if (body.syncMap !== undefined) party.syncMap = !!body.syncMap;
       if (body.autoFill !== undefined) party.autoFill = !!body.autoFill;
       if (body.priestFlow !== undefined) party.priestFlow = !!body.priestFlow;
@@ -2908,4 +2967,4 @@ function createPartyService(opts) {
   return { handleRoute, tick, start, stop, view, createOrReplacePlanGroupParty, _parties: () => parties, _states: () => states };
 }
 
-module.exports = { createPartyService, pickCandidates, channelTarget, assignedIds, sanitizeParty, normalizeFollowMode, sanitizeFollowModes, findPartyPriest, resolveFollowTarget, normalizeStates, READ_JS, ACTIONS, MAX_MEMBERS };
+module.exports = { createPartyService, pickCandidates, channelTarget, assignedIds, sanitizeParty, normalizeFollowMode, sanitizeFollowModes, findPartyPriest, resolveFollowTarget, normalizeStates, isTankClass, resolvePartyTank, TEAM_TACTICS, READ_JS, ACTIONS, MAX_MEMBERS };

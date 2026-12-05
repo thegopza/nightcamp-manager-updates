@@ -9,6 +9,58 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.108',
+      date: '2026-12-05 17:30',
+      type: 'feature',
+      title: 'แผนการเล่นทีมปาร์ตี้ (แท๊งค์ลากมอนเป็นกอง + ทีมค่อยๆ ตาม) · เปิดกล่องสุ่ม/กล่องรูนอัตโนมัติใน Upgrade BOT AI · ปุ่ม "⚡ โหมด Burst" & แก้คิวค้างใน Newรวมเงิน (Beta)',
+      badge: 'PARTY TANK PULL TACTIC · AUTO OPEN BOXES · STEALTH BURST MODE & QUEUE FIX',
+      features: [
+        'เพิ่ม Dropdown "🎯 แผนการเล่นทีม (Performance)" ในหน้าจัดปาร์ตี้ Nightcamp เลือกได้ 3 แบบ: ปกติ, "🛡️ ลากมอนเป็นกอง + ทีมค่อยๆ ตาม" (แท๊งค์วิ่งออกไปลากมอนเข้าหาเพื่อน แล้วพามอนกลับมาให้ทีมรุมเคลียร์ เหลือ 1–2 ตัวค่อยออกไปลากต่อ ส่วนทีมและซัพจะค่อยๆ ขยับตามแท๊งค์โดยไม่วิ่งแตกแถว), และ "🧲 ปักหลักรุมจุดเดียว" พร้อมช่องเลือกตัวแท๊งค์ของตี้ได้เอง',
+        'เพิ่มตัวเลือก "📦 เปิดกล่องสุ่มในกระเป๋าอัตโนมัติ (กล่องรูน/กล่องสุ่ม)" ในหัวข้อ Upgrade BOT AI (ค่าเริ่มต้นเปิดไว้ให้เลย): เมื่อมีกล่องรูนหรือกล่องสุ่มแพ็กไอเทมในกระเป๋า บอทจะกดเปิดให้เองอัตโนมัติ พร้อมเช็คพื้นที่ว่างกระเป๋ารูน ข้ามกล่องที่กดล็อกไว้ และปิดหน้าต่างรางวัลให้อัตโนมัติไม่บังหน้าจอ',
+        'เพิ่มช่องติ๊ก "⚡ โหมด Burst" ไว้ใต้ปุ่มเปิดระบบในแท็บ Newรวมเงิน (Beta): เมื่อเปิดแล้ว ตัวไหนเงินถึงเกณฑ์ที่ตั้งไว้ ระบบจะส่งตัวรับไปตั้งขายและให้ตัวเด็กดึงเงินรวดเดียวจบใน 1 รอบทันที ไม่ต้องซื้อของสุ่มพรางตัว ไม่ต้องรอเวลาทยอย ไม่ต้องรอคูลดาวน์ และไม่ต้องรอให้ตัวเด็กกด Start Bot ก่อน'
+      ],
+      fixes: [
+        'แก้ปัญหาระบบ Newรวมเงิน (Beta) วางขายอาวุธไม่สำเร็จซ้ำๆ จากอาวุธชิ้นเดิมที่ติดเงื่อนไขหรือยืนห่างร้านลุงโกโก้เกินไป: ระบบจะเดินเข้าใกล้ร้านมากขึ้น, จับเหตุผลปฏิเสธจริงจากเซิร์ฟเวอร์มาแสดง, และข้ามอาวุธชิ้นที่วางขายไม่ได้ไปใช้อาวุธชิ้นถัดไปหรือซื้อใหม่จากตลาดให้ทันทีในรอบเดียว',
+        'แก้ปัญหาเมื่อมีตัวรับเงินเพียงตัวเดียวและกำลังพักคิวชั่วคราว แล้วคิวตัวเด็กทั้งหมดถูกข้ามทิ้งพร้อมข้อความ "ไม่มีตัวรับเงินออนไลน์": ระบบจะเก็บคิวตัวเด็กทั้งหมดรอไว้และแจ้งเวลานับถอยหลังพักคิว จากนั้นจะเริ่มรวมเงินต่อให้อัตโนมัติทันทีที่ตัวรับหายพักคิว (พร้อมลดเวลาพักคิวเมื่อมีตัวรับตัวเดียวเหลือ 2 นาที)',
+        'ยืนยันการแยกระบบรวมเงินเมื่อเลือกตัวรับเงินหลายคนข้ามเซิร์ฟเวอร์ (เช่น ตัวรับตัวหนึ่งอยู่ S2 และอีกตัวอยู่ S3): ระบบจับคู่ตัวเด็กและจัดการคูลดาวน์แยกตามเซิร์ฟเวอร์อย่างอิสระ ไม่ชนหรือปนข้ามเซิร์ฟเวอร์แน่นอน'
+      ],
+      uiPreviews: [
+        {
+          title: '🎯 แผนการเล่นทีมปาร์ตี้ (Tank Pull) + 📦 เปิดกล่องสุ่ม/กล่องรูนอัตโนมัติ',
+          desc: 'เลือกแผนการเล่นทีมและตัวแท๊งค์ลากมอนได้ในหน้าปาร์ตี้ และเปิดใช้งานระบบเปิดกล่องสุ่มอัตโนมัติเป็นค่าเริ่มต้นใน Upgrade BOT AI',
+          img: 'assets/updates/ui_v23108_party_tactic_and_autobox.svg',
+          mockupHtml: '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-family:sans-serif;font-size:11.5px;color:#e2e8f0;">'
+            + '<div style="background:#0b1329;border:1px solid rgba(245,158,11,0.45);border-radius:10px;padding:10px;">'
+            + '<div style="font-weight:700;color:#fde68a;margin-bottom:6px;">👑 ปาร์ตี้ · 🎯 แผนการเล่นทีม</div>'
+            + '<div style="background:#050a18;border:1px solid rgba(245,158,11,0.6);border-radius:6px;padding:5px 8px;margin-bottom:6px;color:#fef3c7;">🛡️ ลากมอนเป็นกอง + ทีมค่อยๆ ตาม</div>'
+            + '<div style="background:#0f172a;border:1px solid #334155;border-radius:6px;padding:5px 8px;color:#cbd5e1;">ตัวแท๊งค์: ✨ อัตโนมัติ / เลือกตัวแท๊งค์ได้</div>'
+            + '</div>'
+            + '<div style="background:#0b1329;border:1px solid rgba(139,92,246,0.5);border-radius:10px;padding:10px;">'
+            + '<div style="font-weight:700;color:#7dd3fc;margin-bottom:6px;">🧠 Upgrade BOT AI</div>'
+            + '<div style="background:rgba(139,92,246,0.22);border:1px solid rgba(167,139,250,0.65);border-radius:6px;padding:5px 8px;margin-bottom:6px;color:#f5f3ff;">☑️ 📦 เปิดกล่องสุ่มในกระเป๋าอัตโนมัติ</div>'
+            + '<div style="background:#0f172a;border:1px solid #334155;border-radius:6px;padding:5px 8px;color:#a7f3d0;">รองรับกล่องรูน + กล่องสุ่มทุกชนิด (ค่าเริ่มต้น: เปิด)</div>'
+            + '</div></div>'
+        },
+        {
+          title: '⚡ ปุ่มเปิด "โหมด Burst" ใต้ปุ่มเปิดระบบ + แก้อาการคิวค้างใน Newรวมเงิน (Beta)',
+          desc: 'ติ๊กเปิดโหมด Burst ใต้ปุ่มเปิดระบบได้ทันทีเพื่อดึงเงินรวดเดียวเมื่อเงินถึงเกณฑ์ โดยไม่ต้องรอคูลดาวน์หรือซื้อของสุ่ม',
+          img: 'assets/updates/ui_v23108_stealth_burst_mode.svg',
+          mockupHtml: '<div style="background:#0b1329;border:1px solid rgba(245,158,11,0.45);border-radius:10px;padding:10px;font-family:sans-serif;font-size:11.5px;color:#e2e8f0;">'
+            + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">'
+            + '<b style="color:#f8fafc;">🛡️ Newรวมเงิน (Beta)</b>'
+            + '<span style="background:#059669;color:#fff;padding:4px 10px;border-radius:6px;font-weight:700;">🚀 เปิดระบบออโต้</span>'
+            + '</div>'
+            + '<div style="background:rgba(245,158,11,0.18);border:1px solid rgba(251,191,36,0.75);border-radius:7px;padding:6px 10px;color:#fde68a;font-weight:700;margin-bottom:8px;">'
+            + '☑️ ⚡ โหมด Burst (ดึงรวดเดียว ไม่ต้องเนียน · ไม่ซื้อสุ่ม · ไม่รอคูลดาวน์/Start Bot)'
+            + '</div>'
+            + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'
+            + '<div style="background:#0f172a;border:1px solid #1e3a5f;border-radius:6px;padding:7px;color:#7dd3fc;">⚔️ อาวุธขายไม่ได้ → ข้าม/ซื้อใหม่ในรอบเดียว</div>'
+            + '<div style="background:#0f172a;border:1px solid #065f46;border-radius:6px;padding:7px;color:#6ee7b7;">⏳ ตัวรับพักคิว → เก็บคิวตัวเด็กรออัตโนมัติ</div>'
+            + '</div></div>'
+        }
+      ]
+    },
+    {
       version: 'v2.3.107',
       date: '2026-12-05 16:25',
       type: 'feature',
