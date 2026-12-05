@@ -286,12 +286,110 @@
     return out;
   }
 
+  function normalizeTradeTermsFromQuery(rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return [];
+    if (q === '__all_runes__' || q.toLowerCase() === 'รูนทั้งหมด') return ['__all_runes__'];
+    if (q === '__all_cards__' || q.toLowerCase() === 'การ์ดทั้งหมด') return ['__all_cards__'];
+    return q.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
+  }
+
+  function itemMatchesTradeQuery(it, terms) {
+    if (!it || !terms || terms.length === 0) return false;
+    const hay = `${it.name || ''} ${it.baseName || ''} ${it.id || ''} ${it.marketKey || ''}`.toLowerCase();
+    for (const t of terms) {
+      const low = String(t || '').trim().toLowerCase();
+      if (!low) continue;
+      if (low === '__all_runes__' || low === 'รูนทั้งหมด') {
+        if (it.category === 'rune' || /^bl_rune_/i.test(String(it.id || '')) || /^rune:bl_rune_/i.test(String(it.marketKey || ''))) return true;
+        continue;
+      }
+      if (low === '__all_cards__' || low === 'การ์ดทั้งหมด') {
+        if (it.category === 'card' || /^bl_card_/i.test(String(it.id || '')) || /^mat:bl_card_/i.test(String(it.marketKey || ''))) return true;
+        continue;
+      }
+      if (hay.includes(low)) return true;
+    }
+    return false;
+  }
+
+  function findTradeCandidatesForReceiver(clients, receiverProfileId, rawQuery, opts = {}) {
+    const list = Array.isArray(clients) ? clients : [];
+    const recId = String(receiverProfileId || '').trim();
+    const receiver = list.find(c => c && String(c.profileId) === recId) || null;
+    if (!receiver) {
+      return { receiver: null, terms: [], candidates: [], totalSenders: 0, totalTradableQty: 0, serverMismatchSkipped: 0 };
+    }
+    const recSrv = String(receiver.serverName || '').trim().toLowerCase();
+    const terms = normalizeTradeTermsFromQuery(rawQuery);
+    const requireOnline = opts.onlineOnly !== false;
+    const candidates = [];
+    let serverMismatchSkipped = 0;
+    let totalTradableQty = 0;
+
+    for (const cl of list) {
+      if (!cl || String(cl.profileId) === recId) continue;
+      if (requireOnline && !cl.online) continue;
+      const clSrv = String(cl.serverName || '').trim().toLowerCase();
+      if (recSrv && clSrv && clSrv !== recSrv) {
+        serverMismatchSkipped++;
+        continue;
+      }
+      const rawItems = Array.isArray(cl.items) ? cl.items : [];
+      const matchedTradable = [];
+      let boundOrLockedCount = 0;
+      let senderTradableQty = 0;
+      let senderValue = 0;
+
+      for (const it of rawItems) {
+        if (!it || it.source === 'equipped') continue;
+        if (!itemMatchesTradeQuery(it, terms)) continue;
+        if (it.bound || it.locked || it.tradable === false || (Number(it.freeQty ?? it.qty) <= 0)) {
+          boundOrLockedCount += Math.max(1, Number(it.qty) || 1);
+          continue;
+        }
+        const q = Math.max(1, Number(it.freeQty ?? it.qty) || 1);
+        senderTradableQty += q;
+        senderValue += Math.max(0, Number(it.totalPrice) || (Number(it.unitPrice) || 0) * q);
+        matchedTradable.push({ ...it, tradableQty: q });
+      }
+
+      if (matchedTradable.length > 0) {
+        totalTradableQty += senderTradableQty;
+        candidates.push({
+          profileId: cl.profileId,
+          profileName: cl.profileName,
+          charName: cl.charName,
+          baseLv: cl.baseLv,
+          serverName: cl.serverName,
+          online: cl.online,
+          matchedItems: matchedTradable,
+          tradableQty: senderTradableQty,
+          boundOrLockedCount,
+          totalValue: senderValue
+        });
+      }
+    }
+
+    candidates.sort((a, b) => b.tradableQty - a.tradableQty || b.totalValue - a.totalValue);
+    return {
+      receiver,
+      terms,
+      candidates,
+      totalSenders: candidates.length,
+      totalTradableQty,
+      serverMismatchSkipped
+    };
+  }
+
   // Export pure helpers immediately if running under Node tests (no DOM)
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       CATEGORY_META,
       filterInventoryData,
-      aggregateFilteredItems
+      aggregateFilteredItems,
+      normalizeTradeTermsFromQuery,
+      findTradeCandidatesForReceiver
     };
   }
   if (typeof document === 'undefined') return;
@@ -439,6 +537,9 @@
     bulkStatus: null,
     bulkPollTimer: null,
     localBulkCancel: false,
+    tradeStatus: null,
+    tradePollTimer: null,
+    localTradeCancel: false,
     filters: {
       query: '',
       category: 'all',
@@ -614,6 +715,7 @@
               <label class="gi-toggle-pill ${state.autoSync ? 'active' : ''}" id="gi-autosync-lbl" title="อัปเดตกระเป๋าทุกจอออนไลน์อัตโนมัติทุก 30 วินาทีเฉพาะตอนเปิดแท็บนี้">
                 <input type="checkbox" id="gi-chk-autosync" ${state.autoSync ? 'checked' : ''}> Auto 30 วิ
               </label>
+              <button type="button" id="gi-btn-item-trade" class="gi-btn-trade" title="เลือกตัวละครผู้รับ แล้วค้นหาไอเทมจากทุกจอมาเทรดรวมที่ตัวเดียว">🤝 เทรดรวมไอเทม</button>
               <button type="button" id="gi-btn-bulk-vault" class="gi-btn-vault" title="เลือกหลายจอเพื่อทยอยกลับค่ายไปดึงของจากคลังทั้งหมดทีละ 1 ตัวตามลำดับ">🏦 ดึงคลังหลายจอ</button>
               <button type="button" id="gi-btn-refresh" class="gi-btn-sync">🔄 สแกนใหม่</button>
             </div>
@@ -644,6 +746,7 @@
         </div>
 
         <div class="gi-summary-strip" id="gi-summary-strip">⏳ กำลังโหลดข้อมูลกระเป๋าทุกจอ...</div>
+        <div id="gi-item-trade-progress-bar"></div>
         <div id="gi-bulk-progress-bar"></div>
         <div id="gi-results-body"></div>
       </div>
@@ -685,6 +788,7 @@
     });
 
     pane.querySelector('#gi-btn-refresh').addEventListener('click', () => fetchOverview(true));
+    pane.querySelector('#gi-btn-item-trade').addEventListener('click', () => openItemTradeDialog());
     pane.querySelector('#gi-btn-bulk-vault').addEventListener('click', () => openBulkVaultDialog());
 
     const bindSourceCb = (id, lblId, key) => {
@@ -1559,6 +1663,487 @@
     renderList();
   }
 
+  function renderItemTradeProgressBanner() {
+    const host = document.getElementById('gi-item-trade-progress-bar');
+    if (!host) return;
+    const st = state.tradeStatus;
+    if (!st || (!st.active && st.total === 0 && !st.stepText)) {
+      host.innerHTML = '';
+      return;
+    }
+    const doneCount = (Number(st.completed) || 0) + (Number(st.failed) || 0) + (Number(st.skipped) || 0);
+    const total = Math.max(1, Number(st.total) || 1);
+    const pct = st.active ? Math.min(99, Math.round((doneCount / total) * 100)) : 100;
+    const latest = Array.isArray(st.results) ? st.results.slice(0, 5) : [];
+    host.innerHTML = `
+      <div class="gi-trade-progress">
+        <div class="gi-row gi-row-between">
+          <div style="font-size:12.5px;font-weight:700;color:${st.active ? '#6ee7b7' : '#a7f3d0'};">
+            🤝 เทรดรวม "${esc(st.displayQuery || (st.itemTerms || []).join(', '))}" ➜ <b>${esc(st.receiverCharName || st.receiverProfileName)}</b> · ${esc(st.stepText || '')}
+          </div>
+          <div class="gi-row">
+            <span class="gi-kpi-pill gold">รวมส่งแล้ว ${(Number(st.totalItemsTraded) || 0).toLocaleString()} ชิ้น (${doneCount}/${total} จอ)</span>
+            ${st.active
+              ? `<button type="button" id="gi-btn-cancel-trade" class="gi-btn-reset">⏹ ยกเลิกการเทรด</button>`
+              : `<button type="button" id="gi-btn-dismiss-trade" class="gi-act-btn">✕ ซ่อนแถบนี้</button>`}
+          </div>
+        </div>
+        <div class="gi-bulk-bar-track"><div class="gi-bulk-bar-fill" style="width:${pct}%"></div></div>
+        ${latest.length > 0 ? `
+          <div class="gi-row" style="gap:6px;">
+            ${latest.map(r => `<span class="gi-kpi-pill" style="font-size:11px;border-color:${r.ok ? 'rgba(52,211,153,0.45)' : 'rgba(248,113,113,0.45)'};color:${r.ok ? '#a7f3d0' : '#fca5a5'};">${r.ok ? '✅' : '⚠️'} ${esc(r.charName || r.profileName)}: ${esc(r.message || '')}</span>`).join('')}
+          </div>
+        ` : ''}
+      </div>
+    `;
+    const cancelBtn = host.querySelector('#gi-btn-cancel-trade');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', async () => {
+        state.localTradeCancel = true;
+        try {
+          const r = await fetch('/api/inventory/item-trade-cancel', { method: 'POST' });
+          const ct = String(r.headers.get('content-type') || '').toLowerCase();
+          if (ct.includes('application/json')) {
+            const j = await r.json();
+            if (j?.status) state.tradeStatus = j.status;
+          }
+        } catch (_) {}
+        renderItemTradeProgressBanner();
+      });
+    }
+    const dismissBtn = host.querySelector('#gi-btn-dismiss-trade');
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', () => {
+        state.tradeStatus = null;
+        renderItemTradeProgressBanner();
+      });
+    }
+  }
+
+  async function pollItemTradeStatus() {
+    if (state.tradePollTimer) {
+      clearTimeout(state.tradePollTimer);
+      state.tradePollTimer = null;
+    }
+    try {
+      const res = await fetch('/api/inventory/item-trade-status');
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/json')) return;
+      const data = await res.json();
+      if (data && data.success && data.status) {
+        const wasActive = Boolean(state.tradeStatus?.active);
+        state.tradeStatus = data.status;
+        renderItemTradeProgressBanner();
+        if (data.status.active && isTabVisible()) {
+          state.tradePollTimer = setTimeout(() => pollItemTradeStatus(), 1800);
+        } else if (wasActive && !data.status.active) {
+          fetchOverview(true, false);
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function evalClientActionJson(pid, code) {
+    const res = await fetch(`/api/profiles/${encodeURIComponent(pid)}/client-action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'eval', code })
+    });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const j = await res.json();
+    return j?.result?.result || j?.result || j || { ok: false, error: 'no-result' };
+  }
+
+  async function runLocalSequentialItemTradeFallback({ receiverProfileId, senderProfileIds, itemTerms, displayQuery, withdrawFromVault }) {
+    const recCl = state.clients.find(c => String(c.profileId) === String(receiverProfileId));
+    const senders = senderProfileIds.map(id => state.clients.find(c => String(c.profileId) === String(id))).filter(Boolean);
+    state.localTradeCancel = false;
+    state.tradeStatus = {
+      active: true,
+      cancelled: false,
+      receiverProfileId,
+      receiverProfileName: recCl?.profileName || receiverProfileId,
+      receiverCharName: recCl?.charName || receiverProfileId,
+      itemTerms,
+      displayQuery,
+      stepText: '🏕️ กำลังเรียกตัวรับกลับค่ายตั้งจุดนัดพบ...',
+      total: senders.length,
+      completed: 0,
+      failed: 0,
+      skipped: 0,
+      totalItemsTraded: 0,
+      results: []
+    };
+    renderItemTradeProgressBanner();
+    const meetX = 1616, meetY = 2627;
+    try {
+      const recPrep = await evalClientActionJson(receiverProfileId, `window.__ncConsolidationPrepare ? window.__ncConsolidationPrepare(${JSON.stringify({ isReceiver: true, claimMail: false, meetX, meetY, warpTimeoutMs: 36000 })}) : { ok: false, error: 'no-helper' }`);
+      if (!recPrep || !recPrep.ok) throw new Error(`เตรียมตัวรับไม่สำเร็จ: ${recPrep?.error || 'offline'}`);
+      const recChar = recPrep.name || state.tradeStatus.receiverCharName;
+      state.tradeStatus.receiverCharName = recChar;
+      let targetCh = Number(recPrep.channel) || 1;
+      let hopped = false, anyDone = false;
+
+      for (let i = 0; i < senders.length; i++) {
+        if (state.localTradeCancel) break;
+        const sp = senders[i];
+        let sChar = sp.charName || sp.profileName;
+        state.tradeStatus.stepText = `🤝 [${i + 1}/${senders.length}] เรียก ${sp.profileName} (${sChar}) กลับค่าย...`;
+        renderItemTradeProgressBanner();
+        let ok = false, skipped = false, traded = 0, msg = '';
+        try {
+          const sPrep = await evalClientActionJson(sp.profileId, `window.__ncConsolidationPrepare ? window.__ncConsolidationPrepare(${JSON.stringify({ isReceiver: false, claimMail: false, meetX: meetX - 18, meetY, warpTimeoutMs: 36000 })}) : { ok: false, error: 'offline' }`);
+          if (!sPrep || !sPrep.ok) throw new Error(sPrep?.error || 'กลับค่ายไม่สำเร็จ');
+          sChar = sPrep.name || sChar;
+          const oCh = Number(sPrep.channel) || 0;
+          if (withdrawFromVault) {
+            await evalClientActionJson(sp.profileId, `window.__ncConsolidationWithdrawForTrade ? window.__ncConsolidationWithdrawForTrade(0, 0, ${JSON.stringify(itemTerms)}) : { ok: true }`);
+          }
+          if (oCh !== targetCh) {
+            const mv = await evalClientActionJson(sp.profileId, `window.__ncConsolidationMoveChannel ? window.__ncConsolidationMoveChannel(${targetCh}, 28000) : { ok: false, error: 'no-ch' }`);
+            if (!mv || !mv.ok) {
+              if (!hopped && !anyDone && oCh > 0) {
+                const rmv = await evalClientActionJson(receiverProfileId, `window.__ncConsolidationMoveChannel ? window.__ncConsolidationMoveChannel(${oCh}, 28000) : { ok: false }`);
+                if (rmv && rmv.ok) { targetCh = Number(rmv.channel) || oCh; hopped = true; }
+                else throw new Error(mv?.error || 'ย้าย CH ไม่สำเร็จ');
+              } else throw new Error(mv?.error || 'ย้าย CH ไม่สำเร็จ');
+            }
+          }
+          for (let round = 0; round < 5 && !state.localTradeCancel; round++) {
+            state.tradeStatus.stepText = `🤝 [${i + 1}/${senders.length}] เทรด ${sChar} ➜ ${recChar}...`;
+            renderItemTradeProgressBanner();
+            const recP = evalClientActionJson(receiverProfileId, `window.__ncConsolidationTradeReceive ? window.__ncConsolidationTradeReceive(${JSON.stringify(sChar)}, 28000) : { ok: false }`);
+            await new Promise(r => setTimeout(r, 400));
+            const sndP = evalClientActionJson(sp.profileId, `window.__ncConsolidationTradeSend ? window.__ncConsolidationTradeSend(${JSON.stringify(recChar)}, 0, ${JSON.stringify(itemTerms)}) : { ok: false }`);
+            const [rRes, sRes] = await Promise.all([recP, sndP]);
+            if (sRes?.skipped) { if (round === 0) { skipped = true; msg = 'ไม่มีของที่เทรดได้'; } break; }
+            if (sRes?.ok && rRes?.ok) {
+              const cnt = Number(rRes.receivedItemsCount || sRes.tradedItemsCount || 0);
+              traded += cnt; ok = true; anyDone = true;
+              if (cnt < 12) break;
+            } else {
+              if (round === 0) throw new Error(sRes?.error || rRes?.error || 'เทรดไม่สำเร็จ');
+              break;
+            }
+          }
+          if (skipped) state.tradeStatus.skipped++;
+          else if (ok) { state.tradeStatus.completed++; state.tradeStatus.totalItemsTraded += traded; msg = `เทรดสำเร็จ ${traded} ชิ้น`; }
+        } catch (err) {
+          state.tradeStatus.failed++;
+          msg = String(err?.message || err);
+        } finally {
+          await evalClientActionJson(sp.profileId, `window.__ncConsolidationFinish ? window.__ncConsolidationFinish({ resumeBot: true, waitReturnToFarm: true, returnTimeoutMs: 12000 }) : { ok: true }`).catch(() => {});
+        }
+        state.tradeStatus.results.unshift({ profileId: sp.profileId, profileName: sp.profileName, charName: sChar, ok: ok || skipped, skipped, itemsTraded: traded, message: msg });
+        renderItemTradeProgressBanner();
+      }
+      state.tradeStatus.stepText = state.localTradeCancel
+        ? `⏹️ หยุดคิวเทรดแล้ว · รวมส่ง ${state.tradeStatus.totalItemsTraded} ชิ้น`
+        : `✅ เทรดรวมไอเทมเสร็จสิ้น! ส่งเข้า ${recChar} รวม ${state.tradeStatus.totalItemsTraded} ชิ้น`;
+    } catch (e) {
+      state.tradeStatus.stepText = `⚠️ ${e?.message || e}`;
+    } finally {
+      await evalClientActionJson(receiverProfileId, `window.__ncConsolidationFinish ? window.__ncConsolidationFinish({ resumeBot: true, waitReturnToFarm: false }) : { ok: true }`).catch(() => {});
+      state.tradeStatus.active = false;
+      renderItemTradeProgressBanner();
+      fetchOverview(true, false);
+    }
+  }
+
+  function resolveSubmitTradeTerms(rawQuery, candidates) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return [];
+    if (q === '__all_runes__' || q.toLowerCase() === 'รูนทั้งหมด') return ['__all_runes__'];
+    if (q === '__all_cards__' || q.toLowerCase() === 'การ์ดทั้งหมด') return ['__all_cards__'];
+    if (/\s+(i|ii|iii|iv)$/i.test(q) || /^\+/.test(q)) {
+      const ids = new Set();
+      for (const c of (candidates || [])) {
+        for (const it of (c.matchedItems || [])) {
+          const mkId = String(it.marketKey || '').replace(/^(rune|mat|item|pot):/i, '').trim();
+          if (mkId) ids.add(mkId);
+          else if (it.id && !/^r:\d+$/.test(it.id)) ids.add(it.id);
+        }
+      }
+      if (ids.size > 0) return Array.from(ids);
+    }
+    return normalizeTradeTermsFromQuery(q);
+  }
+
+  function openItemTradeDialog() {
+    const existing = document.getElementById('gi-item-trade-modal');
+    if (existing) existing.remove();
+
+    const onlineClients = state.clients.filter(c => c && c.online);
+    if (onlineClients.length < 2) {
+      toast('⚠️ ต้องมีจอเกมออนไลน์อย่างน้อย 2 จอ (ตัวรับ 1 + ตัวส่งอย่างน้อย 1)', 'error');
+      return;
+    }
+
+    let step = 1; // 1 = Pick Receiver | 2 = Search Item & Confirm Senders
+    let receiverId = '';
+    let recSearch = '';
+    let itemSearch = String(state.filters.query || '').trim();
+    const selectedSenders = new Set();
+    let lastSyncedQuery = '__init__';
+
+    const modal = document.createElement('div');
+    modal.id = 'gi-item-trade-modal';
+    modal.className = 'gi-bulk-modal-backdrop';
+    modal.innerHTML = `<div class="gi-bulk-modal-card" id="gi-it-card" style="width:760px;"></div>`;
+    document.body.appendChild(modal);
+
+    const card = modal.querySelector('#gi-it-card');
+    const close = () => modal.remove();
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+
+    const renderStep = () => {
+      if (step === 1) {
+        const recList = onlineClients.filter(c => {
+          if (!recSearch) return true;
+          const hay = `${c.profileName || ''} ${c.charName || ''} ${c.serverName || ''}`.toLowerCase();
+          return hay.includes(recSearch);
+        });
+        card.innerHTML = `
+          <div style="padding:13px 16px;border-bottom:1px solid rgba(148,163,184,0.18);display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <div>
+              <div style="font-size:15.5px;font-weight:800;color:#6ee7b7;">🤝 เทรดรวมไอเทมจากทุกจอมาตัวเดียว</div>
+              <div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">เลือกตัวละครที่จะเป็น "ผู้รับไอเทม" ก่อน แล้วค่อยพิมพ์ค้นหาไอเทมที่จะเทรดรวม</div>
+            </div>
+            <button type="button" id="gi-it-close" class="gi-act-btn">✕ ปิด</button>
+          </div>
+          <div class="gi-trade-step-bar">
+            <span class="gi-trade-step-pill active">1. เลือกตัวละครผู้รับ</span>
+            <span style="color:#475569;">➔</span>
+            <span class="gi-trade-step-pill">2. ค้นหาไอเทม &amp; เทรดรวมจากทุกจอ</span>
+          </div>
+          <div style="padding:10px 16px;border-bottom:1px solid rgba(148,163,184,0.14);background:rgba(2,6,23,0.45);">
+            <input type="text" id="gi-it-rec-search" class="gi-search-input" style="padding-left:12px;" value="${esc(recSearch)}" placeholder="🔍 ค้นหาชื่อตัวละคร หรือ ชื่อจอที่ต้องการรับของ...">
+          </div>
+          <div class="gi-bulk-modal-list">
+            ${recList.map(c => `
+              <div class="gi-bulk-pick-row" data-gi-pick-rec="${esc(c.profileId)}">
+                <div class="gi-char-title-row">
+                  <span class="gi-screen-badge">${esc(c.profileName)}</span>
+                  <span style="font-weight:800;color:#f8fafc;">👑 ${esc(c.charName)}</span>
+                  <span class="gi-lv-pill">Lv.${c.baseLv}</span>
+                  ${c.serverName ? `<span class="gi-srv-pill">${esc(c.serverName)}</span>` : ''}
+                </div>
+                <span class="gi-btn-trade" style="padding:4px 10px;font-size:11.5px;">เลือกเป็นตัวรับ ➔</span>
+              </div>
+            `).join('')}
+          </div>
+        `;
+        card.querySelector('#gi-it-close').addEventListener('click', close);
+        const rInp = card.querySelector('#gi-it-rec-search');
+        rInp.addEventListener('input', (e) => {
+          recSearch = String(e.target.value || '').trim().toLowerCase();
+          renderStep();
+        });
+        card.querySelectorAll('[data-gi-pick-rec]').forEach(row => {
+          row.addEventListener('click', () => {
+            receiverId = row.getAttribute('data-gi-pick-rec');
+            lastSyncedQuery = '__init__';
+            step = 2;
+            renderStep();
+          });
+        });
+        return;
+      }
+
+      // Step 2: Search Item & Confirm Senders
+      const { receiver, candidates, totalSenders, totalTradableQty } = findTradeCandidatesForReceiver(state.clients, receiverId, itemSearch, { onlineOnly: true });
+      if (!receiver) { step = 1; renderStep(); return; }
+
+      if (lastSyncedQuery !== itemSearch) {
+        selectedSenders.clear();
+        for (const cand of candidates) selectedSenders.add(cand.profileId);
+        lastSyncedQuery = itemSearch;
+      }
+
+      // Quick top item suggestions across same-server screens
+      const topFreq = new Map();
+      const recSrv = String(receiver.serverName || '').trim().toLowerCase();
+      for (const cl of onlineClients) {
+        if (cl.profileId === receiver.profileId) continue;
+        if (recSrv && cl.serverName && cl.serverName.trim().toLowerCase() !== recSrv) continue;
+        for (const it of (cl.items || [])) {
+          if (!it || !it.tradable || it.bound || it.locked || it.source === 'equipped') continue;
+          const nm = String(it.baseName || it.name || '').trim();
+          if (!nm) continue;
+          topFreq.set(nm, (topFreq.get(nm) || 0) + Math.max(1, Number(it.freeQty ?? it.qty) || 1));
+        }
+      }
+      const quickSuggestions = Array.from(topFreq.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([nm]) => nm);
+
+      card.innerHTML = `
+        <div style="padding:13px 16px;border-bottom:1px solid rgba(148,163,184,0.18);display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <div style="font-size:15.5px;font-weight:800;color:#6ee7b7;">🤝 เทรดรวมไอเทม ➜ ${esc(receiver.charName)} (${esc(receiver.profileName)})</div>
+            <div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">พิมพ์ชื่อไอเทมที่ต้องการ (เช่น <b>รูนก้อง</b>) ระบบจะแสดงเฉพาะจอในเซิร์ฟ <b>${esc(receiver.serverName || 'เดียวกัน')}</b> ที่มีของเทรดได้</div>
+          </div>
+          <div class="gi-row">
+            <button type="button" id="gi-it-back" class="gi-act-btn">← เปลี่ยนตัวรับ</button>
+            <button type="button" id="gi-it-close" class="gi-act-btn">✕ ปิด</button>
+          </div>
+        </div>
+        <div class="gi-trade-step-bar">
+          <span class="gi-trade-step-pill">1. ตัวรับ: 👑 ${esc(receiver.charName)}</span>
+          <span style="color:#475569;">➔</span>
+          <span class="gi-trade-step-pill active">2. ค้นหาไอเทมที่จะเทรดรวม</span>
+        </div>
+        <div style="padding:10px 16px;border-bottom:1px solid rgba(148,163,184,0.14);display:flex;flex-direction:column;gap:8px;background:rgba(2,6,23,0.45);">
+          <div class="gi-row">
+            <input type="text" id="gi-it-item-search" class="gi-search-input" style="flex:1 1 260px;padding-left:12px;" value="${esc(itemSearch)}" placeholder="พิมพ์ชื่อไอเทม เช่น รูนก้อง, การ์ดก้อนหิน, หินออปชัน...">
+            <button type="button" id="gi-it-sel-all" class="gi-act-btn">✅ เลือกทั้งหมด</button>
+            <button type="button" id="gi-it-sel-none" class="gi-act-btn">☐ ล้าง</button>
+          </div>
+          <div class="gi-row" style="gap:5px;">
+            <span style="font-size:11px;color:#94a3b8;">ค้นหาด่วน:</span>
+            <button type="button" class="gi-trade-chip" data-gi-qpreset="รูนทั้งหมด">💎 รูนทั้งหมด</button>
+            <button type="button" class="gi-trade-chip" data-gi-qpreset="การ์ดทั้งหมด">🃏 การ์ดทั้งหมด</button>
+            ${quickSuggestions.map(nm => `<button type="button" class="gi-trade-chip" data-gi-qpreset="${esc(nm)}">${esc(nm)}</button>`).join('')}
+          </div>
+          <div class="gi-row">
+            <label class="gi-toggle-pill active"><input type="checkbox" id="gi-it-vault" checked> 🏦 ดึงของที่ตรงชื่อจากคลังร่วมตัวส่งด้วย</label>
+            <label class="gi-toggle-pill"><input type="checkbox" id="gi-it-lobby"> ⏸️ พักรอหน้าเลือกตัว 5 นาทีหลังย้าย CH</label>
+          </div>
+        </div>
+        <div id="gi-it-senders" class="gi-bulk-modal-list">
+          ${!itemSearch.trim()
+            ? `<div style="padding:28px;text-align:center;color:#94a3b8;">พิมพ์ชื่อไอเทมในช่องด้านบน หรือกดปุ่มค้นหาด่วน (เช่น <b style="color:#fde68a;">รูนก้อง</b> / <b style="color:#7dd3fc;">รูนทั้งหมด</b>) เพื่อแสดงรายชื่อจอที่มีของครับ</div>`
+            : (candidates.length === 0
+                ? `<div style="padding:28px;text-align:center;color:#fca5a5;">ไม่พบจออื่นในเซิร์ฟเวอร์เดียวกันที่มี "${esc(itemSearch)}" ที่เทรดได้</div>`
+                : candidates.map(c => `
+                    <label class="gi-bulk-pick-row">
+                      <div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">
+                        <div class="gi-char-title-row">
+                          <input type="checkbox" data-gi-it-sid="${esc(c.profileId)}" ${selectedSenders.has(c.profileId) ? 'checked' : ''} style="accent-color:#10b981;">
+                          <span class="gi-screen-badge">${esc(c.profileName)}</span>
+                          <span style="font-weight:700;color:#f8fafc;">${esc(c.charName)}</span>
+                          <span class="gi-lv-pill">Lv.${c.baseLv}</span>
+                        </div>
+                        <div class="gi-row" style="gap:5px;padding-left:22px;">
+                          ${c.matchedItems.slice(0, 6).map(m => `<span class="gi-kpi-pill" style="font-size:10.5px;">${catIcon(m.category)} ${esc(m.name)} ×${m.tradableQty}</span>`).join('')}
+                          ${c.matchedItems.length > 6 ? `<span style="font-size:10.5px;color:#94a3b8;">+${c.matchedItems.length - 6} ชนิด</span>` : ''}
+                          ${c.boundOrLockedCount > 0 ? `<span style="font-size:10.5px;color:#fca5a5;">(ข้ามผูกมัด/ล็อค ${c.boundOrLockedCount})</span>` : ''}
+                        </div>
+                      </div>
+                      <span class="gi-match-badge" style="color:#6ee7b7;border-color:rgba(52,211,153,0.45);background:rgba(16,185,129,0.14);">ส่ง ${c.tradableQty} ชิ้น</span>
+                    </label>
+                  `).join(''))}
+        </div>
+        <div style="padding:11px 16px;border-top:1px solid rgba(148,163,184,0.18);display:flex;justify-content:space-between;align-items:center;gap:10px;background:rgba(2,6,23,0.6);">
+          <span id="gi-it-summary" style="font-size:12px;font-weight:700;color:#7dd3fc;">พบ ${totalSenders} จอ (${totalTradableQty} ชิ้น) · เลือกเทรด ${selectedSenders.size} จอ</span>
+          <div class="gi-row">
+            <button type="button" id="gi-it-cancel" class="gi-act-btn">ยกเลิก</button>
+            <button type="button" id="gi-it-start" class="gi-btn-trade" style="padding:8px 16px;" ${selectedSenders.size === 0 ? 'disabled' : ''}>🤝 เริ่มเทรดรวมไอเทม (${selectedSenders.size} จอ)</button>
+          </div>
+        </div>
+      `;
+
+      const updateFooter = () => {
+        const startBtn = card.querySelector('#gi-it-start');
+        const sumEl = card.querySelector('#gi-it-summary');
+        if (startBtn) {
+          startBtn.disabled = selectedSenders.size === 0;
+          startBtn.textContent = `🤝 เริ่มเทรดรวมไอเทม (${selectedSenders.size} จอ)`;
+        }
+        if (sumEl) {
+          sumEl.textContent = `พบ ${totalSenders} จอ (${totalTradableQty} ชิ้น) · เลือกเทรด ${selectedSenders.size} จอ`;
+        }
+      };
+
+      card.querySelector('#gi-it-close').addEventListener('click', close);
+      card.querySelector('#gi-it-cancel').addEventListener('click', close);
+      card.querySelector('#gi-it-back').addEventListener('click', () => { step = 1; renderStep(); });
+
+      const itemInp = card.querySelector('#gi-it-item-search');
+      itemInp.focus();
+      const len = itemInp.value.length;
+      try { itemInp.setSelectionRange(len, len); } catch (_) {}
+      itemInp.addEventListener('input', (e) => {
+        itemSearch = String(e.target.value || '');
+        renderStep();
+      });
+
+      card.querySelectorAll('[data-gi-qpreset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          itemSearch = btn.getAttribute('data-gi-qpreset') || '';
+          renderStep();
+        });
+      });
+
+      card.querySelectorAll('[data-gi-it-sid]').forEach(cb => {
+        cb.addEventListener('change', () => {
+          const sid = cb.getAttribute('data-gi-it-sid');
+          if (cb.checked) selectedSenders.add(sid);
+          else selectedSenders.delete(sid);
+          updateFooter();
+        });
+      });
+
+      card.querySelector('#gi-it-sel-all').addEventListener('click', () => {
+        for (const c of candidates) selectedSenders.add(c.profileId);
+        renderStep();
+      });
+      card.querySelector('#gi-it-sel-none').addEventListener('click', () => {
+        selectedSenders.clear();
+        renderStep();
+      });
+
+      card.querySelector('#gi-it-start').addEventListener('click', async () => {
+        const senderIds = Array.from(selectedSenders);
+        if (senderIds.length === 0) return;
+        const itemTerms = resolveSubmitTradeTerms(itemSearch, candidates.filter(c => selectedSenders.has(c.profileId)));
+        if (itemTerms.length === 0) return;
+        const withdrawFromVault = card.querySelector('#gi-it-vault').checked;
+        const lobbyWaitAfterTrade = card.querySelector('#gi-it-lobby').checked;
+        const payload = {
+          receiverProfileId: receiver.profileId,
+          senderProfileIds: senderIds,
+          itemTerms,
+          displayQuery: itemSearch.trim(),
+          withdrawFromVault,
+          lobbyWaitAfterTrade
+        };
+        close();
+        try {
+          const res = await fetch('/api/inventory/item-trade-start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const ct = String(res.headers.get('content-type') || '').toLowerCase();
+          if (!res.ok || !ct.includes('application/json')) {
+            if (res.status === 400 && ct.includes('application/json')) {
+              const errData = await res.json();
+              toast(`⚠️ ${errData?.error || 'เริ่มเทรดไม่สำเร็จ'}`, 'error');
+              return;
+            }
+            runLocalSequentialItemTradeFallback(payload);
+            return;
+          }
+          const data = await res.json();
+          if (data && data.success && data.status) {
+            state.tradeStatus = data.status;
+            renderItemTradeProgressBanner();
+            pollItemTradeStatus();
+            toast(`🤝 เริ่มคิวเทรด "${itemSearch.trim()}" จาก ${senderIds.length} จอ ➜ ${receiver.charName}`, 'info');
+          } else {
+            toast(`⚠️ ${data?.error || 'เริ่มเทรดไม่สำเร็จ'}`, 'error');
+          }
+        } catch (_) {
+          runLocalSequentialItemTradeFallback(payload);
+        }
+      });
+    };
+
+    renderStep();
+  }
+
   function syncAutoSyncTimer() {
     if (state.autoSyncTimer) {
       clearInterval(state.autoSyncTimer);
@@ -1581,6 +2166,7 @@
     ensureShell(pane);
     syncAutoSyncTimer();
     pollBulkVaultStatus(false);
+    pollItemTradeStatus();
     if (state.clients.length === 0) {
       await fetchOverview(false, true);
     } else {
@@ -1600,6 +2186,10 @@
         clearTimeout(state.bulkPollTimer);
         state.bulkPollTimer = null;
       }
+      if (state.tradePollTimer) {
+        clearTimeout(state.tradePollTimer);
+        state.tradePollTimer = null;
+      }
     }
   });
 
@@ -1609,6 +2199,8 @@
     getState: () => state,
     filterInventoryData,
     aggregateFilteredItems,
+    normalizeTradeTermsFromQuery,
+    findTradeCandidatesForReceiver,
     CATEGORY_META
   };
 })(typeof window !== 'undefined' ? window : globalThis);

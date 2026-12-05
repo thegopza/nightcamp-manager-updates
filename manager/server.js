@@ -130,6 +130,7 @@ const { createStealthMarketConsolidator } = require('./stealth_market_consolidat
 const { createRedeemCodeApi } = require('./redeem_code_api');
 const { createInviteCodeService } = require('./invite_code_service');
 const { createVaultWithdrawService } = require('./vault_withdraw_api');
+const { createGlobalItemTradeService } = require('./global_item_trade_api');
 const { createRenewMarketTransferService } = require('./renew_market_transfer');
 const { createEmbeddedHumanCheckBridge, buildClientCaptchaPolicyInstallSnippet } = require('./embedded_human_check_bridge');
 const PROFILES_BACKUP_FILE = path.join(__dirname, "data", "profiles.backup.json");
@@ -9078,6 +9079,13 @@ const vaultWithdrawService = createVaultWithdrawService({
   evalProfilePort
 });
 
+const globalItemTradeService = createGlobalItemTradeService({
+  loadProfiles,
+  evalProfilePort,
+  isProfileWindowOpen,
+  activeConsolidationChannels
+});
+
 const renewMarketTransferService = createRenewMarketTransferService({
   evalProfilePort,
   loadProfiles,
@@ -16457,6 +16465,42 @@ const server = http.createServer(async (req, res) => {
   // POST /api/inventory/withdraw-vault-cancel — Cancel queued bulk vault withdrawals
   if (req.method === "POST" && pathname === "/api/inventory/withdraw-vault-cancel") {
     return sendJSON({ success: true, status: vaultWithdrawService.cancelBulkWithdraw() });
+  }
+
+  // POST /api/inventory/item-trade-start — Trade filtered items from selected screens to one receiver
+  if (req.method === "POST" && pathname === "/api/inventory/item-trade-start") {
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (Buffer.byteLength(body, "utf8") > 65536) req.destroy();
+    });
+    req.on("end", () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        const out = globalItemTradeService.startItemTrade({
+          receiverProfileId: payload.receiverProfileId,
+          senderProfileIds: payload.senderProfileIds,
+          itemTerms: payload.itemTerms,
+          displayQuery: payload.displayQuery,
+          withdrawFromVault: payload.withdrawFromVault !== false,
+          lobbyWaitAfterTrade: Boolean(payload.lobbyWaitAfterTrade)
+        });
+        return sendJSON(out, out.success ? 200 : 400);
+      } catch (e) {
+        return sendJSON({ success: false, error: e.message }, 400);
+      }
+    });
+    return;
+  }
+
+  // GET /api/inventory/item-trade-status — Live progress of global item trade consolidation
+  if (req.method === "GET" && pathname === "/api/inventory/item-trade-status") {
+    return sendJSON({ success: true, status: globalItemTradeService.getStatus() });
+  }
+
+  // POST /api/inventory/item-trade-cancel — Cancel ongoing global item trade queue
+  if (req.method === "POST" && pathname === "/api/inventory/item-trade-cancel") {
+    return sendJSON({ success: true, status: globalItemTradeService.cancelItemTrade() });
   }
 
   // POST /api/profiles/:id/renew
