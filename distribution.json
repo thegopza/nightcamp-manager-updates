@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "9edbd45ed79e8d7ad8ee61de203cbafc718c6301",
+  "sourceCommit": "d85c8e97fbd64b754c5d4d44bec76c4764b66a56",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -538,6 +538,11 @@
       "sha256": "ff9e127d9fbc517ccf6645b8d5d11c2b0df396eaafbc25b187cc3645c895db3b"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23121_impeccable_layout_and_quiet_ui.svg",
+      "sha": "b8569dafc43763df1957ada2a337014b1cc8f857",
+      "sha256": "8cee8cc6c40d4d5035b0b42202b1dcc913a49dbb3d21ffb9278f056265bc680d"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -669,8 +674,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "aa800b853c6d5f5eebb09fd71547f9105f1e9ed3",
-      "sha256": "d1622eff6128a5bc3e6ac75df88b752a97cef1a19a8a152a0606888160a034b7"
+      "sha": "a6f2c8664cf050c17ec22e0e85453c5a60084b0c",
+      "sha256": "6b251717006e228bc98853be7a2dd9b20d35b0d435690bc8fd06c8c767990216"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -813,9 +818,19 @@
       "sha256": "484745e0486b3b3980d9eb152844d0b19f26e7c37e889b530c84884ffca251b7"
     },
     {
+      "path": "manager/public/ui_impeccable.css",
+      "sha": "a7e0dc020d603f56155b4dc75b013caccd478809",
+      "sha256": "a7b56da2534077e7510a5b768471b7d06b6f54b1b2ff037d19d266840248b3e6"
+    },
+    {
+      "path": "manager/public/ui_motion.js",
+      "sha": "66c16fc3ada1361949d4725d0e04a31003974b9f",
+      "sha256": "14a7511daa8645d892fac4388de56a97742ed1057da06012927ee30e0decf353"
+    },
+    {
       "path": "manager/public/update_log.js",
-      "sha": "c045179b89a1bad8100d38f97aaee3fadb5ee721",
-      "sha256": "bb4752619bd54e6ecbc3ae832f9fbdc348ffc93e98d458216657596ed4d4a5be"
+      "sha": "54f339d20495417982baf29374b5cace4cec90f4",
+      "sha256": "c75e2009c4d9210464e52e1b7dc156df981bf08bad1cf8c2f5846c82d3987676"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

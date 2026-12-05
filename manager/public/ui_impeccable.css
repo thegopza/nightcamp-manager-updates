@@ -1,0 +1,804 @@
+/* ==========================================================================
+   ui_impeccable.css — Nightcamp Manager Shell Refinement
+   Mode: Operate (Layout + Quieter + Animate + Craft Floor)
+   - Restrained obsidian-slate surfaces, single sky-ice accent (#38bdf8)
+   - Semantic colors strictly for status indicators, badges & critical actions
+   - Top navigation rail moved directly beneath #fleet-global-topbar
+   ========================================================================== */
+
+:root {
+  --nc-ground: #080c14;
+  --nc-shell: #0c111c;
+  --nc-surface: #101726;
+  --nc-surface-hover: #151e30;
+  --nc-inset: #090d16;
+  --nc-line: rgba(148, 163, 184, 0.13);
+  --nc-line-strong: rgba(148, 163, 184, 0.24);
+
+  --nc-text: #f1f5f9;
+  --nc-text-2: #94a3b8;
+  --nc-text-3: #64748b;
+
+  --nc-accent: #38bdf8;
+  --nc-accent-dim: rgba(56, 189, 248, 0.12);
+  --nc-accent-line: rgba(56, 189, 248, 0.34);
+
+  --nc-ok: #34d399;
+  --nc-warn: #f59e0b;
+  --nc-danger: #f87171;
+
+  --nc-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --fleet-bar-h: 0px;
+}
+
+/* ---------- Browser Surfaces & Craft Floor ---------- */
+::selection {
+  background: rgba(56, 189, 248, 0.24);
+  color: #f8fafc;
+}
+
+input, textarea, select {
+  caret-color: var(--nc-accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--nc-accent) !important;
+  outline-offset: 2px !important;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.36);
+  background-clip: padding-box;
+}
+
+.metric-val,
+.metric-of,
+.tab-count,
+.badge,
+.ver-pill,
+.hwid-code,
+.nc-status-chip,
+.fleet-hwid-chip {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Quiet obsidian ground instead of competing radial neon blobs */
+body {
+  background-color: var(--nc-ground);
+  background-image: linear-gradient(180deg, rgba(56, 189, 248, 0.03) 0%, transparent 260px);
+  color: var(--nc-text);
+}
+
+.app-container {
+  max-width: 1880px;
+  margin: 0 auto;
+  padding: 12px 20px 44px;
+}
+
+/* ==========================================================================
+   TIER 1: FLEET MACHINE SWITCHER BAR (#fleet-global-topbar)
+   Calm slate top chrome — no loud yellow/rainbow pills
+   ========================================================================== */
+#fleet-global-topbar.fleet-global-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  background: #0a0f1a;
+  border-bottom: 1px solid var(--nc-line);
+  padding: 6px 20px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+#fleet-global-topbar .fleet-remote-topbar-left,
+#fleet-global-topbar .fleet-remote-topbar-right {
+  gap: 6px;
+}
+
+#fleet-global-topbar .btn-sm,
+#fleet-global-topbar .fleet-nav-fleet-btn,
+#fleet-global-topbar .fleet-home-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  background: var(--nc-surface);
+  border: 1px solid var(--nc-line);
+  color: var(--nc-text-2);
+  box-shadow: none;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+#fleet-global-topbar .fleet-nav-fleet-btn:hover,
+#fleet-global-topbar .fleet-home-btn:hover,
+#fleet-global-topbar .btn-sm:hover {
+  background: var(--nc-surface-hover);
+  border-color: var(--nc-line-strong);
+  color: var(--nc-text);
+}
+
+#fleet-global-topbar .fleet-home-btn.is-active,
+#fleet-global-topbar .fleet-nav-fleet-btn.is-active {
+  background: var(--nc-accent-dim);
+  border-color: var(--nc-accent-line);
+  color: #e0f2fe;
+  box-shadow: none;
+}
+
+#fleet-global-topbar .fleet-remote-select {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  background: var(--nc-inset);
+  border: 1px solid var(--nc-line);
+  color: var(--nc-text);
+}
+
+#fleet-global-topbar .fleet-hwid-chip {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+  border-radius: 6px;
+  background: var(--nc-inset);
+  border: 1px solid var(--nc-line);
+  color: var(--nc-text-2);
+  display: inline-flex;
+  align-items: center;
+}
+
+#fleet-global-topbar .fleet-local-star-pill,
+#fleet-global-topbar .fleet-online-summary-pill {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--nc-line);
+  color: var(--nc-text-2);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ==========================================================================
+   TIER 2: PRIMARY NAVIGATION RAIL DIRECTLY BELOW FLEET BAR (#main-top-nav)
+   ========================================================================== */
+.main-top-nav {
+  position: sticky;
+  top: var(--fleet-bar-h, 0px);
+  z-index: 80;
+  width: 100%;
+  background: rgba(11, 16, 28, 0.94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--nc-line);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+
+.main-top-nav-inner {
+  max-width: 1880px;
+  margin: 0 auto;
+  padding: 5px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.main-top-nav .tab-bar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: 100%;
+}
+.main-top-nav .tab-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-active-indicator {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 0;
+  opacity: 0;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  pointer-events: none;
+  z-index: 0;
+  transition:
+    transform 240ms var(--nc-ease-out),
+    width 240ms var(--nc-ease-out),
+    opacity 150ms ease;
+}
+
+.main-top-nav .tab-btn {
+  position: relative;
+  z-index: 1;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--nc-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  gap: 6px;
+  transition: color 150ms ease, background 150ms ease;
+}
+
+.main-top-nav .tab-btn:hover {
+  color: var(--nc-text);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.main-top-nav .tab-btn.active {
+  color: #f8fafc;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.main-top-nav .tab-count {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  min-width: 18px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  border: none;
+  color: #cbd5e1;
+}
+
+.main-top-nav .tab-btn.active .tab-count {
+  background: rgba(56, 189, 248, 0.22);
+  color: #bae6fd;
+}
+
+.main-top-nav .tab-badge-beta {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+}
+.main-top-nav .tab-badge-ss2 {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+}
+.main-top-nav .tab-badge-sim {
+  background: rgba(56, 189, 248, 0.16);
+  color: #bae6fd;
+}
+
+.main-top-nav-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.main-top-nav .live-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  color: #a7f3d0;
+}
+
+/* ==========================================================================
+   TIER 3: COMPACT NON-STICKY HEADER (.app-header)
+   Reclaims screen height & replaces noisy gradient buttons with calm precision
+   ========================================================================== */
+body.has-fleet-global-bar .app-header,
+.app-header {
+  position: static;
+  top: auto;
+  z-index: 20;
+  background: var(--nc-shell);
+  border: 1px solid var(--nc-line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+
+.brand {
+  gap: 11px;
+}
+
+.brand-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #131c2e;
+  border: 1px solid var(--nc-line-strong);
+  box-shadow: none;
+}
+
+.brand-logo:hover {
+  transform: none;
+  border-color: var(--nc-accent-line);
+  box-shadow: none;
+}
+
+.brand-logo .pm-emblem-svg {
+  width: 24px;
+  height: 15px;
+  filter: none;
+}
+
+.brand-text h1 {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  -webkit-text-fill-color: #f8fafc;
+  color: #f8fafc;
+}
+
+.brand-text .subtext {
+  font-size: 11px;
+  color: var(--nc-text-3);
+}
+
+.ver-pill {
+  color: var(--nc-text-2);
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid var(--nc-line);
+}
+
+.device-nickname-badge,
+.device-hwid-badge,
+.nc-pill-btn--account,
+.lowpoly-theme-pill {
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--nc-inset);
+  border: 1px solid var(--nc-line);
+  color: var(--nc-text-2);
+  box-shadow: none;
+  backdrop-filter: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.device-nickname-badge:hover,
+.device-hwid-badge:hover,
+.nc-pill-btn--account:hover,
+.lowpoly-theme-pill:hover {
+  border-color: var(--nc-line-strong);
+  background: var(--nc-surface-hover);
+  color: var(--nc-text);
+  box-shadow: none;
+}
+
+.device-nickname-badge .device-label,
+.device-hwid-badge .hwid-label,
+.device-hwid-badge .hwid-copy-icon {
+  color: var(--nc-text-2);
+}
+
+.device-hwid-badge .hwid-code {
+  color: var(--nc-text);
+  font-size: 11px;
+}
+
+.header-actions {
+  gap: 6px;
+}
+
+/* Primary action anchors */
+#btn-launch-all {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 7px;
+  background: #059669;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  color: #ecfdf5;
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25);
+}
+#btn-launch-all:hover {
+  background: #10b981;
+}
+
+#btn-stop-all {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 7px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  color: #fca5a5;
+  box-shadow: none;
+}
+#btn-stop-all:hover {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+#btn-add-profile {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 7px;
+  background: #0284c7;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #f0f9ff;
+  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.25);
+}
+#btn-add-profile:hover {
+  background: #0ea5e9;
+}
+
+/* Unified quiet chrome for secondary header utilities (overriding legacy JS inline tints calmly) */
+.header-actions .nc-quiet-btn,
+.header-actions #bot-update-wrap .btn,
+.header-actions #ann-header-btn,
+.header-actions #nc-update-log-btn,
+.header-actions #btn-refresh {
+  height: 30px !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border-radius: 7px !important;
+  background: var(--nc-surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--nc-line) !important;
+  color: var(--nc-text-2) !important;
+  box-shadow: none !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.header-actions .nc-quiet-btn:hover,
+.header-actions #bot-update-wrap .btn:hover,
+.header-actions #ann-header-btn:hover,
+.header-actions #nc-update-log-btn:hover,
+.header-actions #btn-refresh:hover {
+  background: var(--nc-surface-hover) !important;
+  border-color: var(--nc-line-strong) !important;
+  color: var(--nc-text) !important;
+}
+
+.header-actions .nc-quiet-btn--danger {
+  color: #fda4af !important;
+  border-color: rgba(248, 113, 113, 0.22) !important;
+}
+.header-actions .nc-quiet-btn--danger:hover {
+  background: rgba(239, 68, 68, 0.14) !important;
+  border-color: rgba(248, 113, 113, 0.45) !important;
+  color: #fecaca !important;
+}
+
+.nc-merit-pill {
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 7px;
+  background: var(--nc-inset);
+  border: 1px solid var(--nc-line);
+  color: var(--nc-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+.nc-merit-pill:hover {
+  border-color: var(--nc-line-strong);
+  color: var(--nc-text);
+}
+
+.nc-status-chip {
+  padding: 1px 6px !important;
+  border-radius: 999px !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  background: rgba(148, 163, 184, 0.14) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  color: #cbd5e1 !important;
+}
+.nc-status-chip--green {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(52, 211, 153, 0.32) !important;
+  color: #6ee7b7 !important;
+}
+.nc-status-chip--amber {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(251, 191, 36, 0.34) !important;
+  color: #fde68a !important;
+}
+.nc-status-chip--red {
+  background: rgba(239, 68, 68, 0.14) !important;
+  border-color: rgba(248, 113, 113, 0.34) !important;
+  color: #fca5a5 !important;
+}
+
+/* ==========================================================================
+   TIER 4: SLIM UNIFIED TELEMETRY STRIP (.metrics-bar)
+   Replaces 4 heavy detached glowing cards with one clean horizontal strip
+   ========================================================================== */
+.metrics-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(170px, 1fr)) minmax(260px, 1.45fr);
+  gap: 1px;
+  background: var(--nc-line);
+  border: 1px solid var(--nc-line);
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 14px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+@media (max-width: 1020px) {
+  .metrics-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.metric-card,
+.metric-card.metric-zeny {
+  background: var(--nc-shell);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 10px 15px;
+  gap: 11px;
+}
+
+.metric-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 16px;
+  background: var(--nc-surface);
+  border: 1px solid var(--nc-line);
+}
+
+.metric-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--nc-text-2);
+  margin-bottom: 2px;
+}
+
+.metric-val,
+.metric-zeny .metric-val {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-shadow: none;
+}
+
+.metric-of {
+  font-size: 12.5px;
+}
+
+.metric-bar {
+  height: 3px;
+  margin-top: 6px;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.online-expense-pill {
+  margin-top: 5px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  background: var(--nc-surface);
+  border-color: var(--nc-line);
+  color: var(--nc-text-2);
+}
+.online-expense-pill:hover {
+  box-shadow: none;
+  transform: none;
+  border-color: var(--nc-line-strong);
+  color: var(--nc-text);
+}
+
+/* ==========================================================================
+   TIER 5: QUIET WORKSPACE TOOLBAR & VIEW CONTROLS
+   ========================================================================== */
+.section-title-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.section-title-left {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.view-mode-switch {
+  background: var(--nc-shell);
+  border: 1px solid var(--nc-line);
+  border-radius: 9px;
+  padding: 3px 4px;
+}
+
+.view-mode-btn {
+  min-height: 26px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  border-radius: 7px;
+  color: var(--nc-text-2);
+}
+.view-mode-btn.active {
+  background: var(--nc-surface-hover);
+  color: var(--nc-text);
+  border: 1px solid var(--nc-line-strong);
+  box-shadow: none;
+}
+
+.view-sort-box {
+  min-height: 30px;
+  padding: 3px 10px;
+  background: var(--nc-shell);
+  border: 1px solid var(--nc-line);
+  border-radius: 8px;
+}
+.view-sort-select {
+  font-size: 11.5px;
+  color: var(--nc-text);
+}
+
+.toolbar {
+  gap: 6px;
+}
+
+.toolbar-group {
+  background: var(--nc-shell);
+  border: 1px solid var(--nc-line);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.toolbar .btn-sm {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  background: transparent;
+  background-image: none !important;
+  border: 1px solid transparent;
+  color: var(--nc-text-2);
+  box-shadow: none !important;
+}
+
+.toolbar .btn-sm:hover {
+  background: rgba(148, 163, 184, 0.1) !important;
+  border-color: var(--nc-line) !important;
+  color: var(--nc-text) !important;
+}
+
+.toolbar .nc-toolbar-accent {
+  color: #bae6fd;
+}
+.toolbar .nc-toolbar-accent:hover {
+  background: var(--nc-accent-dim) !important;
+  border-color: var(--nc-accent-line) !important;
+  color: #e0f2fe !important;
+}
+
+/* Keep JS toggle buttons quiet (neutral ground + thin status edge only) */
+.toolbar .nc-toolbar-toggle {
+  background-image: none !important;
+}
+
+/* ==========================================================================
+   PURPOSEFUL MOTION (animate.md)
+   ========================================================================== */
+.tab-pane.active {
+  animation: ncTabReveal 180ms var(--nc-ease-out);
+}
+
+@keyframes ncTabReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dropdown-content {
+  transform-origin: top left;
+  animation: ncMenuReveal 150ms var(--nc-ease-out);
+}
+
+@keyframes ncMenuReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.modal-overlay.active .modal-card {
+  animation: ncModalReveal 200ms var(--nc-ease-out);
+}
+
+@keyframes ncModalReveal {
+  from {
+    opacity: 0;
+    transform: scale(0.985) translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Cleanly tone down ambient floating button pulse */
+.fab-plan-script-btn {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* ==========================================================================
+   REDUCED MOTION SUPPORT (Mandatory Accessibility Contract)
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .tab-active-indicator,
+  .tab-pane.active,
+  .dropdown-content,
+  .modal-overlay.active .modal-card,
+  .btn,
+  .tab-btn,
+  .metric-bar-fill {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transform: none !important;
+  }
+  .read-alert-btn {
+    animation: none !important;
+  }
+}
