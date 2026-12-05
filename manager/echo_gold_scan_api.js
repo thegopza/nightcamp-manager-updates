@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const MAX_CONCURRENCY = 2;
+const FAST_QUEUE_THRESHOLD = 15;
 
 function isEchoGoldRune(runeLike) {
   if (!runeLike || typeof runeLike !== 'object') {
@@ -56,6 +57,84 @@ function filterEligibleAltSlots(slots, origCharName) {
   return out;
 }
 
+function normalizeOpenMachinesList(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(m => m && m.open !== false && Number.isInteger(Number(m.no)) && Number(m.no) >= 1 && Array.isArray(m.ch) && m.ch.length >= 2)
+    .map(m => ({
+      ...m,
+      no: Number(m.no),
+      path: typeof m.path === 'string' ? m.path : '',
+      ch: [Number(m.ch[0]) || 1, Number(m.ch[1]) || Number(m.ch[0]) || 1],
+      cap: Math.max(1, Number(m.cap) || 1000),
+      online: Math.max(0, Number(m.online) || 0)
+    }))
+    .sort((a, b) => a.no - b.no);
+}
+
+function pickBestMachineForScan(machines, excludeNos = [], queuesByNo = {}) {
+  const normalized = normalizeOpenMachinesList(machines);
+  if (normalized.length === 0) return null;
+  const exSet = new Set(Array.from(excludeNos || []).map(Number).filter(n => Number.isFinite(n)));
+  let candidates = normalized.filter(m => !exSet.has(m.no));
+  if (candidates.length === 0) return null;
+
+  const scored = candidates.map(m => {
+    const qRec = queuesByNo && queuesByNo[m.no];
+    const qPos = typeof qRec === 'number'
+      ? qRec
+      : (qRec && Number.isFinite(Number(qRec.pos)) ? Number(qRec.pos) : Infinity);
+    return {
+      m,
+      free: Math.max(0, m.cap - m.online),
+      ratio: m.cap > 0 ? (m.online / m.cap) : 1,
+      qPos: qPos > 0 ? qPos : Infinity
+    };
+  });
+
+  const nonFull = scored.filter(x => x.free >= 2);
+  if (nonFull.length > 0) {
+    nonFull.sort((a, b) => a.ratio - b.ratio);
+    const minRatio = nonFull[0].ratio;
+    const tier = nonFull.filter(x => x.ratio <= minRatio + 0.03);
+    return tier[Math.floor(Math.random() * tier.length)].m;
+  }
+
+  const withQ = scored.filter(x => Number.isFinite(x.qPos));
+  if (withQ.length > 0) {
+    withQ.sort((a, b) => (a.qPos - b.qPos) || (a.ratio - b.ratio));
+    return withQ[0].m;
+  }
+
+  scored.sort((a, b) => a.ratio - b.ratio);
+  return scored[0].m;
+}
+
+function unpackEvalResult(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.success === false && !('ok' in raw) && !('result' in raw)) {
+    return {
+      ok: false,
+      error: String(raw.error || 'eval_failed'),
+      message: String(raw.error || 'เชื่อมต่อจอเกมไม่สำเร็จ')
+    };
+  }
+  if ('result' in raw) {
+    const r = raw.result;
+    if (r && typeof r === 'object') {
+      if ('value' in r && r.value && typeof r.value === 'object') {
+        return r.value;
+      }
+      if ('result' in r && r.result && typeof r.result === 'object') {
+        return r.result;
+      }
+      return r;
+    }
+    return r;
+  }
+  return raw;
+}
+
 function buildPrepareAndReviveExpr() {
   return `(async () => {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -63,24 +142,62 @@ function buildPrepareAndReviveExpr() {
     const W = NC && NC.OnlineWorld;
     const game = NC && NC.game;
     const p = game && game.player;
-    if (!W || !W.ready || !p) {
-      return { ok: false, reason: 'not_in_world', message: 'ตัวละครยังไม่ได้อยู่ในแมพเกม' };
+
+    const origAuthEnabled = window.__authConfig ? (window.__authConfig.enabled !== false) : true;
+    const wasBotRunning = Boolean(window.__isBotRunning);
+    window.__isBotRunning = false;
+    window.__ncExternalCharSwitchUntil = Date.now() + 600000;
+    window.__ncExternalCharSwitchMsg = '✨ กำลังสลับตัวละครเช็ครูนก้องทอง...';
+    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 600000)); } catch (_) {}
+    if (window.__authConfig && typeof window.__authConfig === 'object') {
+      window.__authConfig.enabled = false;
     }
+
+    const rawCached = Array.isArray(NC?.OnlineLobby?.slots?.slots) ? NC.OnlineLobby.slots.slots : [];
+    const cachedSlots = rawCached.map((s, idx) => s ? ({
+      slot: Number.isFinite(Number(s.slot)) ? Number(s.slot) : idx,
+      empty: Boolean(s.empty),
+      name: String(s.name || ''),
+      lv: Number(s.lv || 0) || 0,
+      job: String(s.job || '')
+    }) : { slot: idx, empty: true });
+    const serverName = String(W?.serverName || NC?.OnlineServers?.current?.name || localStorage.getItem('nightcamp.online.serverName') || '').trim();
+
+    if (!W || !W.ready || !p) {
+      const filled = cachedSlots.filter(s => !s.empty && s.name);
+      if (filled.length > 0) {
+        const activeIdx = Number(NC?.OnlineLobby?.slots?.active);
+        const activeSlot = (Number.isInteger(activeIdx) && cachedSlots[activeIdx] && !cachedSlots[activeIdx].empty)
+          ? cachedSlots[activeIdx]
+          : filled.slice().sort((a, b) => b.lv - a.lv)[0];
+        const qTxt = (
+          document.querySelector('body > .cs-root:not([hidden]) .cs-msg')?.textContent ||
+          document.querySelector('#sq [data-f="msg"]')?.textContent ||
+          document.getElementById('ncnote')?.textContent ||
+          ''
+        ).trim();
+        return {
+          ok: true,
+          startedInLobby: true,
+          isQueued: /เซิร์ฟเวอร์เต็ม|server\s*full|คิวที่|กำลังเข้าเกม/i.test(qTxt),
+          charName: activeSlot.name,
+          origLv: activeSlot.lv,
+          origSlot: activeSlot.slot,
+          serverName,
+          wasBotRunning: false,
+          origAuthEnabled,
+          cachedSlots
+        };
+      }
+      return { ok: false, reason: 'not_in_world', message: 'จอนี้ยังไม่ล็อกอินเข้าหน้าเลือกตัวละครหรือโลกเกม' };
+    }
+
     const charName = String(p.name || (typeof window.getCharacterName === 'function' ? window.getCharacterName() : '') || '').trim();
     if (!charName) {
       return { ok: false, reason: 'no_char_name', message: 'ไม่พบชื่อตัวละครปัจจุบัน' };
     }
     const origLv = Number(p.lv || 1) || 1;
-    const wasBotRunning = Boolean(window.__isBotRunning);
-    const origAuthEnabled = window.__authConfig ? (window.__authConfig.enabled !== false) : true;
 
-    window.__isBotRunning = false;
-    window.__ncExternalCharSwitchUntil = Date.now() + 360000;
-    window.__ncExternalCharSwitchMsg = '✨ กำลังสลับตัวละครเช็ครูนก้องทอง...';
-    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 360000)); } catch (_) {}
-    if (window.__authConfig && typeof window.__authConfig === 'object') {
-      window.__authConfig.enabled = false;
-    }
     try { if (NC.QuestAuto?.on) NC.QuestAuto.stop?.('เช็ครูนก้องทอง'); } catch (_) {}
     try {
       if (NC.Auto?.on) {
@@ -98,7 +215,7 @@ function buildPrepareAndReviveExpr() {
     };
 
     let revivedCount = 0;
-    const deadDeadline = Date.now() + 10000;
+    const deadDeadline = Date.now() + 8000;
     while (isDeadNow() && Date.now() < deadDeadline) {
       revivedCount++;
       try {
@@ -108,20 +225,12 @@ function buildPrepareAndReviveExpr() {
         else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
         else W.send({ action: 'revive' });
       } catch (_) {}
-      await sleep(1100);
+      await sleep(900);
     }
 
-    const serverName = String(W?.serverName || NC?.OnlineServers?.current?.name || localStorage.getItem('nightcamp.online.serverName') || '').trim();
-    const rawCached = Array.isArray(NC?.OnlineLobby?.slots?.slots) ? NC.OnlineLobby.slots.slots : [];
-    const cachedSlots = rawCached.map((s, idx) => s ? ({
-      slot: Number.isFinite(Number(s.slot)) ? Number(s.slot) : idx,
-      empty: Boolean(s.empty),
-      name: String(s.name || ''),
-      lv: Number(s.lv || 0) || 0,
-      job: String(s.job || '')
-    }) : { slot: idx, empty: true });
     return {
-      ok: !isDeadNow(),
+      ok: true,
+      startedInLobby: false,
       stillDead: isDeadNow(),
       revivedCount,
       charName,
@@ -135,75 +244,58 @@ function buildPrepareAndReviveExpr() {
   })()`;
 }
 
-function buildGoCampForVaultExpr() {
+function buildGoCampStepExpr() {
   return `(async () => {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     const NC = window.NC;
     const W = NC && NC.OnlineWorld;
     const game = NC && NC.game;
     const p = game && game.player;
-    if (!W || !W.ready || !p) return { ok: false, reason: 'not_in_world' };
+    window.__isBotRunning = false;
+    window.__ncExternalCharSwitchUntil = Date.now() + 600000;
+    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 600000)); } catch (_) {}
+    if (!W || !W.ready || !p) return { ok: false, state: 'not_in_world' };
 
-    window.__ncExternalCharSwitchUntil = Date.now() + 360000;
-    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 360000)); } catch (_) {}
+    try { if (NC.Auto?.on) { if (typeof NC.Auto.stop === 'function') NC.Auto.stop(game); else NC.Auto.toggle?.(game); } } catch (_) {}
+    try { if (NC.QuestAuto?.on) NC.QuestAuto.stop?.('เช็ครูนก้องทอง'); } catch (_) {}
 
-    const reviveOnce = () => {
-      const snapDead = Boolean(W?.snap?.self && Number(W.snap.self.dead || 0) > 0);
-      const fallenOpen = Boolean(NC.P3Fallen?.isOpen && NC.P3Fallen.isOpen());
-      const goBtn = document.querySelector('#p3f-go:not([disabled])');
-      if ((Number(p.dead || 0) > 0) || snapDead || fallenOpen || (goBtn && goBtn.offsetWidth > 0)) {
-        try {
-          if (typeof NC.P3Fallen?.go === 'function') NC.P3Fallen.go();
-          else if (goBtn) goBtn.click();
-          else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
-          else W.send({ action: 'revive' });
-        } catch (_) {}
-        return true;
+    const snapDead = Boolean(W?.snap?.self && Number(W.snap.self.dead || 0) > 0);
+    const fallenOpen = Boolean(NC.P3Fallen?.isOpen && NC.P3Fallen.isOpen());
+    const goBtn = document.querySelector('#p3f-go:not([disabled])');
+    if ((Number(p.dead || 0) > 0) || snapDead || fallenOpen || (goBtn && goBtn.offsetWidth > 0)) {
+      try {
+        if (typeof NC.P3Fallen?.go === 'function') NC.P3Fallen.go();
+        else if (goBtn) goBtn.click();
+        else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
+        else W.send({ action: 'revive' });
+      } catch (_) {}
+      await sleep(900);
+      return { ok: false, state: 'reviving' };
+    }
+
+    const fl = (NC.OnlineFlow && typeof NC.OnlineFlow.fightLeft === 'function') ? Number(NC.OnlineFlow.fightLeft() || 0) : 0;
+    if (fl > 0) {
+      if (game.mapId !== 'camp' && game.mapId !== 'homefarm') {
+        try { NC.Econ?.warp?.(game, 'camp', { auto: true }); } catch (_) {}
       }
-      return false;
-    };
-
-    const waitDeadline = Date.now() + 14000;
-    while (Date.now() < waitDeadline) {
-      if (reviveOnce()) { await sleep(1100); continue; }
-      const fl = (NC.OnlineFlow && typeof NC.OnlineFlow.fightLeft === 'function') ? Number(NC.OnlineFlow.fightLeft() || 0) : 0;
-      if (fl > 0) {
-        if (game.mapId !== 'camp' && game.mapId !== 'homefarm') {
-          try { NC.Econ?.warp?.(game, 'camp', { auto: true }); } catch (_) {}
-        }
-        await sleep(800);
-        continue;
-      }
-      break;
+      return { ok: false, state: 'in_combat', fightLeft: fl, mapId: String(game.mapId || '') };
     }
 
     if (game.mapId !== 'camp') {
-      const warpEnd = Date.now() + 18000;
-      let tries = 0;
-      let lastTry = 0;
-      while (game.mapId !== 'camp' && Date.now() < warpEnd) {
-        if (reviveOnce()) { await sleep(1100); continue; }
-        if (tries < 3 && Date.now() - lastTry > 1800 && NC.Econ?.warp) {
-          lastTry = Date.now();
-          tries++;
-          try { NC.Econ.warp(game, 'camp', { auto: true }); } catch (_) {}
-        }
-        await sleep(400);
-      }
+      try { NC.Econ?.warp?.(game, 'camp', { auto: true }); } catch (_) {}
+      return { ok: false, state: 'warping_camp', mapId: String(game.mapId || '') };
     }
-    if (game.mapId !== 'camp') return { ok: false, reason: 'not_in_camp', mapId: game.mapId };
 
     const coco = (NC.Shop && NC.Shop.npc) || { x: 1604, y: 2562 };
-    if (Math.hypot((p.x || 0) - coco.x, (p.y || 0) - coco.y) > 155) {
-      try { NC.Travel?.go?.(game, { map: 'camp', x: coco.x + 50, y: coco.y + 35, r: 35, name: 'ลุงโกโก้' }); } catch (_) {}
-      const walkEnd = Date.now() + 12000;
-      while (Date.now() < walkEnd && Math.hypot((p.x || 0) - coco.x, (p.y || 0) - coco.y) > 150) {
-        await sleep(220);
+    const dist = Math.hypot((p.x || 0) - coco.x, (p.y || 0) - coco.y);
+    if (dist > 155) {
+      if (!NC.Travel?.on) {
+        try { NC.Travel?.go?.(game, { map: 'camp', x: coco.x + 50, y: coco.y + 35, r: 35, name: 'ลุงโกโก้' }); } catch (_) {}
       }
-      try { NC.Travel?.stop?.(''); NC.Travel?.cancel?.(game); } catch (_) {}
+      return { ok: false, state: 'walking_coco', dist: Math.round(dist) };
     }
-
-    return { ok: true, mapId: game.mapId, dist: Math.round(Math.hypot((p.x || 0) - coco.x, (p.y || 0) - coco.y)) };
+    try { NC.Travel?.stop?.(''); NC.Travel?.cancel?.(game); } catch (_) {}
+    return { ok: true, state: 'at_coco', dist: Math.round(dist), mapId: 'camp' };
   })()`;
 }
 
@@ -251,7 +343,7 @@ function buildScanVaultEchoGoldExpr() {
 
     try { W.send({ action: 'vault', kind: 'open' }); } catch (_) {}
     let vault = null;
-    const end = Date.now() + 5500;
+    const end = Date.now() + 6500;
     await sleep(300);
     while (Date.now() < end) {
       const v = NC.PremiumOnline && typeof NC.PremiumOnline.state === 'function' ? NC.PremiumOnline.state()?.vault : null;
@@ -285,7 +377,7 @@ function buildScanVaultEchoGoldExpr() {
   })()`;
 }
 
-function buildLeaveWorldToLobbyExpr() {
+function buildStepLeaveWorldExpr(allowSendLeave = true) {
   return `(async () => {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     const NC = window.NC;
@@ -294,11 +386,27 @@ function buildLeaveWorldToLobbyExpr() {
     const p = game && game.player;
 
     window.__isBotRunning = false;
-    window.__ncExternalCharSwitchUntil = Date.now() + 360000;
+    window.__ncExternalCharSwitchUntil = Date.now() + 600000;
     window.__ncExternalCharSwitchMsg = '✨ กำลังสลับตัวละครเช็ครูนก้องทอง...';
-    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 360000)); } catch (_) {}
+    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 600000)); } catch (_) {}
     if (window.__authConfig && typeof window.__authConfig === 'object') {
       window.__authConfig.enabled = false;
+    }
+
+    const rawSlots = Array.isArray(NC?.OnlineLobby?.slots?.slots) ? NC.OnlineLobby.slots.slots : [];
+    const mapped = rawSlots.map((s, idx) => s ? ({
+      slot: Number.isFinite(Number(s.slot)) ? Number(s.slot) : idx,
+      empty: Boolean(s.empty),
+      name: String(s.name || ''),
+      lv: Number(s.lv || 0) || 0,
+      job: String(s.job || '')
+    }) : { slot: idx, empty: true });
+    const inWorld = Boolean(W && W.ready && p && p.name);
+    if (!inWorld && mapped.some(s => !s.empty && s.name)) {
+      return { ok: true, state: 'in_lobby', ready: true, slots: mapped };
+    }
+    if (!inWorld) {
+      return { ok: false, state: 'waiting_lobby', ready: false, slots: [] };
     }
 
     try { if (NC?.QuestAuto?.on) NC.QuestAuto.stop?.('สลับตัวเช็ครูน'); } catch (_) {}
@@ -310,54 +418,62 @@ function buildLeaveWorldToLobbyExpr() {
     } catch (_) {}
     try { if (NC?.Travel?.on) NC.Travel.stop?.(''); } catch (_) {}
 
-    if (W && W.ready && p) {
-      const deadEnd = Date.now() + 8000;
-      while (Date.now() < deadEnd) {
-        const snapDead = Boolean(W?.snap?.self && Number(W.snap.self.dead || 0) > 0);
-        const fallenOpen = Boolean(NC.P3Fallen?.isOpen && NC.P3Fallen.isOpen());
-        const goBtn = document.querySelector('#p3f-go:not([disabled])');
-        if (!((Number(p.dead || 0) > 0) || snapDead || fallenOpen || (goBtn && goBtn.offsetWidth > 0))) break;
-        try {
-          if (typeof NC.P3Fallen?.go === 'function') NC.P3Fallen.go();
-          else if (goBtn) goBtn.click();
-          else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
-          else W.send({ action: 'revive' });
-        } catch (_) {}
-        await sleep(1000);
-      }
-      const fl = (NC.OnlineFlow && typeof NC.OnlineFlow.fightLeft === 'function') ? Number(NC.OnlineFlow.fightLeft() || 0) : 0;
-      if (fl > 0) {
-        if (game.mapId !== 'camp' && NC.Econ?.warp) {
-          try { NC.Econ.warp(game, 'camp', { auto: true }); } catch (_) {}
-        }
-        return { ok: false, reason: 'in_combat', fightLeft: fl };
-      }
+    const snapDead = Boolean(W?.snap?.self && Number(W.snap.self.dead || 0) > 0);
+    const fallenOpen = Boolean(NC.P3Fallen?.isOpen && NC.P3Fallen.isOpen());
+    const goBtn = document.querySelector('#p3f-go:not([disabled])');
+    if ((Number(p.dead || 0) > 0) || snapDead || fallenOpen || (goBtn && goBtn.offsetWidth > 0)) {
+      try {
+        if (typeof NC.P3Fallen?.go === 'function') NC.P3Fallen.go();
+        else if (goBtn) goBtn.click();
+        else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
+        else W.send({ action: 'revive' });
+      } catch (_) {}
+      await sleep(900);
+      return { ok: false, state: 'reviving', ready: false };
     }
 
-    try {
-      const O = NC?.Online;
-      if (O?.socket && O.socket.open && O.matchId && typeof O.socket.leaveMatch === 'function') {
-        await O.socket.leaveMatch(O.matchId);
+    const fl = (NC.OnlineFlow && typeof NC.OnlineFlow.fightLeft === 'function') ? Number(NC.OnlineFlow.fightLeft() || 0) : 0;
+    if (fl > 0) {
+      if (game.mapId !== 'camp' && game.mapId !== 'homefarm' && NC.Econ?.warp) {
+        try { NC.Econ.warp(game, 'camp', { auto: true }); } catch (_) {}
       }
-    } catch (_) {}
-    try { NC?.Online?.forgetMachine?.(); } catch (_) {}
-    try { NC?.Online?.stop?.(); } catch (_) {}
-    try {
-      const U = NC?.OnlineUpdate;
-      if (U && typeof U.leave === 'function') U.leave();
-      else window.location.reload();
-    } catch (_) {
-      window.location.reload();
+      return { ok: false, state: 'in_combat', fightLeft: fl, ready: false };
     }
-    return { ok: true, leaving: true };
+
+    if (${allowSendLeave ? 'true' : 'false'}) {
+      try {
+        const O = NC?.Online;
+        if (O?.socket && O.socket.open && O.matchId && typeof O.socket.leaveMatch === 'function') {
+          await O.socket.leaveMatch(O.matchId);
+        }
+      } catch (_) {}
+      try { NC?.Online?.forgetMachine?.(); } catch (_) {}
+      try { NC?.Online?.stop?.(); } catch (_) {}
+      try {
+        const U = NC?.OnlineUpdate;
+        if (U && typeof U.leave === 'function') U.leave();
+        else window.location.reload();
+      } catch (_) {
+        window.location.reload();
+      }
+      return { ok: false, state: 'leaving_sent', ready: false };
+    }
+    return { ok: false, state: 'waiting_leave', ready: false };
+  })()`;
+}
+
+function buildCancelQueueExpr() {
+  return `(() => {
+    try { window.NC?.OnlineLobby?.restart?.(); } catch (_) {}
+    return { ok: true };
   })()`;
 }
 
 function buildPollLobbyExpr() {
   return `(() => {
     const NC = window.NC;
-    window.__ncExternalCharSwitchUntil = Date.now() + 360000;
-    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 360000)); } catch (_) {}
+    window.__ncExternalCharSwitchUntil = Date.now() + 600000;
+    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 600000)); } catch (_) {}
     if (window.__authConfig && typeof window.__authConfig === 'object') {
       window.__authConfig.enabled = false;
     }
@@ -383,17 +499,23 @@ function buildPollLobbyExpr() {
   })()`;
 }
 
-function buildEnterCharSlotExpr(slotIdx, targetCharName) {
+function buildEnterCharSlotExpr(slotIdx, targetCharName, preferredMachineNo = null) {
   const safeIdx = Math.max(0, Math.floor(Number(slotIdx) || 0));
   const safeNameJson = JSON.stringify(String(targetCharName || ''));
-  return `(() => {
+  const prefNoVal = Number.isInteger(Number(preferredMachineNo)) && Number(preferredMachineNo) >= 1
+    ? Number(preferredMachineNo)
+    : 'null';
+  return `(async () => {
     const NC = window.NC;
-    window.__ncExternalCharSwitchUntil = Date.now() + 360000;
-    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 360000)); } catch (_) {}
+    const O = NC?.Online;
+    const L = NC?.OnlineLobby;
+    window.__ncExternalCharSwitchUntil = Date.now() + 600000;
+    window.__ncExternalCharSwitchMsg = '✨ กำลังสลับตัวละครเช็ครูนก้องทอง...';
+    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 600000)); } catch (_) {}
     if (window.__authConfig && typeof window.__authConfig === 'object') {
       window.__authConfig.enabled = false;
     }
-    const L = NC?.OnlineLobby;
+
     const slotsArr = Array.isArray(L?.slots?.slots) ? L.slots.slots : [];
     let chosenIdx = ${safeIdx};
     const wantName = ${safeNameJson}.trim().toLowerCase();
@@ -401,37 +523,202 @@ function buildEnterCharSlotExpr(slotIdx, targetCharName) {
       const found = slotsArr.find(s => s && !s.empty && String(s.name || '').trim().toLowerCase() === wantName);
       if (found && Number.isFinite(Number(found.slot))) chosenIdx = Number(found.slot);
     }
+
+    // Fetch open machines to pre-pick the lightest machine/CH before clicking Play
+    let chosenMachineNo = null;
+    let chosenCh = null;
+    try {
+      const norm = (raw) => Array.isArray(raw)
+        ? raw.filter(m => m && m.open !== false && Number.isInteger(Number(m.no)) && Array.isArray(m.ch) && m.ch.length >= 2)
+             .map(m => ({ ...m, no: Number(m.no), path: typeof m.path === 'string' ? m.path : '', ch: [Number(m.ch[0]) || 1, Number(m.ch[1]) || 1], cap: Math.max(1, Number(m.cap) || 1000), online: Math.max(0, Number(m.online) || 0) }))
+        : [];
+      let machines = norm(O?.serverStatus?.channels?.machines);
+      if (O?.origin && typeof fetch === 'function') {
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const t = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 2200) : null;
+        try {
+          const res = await fetch(String(O.origin).replace(/\\/+$/, '') + '/nc/machines', { cache: 'no-store', ...(ctrl ? { signal: ctrl.signal } : {}) });
+          if (res && res.ok) {
+            const j = await res.json();
+            const fresh = norm(j && j.machines);
+            if (fresh.length > 0) {
+              machines = fresh;
+              if (O.serverStatus && O.serverStatus.channels) O.serverStatus.channels.machines = fresh;
+            }
+          }
+        } catch (_) {} finally { if (t) clearTimeout(t); }
+      }
+      if (machines.length > 0) {
+        const prefNo = ${prefNoVal};
+        let targetM = prefNo ? machines.find(m => m.no === prefNo) : null;
+        if (!targetM) {
+          const scored = machines.map(m => ({ m, free: Math.max(0, m.cap - m.online), ratio: m.online / m.cap }));
+          const nonFull = scored.filter(x => x.free >= 2);
+          if (nonFull.length > 0) {
+            nonFull.sort((a, b) => a.ratio - b.ratio);
+            const tier = nonFull.filter(x => x.ratio <= nonFull[0].ratio + 0.03);
+            targetM = tier[Math.floor(Math.random() * tier.length)].m;
+          } else {
+            scored.sort((a, b) => a.ratio - b.ratio);
+            targetM = scored[0].m;
+          }
+        }
+        if (targetM && O) {
+          chosenMachineNo = targetM.no;
+          const uid = (O.session && O.session.userId) || '';
+          O.machine = { no: targetM.no, path: targetM.path, origin: O.origin, uid };
+          try {
+            const key = 'nightcamp.online.machine:' + O.origin;
+            if (targetM.path) sessionStorage.setItem(key, JSON.stringify({ machine: targetM.no, path: targetM.path, uid }));
+            else sessionStorage.removeItem(key);
+          } catch (_) {}
+
+          // Set select.cs-ch if populated so game's own channel selector aligns cleanly
+          const csChSel = document.querySelector('body > .cs-root select.cs-ch');
+          if (csChSel && csChSel.options && csChSel.options.length > 1) {
+            const opts = Array.from(csChSel.options)
+              .map(o => ({ val: o.value, num: Number(o.value), disabled: o.disabled }))
+              .filter(o => Number.isInteger(o.num) && o.num >= targetM.ch[0] && o.num <= targetM.ch[1] && !o.disabled);
+            if (opts.length > 0) {
+              const pickOpt = opts[Math.floor(Math.random() * opts.length)];
+              chosenCh = pickOpt.num;
+              csChSel.value = String(pickOpt.val);
+              csChSel.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
     try { if (typeof L?.pick === 'function') L.pick(chosenIdx); } catch (_) {}
     if (typeof L?.act === 'function') {
       L.act(chosenIdx);
-      return { ok: true, slot: chosenIdx };
+      return { ok: true, slot: chosenIdx, chosenMachineNo, chosenCh };
     }
     const playBtn = document.querySelector('body > .cs-root:not([hidden]) .cs-play');
     if (playBtn && !playBtn.disabled) {
       playBtn.click();
-      return { ok: true, slot: chosenIdx, clickedPlay: true };
+      return { ok: true, slot: chosenIdx, clickedPlay: true, chosenMachineNo, chosenCh };
     }
     return { ok: false, reason: 'no_lobby_act' };
   })()`;
 }
 
-function buildPollWorldExpr(expectedName) {
+function buildPollWorldAndQueueExpr(expectedName) {
   const expJson = JSON.stringify(String(expectedName || ''));
-  return `(() => {
+  return `(async () => {
     const NC = window.NC;
     const W = NC?.OnlineWorld;
     const game = NC?.game;
     const p = game?.player;
-    window.__ncExternalCharSwitchUntil = Date.now() + 360000;
-    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 360000)); } catch (_) {}
+    const O = NC?.Online;
+
+    window.__ncExternalCharSwitchUntil = Date.now() + 600000;
+    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 600000)); } catch (_) {}
     if (window.__authConfig && typeof window.__authConfig === 'object') {
       window.__authConfig.enabled = false;
     }
+
     const ready = Boolean(W && W.ready && p && p.name);
     const curName = ready ? String(p.name || '').trim() : '';
     const exp = ${expJson}.trim().toLowerCase();
     const matched = Boolean(ready && (!exp || curName.toLowerCase() === exp));
-    return { ready, matched, charName: curName, lv: Number(p?.lv || 0) || 0, mapId: String(game?.mapId || '') };
+    if (matched) {
+      return { ready, matched, charName: curName, lv: Number(p?.lv || 0) || 0, mapId: String(game?.mapId || '') };
+    }
+
+    const csRoot = document.querySelector('body > .cs-root:not([hidden])');
+    const playBtn = csRoot?.querySelector('.cs-play');
+    const queueText = (
+      csRoot?.querySelector('.cs-msg')?.textContent ||
+      document.querySelector('#sq [data-f="msg"]')?.textContent ||
+      document.getElementById('ncnote')?.textContent ||
+      ''
+    ).trim();
+    const qMatch = /คิวที่\\s*(\\d+)/.exec(queueText);
+    const queuePos = qMatch ? Number(qMatch[1]) : (/เซิร์ฟเวอร์เต็ม|server\\s*full|คิวที่/i.test(queueText) ? 999 : 0);
+    const curMachineNo = Number(O?.machine?.no) || 1;
+
+    let machines = Array.isArray(O?.serverStatus?.channels?.machines) ? O.serverStatus.channels.machines : [];
+    const nowMs = Date.now();
+    if (O?.origin && typeof fetch === 'function' && (!window.__ncEchoMachinesAt || (nowMs - window.__ncEchoMachinesAt) > 10000 || machines.length < 2)) {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const t = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 1800) : null;
+      try {
+        const res = await fetch(String(O.origin).replace(/\\/+$/, '') + '/nc/machines', { cache: 'no-store', ...(ctrl ? { signal: ctrl.signal } : {}) });
+        if (res && res.ok) {
+          const j = await res.json();
+          if (Array.isArray(j?.machines) && j.machines.length > 0) {
+            machines = j.machines;
+            window.__ncEchoMachinesAt = nowMs;
+            if (O.serverStatus && O.serverStatus.channels) O.serverStatus.channels.machines = j.machines;
+          }
+        }
+      } catch (_) {} finally { if (t) clearTimeout(t); }
+    }
+
+    return {
+      ready,
+      matched: false,
+      charName: curName,
+      inLobby: Boolean(csRoot && NC?.OnlineLobby?.slots?.slots?.some(s => s && !s.empty)),
+      playBtnEnabled: Boolean(playBtn && !playBtn.disabled),
+      queueText,
+      queuePos,
+      curMachineNo,
+      machines
+    };
+  })()`;
+}
+
+function buildSwitchQueueMachineExpr(targetM, slotIdx) {
+  const mJson = JSON.stringify({
+    no: Number(targetM.no),
+    path: String(targetM.path || ''),
+    ch: Array.isArray(targetM.ch) ? targetM.ch : [1, 1]
+  });
+  const safeIdx = Math.max(0, Math.floor(Number(slotIdx) || 0));
+  return `(() => {
+    const NC = window.NC;
+    const O = NC?.Online;
+    const tM = ${mJson};
+    window.__ncExternalCharSwitchUntil = Date.now() + 600000;
+    try { sessionStorage.setItem('nc_echo_gold_hold_until', String(Date.now() + 600000)); } catch (_) {}
+    if (window.__authConfig && typeof window.__authConfig === 'object') {
+      window.__authConfig.enabled = false;
+    }
+    if (!O) return { ok: false, reason: 'no_online' };
+    const uid = (O.session && O.session.userId) || '';
+    O.machine = { no: tM.no, path: tM.path, origin: O.origin, uid };
+    try {
+      const key = 'nightcamp.online.machine:' + O.origin;
+      if (tM.path) sessionStorage.setItem(key, JSON.stringify({ machine: tM.no, path: tM.path, uid }));
+      else sessionStorage.removeItem(key);
+    } catch (_) {}
+
+    const csChSel = document.querySelector('body > .cs-root select.cs-ch');
+    let pickedCh = null;
+    if (csChSel && csChSel.options && csChSel.options.length > 1) {
+      const opts = Array.from(csChSel.options)
+        .map(o => ({ val: o.value, num: Number(o.value), disabled: o.disabled }))
+        .filter(o => Number.isInteger(o.num) && o.num >= tM.ch[0] && o.num <= tM.ch[1] && !o.disabled);
+      if (opts.length > 0) {
+        const pickOpt = opts[Math.floor(Math.random() * opts.length)];
+        pickedCh = pickOpt.num;
+        csChSel.value = String(pickOpt.val);
+        csChSel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+
+    if (typeof O.play === 'function') {
+      O.play('');
+      return { ok: true, machineNo: tM.no, pickedCh };
+    }
+    if (typeof NC?.OnlineLobby?.act === 'function') {
+      NC.OnlineLobby.act(${safeIdx});
+      return { ok: true, machineNo: tM.no, pickedCh, viaAct: true };
+    }
+    return { ok: false, reason: 'no_play_fn' };
   })()`;
 }
 
@@ -462,7 +749,7 @@ function buildReviveAndScanCharEchoGoldExpr() {
         else if (typeof NC.Online?.action === 'function') NC.Online.action({ action: 'revive' });
         else W.send({ action: 'revive' });
       } catch (_) {}
-      await sleep(1100);
+      await sleep(1000);
     }
 
     await sleep(650);
@@ -507,7 +794,6 @@ function buildReviveAndScanCharEchoGoldExpr() {
     };
 
     const findings = [];
-    // 1. RunePouch in bag
     try {
       const RP = NC.RunePouch;
       for (const r of (RP && typeof RP.list === 'function' ? (RP.list() || []) : [])) {
@@ -516,7 +802,6 @@ function buildReviveAndScanCharEchoGoldExpr() {
       }
     } catch (_) {}
 
-    // 2. Socketed runes in skills + basic attack
     try {
       const parseSock = (raw) => {
         if (!raw) return null;
@@ -546,7 +831,6 @@ function buildReviveAndScanCharEchoGoldExpr() {
       }
     } catch (_) {}
 
-    // 3. Open CMarket listings on alt
     try {
       const cmState = typeof NC.CMarket?.state === 'function' ? NC.CMarket.state() : null;
       for (const l of (Array.isArray(cmState?.mine) ? cmState.mine : [])) {
@@ -581,7 +865,7 @@ function buildHoldOnCampExpr() {
     if (W && W.ready && p) {
       if ((Number(p.dead || 0) > 0) || (W?.snap?.self && Number(W.snap.self.dead || 0) > 0) || NC.P3Fallen?.isOpen?.()) {
         try { NC.P3Fallen?.go?.() || document.querySelector('#p3f-go')?.click() || W.send({ action: 'revive' }); } catch (_) {}
-        await sleep(1100);
+        await sleep(1000);
       }
       if (game.mapId !== 'camp' && NC.Econ?.warp) {
         try { NC.Econ.warp(game, 'camp', { auto: true }); } catch (_) {}
@@ -613,7 +897,7 @@ function buildFinishOriginExpr({ restoreAuthEnabled = true, resumeBot = false } 
         const isD = Boolean((Number(p.dead || 0) > 0) || (W?.snap?.self && Number(W.snap.self.dead || 0) > 0) || NC.P3Fallen?.isOpen?.() || document.querySelector('#p3f-go:not([disabled])'));
         if (!isD) break;
         try { NC.P3Fallen?.go?.() || document.querySelector('#p3f-go:not([disabled])')?.click() || W.send({ action: 'revive' }); } catch (_) {}
-        await sleep(1000);
+        await sleep(900);
       }
     }
 
@@ -627,40 +911,17 @@ function buildFinishOriginExpr({ restoreAuthEnabled = true, resumeBot = false } 
   })()`;
 }
 
-function unpackEvalResult(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  if (raw.success === false && !('ok' in raw) && !('result' in raw)) {
-    return {
-      ok: false,
-      error: String(raw.error || 'eval_failed'),
-      message: String(raw.error || 'เชื่อมต่อจอเกมไม่สำเร็จ')
-    };
-  }
-  if ('result' in raw) {
-    const r = raw.result;
-    if (r && typeof r === 'object') {
-      if ('value' in r && r.value && typeof r.value === 'object') {
-        return r.value;
-      }
-      if ('result' in r && r.result && typeof r.result === 'object') {
-        return r.result;
-      }
-      return r;
-    }
-    return r;
-  }
-  return raw;
-}
-
 function createEchoGoldScanService({
   loadProfiles,
   evalProfilePort,
   isProfileWindowOpen,
   dataDir,
   sleepFn,
-  pollIntervalMs = 700,
-  lobbyTimeoutMs = 28000,
-  worldTimeoutMs = 40000
+  pollIntervalMs = 750,
+  queueSwitchCooldownMs = 4500,
+  campTimeoutMs = 120000,
+  lobbyTimeoutMs = 120000,
+  worldTimeoutMs = 360000
 } = {}) {
   const sleep = typeof sleepFn === 'function' ? sleepFn : ((ms) => new Promise(r => setTimeout(r, ms)));
   const stateFile = dataDir ? path.join(dataDir, 'echo_gold_scan_state.json') : '';
@@ -727,13 +988,63 @@ function createEchoGoldScanService({
     return (Array.isArray(list) ? list : []).find(p => p && String(p.id) === String(pid)) || null;
   }
 
-  async function safeEval(pid, code, timeoutMs = 30000) {
+  async function safeEval(pid, code, timeoutMs = 20000) {
     const prof = getFreshProfile(pid);
     if (!prof || !prof.debugPort) {
       throw new Error('จอถูกปิดหรือไม่มี debugPort');
     }
     const raw = await evalProfilePort(prof.debugPort, code, timeoutMs);
     return unpackEvalResult(raw);
+  }
+
+  async function ensureInCampPatiently(pid, label) {
+    const deadline = Date.now() + campTimeoutMs;
+    while (Date.now() < deadline) {
+      if (runState.cancelled) throw new Error('ถูกยกเลิกโดยผู้ใช้');
+      try {
+        const res = await safeEval(pid, buildGoCampStepExpr(), 15000);
+        if (res && res.ok) return res;
+        if (res?.state === 'reviving') {
+          setProgress(pid, `${label} (กดเกิดอัตโนมัติ...)`);
+        } else if (res?.state === 'in_combat') {
+          setProgress(pid, `${label} (รอพ้นต่อสู้ ${Math.ceil(Number(res.fightLeft) || 1)} วิ...)`);
+        } else if (res?.state === 'warping_camp') {
+          setProgress(pid, `${label} (กำลังวาร์ปเข้าค่าย...)`);
+        } else if (res?.state === 'walking_coco') {
+          setProgress(pid, `${label} (กำลังเดินหาลุงโกโก้...)`);
+        }
+      } catch (_) {}
+      await sleep(Math.min(900, Math.max(pollIntervalMs, 200)));
+    }
+    throw new Error('รอตัวละครกลับค่ายไปหาลุงโกโก้นานเกินไป');
+  }
+
+  async function leaveToLobbyCleanly(pid, label) {
+    const deadline = Date.now() + lobbyTimeoutMs;
+    let lastLeaveSentAt = 0;
+    while (Date.now() < deadline) {
+      if (runState.cancelled) throw new Error('ถูกยกเลิก');
+      const allowSend = (Date.now() - lastLeaveSentAt) >= 6000;
+      try {
+        const res = await safeEval(pid, buildStepLeaveWorldExpr(allowSend), 15000);
+        if (res && res.ready) return res;
+        if (res?.state === 'reviving') {
+          setProgress(pid, `${label} (กดเกิดก่อนออกจากโลก...)`);
+        } else if (res?.state === 'in_combat') {
+          setProgress(pid, `${label} (รอพ้นต่อสู้ ${Math.ceil(Number(res.fightLeft) || 1)} วิ...)`);
+        } else if (res?.state === 'leaving_sent') {
+          lastLeaveSentAt = Date.now();
+          setProgress(pid, `${label} (ส่งคำสั่งออกหน้าเลือกตัวละคร...)`);
+        } else {
+          setProgress(pid, `${label} (กำลังรอโหลดหน้าเลือกตัวละคร...)`);
+        }
+      } catch (_) {
+        // Page reload/navigation can transiently disconnect CDP briefly — keep waiting patiently!
+        setProgress(pid, `${label} (กำลังโหลดหน้าเลือกตัวละคร...)`);
+      }
+      await sleep(pollIntervalMs);
+    }
+    throw new Error('หมดเวลารอหน้าเลือกตัวละคร');
   }
 
   async function waitLobbyReady(pid) {
@@ -749,36 +1060,70 @@ function createEchoGoldScanService({
     return { ready: false, timeout: true, slots: [] };
   }
 
-  async function waitWorldReady(pid, expectedName) {
+  async function enterCharAndWaitWorld(pid, slotIdx, expectedName, progressPrefix) {
+    const entRes = await safeEval(pid, buildEnterCharSlotExpr(slotIdx, expectedName), 12000);
+    if (!entRes || !entRes.ok) {
+      return { ok: false, matched: false, reason: entRes?.reason || 'เข้าตัวละครไม่ได้' };
+    }
+
     const deadline = Date.now() + worldTimeoutMs;
+    const triedMachineNos = new Set();
+    const queuesByNo = {};
+    let bestMachineNo = entRes.chosenMachineNo || null;
+    let bestQueuePos = Infinity;
+    let lastSwitchAt = Date.now();
+    let lastReclickAt = Date.now();
+
     while (Date.now() < deadline) {
-      if (runState.cancelled) return { ready: false, cancelled: true };
+      if (runState.cancelled) return { ok: false, matched: false, cancelled: true };
       try {
-        const res = await safeEval(pid, buildPollWorldExpr(expectedName), 6000);
-        if (res && res.matched) return res;
+        const res = await safeEval(pid, buildPollWorldAndQueueExpr(expectedName), 8000);
+        if (res && res.matched) {
+          return { ok: true, matched: true, charName: res.charName, lv: res.lv };
+        }
+        if (res) {
+          const curNo = Number(res.curMachineNo) || 1;
+          const qPos = Number(res.queuePos) || 0;
+          if (qPos > 0) {
+            queuesByNo[curNo] = qPos;
+            triedMachineNos.add(curNo);
+            if (qPos < bestQueuePos) {
+              bestQueuePos = qPos;
+              bestMachineNo = curNo;
+            }
+            if (qPos > FAST_QUEUE_THRESHOLD && (Date.now() - lastSwitchAt) >= queueSwitchCooldownMs) {
+              const machines = Array.isArray(res.machines) ? res.machines : [];
+              const nextM = pickBestMachineForScan(machines, triedMachineNos, queuesByNo);
+              if (nextM && nextM.no !== curNo) {
+                lastSwitchAt = Date.now();
+                triedMachineNos.add(nextM.no);
+                setProgress(pid, `${progressPrefix} ⚡ เครื่อง ${curNo} คิว ${qPos} ➔ เปลี่ยนไปเครื่อง ${nextM.no} (CH ${nextM.ch[0]}-${nextM.ch[1]})...`);
+                await safeEval(pid, buildSwitchQueueMachineExpr(nextM, slotIdx), 8000).catch(() => {});
+              } else if (bestMachineNo && bestMachineNo !== curNo && qPos > bestQueuePos + 5) {
+                const bestM = normalizeOpenMachinesList(machines).find(m => m.no === bestMachineNo);
+                if (bestM) {
+                  lastSwitchAt = Date.now();
+                  setProgress(pid, `${progressPrefix} ↩️ กลับเครื่อง ${bestM.no} (คิวสั้นสุด ${bestQueuePos})...`);
+                  await safeEval(pid, buildSwitchQueueMachineExpr(bestM, slotIdx), 8000).catch(() => {});
+                } else {
+                  setProgress(pid, `${progressPrefix} ⏳ รอคิวเข้าเกม (คิวที่ ${qPos} · เครื่อง ${curNo})...`);
+                }
+              } else {
+                setProgress(pid, `${progressPrefix} ⏳ รอคิวเข้าเกม (คิวที่ ${qPos} · เครื่อง ${curNo})...`);
+              }
+            } else {
+              setProgress(pid, `${progressPrefix} ⏳ รอคิวเข้าเกม (คิวที่ ${qPos} · เครื่อง ${curNo})...`);
+            }
+          } else if (res.inLobby && res.playBtnEnabled && (Date.now() - lastReclickAt) >= Math.max(4500, queueSwitchCooldownMs)) {
+            lastReclickAt = Date.now();
+            setProgress(pid, `${progressPrefix} กำลังกดเข้าเกมอีกครั้ง...`);
+            await safeEval(pid, buildEnterCharSlotExpr(slotIdx, expectedName), 10000).catch(() => {});
+          }
+        }
       } catch (_) {}
       await sleep(pollIntervalMs);
     }
-    return { ready: false, timeout: true };
-  }
-
-  async function leaveToLobbyCleanly(pid, label) {
-    for (let attempt = 0; attempt < 12; attempt++) {
-      if (runState.cancelled) return { ok: false, cancelled: true };
-      const res = await safeEval(pid, buildLeaveWorldToLobbyExpr(), 18000);
-      if (res && res.ok) break;
-      if (res && res.reason === 'in_combat') {
-        setProgress(pid, `${label} (รอพ้นต่อสู้ ${Math.ceil(Number(res.fightLeft) || 1)} วิ...)`);
-        await sleep(1200);
-        continue;
-      }
-      await sleep(800);
-    }
-    const lobby = await waitLobbyReady(pid);
-    if (!lobby.ready) {
-      throw new Error(lobby.cancelled ? 'ถูกยกเลิก' : 'หมดเวลารอหน้าเลือกตัวละคร');
-    }
-    return lobby;
+    return { ok: false, matched: false, timeout: true, reason: `รอเข้าตัวละคร "${expectedName}" นานเกินกำหนด` };
   }
 
   async function processOneProfile(prof) {
@@ -796,7 +1141,7 @@ function createEchoGoldScanService({
     const checkedAlts = [];
 
     try {
-      setProgress(pid, 'เตรียมความพร้อม & กดเกิด (ถ้าตายอยู่)...');
+      setProgress(pid, 'ตรวจสอบสถานะจอ & กดเกิด (ถ้าตายอยู่)...');
       const prep = await safeEval(pid, buildPrepareAndReviveExpr(), 20000);
       if (!prep || !prep.ok) {
         throw new Error(prep?.message || prep?.error || 'ตัวละครไม่อยู่ในโลกหรือยังตายค้าง');
@@ -807,14 +1152,22 @@ function createEchoGoldScanService({
       origAuthEnabled = prep.origAuthEnabled !== false;
       serverName = String(prep.serverName || '');
 
+      if (prep.startedInLobby) {
+        setProgress(pid, `จออยู่หน้าเลือกตัวละคร -> กำลังเข้า "${origCharName}" (เลือก CH ว่าง)...`);
+        if (prep.isQueued) {
+          await safeEval(pid, buildCancelQueueExpr(), 6000).catch(() => {});
+          await sleep(600);
+        }
+        const entOrig = await enterCharAndWaitWorld(pid, prep.origSlot || 0, origCharName, `เข้าตัว "${origCharName}"`);
+        if (!entOrig.matched) {
+          throw new Error(entOrig.reason || `เข้าตัวละคร "${origCharName}" ไม่สำเร็จ`);
+        }
+      }
+
       if (runState.cancelled) throw new Error('ถูกยกเลิกโดยผู้ใช้');
 
-      // Step 2: Go to camp/Coco and inspect Shared Vault ONLY
-      setProgress(pid, `กำลังไปค่ายเพื่อเช็คคลังร่วม (${origCharName})...`);
-      const campRes = await safeEval(pid, buildGoCampForVaultExpr(), 40000);
-      if (!campRes || !campRes.ok) {
-        throw new Error(campRes?.message || campRes?.error || 'กลับค่ายเพื่อเปิดคลังร่วมไม่สำเร็จ');
-      }
+      // Step 2: Patiently wait/revive/warp to camp & Coco and inspect Shared Vault
+      await ensureInCampPatiently(pid, `พากลับค่ายไปเช็คคลังร่วม (${origCharName})`);
       if (runState.cancelled) throw new Error('ถูกยกเลิกโดยผู้ใช้');
 
       setProgress(pid, 'กำลังเปิดตรวจรูนก้องทองในคลังร่วม...');
@@ -825,7 +1178,7 @@ function createEchoGoldScanService({
 
       if (runState.cancelled) throw new Error('ถูกยกเลิกโดยผู้ใช้');
 
-      // Step 3: Check cachedLobbySlots first — if account definitely has NO eligible alts (Lv > 1), skip leaving world!
+      // Step 3: Check cachedLobbySlots first — if account already knows it has NO eligible Lv>1 alts, skip leaving world!
       const cachedSlots = Array.isArray(prep.cachedSlots) ? prep.cachedSlots : [];
       const cachedHasOrig = cachedSlots.some(s => s && !s.empty && String(s.name || '').trim().toLowerCase() === origCharName.toLowerCase());
       const cachedAltSlots = filterEligibleAltSlots(cachedSlots, origCharName);
@@ -833,8 +1186,8 @@ function createEchoGoldScanService({
       if (cachedHasOrig && cachedAltSlots.length === 0) {
         setProgress(pid, 'ไม่มีตัวรอง Lv>1 · สรุปผลและคืนสถานะบอท...');
       } else {
-        setProgress(pid, 'กำลังสลับออกไปหน้าเลือกตัวละคร...');
-        const lobby = await leaveToLobbyCleanly(pid, 'ออกจากโลกเพื่อดูรายชื่อตัวละคร');
+        setProgress(pid, 'กำลังรอออกไปหน้าเลือกตัวละคร...');
+        const lobby = await leaveToLobbyCleanly(pid, 'ออกหน้าเลือกตัวละคร');
         leftWorld = true;
 
         const altSlots = filterEligibleAltSlots(lobby.slots, origCharName);
@@ -844,15 +1197,13 @@ function createEchoGoldScanService({
           const alt = altSlots[i];
           if (runState.cancelled) break;
 
-          setProgress(pid, `สลับเข้าตัวรอง ${i + 1}/${altSlots.length}: ${alt.name} (Lv.${alt.lv})...`);
-          const entRes = await safeEval(pid, buildEnterCharSlotExpr(alt.slot, alt.name), 10000);
-          if (!entRes || !entRes.ok) {
-            checkedAlts.push({ slot: alt.slot, name: alt.name, lv: alt.lv, skipped: true, reason: 'เข้าไม่ได้', findings: [] });
+          const stepLabel = `ตัวรอง ${i + 1}/${altSlots.length}: ${alt.name} (Lv.${alt.lv})`;
+          setProgress(pid, `กำลังเข้า ${stepLabel}...`);
+          const wReady = await enterCharAndWaitWorld(pid, alt.slot, alt.name, stepLabel);
+          if (!wReady.matched) {
+            if (wReady.cancelled) break;
+            checkedAlts.push({ slot: alt.slot, name: alt.name, lv: alt.lv, skipped: true, reason: wReady.reason || 'เข้าไม่ได้', findings: [] });
             continue;
-          }
-          const wReady = await waitWorldReady(pid, alt.name);
-          if (!wReady.ready) {
-            throw new Error(`เข้าตัวละครรอง ${alt.name} ไม่สำเร็จภายในเวลา`);
           }
 
           setProgress(pid, `กำลังตรวจรูนในตัว ${alt.name} (Lv.${alt.lv})...`);
@@ -867,7 +1218,6 @@ function createEchoGoldScanService({
           });
 
           if (altFindings.length > 0) {
-            // Hold this screen right here on this alt so user can inspect/grab the gold echo rune!
             await safeEval(pid, buildHoldOnCampExpr(), 15000).catch(() => {});
             const allFindings = [...vaultFindings, ...altFindings];
             const firstHit = altFindings[0];
@@ -893,7 +1243,6 @@ function createEchoGoldScanService({
             return;
           }
 
-          // Not found on this alt -> return to lobby before entering next alt or restoring origin
           setProgress(pid, `ไม่พบใน ${alt.name} · กลับหน้าเลือกตัวละคร...`);
           await leaveToLobbyCleanly(pid, `ออกจาก ${alt.name}`);
         }
@@ -902,13 +1251,12 @@ function createEchoGoldScanService({
       // Step 5: Restore original character (only reached if no alt triggered hold)
       if (leftWorld) {
         setProgress(pid, `กำลังสลับกลับตัวละครเดิม "${origCharName}"...`);
-        const lobbyNow = await safeEval(pid, buildPollLobbyExpr(), 6000).catch(() => null);
+        const lobbyNow = await waitLobbyReady(pid);
         const origSlotObj = (lobbyNow?.slots || []).find(s => s && !s.empty && String(s.name || '').trim().toLowerCase() === origCharName.toLowerCase());
         const targetSlot = origSlotObj ? origSlotObj.slot : 0;
-        await safeEval(pid, buildEnterCharSlotExpr(targetSlot, origCharName), 10000);
-        const backOk = await waitWorldReady(pid, origCharName);
-        if (!backOk.ready) {
-          throw new Error(`สลับกลับตัวละครเดิม "${origCharName}" ไม่สำเร็จ`);
+        const backOk = await enterCharAndWaitWorld(pid, targetSlot, origCharName, `กลับตัวเดิม "${origCharName}"`);
+        if (!backOk.matched) {
+          throw new Error(backOk.reason || `สลับกลับตัวละครเดิม "${origCharName}" ไม่สำเร็จ`);
         }
       }
 
@@ -981,7 +1329,6 @@ function createEchoGoldScanService({
       });
       runState.passedCount++;
     } catch (err) {
-      // Best-effort cleanup so auto-login hold is not leaked on error
       try {
         await safeEval(pid, `(async () => {
           window.__ncExternalCharSwitchUntil = 0;
@@ -1108,17 +1455,18 @@ function createEchoGoldScanService({
       const prof = getFreshProfile(pid);
       if (prof && prof.debugPort && existing.origCharName) {
         try {
-          const curWorld = await safeEval(pid, buildPollWorldExpr(''), 6000);
+          const curWorld = await safeEval(pid, buildPollWorldAndQueueExpr(''), 6000);
           const curName = String(curWorld?.charName || '').trim();
           if (!curWorld?.ready || (curName && curName.toLowerCase() !== String(existing.origCharName).trim().toLowerCase())) {
+            let lobbyNow;
             if (curWorld?.ready) {
-              await leaveToLobbyCleanly(pid, 'กลับหน้าเลือกตัวละคร');
+              lobbyNow = await leaveToLobbyCleanly(pid, 'กลับหน้าเลือกตัวละคร');
+            } else {
+              lobbyNow = await waitLobbyReady(pid);
             }
-            const lobbyNow = await waitLobbyReady(pid);
             const origSlotObj = (lobbyNow.slots || []).find(s => s && !s.empty && String(s.name || '').trim().toLowerCase() === String(existing.origCharName).trim().toLowerCase());
             if (origSlotObj) {
-              await safeEval(pid, buildEnterCharSlotExpr(origSlotObj.slot, existing.origCharName), 10000);
-              await waitWorldReady(pid, existing.origCharName);
+              await enterCharAndWaitWorld(pid, origSlotObj.slot, existing.origCharName, `กลับตัวเดิม "${existing.origCharName}"`);
             }
           }
           await safeEval(pid, buildFinishOriginExpr({
@@ -1140,7 +1488,6 @@ function createEchoGoldScanService({
       return { success: true, status: getStatus() };
     }
 
-    // default: 'mark_pass'
     const prof = getFreshProfile(pid);
     if (prof && prof.debugPort) {
       await safeEval(pid, `(() => {
@@ -1193,6 +1540,7 @@ module.exports = {
   MAX_CONCURRENCY,
   isEchoGoldRune,
   filterEligibleAltSlots,
+  pickBestMachineForScan,
   unpackEvalResult,
   createEchoGoldScanService
 };

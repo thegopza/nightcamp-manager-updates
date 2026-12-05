@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "b96af540e739249abc5d751183d50c16e776e3df",
+  "sourceCommit": "0c5d0da8b57860527daddd1266eda2684ee2b10e",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -59,8 +59,8 @@
     },
     {
       "path": "manager/echo_gold_scan_api.js",
-      "sha": "adf1aa93fa08adb50b47462099d7c269a1b5bf9e",
-      "sha256": "c7c504232441c7c5ed750f04de98d82f825f44b841ea6f6b33e3298d0e25349d"
+      "sha": "053b2f4e8e89ce7f418d1eb33c5ab9755b3c60b9",
+      "sha256": "4dc3a561bbd23b6e46740d81d5012f112115708d52ac5f649516fd4123452187"
     },
     {
       "path": "manager/embedded_human_check_bridge.js",
@@ -634,8 +634,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "601011287e3d7a2b73adba1675e2a421c333fd31",
-      "sha256": "cb0ecfb7dbf41aff9495969117d7c80cc46c799d47e134e61d783fc4b50f2de8"
+      "sha": "601500e2d4a12261f3fa5fdcbfc4cd32b5d9d8ab",
+      "sha256": "1f10ce53792f9173f4ae2c9966025819073f6069e703593ffad56cb69a427f9e"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -779,8 +779,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "c4950f991c4427a9956101496aa9b41eabf094dc",
-      "sha256": "e4019fd62c3e8f29ff51908ff16b839c4dfb2866604bb78b86dd70ae0a1852e7"
+      "sha": "a299a8c9102a21e75d04c88a0146334bab6153ba",
+      "sha256": "e1de73e5ec44918c3a370eac0fa96c8a2d2c4757cfa3dc6ab32e37c31fac3a44"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
