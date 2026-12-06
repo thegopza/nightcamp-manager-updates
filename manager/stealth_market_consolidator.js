@@ -226,11 +226,13 @@ function createStealthMarketConsolidator(deps = {}) {
   const queue = [];                 // [{ queueId, senderProfileId, serverKey, serverLabel, queuedAt, manual }]
   const activeCycles = new Map();   // cycleId -> cycle object
   const activeBurstProfiles = new Set(); // profileIds currently in an active Coco market operation
+  const activeBurstLockAt = new Map(); // profileId -> lockedAtMs (self-heal watchdog)
   const burstParkedReceivers = new Set(); // receiverProfileIds staying parked at Coco during active Burst drain
   const activeListings = new Map(); // listingId -> { listingId, receiverProfileId, itemId, itemName, price, cycleId, createdAt }
   const senderCooldownUntil = new Map(); // profileId -> timestamp
   const receiverCooldownUntil = new Map(); // receiverProfileId -> timestamp
   const receiverFailStreak = new Map(); // receiverProfileId -> consecutive failures
+  const receiverLastFailAt = new Map(); // receiverProfileId -> last fail timestamp (auto-decay)
   const receiverLastUsedAt = new Map();  // profileId -> timestamp (load-balancing across receivers)
   const trackedReceiverWeapons = new Map(); // receiverProfileId -> Set<uid>
   const failedReceiverWeaponUids = new Map(); // receiverProfileId -> Map<uid, expiresAtMs>
@@ -240,7 +242,22 @@ function createStealthMarketConsolidator(deps = {}) {
   const logs = [];                  // [{ time, level, text }]
   let tickTimer = null;
   let tickInFlight = false;
+  let tickStartedAt = 0;
   let burstTickScheduled = false;
+
+  function lockBurstProfile(profileId) {
+    const pid = String(profileId || '').trim();
+    if (!pid) return;
+    activeBurstProfiles.add(pid);
+    activeBurstLockAt.set(pid, Date.now());
+  }
+
+  function unlockBurstProfile(profileId) {
+    const pid = String(profileId || '').trim();
+    if (!pid) return;
+    activeBurstProfiles.delete(pid);
+    activeBurstLockAt.delete(pid);
+  }
 
   function scheduleImmediateBurstTick() {
     if (!config.burstMode || burstTickScheduled) return;
@@ -425,6 +442,7 @@ function createStealthMarketConsolidator(deps = {}) {
     if (!immediateCooldown && now < existingCd) return;
     const streak = Number(receiverFailStreak.get(rid) || 0) + 1;
     receiverFailStreak.set(rid, streak);
+    receiverLastFailAt.set(rid, now);
     if (immediateCooldown || streak >= 2) {
       const onlineRecCount = serverKey ? countOnlineReceiversOnServer(serverKey) : 2;
       const cdMinutes = onlineRecCount <= 1 ? 2 : 5;
@@ -437,6 +455,7 @@ function createStealthMarketConsolidator(deps = {}) {
     const rid = String(receiverProfileId || '').trim();
     if (!rid) return;
     receiverFailStreak.delete(rid);
+    receiverLastFailAt.delete(rid);
     receiverCooldownUntil.delete(rid);
   }
 
@@ -530,11 +549,25 @@ function createStealthMarketConsolidator(deps = {}) {
 
   async function evalClient(profile, code, timeoutMs = 15000) {
     if (!profile || !profile.debugPort) return { ok: false, error: 'profile-offline' };
+    const hardTimeoutMs = Math.max(3000, Number(timeoutMs) || 15000) + 4000;
+    let hardTimer = null;
     try {
-      const raw = await evalProfilePort(profile.debugPort, code, timeoutMs);
+      const raw = await Promise.race([
+        evalProfilePort(profile.debugPort, code, timeoutMs),
+        new Promise((resolve) => {
+          hardTimer = setTimeout(() => {
+            resolve({ ok: false, error: 'eval-timeout' });
+          }, hardTimeoutMs);
+        })
+      ]);
       return unpackEval(raw);
     } catch (e) {
       return { ok: false, error: e?.message || String(e) };
+    } finally {
+      if (hardTimer) {
+        clearTimeout(hardTimer);
+        hardTimer = null;
+      }
     }
   }
 
@@ -1819,6 +1852,8 @@ function createStealthMarketConsolidator(deps = {}) {
       estimatedEndAt: scheduleTimes[scheduleTimes.length - 1] || (now + totalDurationMs),
       finishedAt: 0,
       stepBusy: false,
+      stepStartedAt: 0,
+      _stepToken: 0,
       stayingInCamp: false,
       aborted: false,
       usedDecoyItemIds: new Set(),
@@ -1893,7 +1928,7 @@ function createStealthMarketConsolidator(deps = {}) {
     }
 
     let senderMoveFailed = false;
-    activeBurstProfiles.add(cycle.senderProfileId);
+    lockBurstProfile(cycle.senderProfileId);
     try {
       const inspect0 = await inspectClientMarketReady(senderProf);
       if (!inspect0.ok) {
@@ -2036,7 +2071,7 @@ function createStealthMarketConsolidator(deps = {}) {
         step.resultText = buyRes.error || 'ซื้อสุ่มไม่สำเร็จ (อาจโดนซื้อตัดหน้า)';
       }
     } finally {
-      activeBurstProfiles.delete(cycle.senderProfileId);
+      unlockBurstProfile(cycle.senderProfileId);
       const nextPending = cycle.steps.find(s => s.status === 'pending');
       const gapToNextMs = nextPending ? (nextPending.scheduledAt - Date.now()) : Infinity;
       if (senderMoveFailed || !nextPending || gapToNextMs > 75000 || cycle.aborted) {
@@ -2091,10 +2126,10 @@ function createStealthMarketConsolidator(deps = {}) {
       return;
     }
 
-    activeBurstProfiles.add(cycle.senderProfileId);
+    lockBurstProfile(cycle.senderProfileId);
     let receiverLockHeld = false;
     if (!isBurstNow) {
-      activeBurstProfiles.add(step.receiverProfileId);
+      lockBurstProfile(step.receiverProfileId);
       receiverLockHeld = true;
     }
 
@@ -2108,7 +2143,7 @@ function createStealthMarketConsolidator(deps = {}) {
         if (activeBurstProfiles.has(step.receiverProfileId)) {
           return { ok: false, lockTimeout: true, error: `ตัวรับ "${step.receiverCharName}" กำลังลงขายให้จออื่นอยู่` };
         }
-        activeBurstProfiles.add(step.receiverProfileId);
+        lockBurstProfile(step.receiverProfileId);
         receiverLockHeld = true;
       }
       if (!alreadyPreMoved) {
@@ -2212,7 +2247,7 @@ function createStealthMarketConsolidator(deps = {}) {
       let senderNear = null;
       let burstPreMovedRecNear = null;
       if (isBurstNow && !activeBurstProfiles.has(step.receiverProfileId)) {
-        activeBurstProfiles.add(step.receiverProfileId);
+        lockBurstProfile(step.receiverProfileId);
         receiverLockHeld = true;
         receiverMovedToCoco = true;
         [senderNear, burstPreMovedRecNear] = await Promise.all([
@@ -2520,7 +2555,7 @@ function createStealthMarketConsolidator(deps = {}) {
         receiverMovedToCoco = false;
       }
       if (receiverLockHeld) {
-        activeBurstProfiles.delete(step.receiverProfileId);
+        unlockBurstProfile(step.receiverProfileId);
         receiverLockHeld = false;
       }
       if (isBurstNow) scheduleImmediateBurstTick();
@@ -2715,9 +2750,9 @@ function createStealthMarketConsolidator(deps = {}) {
         burstParkedReceivers.delete(step.receiverProfileId);
         await releaseClientToFarm(receiverProf).catch(() => {});
       }
-      activeBurstProfiles.delete(cycle.senderProfileId);
+      unlockBurstProfile(cycle.senderProfileId);
       if (receiverLockHeld) {
-        activeBurstProfiles.delete(step.receiverProfileId);
+        unlockBurstProfile(step.receiverProfileId);
         receiverLockHeld = false;
       }
       const nextPending = cycle.steps.find(s => s.status === 'pending');
@@ -2759,11 +2794,127 @@ function createStealthMarketConsolidator(deps = {}) {
     }
   }
 
+  function healStuckRuntimeState(now = Date.now()) {
+    const HUNG_STEP_MS = 150000; // 2.5 minutes max for any single decoy/receiver step
+    const ORPHAN_LOCK_MS = 180000; // 3 minutes max for an unowned activeBurstProfiles lock
+    const STALE_LISTING_MS = 30 * 60 * 1000;
+    const STREAK_DECAY_MS = 15 * 60 * 1000;
+    let healed = 0;
+
+    // Helper: check if another healthy running cycle is actively using profileId
+    const isOwnedByHealthyStep = (pid, excludeCid = '') => {
+      for (const c of activeCycles.values()) {
+        if (!c || c.status !== 'running' || !c.stepBusy) continue;
+        if (excludeCid && c.cycleId === excludeCid) continue;
+        if (String(c.senderProfileId || '') === pid) return true;
+        if (Array.isArray(c.steps) && c.steps.some(s => s && s.status === 'running' && String(s.receiverProfileId || '') === pid)) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // A & B. Recover hung stepBusy steps and zombie running cycles
+    for (const cycle of activeCycles.values()) {
+      if (!cycle || cycle.status !== 'running') continue;
+
+      if (cycle.stepBusy && Number(cycle.stepStartedAt) > 0 && (now - Number(cycle.stepStartedAt)) > HUNG_STEP_MS) {
+        const runningStep = Array.isArray(cycle.steps) ? cycle.steps.find(s => s && s.status === 'running') : null;
+        if (runningStep) {
+          runningStep.status = 'failed';
+          runningStep.resultText = 'ขั้นตอนค้างเกินเวลา (รีเซ็ตอัตโนมัติ)';
+        }
+        cycle._stepToken = (Number(cycle._stepToken) || 0) + 1;
+        cycle.stepBusy = false;
+        cycle.stepStartedAt = 0;
+        healed++;
+
+        const sPid = String(cycle.senderProfileId || '');
+        if (sPid && !isOwnedByHealthyStep(sPid, cycle.cycleId)) {
+          unlockBurstProfile(sPid);
+          const sp = findProfile(sPid);
+          if (sp) releaseClientToFarm(sp).catch(() => {});
+        }
+        const rPid = runningStep ? String(runningStep.receiverProfileId || '') : '';
+        if (rPid && !isOwnedByHealthyStep(rPid, cycle.cycleId)) {
+          unlockBurstProfile(rPid);
+          burstParkedReceivers.delete(rPid);
+          const rp = findProfile(rPid);
+          if (rp) releaseClientToFarm(rp).catch(() => {});
+        }
+        addLog(`🩺 [Self-Heal] ตรวจพบขั้นตอนของ "${cycle.senderCharName}" ค้างเกิน 2.5 นาที — ปลดล็อกและเดินคิวต่อให้อัตโนมัติแล้ว`, 'warn');
+      }
+
+      const maxCycleMs = Math.max(40, (Number(cycle.durationMinutes) || 15) + 25) * 60 * 1000;
+      if ((now - (Number(cycle.startedAt) || now)) > maxCycleMs) {
+        cycle.aborted = true;
+        cycle._stepToken = (Number(cycle._stepToken) || 0) + 1;
+        cycle.stepBusy = false;
+        cycle.stepStartedAt = 0;
+        cycle.status = 'cancelled';
+        cycle.finishedAt = now;
+        healed++;
+        const sPid = String(cycle.senderProfileId || '');
+        if (sPid && !isOwnedByHealthyStep(sPid, cycle.cycleId)) {
+          unlockBurstProfile(sPid);
+          const sp = findProfile(sPid);
+          if (sp) releaseClientToFarm(sp).catch(() => {});
+        }
+        addLog(`🩺 [Self-Heal] ยกเลิกรอบค้างเกินเวลาของ "${cycle.senderCharName}" เพื่อคืนช่องคิวอัตโนมัติ`, 'warn');
+      }
+    }
+
+    // C. Clear orphan activeBurstProfiles locks (> 3 min without healthy running step owner)
+    for (const pid of Array.from(activeBurstProfiles)) {
+      const lockedAt = Number(activeBurstLockAt.get(pid) || 0);
+      if (lockedAt > 0 && (now - lockedAt) <= ORPHAN_LOCK_MS) continue;
+      if (isOwnedByHealthyStep(pid)) continue;
+      if (lockedAt === 0) {
+        // Legacy/un-timestamped lock: stamp once so it can still heal after ORPHAN_LOCK_MS if truly orphaned
+        activeBurstLockAt.set(pid, now);
+        continue;
+      }
+      unlockBurstProfile(pid);
+      burstParkedReceivers.delete(pid);
+      healed++;
+      addLog(`🩺 [Self-Heal] ปลดล็อกค้างอัตโนมัติให้โปรไฟล์ ${pid}`, 'warn');
+    }
+
+    // D. Decay receiverFailStreak after 15 minutes cleanly outside active cooldown
+    for (const [rid, lastAt] of Array.from(receiverLastFailAt.entries())) {
+      if ((now - lastAt) > STREAK_DECAY_MS && now >= (receiverCooldownUntil.get(rid) || 0)) {
+        receiverFailStreak.delete(rid);
+        receiverLastFailAt.delete(rid);
+      }
+    }
+
+    // E. Prune stale activeListings older than 30 minutes
+    for (const [lid, l] of Array.from(activeListings.entries())) {
+      if ((now - (Number(l?.createdAt) || 0)) > STALE_LISTING_MS) {
+        activeListings.delete(lid);
+      }
+    }
+
+    return healed;
+  }
+
   async function tick() {
-    if (tickInFlight) return;
+    if (tickInFlight) {
+      if (tickStartedAt > 0 && (Date.now() - tickStartedAt) >= 45000) {
+        addLog('🩺 [Self-Heal] ตรวจพบรอบตรวจคิวค้างเกิน 45 วินาที — รีเซ็ตตัวทำงานอัตโนมัติแล้ว', 'warn');
+        tickInFlight = false;
+        tickStartedAt = 0;
+      } else {
+        return;
+      }
+    }
     tickInFlight = true;
+    tickStartedAt = Date.now();
     try {
       const now = Date.now();
+
+      // 0. 24/7 Self-Healing Watchdog: recover hung steps, zombie cycles, orphan locks & stale state
+      healStuckRuntimeState(now);
 
       // 1. Process due Receiver mail claims (runs even if user paused new cycles so sold coins are always claimed!)
       await processMailClaims();
@@ -2872,19 +3023,26 @@ function createStealthMarketConsolidator(deps = {}) {
             nextStep.scheduledAt = now + (isCycleBurst ? 350 : randInt(7000, 14000));
             continue;
           }
+          const runToken = (Number(cycle._stepToken) || 0) + 1;
+          cycle._stepToken = runToken;
           cycle.stepBusy = true;
+          cycle.stepStartedAt = now;
           nextStep.status = 'running';
           const runner = nextStep.type === 'decoy'
             ? executeDecoyStep(cycle, nextStep)
             : executeReceiverWeaponStep(cycle, nextStep);
           runner
             .catch(err => {
+              if (cycle._stepToken !== runToken) return;
               nextStep.status = 'failed';
               nextStep.resultText = err?.message || String(err);
               addLog(`⚠️ [${cycle.senderCharName}] ขั้นตอน #${nextStep.stepIdx} ขัดข้อง: ${nextStep.resultText}`, 'warn');
             })
             .finally(() => {
-              cycle.stepBusy = false;
+              if (cycle._stepToken === runToken) {
+                cycle.stepBusy = false;
+                cycle.stepStartedAt = 0;
+              }
               if (isCycleBurst) scheduleImmediateBurstTick();
             });
         }
@@ -2907,6 +3065,7 @@ function createStealthMarketConsolidator(deps = {}) {
       }
     } finally {
       tickInFlight = false;
+      tickStartedAt = 0;
     }
   }
 
@@ -2914,8 +3073,16 @@ function createStealthMarketConsolidator(deps = {}) {
     config.enabled = false;
     savePersistedConfig();
     queue.length = 0;
+    const stopNow = Date.now();
     for (const c of activeCycles.values()) {
-      if (c.status === 'running') c.aborted = true;
+      if (c.status === 'running') {
+        c.aborted = true;
+        c._stepToken = (Number(c._stepToken) || 0) + 1;
+        c.stepBusy = false;
+        c.stepStartedAt = 0;
+        c.status = 'cancelled';
+        c.finishedAt = stopNow;
+      }
     }
     // Unlist any active JIT listings left open
     const toUnlist = Array.from(activeListings.values());
@@ -2925,6 +3092,16 @@ function createStealthMarketConsolidator(deps = {}) {
       activeListings.delete(l.listingId);
     }
     await releaseAllParkedBurstReceivers();
+    activeBurstProfiles.clear();
+    activeBurstLockAt.clear();
+    burstParkedReceivers.clear();
+    failedReceiverWeaponUids.clear();
+    senderCooldownUntil.clear();
+    receiverCooldownUntil.clear();
+    receiverFailStreak.clear();
+    receiverLastFailAt.clear();
+    tickInFlight = false;
+    tickStartedAt = 0;
     addLog('⏹️ หยุดระบบ Newรวมเงิน (Beta) และล้างคิวรอเรียบร้อยแล้ว', 'warn');
   }
 
@@ -3216,6 +3393,13 @@ function createStealthMarketConsolidator(deps = {}) {
     handleRoute,
     getState: buildUiState,
     _tickForTest: tick,
+    _healStuckForTest: (nowMs) => healStuckRuntimeState(nowMs),
+    _lockBurstProfileForTest: (pid, ts) => {
+      const key = String(pid || '').trim();
+      if (!key) return;
+      activeBurstProfiles.add(key);
+      activeBurstLockAt.set(key, Number(ts) || Date.now());
+    },
     _getCycleForTest: (cid) => activeCycles.get(cid),
     _getCooldownUntil: (pid) => senderCooldownUntil.get(String(pid || '')) || 0
   };
