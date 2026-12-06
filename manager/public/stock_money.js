@@ -2153,7 +2153,14 @@
         ${servers.length === 0 ? '<div class="sm-empty">ยังไม่มีผู้ฝากขายวางตัวละครในระบบขณะนี้</div>' : `
           <div class="sm-server-list">
             ${servers.map(s => {
-              const activeSrvCon = s.activeServerConsolidation && s.activeServerConsolidation.status === 'running'
+              const activeSrvHub = (s.activeHubCollectServer && s.activeHubCollectServer.status === 'running')
+                ? s.activeHubCollectServer
+                : ((s.activeHubCollect && s.activeHubCollect.status === 'running')
+                  ? s.activeHubCollect
+                  : ((s.activeServerConsolidation && s.activeServerConsolidation.status === 'running' && s.activeServerConsolidation.mode === 'merchant_hub_collect')
+                    ? s.activeServerConsolidation
+                    : null));
+              const activeSrvCon = (!activeSrvHub && s.activeServerConsolidation && s.activeServerConsolidation.status === 'running')
                 ? s.activeServerConsolidation
                 : null;
               return `
@@ -2173,9 +2180,11 @@
                     <div class="sm-server-total-sub">🟢 พร้อมดึง ${fmtNum(s.onlineZeny)} Z · กดเข้าไปดู ➔</div>
                   </div>
                   <div class="sm-server-actions">
-                    ${activeSrvCon
-                      ? `<button type="button" class="sm-btn green sm" data-sm-open-srv-con-tracker="${esc(activeSrvCon.tradeId)}" title="${esc(activeSrvCon.stepText || '')}">🔄 กำลังรวมทั้งเซิร์ฟ (${activeSrvCon.completedCount}/${activeSrvCon.totalSenders}) · ดูสด</button>`
-                      : `<button type="button" class="sm-btn gold sm" data-sm-open-srv-con="${esc(s.serverKey)}" ${(s.onlineCount > 0 && s.onlineZeny > 0) ? '' : 'disabled title="ยังไม่มีตัวละครออนไลน์พร้อมดึงในเซิร์ฟนี้"'}>🌐 รวมเงินทั้งเซิร์ฟ (${fmtNum(s.onlineCount)} ตัว)</button>`}
+                    ${activeSrvHub
+                      ? `<button type="button" class="sm-btn sm sm-btn-warn" data-sm-open-srv-con-tracker="${esc(activeSrvHub.tradeId)}" style="background:linear-gradient(135deg,#f59e0b,#d97706);border-color:#fbbf24;color:#0b1220;font-weight:800;" title="${esc(activeSrvHub.receiverStatusText || activeSrvHub.stepText || '')}">📡 กำลังรอรับทั้งเซิร์ฟ (CH ${esc(activeSrvHub.targetChannel || 295)} · ${Number(activeSrvHub.completedCount || 0)}/${Number(activeSrvHub.totalSenders || 0)}) · ดูสด</button>`
+                      : (activeSrvCon
+                        ? `<button type="button" class="sm-btn green sm" data-sm-open-srv-con-tracker="${esc(activeSrvCon.tradeId)}" title="${esc(activeSrvCon.stepText || '')}">🔄 กำลังรวมทั้งเซิร์ฟ (${activeSrvCon.completedCount}/${activeSrvCon.totalSenders}) · ดูสด</button>`
+                        : `<button type="button" class="sm-btn gold sm" data-sm-open-srv-con="${esc(s.serverKey)}" ${(s.onlineCount > 0 || s.totalZeny >= PULL_STEP_ZENY) ? '' : 'disabled title="ยังไม่มีตัวละครพร้อมดึงในเซิร์ฟนี้"'}>🌐 รวมเงินทั้งเซิร์ฟ (${fmtNum(s.onlineCount || s.listingCount)} ตัว)</button>`)}
                   </div>
                 </div>
               </div>
@@ -2268,12 +2277,21 @@
     };
     const anyCollapsed = filteredUsers.some(u => !isUserExpanded(u));
     const allReadyListings = [];
+    const allHubEligibleListings = [];
     for (const u of users) {
       for (const l of (u.listings || [])) {
         if (l.canPullNow && !l.inTrade) allReadyListings.push(l);
+        if (!l.inTrade && l.machineOnline !== false && l.canTrade !== false && !l.tradeLockMsg && computeListingPullableZeny(l) >= PULL_STEP_ZENY) {
+          allHubEligibleListings.push(l);
+        }
       }
     }
-    const activeSrvCon = d.activeServerConsolidation && d.activeServerConsolidation.status === 'running'
+    const activeSrvHub = (d.activeHubCollectServer && d.activeHubCollectServer.status === 'running')
+      ? d.activeHubCollectServer
+      : (d.activeServerConsolidation && d.activeServerConsolidation.status === 'running' && d.activeServerConsolidation.mode === 'merchant_hub_collect'
+        ? d.activeServerConsolidation
+        : null);
+    const activeSrvCon = (!activeSrvHub && d.activeServerConsolidation && d.activeServerConsolidation.status === 'running')
       ? d.activeServerConsolidation
       : null;
 
@@ -2287,9 +2305,11 @@
             <span class="sm-pill online">🟢 พร้อมดึง ${fmtNum(d.serverOnlineZeny)} Z</span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            ${activeSrvCon
-              ? `<button type="button" class="sm-btn green sm" id="sm-open-srv-con-tracker-btn" title="${esc(activeSrvCon.stepText || '')}">🔄 กำลังรวมทั้งเซิร์ฟ (${activeSrvCon.completedCount}/${activeSrvCon.totalSenders} ตัว) · กดดูสด</button>`
-              : `<button type="button" class="sm-btn gold sm" id="sm-open-srv-con-btn" ${allReadyListings.length > 0 ? '' : 'disabled title="ยังไม่มีตัวละครออนไลน์พร้อมดึงในเซิร์ฟนี้"'}>🌐 รวมเงินทั้งเซิร์ฟ (${allReadyListings.length} ตัว)</button>`}
+            ${activeSrvHub
+              ? `<button type="button" class="sm-btn sm sm-btn-warn" id="sm-open-srv-hub-tracker-btn" style="background:linear-gradient(135deg,#f59e0b,#d97706);border-color:#fbbf24;color:#0b1220;font-weight:800;" title="${esc(activeSrvHub.receiverStatusText || activeSrvHub.stepText || '')}">📡 กำลังรอรับทั้งเซิร์ฟ (CH ${esc(activeSrvHub.targetChannel || 295)} · ${Number(activeSrvHub.completedCount || 0)}/${Number(activeSrvHub.totalSenders || 0)}) · กดดูสด</button>`
+              : (activeSrvCon
+                ? `<button type="button" class="sm-btn green sm" id="sm-open-srv-con-tracker-btn" title="${esc(activeSrvCon.stepText || '')}">🔄 กำลังรวมทั้งเซิร์ฟ (${activeSrvCon.completedCount}/${activeSrvCon.totalSenders} ตัว) · กดดูสด</button>`
+                : `<button type="button" class="sm-btn gold sm" id="sm-open-srv-con-btn" ${(allReadyListings.length > 0 || allHubEligibleListings.length > 0) ? '' : 'disabled title="ยังไม่มีตัวละครพร้อมดึงในเซิร์ฟนี้"'}>🌐 รวมเงินทั้งเซิร์ฟ (${Math.max(allReadyListings.length, allHubEligibleListings.length)} ตัว)</button>`)}
             <button type="button" class="sm-btn ghost sm" id="sm-toggle-expand-all-btn" ${filteredUsers.length === 0 ? 'hidden' : ''}>
               ${anyCollapsed ? '📂 ขยายทั้งหมด' : '📁 ย่อทั้งหมด'}
             </button>
@@ -2313,6 +2333,17 @@
         const sendableCount = onlineTradable.filter(l => Number(l.availableZeny || 0) > 0).length;
         const canConsolidate = onlineTradable.length >= 2 && sendableCount >= 1;
         const activeCon = u.activeConsolidation && u.activeConsolidation.status === 'running' ? u.activeConsolidation : null;
+        const uNormKey = String(u.usernameNorm || u.consignorUsernameNorm || u.username || '').trim().toLowerCase();
+        const activeHub = (u.activeHubCollect && u.activeHubCollect.status === 'running' ? u.activeHubCollect : null)
+          || (d.activeHubCollectsByUser?.[uNormKey]?.status === 'running' ? d.activeHubCollectsByUser[uNormKey] : null)
+          || (u.consignorUsernameNorm && d.activeHubCollectsByUser?.[u.consignorUsernameNorm]?.status === 'running' ? d.activeHubCollectsByUser[u.consignorUsernameNorm] : null);
+        const hubEligibleListings = (u.listings || []).filter(l =>
+          !l.inTrade &&
+          l.machineOnline !== false &&
+          l.canTrade !== false &&
+          !l.tradeLockMsg &&
+          computeListingPullableZeny(l) >= PULL_STEP_ZENY
+        );
 
         return `
         <div class="sm-consignor-card">
@@ -2331,7 +2362,10 @@
                 : (u.listings.length >= 2
                   ? `<button type="button" class="sm-btn sky sm" data-sm-consolidate-user="${esc(u.usernameNorm || u.username)}" ${canConsolidate ? '' : 'disabled title="ต้องมีตัวละครออนไลน์พร้อมเทรดอย่างน้อย 2 ตัว และมียอดเกินเก็บติดตัว (Keep)"'}>💰 รวมเงิน User นี้ก่อน (${onlineTradable.length} ตัว)</button>`
                   : '')}
-              <button type="button" class="sm-btn danger sm" data-sm-kick-user="${esc(u.usernameNorm || u.username)}" ${activeCon ? 'disabled title="กำลังรวมเงินอยู่ ไม่สามารถเตะออกขณะนี้ได้"' : `title="เตะรายการฝากขายทั้งหมดของ ${esc(u.username)} ออกจาก List"`}>🚫 เตะ User</button>
+              ${activeHub
+                ? `<button type="button" class="sm-btn sm sm-btn-warn" data-sm-open-hub-tracker="${esc(activeHub.tradeId)}" style="background:linear-gradient(135deg,#f59e0b,#d97706);border-color:#fbbf24;color:#0b1220;font-weight:800;" title="${esc(activeHub.receiverStatusText || activeHub.stepText || '')}">📡 กำลังรอรับเข้าพ่อค้า...</button>`
+                : `<button type="button" class="sm-btn sm sm-btn-accent" data-sm-hub-collect-user="${esc(uNormKey)}" style="background:linear-gradient(135deg,#0d9488,#059669);border-color:#2dd4bf;color:#fff;font-weight:800;" ${hubEligibleListings.length === 0 ? 'disabled title="ยังไม่มีตัวละครที่มียอดพร้อมดึงตั้งแต่ 100,000 Z ขึ้นไป"' : `title="นัดตัวละครของ ${esc(u.username)} มาเจอที่ Camp CH 290+ (มาถึงก่อน เดลก่อน · รองรับตัวที่อยู่ Lobby)"`}>🧲 รวมเงินเข้าพ่อค้า (${hubEligibleListings.length} ตัว)</button>`}
+              <button type="button" class="sm-btn danger sm" data-sm-kick-user="${esc(u.usernameNorm || u.username)}" ${(activeCon || activeHub) ? 'disabled title="กำลังรวมเงินอยู่ ไม่สามารถเตะออกขณะนี้ได้"' : `title="เตะรายการฝากขายทั้งหมดของ ${esc(u.username)} ออกจาก List"`}>🚫 เตะ User</button>
             </div>
             <div style="text-align:right;">
               <span class="sm-zeny" style="font-size:15px;">${fmtNum(u.totalZeny)} Z</span>
@@ -2415,6 +2449,10 @@
     container.querySelector('#sm-refresh-server-detail-btn').onclick = () => activateTab('market');
     const srvConBtn = container.querySelector('#sm-open-srv-con-btn');
     if (srvConBtn) srvConBtn.onclick = () => openServerConsolidateModal(d);
+    const srvHubTrackerBtn = container.querySelector('#sm-open-srv-hub-tracker-btn');
+    if (srvHubTrackerBtn && activeSrvHub?.tradeId) {
+      srvHubTrackerBtn.onclick = () => openLiveTradeTracker(activeSrvHub.tradeId);
+    }
     const srvConTrackerBtn = container.querySelector('#sm-open-srv-con-tracker-btn');
     if (srvConTrackerBtn && activeSrvCon?.tradeId) {
       srvConTrackerBtn.onclick = () => openLiveTradeTracker(activeSrvCon.tradeId);
@@ -2467,6 +2505,31 @@
         const uNorm = String(btn.getAttribute('data-sm-consolidate-user') || '').trim().toLowerCase();
         const foundUser = users.find(x => String(x.usernameNorm || x.username || '').trim().toLowerCase() === uNorm);
         if (foundUser) openConsolidateUserModal(foundUser, d);
+      };
+    });
+    container.querySelectorAll('[data-sm-open-hub-tracker]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const tid = btn.getAttribute('data-sm-open-hub-tracker');
+        if (tid) openLiveTradeTracker(tid);
+      };
+    });
+    container.querySelectorAll('[data-sm-hub-collect-user]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const uNorm = String(btn.getAttribute('data-sm-hub-collect-user') || '').trim().toLowerCase();
+        const foundUser = users.find(x => String(x.usernameNorm || x.consignorUsernameNorm || x.username || '').trim().toLowerCase() === uNorm);
+        if (foundUser) {
+          openHubCollectModal({
+            scope: 'user',
+            serverKey: srvKey,
+            serverName: d.serverName || srvKey,
+            consignorUser: foundUser,
+            listings: foundUser.listings || [],
+            localProfiles: d.localProfiles || STATE.me?.localProfiles || [],
+            currentMachineKey: d.currentMachineKey || STATE.me?.currentMachineKey || ''
+          });
+        }
       };
     });
     container.querySelectorAll('[data-sm-kick-user]').forEach(btn => {
@@ -2704,6 +2767,343 @@
     };
   }
 
+  function renderHubListingStatusBadge(l) {
+    if (!l) return '<span class="sm-pill offline">⚫ ไม่ทราบ</span>';
+    if (l.isOnline) {
+      return `<span class="sm-pill online" style="font-size:10.5px;">🟢 ออนไลน์${l.channel ? ' CH ' + esc(l.channel) : ''}</span>`;
+    }
+    const qPos = Number(l.queuePos || l.liveStatus?.queuePos || 0);
+    if (l.inLoginQueue || l.liveStatus?.inLoginQueue) {
+      return `<span class="sm-pill warn" style="font-size:10.5px;">🟡 คิวล็อบบี้${qPos > 0 ? ' #' + qPos : ''}</span>`;
+    }
+    return '<span class="sm-pill warn" style="font-size:10.5px;">🟡 อยู่หน้า Lobby/คิว</span>';
+  }
+
+  function formatHubMachineHintsHtml(res) {
+    const machines = Array.isArray(res?.machines) ? res.machines : [];
+    const suggestedCh = Number(res?.suggestedCh || 295);
+    if (machines.length === 0) {
+      return `<span style="color:#a7f3d0;">✨ แนะนำ <b>CH ${suggestedCh}</b> (แชนแนลท้ายเซิร์ฟ คิวน้อย/เข้าไว)</span>`;
+    }
+    const top = machines.slice(0, 3).map(m => {
+      const no = Number(m?.no || 0);
+      const lo = Number(m?.ch?.[0] || 0);
+      const hi = Number(m?.ch?.[1] || 0);
+      const free = Number.isFinite(Number(m?.free)) ? Number(m.free) : (Number.isFinite(Number(m?.cap)) && Number.isFinite(Number(m?.online)) ? Math.max(0, Number(m.cap) - Number(m.online)) : null);
+      const qLen = Number(m?.queue || 0);
+      const seatTxt = free !== null ? `ว่าง ${free}` : (qLen > 0 ? `คิว ${qLen}` : 'เปิด');
+      return `<span class="sm-pill ${free > 0 || qLen === 0 ? 'online' : 'warn'}" style="font-size:10px;">M${no} (CH ${lo}-${hi} · ${seatTxt})</span>`;
+    }).join(' ');
+    return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span style="color:#5eead4;font-weight:700;">📡 สถานะเครื่องสด:</span> ${top} <span style="color:#fde68a;font-weight:700;">➔ แนะนำ CH ${suggestedCh}</span></div>`;
+  }
+
+  function openHubCollectModal({ scope = 'user', serverKey = '', serverName = '', consignorUser = null, listings = [], localProfiles = null, currentMachineKey = '' } = {}) {
+    const isServerScope = scope === 'server';
+    const srvKey = String(serverKey || STATE.selectedServerKey || '');
+    const srvName = String(serverName || srvKey || 'ไม่ระบุเซิร์ฟ');
+    const srvNorm = srvName.toLowerCase();
+    const curMachineKey = String(currentMachineKey || STATE.me?.currentMachineKey || '');
+    const profiles = Array.isArray(localProfiles)
+      ? localProfiles
+      : (Array.isArray(STATE.marketServerDetail?.localProfiles)
+        ? STATE.marketServerDetail.localProfiles
+        : (Array.isArray(STATE.me?.localProfiles) ? STATE.me.localProfiles : []));
+
+    const eligibleListings = (Array.isArray(listings) ? listings : [])
+      .filter(l => l && !l.inTrade && l.machineOnline !== false && l.canTrade !== false && !l.tradeLockMsg && computeListingPullableZeny(l) >= PULL_STEP_ZENY)
+      .map(l => ({
+        ...l,
+        pullableZeny: computeListingPullableZeny(l),
+        username: l.username || consignorUser?.username || '',
+        usernameNorm: l.usernameNorm || consignorUser?.usernameNorm || consignorUser?.consignorUsernameNorm || consignorUser?.username || ''
+      }))
+      .sort((a, b) => Number(b.pullableZeny || 0) - Number(a.pullableZeny || 0));
+
+    if (eligibleListings.length === 0) {
+      notifyToast('⚠️ ยังไม่มีตัวละครที่มียอดพร้อมดึงหลังหักเก็บติดตัว (Keep) ตั้งแต่ 100,000 Z ขึ้นไป');
+      return;
+    }
+
+    const receiverCandidates = profiles
+      .filter(p => p && p.profileId)
+      .sort((a, b) => {
+        const aSame = String(a.serverName || '').toLowerCase() === srvNorm ? 1 : 0;
+        const bSame = String(b.serverName || '').toLowerCase() === srvNorm ? 1 : 0;
+        if (bSame !== aSame) return bSame - aSame;
+        if (b.isOnline !== a.isOnline) return (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0);
+        if (b.isRunning !== a.isRunning) return (b.isRunning ? 1 : 0) - (a.isRunning ? 1 : 0);
+        return (b.baseLv || 0) - (a.baseLv || 0);
+      });
+
+    const selectedSet = new Set(eligibleListings.map(l => l.listingId));
+    const totalEligibleZeny = eligibleListings.reduce((s, l) => s + Number(l.pullableZeny || 0), 0);
+    const defaultQuickChs = [290, 292, 295, 298, 300];
+
+    openSubModal(`
+      <div class="sm-header" style="padding:13px 16px;">
+        <div class="sm-title" style="font-size:15.5px;color:#5eead4;">
+          🧲 รวมเงินเข้าพ่อค้า · ${isServerScope ? `ทั้งเซิร์ฟ ${esc(srvName)}` : `👤 ${esc(consignorUser?.username || '-')}`} (นัดเจอ CH 290+)
+        </div>
+        <button type="button" class="sm-btn ghost sm" id="sm-hub-close">✕</button>
+      </div>
+      <div style="padding:15px 16px 17px;display:flex;flex-direction:column;gap:11px;">
+        <div class="sm-banner info" style="display:block;border-color:rgba(45,212,191,0.45);background:rgba(13,148,136,0.14);">
+          <div>
+            ${isServerScope
+              ? `<b>ขอบเขต:</b> 🌐 ทั้งเซิร์ฟเวอร์ ${esc(srvName)}`
+              : `<b>ผู้ฝากขาย:</b> 👤 ${esc(consignorUser?.username || '-')} · <b>เซิร์ฟเวอร์:</b> ${esc(srvName)}`}
+            · <b>ตัวละครพร้อมเรียก:</b> <span style="color:#5eead4;font-weight:900;">${eligibleListings.length} ตัว</span> (รวมตัวที่อยู่ Lobby/คิว)
+          </div>
+          <div style="margin-top:4px;"><b>ยอดรวมพร้อมดึง (เฉพาะหลักแสน/ล้านหลังหัก Keep):</b> <span style="color:#fde68a;font-weight:900;">${fmtNum(totalEligibleZeny)} Z</span></div>
+        </div>
+
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">👑 เลือกตัวรับเงินบนเครื่องพ่อค้า (ตัวที่จะไปยืนปักหลักรับที่ Camp CH นัดพบ)</label>
+          <select class="sm-select" id="sm-hub-receiver" style="width:100%;">
+            ${receiverCandidates.length === 0
+              ? '<option value="">-- ไม่พบโปรไฟล์บนเครื่องนี้ --</option>'
+              : receiverCandidates.map(p => {
+                  const sameSrv = String(p.serverName || '').toLowerCase() === srvNorm;
+                  const stateIcon = p.isOnline ? '🟢' : (p.isRunning ? '🟡' : '⚫');
+                  const stateNote = p.isOnline ? (p.channel ? ' CH ' + p.channel : ' ออนไลน์') : (p.isRunning ? ' (Lobby/คิว)' : ' (จอปิด)');
+                  const tag = `${stateIcon} ${p.charName || p.profileName} [${p.serverName}] Lv.${p.baseLv}${stateNote} · ${fmtShortZ(p.totalCoins)} Z${p.hasPremium ? ' ⭐Prem' : ''}${!sameSrv ? ' (คนละเซิร์ฟ!)' : ''}`;
+                  return `<option value="${esc(p.profileId)}" data-char="${esc(p.charName || p.profileName)}" data-running="${(p.isOnline || p.isRunning) ? '1' : '0'}" data-online="${p.isOnline ? '1' : '0'}" data-samesrv="${sameSrv ? '1' : '0'}">${esc(tag)}</option>`;
+                }).join('')}
+          </select>
+        </div>
+
+        <div style="background:rgba(15,23,42,0.82);border:1px solid rgba(45,212,191,0.36);border-radius:11px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <label class="sm-muted" style="font-weight:700;color:#99f6e4;">📍 CH นัดพบ (Meeting CH · แนะนำ 290–300 คิวน้อย)</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;" id="sm-hub-ch-pills">
+              ${defaultQuickChs.map(ch => `<button type="button" class="sm-btn ghost sm" data-sm-hub-ch="${ch}" style="padding:3px 9px;font-size:11px;">CH ${ch}</button>`).join('')}
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="number" class="sm-input" id="sm-hub-target-ch" min="1" max="999" value="295" style="width:110px;font-weight:900;color:#fde68a;font-size:14px;">
+            <div id="sm-hub-machine-hints" class="sm-muted" style="font-size:11.5px;flex:1;">⏳ กำลังตรวจสอบเครื่องที่ว่างที่สุดบนเซิร์ฟ...</div>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
+            <label class="sm-muted">📋 รายชื่อตัวละครที่จะเรียกมาส่งเงิน (คลิกที่แถวเพื่อเลือก/ยกเลิก)</label>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="sm-btn ghost sm" id="sm-hub-select-all">เลือกทั้งหมด</button>
+              <button type="button" class="sm-btn ghost sm" id="sm-hub-select-none">ไม่เลือกเลย</button>
+            </div>
+          </div>
+          <div class="sm-srv-con-list" id="sm-hub-list"></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;">
+          <input type="text" class="sm-input" id="sm-hub-note" placeholder="หมายเหตุรอบดึง (เว้นว่างได้)" maxlength="160">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#cbd5e1;cursor:pointer;white-space:nowrap;">
+            <input type="checkbox" id="sm-hub-vault" checked> 🏦 ฝากคลังตัวรับหลังปิดรอบ
+          </label>
+        </div>
+
+        <div id="sm-hub-preview" style="background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.34);border-radius:11px;padding:10px 12px;font-size:12.5px;line-height:1.5;"></div>
+
+        <div style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(45,212,191,0.42);border-radius:10px;padding:9px 11px;line-height:1.55;">
+          🧲 <b>กติกาโหมดนัดเจอ CH 290+ (มาถึงก่อน เดลก่อน · ภาษี 0%):</b>
+          <br>• ตัวรับพ่อค้าจะไปยืนปักหลักรอที่ <b>Camp CH นัดพบ</b> และสั่งทุกตัวละครที่เลือกย้ายมาพร้อมกัน (รองรับตัวที่อยู่หน้า Lobby / คิว)
+          <br>• <b>ตัวไหนถึง Camp ก่อน ระบบรับเดลให้ก่อนทันทีตามคิว</b> ไม่ต้องรอตัวที่ติดคิวหรือติดคูลดาวน์
+          <br>• ล็อก <b>เก็บติดตัว (Keep) 2 ชั้น + ดึงเฉพาะทีละ 100,000 Z</b> และบันทึกยอดค้างเคลียร์แยกให้แต่ละตัวอัตโนมัติ
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px;">
+          <button type="button" class="sm-btn ghost" id="sm-hub-cancel">ยกเลิก</button>
+          <button type="button" class="sm-btn sm-btn-accent" id="sm-hub-start" style="background:linear-gradient(135deg,#0d9488,#059669);border-color:#2dd4bf;color:#fff;font-weight:800;">🧲 เริ่มนัดรับเข้าพ่อค้าที่ Camp CH 295</button>
+        </div>
+      </div>
+    `);
+
+    const sub = document.getElementById('sm-submodal');
+    const recSel = sub.querySelector('#sm-hub-receiver');
+    const chInp = sub.querySelector('#sm-hub-target-ch');
+    const chPillsWrap = sub.querySelector('#sm-hub-ch-pills');
+    const hintsEl = sub.querySelector('#sm-hub-machine-hints');
+    const listEl = sub.querySelector('#sm-hub-list');
+    const previewBox = sub.querySelector('#sm-hub-preview');
+    const startBtn = sub.querySelector('#sm-hub-start');
+    let userEditedCh = false;
+
+    const getVisibleListings = () => {
+      const recPid = String(recSel?.value || '');
+      return eligibleListings.filter(l => {
+        if (recPid && String(l.profileId) === recPid && (!curMachineKey || String(l.machineKey || '') === curMachineKey)) {
+          return false;
+        }
+        return true;
+      });
+    };
+
+    const syncChPillHighlight = () => {
+      const curVal = Math.max(1, Math.min(999, Math.floor(Number(chInp?.value || 295) || 295)));
+      chPillsWrap?.querySelectorAll('[data-sm-hub-ch]').forEach(btn => {
+        const isActive = Number(btn.getAttribute('data-sm-hub-ch')) === curVal;
+        btn.style.background = isActive ? 'rgba(20,184,166,0.32)' : '';
+        btn.style.borderColor = isActive ? '#2dd4bf' : '';
+        btn.style.color = isActive ? '#99f6e4' : '';
+      });
+    };
+
+    const bindChPills = () => {
+      chPillsWrap?.querySelectorAll('[data-sm-hub-ch]').forEach(btn => {
+        btn.onclick = () => {
+          userEditedCh = true;
+          chInp.value = String(btn.getAttribute('data-sm-hub-ch') || 295);
+          syncChPillHighlight();
+          refreshUi();
+        };
+      });
+    };
+
+    const refreshUi = () => {
+      const recPid = String(recSel?.value || '');
+      const selOpt = recSel?.selectedOptions?.[0];
+      const recChar = selOpt?.getAttribute('data-char') || recPid || '-';
+      const recRunning = selOpt?.getAttribute('data-running') === '1';
+      const recSameSrv = selOpt?.getAttribute('data-samesrv') === '1';
+      const targetCh = Math.max(1, Math.min(999, Math.floor(Number(chInp?.value || 295) || 295)));
+      const visible = getVisibleListings();
+
+      listEl.innerHTML = visible.length === 0
+        ? '<div class="sm-muted" style="padding:10px;text-align:center;">ไม่มีตัวละครที่พร้อมดึง</div>'
+        : visible.map(l => {
+            const checked = selectedSet.has(l.listingId);
+            return `
+              <div class="sm-srv-con-row ${checked ? 'is-selected' : ''}" data-hub-row="${esc(l.listingId)}" style="grid-template-columns:22px minmax(0,1.25fr) auto auto auto;">
+                <input type="checkbox" ${checked ? 'checked' : ''} tabindex="-1">
+                <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                  ${isServerScope && l.username ? `<span class="sm-muted" style="font-size:11px;">👤 ${esc(l.username)} · </span>` : ''}
+                  <b>${esc(l.charName)}</b> <span class="sm-muted">Lv.${l.baseLv}</span>
+                </div>
+                <div>${renderHubListingStatusBadge(l)}</div>
+                <span class="sm-muted" style="font-size:10.5px;white-space:nowrap;">Keep ${fmtShortZ(l.keepZeny || 0)}</span>
+                <div class="sm-zeny" style="font-size:12px;">${fmtNum(l.pullableZeny)} Z</div>
+              </div>
+            `;
+          }).join('');
+
+      listEl.querySelectorAll('[data-hub-row]').forEach(row => {
+        row.onclick = () => {
+          const lid = row.getAttribute('data-hub-row');
+          if (!lid) return;
+          if (selectedSet.has(lid)) selectedSet.delete(lid);
+          else selectedSet.add(lid);
+          refreshUi();
+        };
+      });
+
+      const chosen = visible.filter(l => selectedSet.has(l.listingId));
+      const estTotal = chosen.reduce((s, l) => s + Number(l.pullableZeny || 0), 0);
+      const lobbyCnt = chosen.filter(l => !l.isOnline).length;
+
+      let warnHtml = '';
+      if (!recPid) warnHtml = '<div style="color:#fca5a5;">⚠️ กรุณาเลือกตัวรับเงินบนเครื่องพ่อค้า</div>';
+      else if (!recRunning) warnHtml = `<div style="color:#fca5a5;">⚠️ ตัวรับ <b>${esc(recChar)}</b> ยังไม่ได้เปิดจอ (กรุณาเปิดจอก่อน)</div>`;
+      else if (!recSameSrv) warnHtml = `<div style="color:#fca5a5;">⚠️ ตัวรับ <b>${esc(recChar)}</b> อยู่คนละเซิร์ฟกับ ${esc(srvName)}</div>`;
+      else if (chosen.length === 0) warnHtml = '<div style="color:#fca5a5;">⚠️ กรุณาเลือกตัวละครที่ต้องการดึงอย่างน้อย 1 ตัว</div>';
+
+      startBtn.disabled = !recPid || !recRunning || !recSameSrv || chosen.length === 0;
+      startBtn.textContent = `🧲 เริ่มนัดรับเข้าพ่อค้าที่ Camp CH ${targetCh} (${chosen.length} ตัว)`;
+      syncChPillHighlight();
+
+      previewBox.innerHTML = `
+        ${warnHtml}
+        <div>👑 <b>ตัวรับเงินพ่อค้า:</b> <span style="color:#7dd3fc;font-weight:800;">${esc(recChar)}</span> · 📍 <b>จุดนัดพบ:</b> <span class="sm-pill warn" style="font-size:11px;">Camp CH ${targetCh}</span></div>
+        <div style="margin-top:3px;">📦 <b>ตัวละครที่จะเรียกมารวม:</b> <b style="color:#5eead4;">${chosen.length} ตัว</b>${lobbyCnt > 0 ? ` <span style="color:#fde68a;">(รวม ${lobbyCnt} ตัวที่อยู่ Lobby/คิว)</span>` : ''} · 💵 <b>ยอดพร้อมดึงรวม:</b> <b style="color:#fde68a;">+${fmtNum(estTotal)} Z</b></div>
+      `;
+    };
+
+    const loadMachineSuggestions = async () => {
+      try {
+        const recPid = String(recSel?.value || '');
+        const qs = `?server=${encodeURIComponent(srvName)}${recPid ? '&profileId=' + encodeURIComponent(recPid) : ''}`;
+        const res = await apiFetch('/api/stock-money/receiver-machines' + qs);
+        if (!document.getElementById('sm-hub-machine-hints')) return;
+        const suggested = Number(res?.suggestedCh || 295);
+        if (!userEditedCh && suggested >= 1 && suggested <= 999) {
+          chInp.value = String(suggested);
+        }
+        if (Array.isArray(res?.quickChannels) && res.quickChannels.length > 0 && chPillsWrap) {
+          chPillsWrap.innerHTML = res.quickChannels
+            .map(ch => `<button type="button" class="sm-btn ghost sm" data-sm-hub-ch="${Number(ch)}" style="padding:3px 9px;font-size:11px;">CH ${Number(ch)}</button>`)
+            .join('');
+          bindChPills();
+        }
+        if (hintsEl) hintsEl.innerHTML = formatHubMachineHintsHtml(res);
+        refreshUi();
+      } catch (_) {
+        if (hintsEl) hintsEl.innerHTML = '<span style="color:#94a3b8;">✨ แนะนำ <b>CH 295</b> (แชนแนลท้ายเซิร์ฟ 290–300 คิวน้อย)</span>';
+      }
+    };
+
+    sub.querySelector('#sm-hub-close').onclick = closeSubModal;
+    sub.querySelector('#sm-hub-cancel').onclick = closeSubModal;
+    recSel.onchange = () => {
+      refreshUi();
+      loadMachineSuggestions();
+    };
+    chInp.oninput = () => {
+      userEditedCh = true;
+      refreshUi();
+    };
+    sub.querySelector('#sm-hub-select-all').onclick = () => {
+      for (const l of getVisibleListings()) selectedSet.add(l.listingId);
+      refreshUi();
+    };
+    sub.querySelector('#sm-hub-select-none').onclick = () => {
+      selectedSet.clear();
+      refreshUi();
+    };
+    bindChPills();
+    refreshUi();
+    loadMachineSuggestions();
+
+    startBtn.onclick = async () => {
+      const receiverProfileId = String(recSel?.value || '').trim();
+      const receiverCharName = recSel?.selectedOptions?.[0]?.getAttribute('data-char') || receiverProfileId;
+      const targetChannel = Math.max(1, Math.min(999, Math.floor(Number(chInp?.value || 295) || 295)));
+      const depositReceiverVault = Boolean(sub.querySelector('#sm-hub-vault')?.checked);
+      const note = String(sub.querySelector('#sm-hub-note')?.value || '').trim();
+      const listingIds = getVisibleListings().filter(l => selectedSet.has(l.listingId)).map(l => l.listingId);
+      if (!receiverProfileId || listingIds.length === 0) return;
+
+      startBtn.disabled = true;
+      startBtn.textContent = `⏳ กำลังเริ่มนัดรับที่ Camp CH ${targetChannel}...`;
+      try {
+        const res = await apiFetch('/api/stock-money/hub-collect/start', {
+          method: 'POST',
+          body: {
+            scope: isServerScope ? 'server' : 'user',
+            serverKey: srvKey,
+            serverName: srvName,
+            ...(!isServerScope ? {
+              consignorUsername: consignorUser?.username || '',
+              consignorUsernameNorm: consignorUser?.usernameNorm || consignorUser?.consignorUsernameNorm || consignorUser?.username || ''
+            } : {}),
+            receiverProfileId,
+            receiverCharName,
+            targetChannel,
+            listingIds,
+            minZeny: PULL_STEP_ZENY,
+            depositReceiverVault,
+            note
+          }
+        });
+        STATE.activeTradeId = res.tradeId;
+        STATE.activeTrade = res.trade;
+        openLiveTradeTracker(res.tradeId);
+      } catch (e) {
+        notifyToast('⚠️ เริ่มรวมเงินเข้าพ่อค้าไม่สำเร็จ: ' + e.message);
+        refreshUi();
+      }
+    };
+  }
+
   function openServerConsolidateModal(serverDetail) {
     const srvKey = String(serverDetail?.serverKey || STATE.selectedServerKey || '');
     const srvName = String(serverDetail?.serverName || srvKey);
@@ -2714,12 +3114,12 @@
       ? serverDetail.localProfiles
       : (Array.isArray(STATE.me?.localProfiles) ? STATE.me.localProfiles : []);
 
-    const readyListings = [];
+    const allEligibleListings = [];
     for (const u of users) {
       for (const l of (u.listings || [])) {
         const pullableZ = computeListingPullableZeny(l);
-        if (l.canPullNow && !l.inTrade && pullableZ >= PULL_STEP_ZENY) {
-          readyListings.push({
+        if (!l.inTrade && l.machineOnline !== false && l.canTrade !== false && !l.tradeLockMsg && pullableZ >= PULL_STEP_ZENY) {
+          allEligibleListings.push({
             ...l,
             pullableZeny: pullableZ,
             username: u.username,
@@ -2728,10 +3128,10 @@
         }
       }
     }
-    readyListings.sort((a, b) => Number(b.pullableZeny || 0) - Number(a.pullableZeny || 0));
+    allEligibleListings.sort((a, b) => Number(b.pullableZeny || 0) - Number(a.pullableZeny || 0));
 
-    if (readyListings.length === 0) {
-      notifyToast('⚠️ ยังไม่มีตัวละครออนไลน์ที่มียอดพร้อมดึงตั้งแต่ 100,000 Z ขึ้นไปในเซิร์ฟเวอร์นี้');
+    if (allEligibleListings.length === 0) {
+      notifyToast('⚠️ ยังไม่มีตัวละครที่มียอดพร้อมดึงตั้งแต่ 100,000 Z ขึ้นไปในเซิร์ฟเวอร์นี้');
       return;
     }
 
@@ -2742,12 +3142,14 @@
         const bSame = String(b.serverName || '').toLowerCase() === srvNorm ? 1 : 0;
         if (bSame !== aSame) return bSame - aSame;
         if (b.isOnline !== a.isOnline) return (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0);
+        if (b.isRunning !== a.isRunning) return (b.isRunning ? 1 : 0) - (a.isRunning ? 1 : 0);
         return (b.baseLv || 0) - (a.baseLv || 0);
       });
 
-    const selectedSet = new Set(readyListings.map(l => l.listingId));
-    const readyConsignorCount = new Set(readyListings.map(l => l.usernameNorm)).size;
-    const readyTotalZeny = readyListings.reduce((s, l) => s + Number(l.pullableZeny || 0), 0);
+    const selectedSet = new Set(allEligibleListings.map(l => l.listingId));
+    const readyConsignorCount = new Set(allEligibleListings.map(l => l.usernameNorm)).size;
+    const readyTotalZeny = allEligibleListings.reduce((s, l) => s + Number(l.pullableZeny || 0), 0);
+    const defaultQuickChs = [290, 292, 295, 298, 300];
 
     openSubModal(`
       <div class="sm-header" style="padding:13px 16px;">
@@ -2756,24 +3158,61 @@
       </div>
       <div style="padding:15px 16px 17px;display:flex;flex-direction:column;gap:11px;">
         <div class="sm-banner info" style="display:block;">
-          <div><b>เซิร์ฟเวอร์:</b> 🌐 ${esc(srvName)} · <b>ผู้ฝากขายพร้อมดึง:</b> 👤 ${readyConsignorCount} คน (${readyListings.length} ตัวละคร)</div>
+          <div><b>เซิร์ฟเวอร์:</b> 🌐 ${esc(srvName)} · <b>ผู้ฝากขายพร้อมดึง:</b> 👤 ${readyConsignorCount} คน (${allEligibleListings.length} ตัวละคร)</div>
           <div style="margin-top:4px;"><b>ยอดฝากขายพร้อมดึงรวมทั้งเซิร์ฟ:</b> <span style="color:#fde68a;font-weight:900;">${fmtNum(readyTotalZeny)} Z</span></div>
         </div>
 
         <div>
-          <label class="sm-muted" style="display:block;margin-bottom:4px;">👑 เลือกตัวรับเงินบนเครื่องพ่อค้า (ต้องอยู่เซิร์ฟ ${esc(srvName)} และเปิดจอออนไลน์)</label>
+          <label class="sm-muted" style="display:block;margin-bottom:5px;">เลือกรูปแบบการรวมเงินทั้งเซิร์ฟ</label>
+          <div class="sm-xfer-method-grid" id="sm-srv-mode-grid">
+            <button type="button" class="sm-xfer-method-card is-active" data-srv-mode="hub">
+              <div class="sm-xfer-method-top">
+                <span class="sm-xfer-method-title" style="color:#5eead4;">🧲 นัดเจอ CH 290+ (มาถึงก่อน เดลก่อน — แนะนำ)</span>
+                <span class="sm-xfer-method-pill" style="background:rgba(20,184,166,0.22);border-color:rgba(45,212,191,0.55);color:#99f6e4;">ภาษี 0% · รองรับ Lobby</span>
+              </div>
+              <div class="sm-xfer-method-sub">ตัวรับจอดรอ Camp CH ท้ายเซิร์ฟคิวน้อย · สั่งทุกตัวย้ายมาพร้อมกัน ใครถึงก่อนเดลก่อนทันที</div>
+            </button>
+            <button type="button" class="sm-xfer-method-card" data-srv-mode="legacy">
+              <div class="sm-xfer-method-top">
+                <span class="sm-xfer-method-title">🔄 โหมดดึงทีละตัว / ตลาดกลาง (แบบเดิม)</span>
+                <span class="sm-xfer-method-pill">P2P / ตลาดกลาง</span>
+              </div>
+              <div class="sm-xfer-method-sub">ดึงทีละตัวแบบเดิม หรือเลือกดึงผ่านตลาดกลางเพื่อเลี่ยงคูลดาวน์ย้าย CH 5 นาที</div>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">👑 เลือกตัวรับเงินบนเครื่องพ่อค้า (ต้องอยู่เซิร์ฟ ${esc(srvName)} และเปิดจออยู่)</label>
           <select class="sm-select" id="sm-srv-con-receiver" style="width:100%;">
             ${receiverCandidates.length === 0
               ? '<option value="">-- ไม่พบโปรไฟล์บนเครื่องนี้ --</option>'
               : receiverCandidates.map(p => {
                   const sameSrv = String(p.serverName || '').toLowerCase() === srvNorm;
-                  const tag = `${p.isOnline ? '🟢' : '⚫'} ${p.charName || p.profileName} [${p.serverName}] Lv.${p.baseLv}${p.channel ? ' CH ' + p.channel : ''} · ${fmtShortZ(p.totalCoins)} Z${p.hasPremium ? ' ⭐Prem' : ''}${!sameSrv ? ' (คนละเซิร์ฟ!)' : ''}`;
-                  return `<option value="${esc(p.profileId)}" data-char="${esc(p.charName || p.profileName)}" data-online="${p.isOnline ? '1' : '0'}" data-samesrv="${sameSrv ? '1' : '0'}" data-prem="${p.hasPremium ? '1' : '0'}">${esc(tag)}</option>`;
+                  const stateIcon = p.isOnline ? '🟢' : (p.isRunning ? '🟡' : '⚫');
+                  const stateNote = p.isOnline ? (p.channel ? ' CH ' + p.channel : '') : (p.isRunning ? ' (Lobby/คิว)' : ' (จอปิด)');
+                  const tag = `${stateIcon} ${p.charName || p.profileName} [${p.serverName}] Lv.${p.baseLv}${stateNote} · ${fmtShortZ(p.totalCoins)} Z${p.hasPremium ? ' ⭐Prem' : ''}${!sameSrv ? ' (คนละเซิร์ฟ!)' : ''}`;
+                  return `<option value="${esc(p.profileId)}" data-char="${esc(p.charName || p.profileName)}" data-running="${(p.isOnline || p.isRunning) ? '1' : '0'}" data-online="${p.isOnline ? '1' : '0'}" data-samesrv="${sameSrv ? '1' : '0'}" data-prem="${p.hasPremium ? '1' : '0'}">${esc(tag)}</option>`;
                 }).join('')}
           </select>
         </div>
 
-        ${renderTransferMethodPickerHtml('sm-srv-con', 'p2p')}
+        <div id="sm-srv-hub-ch-box" style="background:rgba(15,23,42,0.82);border:1px solid rgba(45,212,191,0.38);border-radius:11px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <label class="sm-muted" style="font-weight:700;color:#99f6e4;">📍 CH นัดพบ (Meeting CH · แนะนำ 290–300)</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;" id="sm-srv-hub-ch-pills">
+              ${defaultQuickChs.map(ch => `<button type="button" class="sm-btn ghost sm" data-sm-srv-hub-ch="${ch}" style="padding:3px 9px;font-size:11px;">CH ${ch}</button>`).join('')}
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="number" class="sm-input" id="sm-srv-hub-target-ch" min="1" max="999" value="295" style="width:110px;font-weight:900;color:#fde68a;font-size:14px;">
+            <div id="sm-srv-hub-machine-hints" class="sm-muted" style="font-size:11.5px;flex:1;">⏳ กำลังตรวจสอบเครื่องที่ว่างที่สุดบนเซิร์ฟ...</div>
+          </div>
+        </div>
+
+        <div id="sm-srv-legacy-xfer-wrap" style="display:none;">
+          ${renderTransferMethodPickerHtml('sm-srv-con', 'p2p')}
+        </div>
 
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
@@ -2784,7 +3223,7 @@
             </div>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <input type="number" class="sm-input" id="sm-srv-con-min-zeny" min="0" step="10000" value="0" style="flex:1;min-width:130px;font-weight:800;color:#fde68a;">
+            <input type="number" class="sm-input" id="sm-srv-con-min-zeny" min="0" step="100000" value="0" style="flex:1;min-width:130px;font-weight:800;color:#fde68a;">
             <button type="button" class="sm-btn ghost sm" data-sm-srv-min="0">ทั้งหมด</button>
             <button type="button" class="sm-btn ghost sm" data-sm-srv-min="100000">≥ 100K</button>
             <button type="button" class="sm-btn ghost sm" data-sm-srv-min="500000">≥ 500K</button>
@@ -2806,16 +3245,11 @@
 
         <div id="sm-srv-con-preview" style="background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.34);border-radius:11px;padding:10px 12px;font-size:12.5px;line-height:1.5;"></div>
 
-        <div id="sm-srv-con-rule-box" style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 11px;line-height:1.55;">
-          🛡️ <b>กติกาย้าย CH อัตโนมัติ (ตัวรับย้ายไปหาสูงสุด 1 ครั้ง + ข้ามตัวติดคูลดาวน์ทันที):</b>
-          <br>• ดึงตัวที่อยู่ CH เดียวกับตัวรับก่อน แล้วค่อยเรียกตัวอื่นมาหา
-          <br>• หากตัวส่งตัวใด <b>ย้าย CH ไม่ได้</b> (ติดคูลดาวน์/CH เต็ม) ตัวรับจะ <b>ย้าย CH ไปหาให้ 1 ครั้ง (1/1)</b> — ตัวถัดไปที่ย้าย CH ไม่ได้อีกจะ <b>ข้าม (Skip)</b> ทันที เพื่อให้ตัวที่เหลือเดินมาหาตัวรับต่อได้อย่างต่อเนื่อง
-          <br>• ทุกยอดที่ดึงสำเร็จจะแยกลงบัญชี <b>ค้างเคลียร์ราย User</b> ในหน้าเคลียร์ยอด &amp; สลิปให้อัตโนมัติ
-        </div>
+        <div id="sm-srv-con-rule-box" style="font-size:11.5px;color:#a7f3d0;background:rgba(6,78,59,0.28);border:1px solid rgba(52,211,153,0.42);border-radius:10px;padding:9px 11px;line-height:1.55;"></div>
 
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px;">
           <button type="button" class="sm-btn ghost" id="sm-srv-con-cancel">ยกเลิก</button>
-          <button type="button" class="sm-btn gold" id="sm-srv-con-start">🚀 เริ่มรวมเงินทั้งเซิร์ฟ</button>
+          <button type="button" class="sm-btn gold" id="sm-srv-con-start">🧲 เริ่มนัดรับทั้งเซิร์ฟ (CH 295)</button>
         </div>
       </div>
     `);
@@ -2827,16 +3261,47 @@
     const previewBox = sub.querySelector('#sm-srv-con-preview');
     const ruleBox = sub.querySelector('#sm-srv-con-rule-box');
     const startBtn = sub.querySelector('#sm-srv-con-start');
+    const hubChBox = sub.querySelector('#sm-srv-hub-ch-box');
+    const hubChInp = sub.querySelector('#sm-srv-hub-target-ch');
+    const hubChPillsWrap = sub.querySelector('#sm-srv-hub-ch-pills');
+    const hubHintsEl = sub.querySelector('#sm-srv-hub-machine-hints');
+    const legacyXferWrap = sub.querySelector('#sm-srv-legacy-xfer-wrap');
+    let selectedSrvMode = 'hub'; // 'hub' | 'legacy'
     let selectedSrvTransferMethod = 'p2p';
+    let userEditedSrvHubCh = false;
 
     const getVisibleListings = () => {
       const recPid = String(recSel?.value || '');
       const minZ = Math.max(PULL_STEP_ZENY, Math.floor(Number(minInp?.value || 0) || 0));
-      return readyListings.filter(l => {
+      return allEligibleListings.filter(l => {
         if (recPid && String(l.profileId) === recPid && (!curMachineKey || String(l.machineKey || '') === curMachineKey)) {
           return false;
         }
+        if (selectedSrvMode === 'legacy' && !l.canPullNow) {
+          return false;
+        }
         return Number(l.pullableZeny || 0) >= minZ;
+      });
+    };
+
+    const syncSrvHubChPills = () => {
+      const curVal = Math.max(1, Math.min(999, Math.floor(Number(hubChInp?.value || 295) || 295)));
+      hubChPillsWrap?.querySelectorAll('[data-sm-srv-hub-ch]').forEach(btn => {
+        const isActive = Number(btn.getAttribute('data-sm-srv-hub-ch')) === curVal;
+        btn.style.background = isActive ? 'rgba(20,184,166,0.32)' : '';
+        btn.style.borderColor = isActive ? '#2dd4bf' : '';
+        btn.style.color = isActive ? '#99f6e4' : '';
+      });
+    };
+
+    const bindSrvHubChPills = () => {
+      hubChPillsWrap?.querySelectorAll('[data-sm-srv-hub-ch]').forEach(btn => {
+        btn.onclick = () => {
+          userEditedSrvHubCh = true;
+          hubChInp.value = String(btn.getAttribute('data-sm-srv-hub-ch') || 295);
+          syncSrvHubChPills();
+          refreshPreviewAndList();
+        };
       });
     };
 
@@ -2845,10 +3310,17 @@
       const selOpt = recSel?.selectedOptions?.[0];
       const recChar = selOpt?.getAttribute('data-char') || recPid || '-';
       const recOnline = selOpt?.getAttribute('data-online') === '1';
+      const recRunning = selOpt?.getAttribute('data-running') === '1';
       const recSameSrv = selOpt?.getAttribute('data-samesrv') === '1';
       const recIsPrem = selOpt?.getAttribute('data-prem') === '1';
-      const isCmarket = selectedSrvTransferMethod === 'cmarket';
+      const isHubMode = selectedSrvMode === 'hub';
+      const isCmarket = !isHubMode && selectedSrvTransferMethod === 'cmarket';
+      const targetHubCh = Math.max(1, Math.min(999, Math.floor(Number(hubChInp?.value || 295) || 295)));
       const visible = getVisibleListings();
+
+      if (hubChBox) hubChBox.style.display = isHubMode ? 'flex' : 'none';
+      if (legacyXferWrap) legacyXferWrap.style.display = isHubMode ? 'none' : 'block';
+      syncSrvHubChPills();
 
       listEl.innerHTML = visible.length === 0
         ? '<div class="sm-muted" style="padding:10px;text-align:center;">ไม่มีตัวละครที่เข้าเกณฑ์ขั้นต่ำ</div>'
@@ -2859,7 +3331,7 @@
                 <input type="checkbox" ${checked ? 'checked' : ''} tabindex="-1">
                 <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>👤 ${esc(l.username)}</b></div>
                 <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(l.charName)} <span class="sm-muted">Lv.${l.baseLv}</span></div>
-                <span class="sm-pill sky" style="font-size:10.5px;">${l.channel ? 'CH ' + l.channel : '-'}</span>
+                ${isHubMode ? renderHubListingStatusBadge(l) : `<span class="sm-pill sky" style="font-size:10.5px;">${l.channel ? 'CH ' + l.channel : '-'}</span>`}
                 <div class="sm-zeny" style="font-size:12px;">${fmtNum(l.pullableZeny)} Z</div>
               </div>
             `;
@@ -2881,14 +3353,30 @@
       const estTaxPct = recIsPrem ? 10 : 15;
       const estTaxAmt = Math.round((estTotal * estTaxPct) / 100);
       const estNetAmt = Math.max(0, estTotal - estTaxAmt);
+      const receiverReadyOk = isHubMode ? recRunning : recOnline;
 
-      startBtn.disabled = !recPid || !recOnline || !recSameSrv || chosen.length === 0;
-      startBtn.classList.toggle('gold', !isCmarket);
+      startBtn.disabled = !recPid || !receiverReadyOk || !recSameSrv || chosen.length === 0;
+      startBtn.classList.toggle('gold', !isCmarket && !isHubMode);
       startBtn.classList.toggle('green', isCmarket);
-      startBtn.textContent = isCmarket ? '🛒 เริ่มรวมเงินทั้งเซิร์ฟผ่านตลาดกลาง' : '🚀 เริ่มรวมเงินทั้งเซิร์ฟ';
+      if (isHubMode) {
+        startBtn.style.background = 'linear-gradient(135deg,#0d9488,#059669)';
+        startBtn.style.borderColor = '#2dd4bf';
+        startBtn.style.color = '#fff';
+        startBtn.textContent = `🧲 เริ่มนัดรับทั้งเซิร์ฟที่ Camp CH ${targetHubCh} (${chosen.length} ตัว)`;
+      } else {
+        startBtn.style.background = '';
+        startBtn.style.borderColor = '';
+        startBtn.style.color = '';
+        startBtn.textContent = isCmarket ? '🛒 เริ่มรวมเงินทั้งเซิร์ฟผ่านตลาดกลาง' : '🚀 เริ่มรวมเงินทั้งเซิร์ฟ (แบบเดิม)';
+      }
 
       if (ruleBox) {
-        ruleBox.innerHTML = isCmarket ? `
+        ruleBox.innerHTML = isHubMode ? `
+          🧲 <b>กติกาโหมดนัดเจอ CH 290+ (มาถึงก่อน เดลก่อน · ภาษี 0%):</b>
+          <br>• ตัวรับ <b>${esc(recChar)}</b> จะไปยืนรอที่ <b>Camp CH ${targetHubCh}</b> แล้วเรียกทุกตัวละครที่เลือกย้ายมาพร้อมกัน (รวมตัวที่อยู่หน้า Lobby / คิว)
+          <br>• <b>มาถึง Camp ก่อน ได้คิวเดลก่อนทันที</b> ไม่ต้องรอตัวที่ติดคิวหรือคูลดาวน์ย้าย CH
+          <br>• ล็อกเก็บติดตัว (Keep) 2 ชั้น + ดึงเฉพาะหลักแสน/ล้าน และแยกลงบัญชี <b>ค้างเคลียร์ราย User</b> อัตโนมัติทุกตัวที่เดลสำเร็จ
+        ` : (isCmarket ? `
           🛒 <b>กติการวมเงินทั้งเซิร์ฟผ่านตลาดกลาง (ไม่ต้องย้าย CH / ไม่ติดคูลดาวน์):</b>
           <br>• ดึงตัวละครได้ครบทุก CH <b>โดยไม่ต้องย้าย CH และไม่ถูกข้ามเพราะติดคูลดาวน์ย้าย CH 5 นาที</b>
           <br>• ตัวรับ (${esc(recChar)}) จะตั้งขายไอเทมบนตลาดกลาง แล้วแต่ละตัวส่งจะซื้อให้อัตโนมัติ (ภาษี ${estTaxPct}% ${recIsPrem ? '⭐ Premium' : 'ธรรมดา'})
@@ -2898,18 +3386,18 @@
           <br>• ดึงตัวที่อยู่ CH เดียวกับตัวรับก่อน แล้วค่อยเรียกตัวอื่นมาหา
           <br>• หากตัวส่งตัวใด <b>ย้าย CH ไม่ได้</b> (ติดคูลดาวน์/CH เต็ม) ตัวรับจะ <b>ย้าย CH ไปหาให้ 1 ครั้ง (1/1)</b> — ตัวถัดไปที่ย้าย CH ไม่ได้อีกจะ <b>ข้าม (Skip)</b> ทันที เพื่อให้ตัวที่เหลือเดินมาหาตัวรับต่อได้อย่างต่อเนื่อง
           <br>• ทุกยอดที่ดึงสำเร็จจะแยกลงบัญชี <b>ค้างเคลียร์ราย User</b> ในหน้าเคลียร์ยอด &amp; สลิปให้อัตโนมัติ
-        `;
+        `);
       }
 
       let warnHtml = '';
       if (!recPid) warnHtml = '<div style="color:#fca5a5;">⚠️ กรุณาเลือกตัวรับเงินบนเครื่องพ่อค้า</div>';
-      else if (!recOnline) warnHtml = `<div style="color:#fca5a5;">⚠️ ตัวรับ <b>${esc(recChar)}</b> ยังไม่ได้เปิดจอออนไลน์</div>`;
+      else if (!receiverReadyOk) warnHtml = `<div style="color:#fca5a5;">⚠️ ตัวรับ <b>${esc(recChar)}</b> ${isHubMode ? 'ยังไม่ได้เปิดจอ' : 'ยังไม่ได้เปิดจอออนไลน์'}</div>`;
       else if (!recSameSrv) warnHtml = `<div style="color:#fca5a5;">⚠️ ตัวรับ <b>${esc(recChar)}</b> อยู่คนละเซิร์ฟกับ ${esc(srvName)}</div>`;
       else if (chosen.length === 0) warnHtml = '<div style="color:#fca5a5;">⚠️ กรุณาเลือกตัวละครที่ต้องการดึงอย่างน้อย 1 ตัว</div>';
 
       previewBox.innerHTML = `
         ${warnHtml}
-        <div>👑 <b>ตัวรับเงินพ่อค้า:</b> <span style="color:#7dd3fc;font-weight:800;">${esc(recChar)}</span> ${isCmarket ? `<span class="sm-pill ok" style="font-size:10.5px;">${recIsPrem ? '⭐ Premium ภาษี 10%' : 'ธรรมดา ภาษี 15%'}</span>` : ''}</div>
+        <div>👑 <b>ตัวรับเงินพ่อค้า:</b> <span style="color:#7dd3fc;font-weight:800;">${esc(recChar)}</span> ${isHubMode ? `<span class="sm-pill warn" style="font-size:10.5px;">📍 นัดเจอ Camp CH ${targetHubCh}</span>` : (isCmarket ? `<span class="sm-pill ok" style="font-size:10.5px;">${recIsPrem ? '⭐ Premium ภาษี 10%' : 'ธรรมดา ภาษี 15%'}</span>` : '')}</div>
         <div style="margin-top:3px;">📦 <b>รายการที่จะดึง:</b> <b style="color:#6ee7b7;">${chosen.length} ตัว</b> (จาก <b style="color:#bae6fd;">${chosenConsignors} ผู้ฝากขาย</b>)</div>
         ${isCmarket ? `
           <div style="margin-top:3px;">💰 <b>ยอดที่สั่งดึงรวม:</b> <b style="color:#fde68a;">${fmtNum(estTotal)} Z</b> · <b>ภาษี ${estTaxPct}%:</b> <span style="color:#fca5a5;">-${fmtNum(estTaxAmt)} Z</span> ➔ <b>ตัวรับได้สุทธิ:</b> <b style="color:#6ee7b7;">+${fmtNum(estNetAmt)} Z</b></div>
@@ -2919,10 +3407,49 @@
       `;
     };
 
+    const loadSrvMachineSuggestions = async () => {
+      try {
+        const recPid = String(recSel?.value || '');
+        const qs = `?server=${encodeURIComponent(srvName)}${recPid ? '&profileId=' + encodeURIComponent(recPid) : ''}`;
+        const res = await apiFetch('/api/stock-money/receiver-machines' + qs);
+        if (!document.getElementById('sm-srv-hub-machine-hints')) return;
+        const suggested = Number(res?.suggestedCh || 295);
+        if (!userEditedSrvHubCh && suggested >= 1 && suggested <= 999) {
+          hubChInp.value = String(suggested);
+        }
+        if (Array.isArray(res?.quickChannels) && res.quickChannels.length > 0 && hubChPillsWrap) {
+          hubChPillsWrap.innerHTML = res.quickChannels
+            .map(ch => `<button type="button" class="sm-btn ghost sm" data-sm-srv-hub-ch="${Number(ch)}" style="padding:3px 9px;font-size:11px;">CH ${Number(ch)}</button>`)
+            .join('');
+          bindSrvHubChPills();
+        }
+        if (hubHintsEl) hubHintsEl.innerHTML = formatHubMachineHintsHtml(res);
+        refreshPreviewAndList();
+      } catch (_) {
+        if (hubHintsEl) hubHintsEl.innerHTML = '<span style="color:#94a3b8;">✨ แนะนำ <b>CH 295</b> (แชนแนลท้ายเซิร์ฟ 290–300 คิวน้อย)</span>';
+      }
+    };
+
     sub.querySelector('#sm-srv-con-close').onclick = closeSubModal;
     sub.querySelector('#sm-srv-con-cancel').onclick = closeSubModal;
-    recSel.onchange = refreshPreviewAndList;
+    recSel.onchange = () => {
+      refreshPreviewAndList();
+      if (selectedSrvMode === 'hub') loadSrvMachineSuggestions();
+    };
     minInp.oninput = refreshPreviewAndList;
+    hubChInp.oninput = () => {
+      userEditedSrvHubCh = true;
+      refreshPreviewAndList();
+    };
+    sub.querySelectorAll('#sm-srv-mode-grid [data-srv-mode]').forEach(card => {
+      card.onclick = () => {
+        selectedSrvMode = card.getAttribute('data-srv-mode') === 'legacy' ? 'legacy' : 'hub';
+        sub.querySelectorAll('#sm-srv-mode-grid [data-srv-mode]').forEach(c => {
+          c.classList.toggle('is-active', c.getAttribute('data-srv-mode') === selectedSrvMode);
+        });
+        refreshPreviewAndList();
+      };
+    });
     sub.querySelectorAll('#sm-srv-con-xfer-grid [data-xfer-method]').forEach(card => {
       card.onclick = () => {
         selectedSrvTransferMethod = card.getAttribute('data-xfer-method') === 'cmarket' ? 'cmarket' : 'p2p';
@@ -2946,7 +3473,9 @@
       selectedSet.clear();
       refreshPreviewAndList();
     };
+    bindSrvHubChPills();
     refreshPreviewAndList();
+    loadSrvMachineSuggestions();
 
     startBtn.onclick = async () => {
       const receiverProfileId = String(recSel?.value || '').trim();
@@ -2956,6 +3485,36 @@
       const note = String(sub.querySelector('#sm-srv-con-note')?.value || '').trim();
       const listingIds = getVisibleListings().filter(l => selectedSet.has(l.listingId)).map(l => l.listingId);
       if (!receiverProfileId || listingIds.length === 0) return;
+
+      if (selectedSrvMode === 'hub') {
+        const targetChannel = Math.max(1, Math.min(999, Math.floor(Number(hubChInp?.value || 295) || 295)));
+        startBtn.disabled = true;
+        startBtn.textContent = `⏳ กำลังเริ่มนัดรับทั้งเซิร์ฟที่ Camp CH ${targetChannel}...`;
+        try {
+          const res = await apiFetch('/api/stock-money/hub-collect/start', {
+            method: 'POST',
+            body: {
+              scope: 'server',
+              serverKey: srvKey,
+              serverName: srvName,
+              receiverProfileId,
+              receiverCharName,
+              targetChannel,
+              listingIds,
+              minZeny: Math.max(PULL_STEP_ZENY, minTransferZeny),
+              depositReceiverVault,
+              note
+            }
+          });
+          STATE.activeTradeId = res.tradeId;
+          STATE.activeTrade = res.trade;
+          openLiveTradeTracker(res.tradeId);
+        } catch (e) {
+          notifyToast('⚠️ เริ่มนัดรับทั้งเซิร์ฟไม่สำเร็จ: ' + e.message);
+          refreshPreviewAndList();
+        }
+        return;
+      }
 
       startBtn.disabled = true;
       startBtn.textContent = selectedSrvTransferMethod === 'cmarket'
@@ -3538,26 +4097,61 @@
     };
   }
 
+  function renderHubSenderStatePill(s, targetChannel) {
+    const st = String(s?.hubState || s?.status || '').toLowerCase();
+    const targetCh = targetChannel || 295;
+    if (st === 'completed' || st === 'done') {
+      const got = Number(s?.actualZeny ?? s?.transferredZeny ?? 0);
+      return `<span class="sm-pill online" style="font-size:10.5px;">✅ สำเร็จ (+${fmtShortZ(got)})</span>`;
+    }
+    if (st === 'trading') {
+      return '<span class="sm-pill warn" style="font-size:10.5px;border-color:rgba(251,191,36,0.75);background:rgba(245,158,11,0.25);color:#fde68a;">🤝 กำลังเดล...</span>';
+    }
+    if (st === 'arrived_waiting') {
+      const qOrd = Number(s?.queueOrder || 0);
+      return `<span class="sm-pill sky" style="font-size:10.5px;border-color:rgba(45,212,191,0.65);background:rgba(13,148,136,0.24);color:#99f6e4;">⏳ ถึง Camp แล้ว · รอคิวเดล${qOrd > 0 ? ' (#' + qOrd + ')' : ''}</span>`;
+    }
+    if (st === 'in_queue' || s?.inLoginQueue) {
+      const qPos = Number(s?.queuePos || 0);
+      return `<span class="sm-pill warn" style="font-size:10.5px;">🚦 รอคิว CH ${esc(targetCh)}${qPos > 0 ? ' (คิวที่ ' + qPos + ')' : ''}</span>`;
+    }
+    if (st === 'cooldown') {
+      return '<span class="sm-pill warn" style="font-size:10.5px;">⏳ รอคูลดาวน์ย้าย CH</span>';
+    }
+    if (st === 'skipped') {
+      return '<span class="sm-pill offline" style="font-size:10.5px;">⏭️ ข้าม</span>';
+    }
+    if (st === 'failed' || st === 'cancelled' || st === 'error') {
+      return '<span class="sm-pill danger" style="font-size:10.5px;">⚠️ ไม่สำเร็จ</span>';
+    }
+    return `<span class="sm-pill sky" style="font-size:10.5px;">🔀 กำลังย้าย CH</span>`;
+  }
+
   function renderLiveTradeContent(trade) {
+    const isHubCollect = trade?.mode === 'merchant_hub_collect';
     const isDirect = trade?.mode === 'direct_customer';
     const isConsolidate = trade?.mode === 'consignor_consolidate';
     const isServerConsolidate = trade?.mode === 'server_consolidate';
     const isAnyConsolidate = isConsolidate || isServerConsolidate;
     const isCmarket = trade?.transferMethod === 'cmarket';
-    const stepLabels = isCmarket
-      ? (isServerConsolidate
-        ? ['1. ตรวจตัวรับ', '2. ไปลุงโกโก้', '3. วางคิวทั้งเซิร์ฟ', '4. ดึงผ่านตลาดกลาง', '5. สรุป & บันทึกยอด']
-        : (isConsolidate
-          ? ['1. ตรวจตัวถือเงิน', '2. ไปลุงโกโก้', '3. วางคิวตัวส่ง', '4. รวมเงินตลาดกลาง', '5. อัปเดตยอด & คืนบอท']
-          : ['1. ตรวจ 2 เครื่อง', '2. ตัวรับไปตลาด', '3. ผู้ส่งไปตลาด', '4. ซื้อ-ขายตลาดกลาง', '5. บันทึก & คืนบอท']))
-      : (isServerConsolidate
-        ? ['1. ตรวจตัวรับ', '2. ตัวรับเข้าค่าย', '3. วางคิวทั้งเซิร์ฟ', '4. ทยอยดึง & ย้าย CH', '5. สรุป & บันทึกยอด']
-        : (isConsolidate
-          ? ['1. ตรวจตัวถือเงิน', '2. ค่ายกลางป่า', '3. วางคิวตัวส่ง', '4. ทยอยรวมเงิน', '5. อัปเดตยอด & คืนบอท']
-          : (isDirect
-            ? ['1. ตรวจตัวถือเงิน', '2. ค่าย & เบิกคลัง', '3. สแกน & โชว์เงิน', '4. พ่อค้ายืนยัน', '5. บันทึก & คืนบอท']
-            : ['1. ตรวจ 2 เครื่อง', '2. เตรียมพ่อค้า', '3. เตรียมผู้ฝาก', '4. เทรด P2P', '5. บันทึก & คืนบอท'])));
-    const curStep = Number(trade?.stepIndex || 1);
+    const stepLabels = isHubCollect
+      ? ['1. พาตัวรับเข้า CH นัดพบ', '2. สั่งตัวส่งย้ายพร้อมกัน', '3. มาถึงก่อน เดลก่อน', '4. บันทึกยอดรายตัว', '5. ปิดรอบ & ฝากคลัง']
+      : (isCmarket
+        ? (isServerConsolidate
+          ? ['1. ตรวจตัวรับ', '2. ไปลุงโกโก้', '3. วางคิวทั้งเซิร์ฟ', '4. ดึงผ่านตลาดกลาง', '5. สรุป & บันทึกยอด']
+          : (isConsolidate
+            ? ['1. ตรวจตัวถือเงิน', '2. ไปลุงโกโก้', '3. วางคิวตัวส่ง', '4. รวมเงินตลาดกลาง', '5. อัปเดตยอด & คืนบอท']
+            : ['1. ตรวจ 2 เครื่อง', '2. ตัวรับไปตลาด', '3. ผู้ส่งไปตลาด', '4. ซื้อ-ขายตลาดกลาง', '5. บันทึก & คืนบอท']))
+        : (isServerConsolidate
+          ? ['1. ตรวจตัวรับ', '2. ตัวรับเข้าค่าย', '3. วางคิวทั้งเซิร์ฟ', '4. ทยอยดึง & ย้าย CH', '5. สรุป & บันทึกยอด']
+          : (isConsolidate
+            ? ['1. ตรวจตัวถือเงิน', '2. ค่ายกลางป่า', '3. วางคิวตัวส่ง', '4. ทยอยรวมเงิน', '5. อัปเดตยอด & คืนบอท']
+            : (isDirect
+              ? ['1. ตรวจตัวถือเงิน', '2. ค่าย & เบิกคลัง', '3. สแกน & โชว์เงิน', '4. พ่อค้ายืนยัน', '5. บันทึก & คืนบอท']
+              : ['1. ตรวจ 2 เครื่อง', '2. เตรียมพ่อค้า', '3. เตรียมผู้ฝาก', '4. เทรด P2P', '5. บันทึก & คืนบอท']))));
+    const curStep = isHubCollect
+      ? (trade?.status === 'completed' ? 5 : (trade?.receiverReady ? (Number(trade?.completedCount || 0) > 0 ? 3 : 2) : 1))
+      : Number(trade?.stepIndex || 1);
     const isDone = trade?.status === 'completed';
     const isFail = trade?.status === 'failed' || trade?.status === 'cancelled';
     const awaitingConfirm = Boolean(isDirect && trade?.status === 'running' && trade?.awaitingMerchantConfirm);
@@ -3573,6 +4167,77 @@
     const logsHtml = (trade?.logs || []).map(l =>
       `<div class="sm-log-line ${esc(l.level || 'info')}">[${fmtClock(l.time)}] ${esc(l.text)}</div>`
     ).join('') || '<div class="sm-muted">กำลังรอข้อความสถานะจากเซิร์ฟเวอร์กลาง...</div>';
+
+    let hubCollectHtml = '';
+    if (isHubCollect) {
+      const targetCh = trade?.targetChannel || 295;
+      const recCharName = trade?.receiverCharName || trade?.merchantCharName || trade?.consolidateStats?.receiverCharName || '-';
+      const senders = Array.isArray(trade?.senders) ? trade.senders : [];
+      const totalSenders = Number(trade?.totalSenders || senders.length || 0);
+      const completedCount = Number(trade?.completedCount || senders.filter(s => s.hubState === 'completed' || s.hubState === 'done').length || 0);
+      const totalCollected = Number(trade?.totalCollectedZeny ?? trade?.verifiedZeny ?? 0);
+      const processedCount = senders.filter(s => ['completed', 'done', 'skipped', 'failed', 'cancelled', 'error'].includes(String(s?.hubState || '').toLowerCase())).length;
+      const pct = totalSenders > 0 ? Math.min(100, Math.round(((isDone || isFail ? totalSenders : processedCount) / totalSenders) * 100)) : 0;
+      const isServerScope = trade?.scope === 'server';
+      const receiverBannerText = trade?.receiverReady
+        ? `🟢 ตัวรับ ${recCharName} ยืนรอที่ Camp CH ${targetCh} · รับแล้ว ${completedCount}/${totalSenders} ตัว · รวม ${fmtNum(totalCollected)} เหรียญ`
+        : (isDone
+          ? `✅ ปิดรอบรับเข้าพ่อค้า ${recCharName} (CH ${targetCh}) · รับสำเร็จ ${completedCount}/${totalSenders} ตัว · รวม ${fmtNum(totalCollected)} เหรียญ`
+          : (trade?.receiverStatusText || `🔀 กำลังพาตัวรับ ${recCharName} ไป Camp CH ${targetCh}...`));
+
+      hubCollectHtml = `
+        <div class="sm-con-progress-box" style="border-color:rgba(45,212,191,0.48);background:linear-gradient(180deg,rgba(13,148,136,0.14),rgba(15,23,42,0.88));">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 11px;border-radius:9px;background:${trade?.receiverReady ? 'rgba(6,78,59,0.52)' : 'rgba(12,74,110,0.45)'};border:1px solid ${trade?.receiverReady ? 'rgba(52,211,153,0.55)' : 'rgba(56,189,248,0.45)'};font-size:13px;font-weight:800;color:${trade?.receiverReady ? '#a7f3d0' : '#bae6fd'};">
+            <span>${esc(receiverBannerText)}</span>
+            ${trade?.stopRequested && !isDone && !isFail ? '<span class="sm-pill warn" style="font-size:10.5px;">⏹ กำลังปิดรอบอย่างปลอดภัย...</span>' : ''}
+          </div>
+          <div class="sm-con-progress-track" style="margin-top:6px;"><div class="sm-con-progress-fill" style="width:${pct}%;background:linear-gradient(90deg,#14b8a6,#10b981);"></div></div>
+          <div class="sm-table-wrap" style="max-height:240px;overflow-y:auto;margin-top:8px;">
+            <table class="sm-table">
+              <thead>
+                <tr>
+                  <th>ตัวละคร${isServerScope ? ' / User' : ''}</th>
+                  <th>สถานะสด</th>
+                  <th>CH / คิว</th>
+                  <th style="text-align:right;">ยอดเงิน (Keep / ดึงจริง)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${senders.length === 0 ? `
+                  <tr><td colspan="4" class="sm-muted" style="text-align:center;padding:12px;">⏳ กำลังเตรียมรายชื่อตัวละครส่งเงิน...</td></tr>
+                ` : senders.map(s => {
+                  const actual = Number(s?.actualZeny ?? s?.transferredZeny ?? 0);
+                  const planned = Number(s?.plannedZeny ?? s?.pullZeny ?? 0);
+                  const keepZ = Number(s?.keepZeny || 0);
+                  const curChTxt = s?.currentCh ? `CH ${s.currentCh}` : '-';
+                  const qTxt = s?.queuePos > 0 ? `คิว #${s.queuePos}` : (s?.queueOrder > 0 ? `ลำดับเดล #${s.queueOrder}` : '');
+                  return `
+                    <tr>
+                      <td>
+                        <b>${esc(s?.charName || '-')}</b>
+                        ${isServerScope && s?.consignorUsername ? `<div class="sm-muted" style="font-size:10.5px;">👤 ${esc(s.consignorUsername)}</div>` : ''}
+                      </td>
+                      <td>
+                        <div>${renderHubSenderStatePill(s, targetCh)}</div>
+                        ${(s?.progressText || s?.error) ? `<div class="sm-muted" style="font-size:10.5px;margin-top:2px;color:${s?.error ? '#fca5a5' : '#cbd5e1'};">${esc(s?.error || s?.progressText)}</div>` : ''}
+                      </td>
+                      <td style="white-space:nowrap;font-size:11.5px;">
+                        <div>${esc(curChTxt)}</div>
+                        ${qTxt ? `<div class="sm-muted" style="font-size:10.5px;">${esc(qTxt)}</div>` : ''}
+                      </td>
+                      <td style="text-align:right;white-space:nowrap;">
+                        <div class="sm-zeny" style="font-size:12px;color:${actual > 0 ? '#6ee7b7' : '#fde68a'};">${actual > 0 ? ('+' + fmtNum(actual) + ' Z') : (planned > 0 ? (fmtNum(planned) + ' Z') : '-')}</div>
+                        ${keepZ > 0 ? `<div class="sm-muted" style="font-size:10.5px;">Keep ${fmtShortZ(keepZ)}</div>` : ''}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
 
     let consolidateProgressHtml = '';
     if (isAnyConsolidate && trade?.consolidateStats) {
@@ -3731,22 +4396,31 @@
     return `
       <div class="sm-header" style="padding:13px 16px;">
         <div class="sm-title" style="font-size:15.5px;">
-          ${isServerConsolidate
-            ? (isDone ? '✅ รวมเงินทั้งเซิร์ฟเวอร์สำเร็จ!' : (isFail ? '🛑 การรวมเงินทั้งเซิร์ฟสิ้นสุดลง' : `🌐 กำลังรวมเงินทั้งเซิร์ฟ ${esc(trade?.serverName || '')}...`))
-            : (isConsolidate
-              ? (isDone ? '✅ รวมเงินเข้าตัวถือเงินหลักสำเร็จ!' : (isFail ? '🛑 การรวมเงินสิ้นสุดลง' : `🔄 กำลังรวมเงินให้ ${esc(trade?.consignorUsername || '')} เหลือตัวถือเงินตัวเดียว...`))
-              : (isDone
-                ? (isDirect ? '✅ เทรดตรงให้ลูกค้าสำเร็จ!' : '✅ เทรดข้ามเครื่องสำเร็จ!')
-                : (isFail
-                  ? '❌ การเทรดสิ้นสุดลง'
-                  : (awaitingConfirm ? '💰 โชว์เงินแล้ว — รอพ่อค้ากดยืนยันเทรด!' : (isDirect ? '🎯 กำลังดำเนินการเทรดตรงให้ลูกค้า...' : '🔄 กำลังเทรดข้ามเครื่องอัตโนมัติ...')))))}
+          ${isHubCollect
+            ? (isDone
+              ? `✅ ปิดรอบรับเข้าพ่อค้าสำเร็จ! (CH ${esc(trade?.targetChannel || 295)})`
+              : (isFail
+                ? '🛑 รอบรับเข้าพ่อค้าสิ้นสุดลง'
+                : `🧲 กำลังรับเงินเข้าพ่อค้า · นัดเจอ Camp CH ${esc(trade?.targetChannel || 295)}`))
+            : (isServerConsolidate
+              ? (isDone ? '✅ รวมเงินทั้งเซิร์ฟเวอร์สำเร็จ!' : (isFail ? '🛑 การรวมเงินทั้งเซิร์ฟสิ้นสุดลง' : `🌐 กำลังรวมเงินทั้งเซิร์ฟ ${esc(trade?.serverName || '')}...`))
+              : (isConsolidate
+                ? (isDone ? '✅ รวมเงินเข้าตัวถือเงินหลักสำเร็จ!' : (isFail ? '🛑 การรวมเงินสิ้นสุดลง' : `🔄 กำลังรวมเงินให้ ${esc(trade?.consignorUsername || '')} เหลือตัวถือเงินตัวเดียว...`))
+                : (isDone
+                  ? (isDirect ? '✅ เทรดตรงให้ลูกค้าสำเร็จ!' : '✅ เทรดข้ามเครื่องสำเร็จ!')
+                  : (isFail
+                    ? '❌ การเทรดสิ้นสุดลง'
+                    : (awaitingConfirm ? '💰 โชว์เงินแล้ว — รอพ่อค้ากดยืนยันเทรด!' : (isDirect ? '🎯 กำลังดำเนินการเทรดตรงให้ลูกค้า...' : '🔄 กำลังเทรดข้ามเครื่องอัตโนมัติ...'))))))}
         </div>
         <button type="button" class="sm-btn ghost sm" id="sm-trade-close-btn">✕ ปิดหน้าต่าง</button>
       </div>
       <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:rgba(15,23,42,0.82);border:1px solid rgba(148,163,184,0.18);border-radius:11px;padding:10px 12px;font-size:12.5px;">
           <div>
-            ${isServerConsolidate ? `
+            ${isHubCollect ? `
+              <div><b>ขอบเขต:</b> ${trade?.scope === 'server' ? '🌐 ทั้งเซิร์ฟเวอร์' : `👤 ผู้ฝากขาย ${esc(trade?.consignorUsername || '-')}`} · <b>มาถึงก่อน เดลก่อน</b> (${Number(trade?.totalSenders || trade?.senders?.length || 0)} ตัว)</div>
+              <div style="margin-top:3px;"><b>ตัวรับเงินพ่อค้า:</b> 👑 <b style="color:#5eead4;">${esc(trade?.receiverCharName || trade?.merchantCharName || '-')}</b> (🏪 ${esc(trade?.merchantUsername || '-')})</div>
+            ` : (isServerConsolidate ? `
               <div><b>ขอบเขต:</b> 🌐 ทั้งเซิร์ฟ (${Number(trade?.consolidateStats?.totalConsignors || 0)} ผู้ฝากขาย · ${Number(trade?.consolidateStats?.totalSenders || 0)} ตัว)</div>
               <div style="margin-top:3px;"><b>ตัวรับเงินพ่อค้า:</b> 👑 <b style="color:#7dd3fc;">${esc(trade?.consolidateStats?.receiverCharName || trade?.merchantCharName || '-')}</b> (🏪 ${esc(trade?.merchantUsername || '-')})</div>
             ` : (isConsolidate ? `
@@ -3759,45 +4433,52 @@
                   ? `<b>ปลายทาง (ลูกค้าเทรดตรง):</b> 🎯 <b style="color:#6ee7b7;">${esc(trade?.customerCharName || '-')}</b> · พ่อค้าสั่งการ: 🏪 ${esc(trade?.merchantUsername || '-')}`
                   : `<b>ผู้รับ (พ่อค้า):</b> 🏪 ${esc(trade?.merchantUsername || '-')} · <b>${esc(trade?.merchantCharName || '-')}</b>`}
               </div>
-            `)}
+            `))}
           </div>
           <div style="text-align:right;">
             <div>
               <span class="sm-pill sky">${esc(trade?.serverName || '-')}</span>
-              ${isCmarket ? `<span class="sm-pill ok">🛒 ตลาดกลาง (${Number(trade?.marketTaxPct || 10)}%)</span>` : (trade?.targetChannel ? `<span class="sm-pill warn">${isAnyConsolidate ? 'จอดรับ CH' : 'เป้าหมาย CH'} ${trade.targetChannel}</span>` : '')}
+              ${isHubCollect
+                ? `<span class="sm-pill warn" style="border-color:rgba(45,212,191,0.6);color:#99f6e4;background:rgba(13,148,136,0.22);">📍 Camp CH ${esc(trade?.targetChannel || 295)}</span>`
+                : (isCmarket ? `<span class="sm-pill ok">🛒 ตลาดกลาง (${Number(trade?.marketTaxPct || 10)}%)</span>` : (trade?.targetChannel ? `<span class="sm-pill warn">${isAnyConsolidate ? 'จอดรับ CH' : 'เป้าหมาย CH'} ${trade.targetChannel}</span>` : ''))}
             </div>
             <div class="sm-zeny" style="margin-top:4px;font-size:15px;">
-              ${isAnyConsolidate
-                ? (isCmarket && Number(trade?.marketGrossZeny || 0) > 0
-                  ? (isServerConsolidate ? `ดึง ${fmtNum(trade.marketGrossZeny)} Z (รับสุทธิ +${fmtNum(trade.marketNetZeny)} Z)` : `รับสุทธิ +${fmtNum(trade.verifiedZeny)} Z`)
-                  : `รวมได้แล้ว +${fmtNum(trade?.verifiedZeny || 0)} Z`)
-                : (isDone
-                  ? (isCmarket ? `ดึง ${fmtNum(trade.verifiedZeny)} Z (รับสุทธิ +${fmtNum(trade.marketNetZeny)} Z)` : `ส่งจริง ${fmtNum(trade.verifiedZeny)} Z`)
-                  : `${isCmarket ? 'เป้าหมายตลาด' : 'ยอดเทรด'} ${fmtNum(trade?.plannedZeny || trade?.requestedZeny || 0)} Z`)}
+              ${isHubCollect
+                ? `รับแล้ว +${fmtNum(trade?.totalCollectedZeny ?? trade?.verifiedZeny ?? 0)} Z`
+                : (isAnyConsolidate
+                  ? (isCmarket && Number(trade?.marketGrossZeny || 0) > 0
+                    ? (isServerConsolidate ? `ดึง ${fmtNum(trade.marketGrossZeny)} Z (รับสุทธิ +${fmtNum(trade.marketNetZeny)} Z)` : `รับสุทธิ +${fmtNum(trade.verifiedZeny)} Z`)
+                    : `รวมได้แล้ว +${fmtNum(trade?.verifiedZeny || 0)} Z`)
+                  : (isDone
+                    ? (isCmarket ? `ดึง ${fmtNum(trade.verifiedZeny)} Z (รับสุทธิ +${fmtNum(trade.marketNetZeny)} Z)` : `ส่งจริง ${fmtNum(trade.verifiedZeny)} Z`)
+                    : `${isCmarket ? 'เป้าหมายตลาด' : 'ยอดเทรด'} ${fmtNum(trade?.plannedZeny || trade?.requestedZeny || 0)} Z`))}
             </div>
           </div>
         </div>
 
         <div class="sm-stepper">${stepperHtml}</div>
 
+        ${hubCollectHtml}
         ${consolidateProgressHtml}
         ${holderCardHtml}
         ${confirmPanelHtml}
 
         <div style="font-size:13px;font-weight:800;color:${isDone ? '#6ee7b7' : (isFail ? '#fca5a5' : '#fde68a')};">
-          ${esc(trade?.stepText || '')}
+          ${esc(trade?.stepText || trade?.statusText || '')}
         </div>
         ${trade?.error ? `<div class="sm-banner warn" style="border-color:rgba(239,68,68,0.5);background:rgba(239,68,68,0.12);color:#fecaca;">⚠️ ${esc(trade.error)}</div>` : ''}
-        ${(!isCmarket && !isDirect && isChCooldownErrorMessage(trade?.error, trade?.code || trade?.errorCode)) ? renderChCooldownGuideHtml('sm-trade-switch-cmarket-btn') : ''}
+        ${(!isCmarket && !isDirect && !isHubCollect && isChCooldownErrorMessage(trade?.error, trade?.code || trade?.errorCode)) ? renderChCooldownGuideHtml('sm-trade-switch-cmarket-btn') : ''}
 
         <div class="sm-log-box" id="sm-trade-log-box">${logsHtml}</div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="sm-muted">Trade ID: <code>${esc(trade?.tradeId || '')}</code></span>
           <div style="display:flex;gap:8px;">
-            ${(!isDone && !isFail && !awaitingConfirm) ? `<button type="button" class="sm-btn danger sm" id="sm-trade-abort-btn">${isServerConsolidate ? '🛑 หยุดรวมเงินทั้งเซิร์ฟ' : (isConsolidate ? '🛑 หยุดรวมเงิน' : '🛑 ยกเลิกเทรด')}</button>` : ''}
+            ${(isHubCollect && !isDone && !isFail)
+              ? `<button type="button" class="sm-btn danger sm" data-sm-stop-hub-collect="${esc(trade?.tradeId || '')}" ${trade?.stopRequested ? 'disabled' : ''}>${trade?.stopRequested ? '⏳ กำลังหยุด & ปิดรอบ...' : '⏹ หยุดรับ & ปิดรอบตอนนี้'}</button>`
+              : ((!isDone && !isFail && !awaitingConfirm) ? `<button type="button" class="sm-btn danger sm" id="sm-trade-abort-btn">${isServerConsolidate ? '🛑 หยุดรวมเงินทั้งเซิร์ฟ' : (isConsolidate ? '🛑 หยุดรวมเงิน' : '🛑 ยกเลิกเทรด')}</button>` : '')}
             ${(isDone && !isConsolidate) ? '<button type="button" class="sm-btn gold sm" id="sm-trade-goto-settle-btn">💳 ไปหน้าเคลียร์ยอด &amp; สลิป</button>' : ''}
-            ${(isDone && isAnyConsolidate) ? '<button type="button" class="sm-btn gold sm" id="sm-trade-back-market-btn">🏪 กลับตลาดฝากขาย (อัปเดตยอดแล้ว)</button>' : ''}
+            ${(isDone && (isAnyConsolidate || isHubCollect)) ? '<button type="button" class="sm-btn gold sm" id="sm-trade-back-market-btn">🏪 กลับตลาดฝากขาย (อัปเดตยอดแล้ว)</button>' : ''}
             <button type="button" class="sm-btn ghost sm" id="sm-trade-done-btn">${isDone || isFail ? 'ปิด' : 'ซ่อนไว้เบื้องหลัง'}</button>
           </div>
         </div>
@@ -3881,6 +4562,28 @@
       };
       wireCancel(sub.querySelector('#sm-trade-abort-btn'));
       wireCancel(sub.querySelector('#sm-direct-cancel-confirm-btn'));
+
+      const stopHubBtn = sub.querySelector('[data-sm-stop-hub-collect]');
+      if (stopHubBtn) {
+        stopHubBtn.onclick = async () => {
+          const targetTid = stopHubBtn.getAttribute('data-sm-stop-hub-collect') || tradeId;
+          stopHubBtn.disabled = true;
+          stopHubBtn.textContent = '⏳ กำลังหยุด & ปิดรอบ...';
+          try {
+            await apiFetch('/api/stock-money/hub-collect/stop', { method: 'POST', body: { tradeId: targetTid } });
+            notifyToast('⏹ ส่งคำสั่งหยุดรับและปิดรอบแล้ว — ระบบกำลังสรุปยอดและคืนสถานะทุกตัว...');
+            if (isTrackerActive()) {
+              scheduleNext(500);
+            }
+          } catch (e) {
+            notifyToast('⚠️ หยุดรอบไม่สำเร็จ: ' + e.message);
+            if (isTrackerStillShown()) {
+              stopHubBtn.disabled = false;
+              stopHubBtn.textContent = '⏹ หยุดรับ & ปิดรอบตอนนี้';
+            }
+          }
+        };
+      }
 
       // Direct trade: Copy holder name & CH for customer
       const copyHolderBtn = sub.querySelector('#sm-direct-copy-holder');
