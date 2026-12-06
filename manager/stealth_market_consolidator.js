@@ -12,6 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const SLOT_FULL_ERROR_RE = /ลงขายได้พร้อมกัน\s*\d+\s*รายการ|ถอนรายการเก่าก่อน|ช่อง(?:ตลาด|วางขาย).*เต็ม|listing\s*limit|max\s*listings|too\s*many\s*listings|slot(?:s)?\s*full/i;
+
 function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
 }
@@ -612,6 +614,7 @@ function createStealthMarketConsolidator(deps = {}) {
           maxSlots,
           openSlotCount: openListings.length,
           freeSlots,
+          mineTruncated: mine.length >= 200,
           botRunning,
           overLeft: (overLeft === null || overLeft === undefined) ? null : Number(overLeft),
           bagCount: bag.length,
@@ -933,7 +936,8 @@ function createStealthMarketConsolidator(deps = {}) {
   }
 
   // If Receiver's Central Market listing slots are full, automatically cancel oldest/expired non-active listing(s) first (must already be near Uncle Coco!)
-  async function ensureReceiverFreeMarketSlot(profile, protectedListingIds = []) {
+  async function ensureReceiverFreeMarketSlot(profile, protectedListingIds = [], options = {}) {
+    const forceCancelCount = Math.max(0, Math.floor(Number(options && options.forceCancelCount) || 0));
     return await evalClient(profile, `(async () => {
       try {
         const NC = window.NC;
@@ -946,6 +950,7 @@ function createStealthMarketConsolidator(deps = {}) {
         const rules = NC.Premium?.RULES?.market || {};
         const maxSlots = isPrem ? (Number(rules.listings) || 20) : (Number(rules.listingsFree) || 3);
         const protectedSet = new Set(${JSON.stringify((protectedListingIds || []).map(String))});
+        const forceCancelCount = ${forceCancelCount};
 
         const fetchMineRows = () => new Promise((resolve) => {
           let done = false;
@@ -975,14 +980,24 @@ function createStealthMarketConsolidator(deps = {}) {
 
         const mine0 = await fetchMineRows();
         const open0 = mine0.filter(l => l && l.id && l.state === 'open');
-        if (open0.length < maxSlots) {
+        if (forceCancelCount <= 0 && open0.length < maxSlots) {
           return { ok: true, canceledCount: 0, canceledItems: [], openSlotCount: open0.length, freeSlots: maxSlots - open0.length, maxSlots };
         }
 
         const nowMs = Date.now();
         const cancelable = open0.filter(l => !protectedSet.has(String(l.id)));
         if (cancelable.length === 0) {
-          return { ok: false, error: 'ช่องตลาดกลางเต็มด้วยรายการที่ระบบกำลังรอซื้ออยู่ตอนนี้ (' + open0.length + '/' + maxSlots + ')' };
+          return {
+            ok: false,
+            canceledCount: 0,
+            canceledItems: [],
+            openSlotCount: open0.length,
+            freeSlots: 0,
+            maxSlots,
+            error: open0.length === 0
+              ? 'เซิร์ฟเวอร์แจ้งว่าช่องตลาดเต็ม แต่ไม่พบรายการเปิดขายในหน้าล่าสุดสำหรับยกเลิกอัตโนมัติ'
+              : ('ช่องตลาดกลางเต็มด้วยรายการที่ระบบกำลังรอซื้ออยู่ตอนนี้ (' + open0.length + '/' + maxSlots + ')')
+          };
         }
 
         // Prioritize expired listings first (0 extra deposit loss), then non-fresh (<60s old kept for other queue steps), then CHEAPEST total value first, tie-break by oldest!
@@ -1005,12 +1020,15 @@ function createStealthMarketConsolidator(deps = {}) {
           return 0;
         });
 
-        const maxAttempts = Math.min(4, cancelable.length);
+        const targetCancels = forceCancelCount > 0 ? Math.min(forceCancelCount, cancelable.length) : 0;
+        const maxAttempts = forceCancelCount > 0
+          ? Math.min(Math.max(4, targetCancels + 2), cancelable.length)
+          : Math.min(4, cancelable.length);
         const canceledItems = [];
         let openAfter = open0.length;
         let lastUnlistErr = '';
 
-        for (let attempt = 0; attempt < maxAttempts && openAfter >= maxSlots; attempt++) {
+        for (let attempt = 0; attempt < maxAttempts && (forceCancelCount > 0 ? canceledItems.length < targetCancels : openAfter >= maxSlots); attempt++) {
           const t = cancelable[attempt];
           const it = NC.ITEMS?.[t.itemId] || NC.MATERIALS?.[t.itemId] || {};
           const label = (t.copy && typeof NC.copyName === 'function') ? NC.copyName(t.copy) : String(it.name || t.itemId || t.id);
@@ -1034,19 +1052,20 @@ function createStealthMarketConsolidator(deps = {}) {
           try { W.send({ action: 'cmarket', kind: 'unlist', listingId: t.id }); } catch (e) { unlistErr = String(e?.message || e); }
 
           const prevOpen = openAfter;
+          let stillPresent = true;
           for (let poll = 0; poll < 5; poll++) {
             await new Promise(r => setTimeout(r, 450));
             const mineNow = await fetchMineRows();
             openAfter = mineNow.filter(l => l && l.id && l.state === 'open').length;
-            const stillPresent = mineNow.some(l => l && String(l.id) === String(t.id) && l.state === 'open');
-            if (openAfter < maxSlots || openAfter < prevOpen || !stillPresent || unlistErr) break;
+            stillPresent = mineNow.some(l => l && String(l.id) === String(t.id) && l.state === 'open');
+            if (!stillPresent || unlistErr || (forceCancelCount <= 0 && openAfter < maxSlots)) break;
           }
           if (Array.isArray(W.eventHooks)) {
             const hi = W.eventHooks.indexOf(errHook);
             if (hi >= 0) W.eventHooks.splice(hi, 1);
           }
 
-          if (openAfter < prevOpen) {
+          if (!unlistErr && (!stillPresent || openAfter < prevOpen)) {
             canceledItems.push({ id: String(t.id), name: label, price: Number(t.price) || 0, totalVal, wasExpired });
           } else if (unlistErr) {
             lastUnlistErr = unlistErr;
@@ -1054,19 +1073,21 @@ function createStealthMarketConsolidator(deps = {}) {
         }
 
         const freeSlots = Math.max(0, maxSlots - openAfter);
+        const ok = forceCancelCount > 0 ? canceledItems.length > 0 : freeSlots > 0;
+        const finalFreeSlots = forceCancelCount > 0 ? Math.max(canceledItems.length, freeSlots) : freeSlots;
         return {
-          ok: freeSlots > 0,
+          ok,
           canceledCount: canceledItems.length,
           canceledItems,
           openSlotCount: openAfter,
-          freeSlots,
+          freeSlots: finalFreeSlots,
           maxSlots,
-          error: freeSlots > 0 ? '' : ('ยกเลิกรายการเก่าแล้วยังไม่มีช่องว่าง (' + openAfter + '/' + maxSlots + (lastUnlistErr ? ': ' + lastUnlistErr : '') + ')')
+          error: ok ? '' : ('ยกเลิกรายการเก่าแล้วยังไม่มีช่องว่าง (' + openAfter + '/' + maxSlots + (lastUnlistErr ? ': ' + lastUnlistErr : '') + ')')
         };
       } catch (e) {
         return { ok: false, error: String(e?.message || e) };
       }
-    })()`, 16000);
+    })()`, 18000);
   }
 
   // Receiver lists a specific weapon (auto-cancelling oldest listing if full + auto-withdrawing 2% deposit from Shared Vault if needed) & returns exact listingId!
@@ -1134,31 +1155,47 @@ function createStealthMarketConsolidator(deps = {}) {
           try { W.send({ action: 'cmarket', kind: 'mine' }); } catch (_) {}
         });
 
-        let mineBefore = await fetchMineRows();
-        const openBefore = mineBefore.filter(l => l && l.id && l.state === 'open');
-        const autoCanceled = [];
-        if (${autoCancelIfFull ? 'true' : 'false'} && openBefore.length >= maxSlots) {
-          const nowMs = Date.now();
-          const cancelable = openBefore.filter(l => !protectedSet.has(String(l.id)));
-          cancelable.sort((a, b) => {
+        const slotFullRe = /ลงขายได้พร้อมกัน\s*\d+\s*รายการ|ถอนรายการเก่าก่อน|ช่อง(?:ตลาด|วางขาย).*เต็ม|listing\s*limit|max\s*listings|too\s*many\s*listings|slot(?:s)?\s*full/i;
+        const sortCancelableListings = (list, nowMs) => {
+          return list.slice().sort((a, b) => {
             const expA = Number(a.expires || a.expiresAt) || 0;
             const expB = Number(b.expires || b.expiresAt) || 0;
             const isExpA = (expA > 0 && expA <= nowMs) ? 1 : 0;
             const isExpB = (expB > 0 && expB <= nowMs) ? 1 : 0;
             if (isExpA !== isExpB) return isExpB - isExpA;
+            const atA = Number(a.at || a.createdAt) || 0;
+            const atB = Number(b.at || b.createdAt) || 0;
+            const isFreshA = (atA > 0 && (nowMs - atA) < 60000) ? 1 : 0;
+            const isFreshB = (atB > 0 && (nowMs - atB) < 60000) ? 1 : 0;
+            if (isFreshA !== isFreshB) return isFreshA - isFreshB;
             const valA = (Number(a.price) || 0) * Math.max(1, Number(a.n) || 1);
             const valB = (Number(b.price) || 0) * Math.max(1, Number(b.n) || 1);
             if (valA !== valB) return valA - valB;
-            const atA = Number(a.at || a.createdAt) || 0;
-            const atB = Number(b.at || b.createdAt) || 0;
             if (atA > 0 && atB > 0 && atA !== atB) return atA - atB;
             if (expA > 0 && expB > 0 && expA !== expB) return expA - expB;
             return 0;
           });
+        };
+
+        let mineBefore = await fetchMineRows();
+        const openBefore = mineBefore.filter(l => l && l.id && l.state === 'open');
+        const autoCanceled = [];
+        const autoCanceledDetails = [];
+        if (${autoCancelIfFull ? 'true' : 'false'} && openBefore.length >= maxSlots) {
+          const nowMs = Date.now();
+          const cancelable = sortCancelableListings(
+            openBefore.filter(l => !protectedSet.has(String(l.id))),
+            nowMs
+          );
           const need = Math.max(1, (openBefore.length - maxSlots) + 1);
           for (const t of cancelable.slice(0, need)) {
             const it = NC.ITEMS?.[t.itemId] || NC.MATERIALS?.[t.itemId] || {};
-            autoCanceled.push((t.copy && typeof NC.copyName === 'function') ? NC.copyName(t.copy) : String(it.name || t.itemId || t.id));
+            const label = (t.copy && typeof NC.copyName === 'function') ? NC.copyName(t.copy) : String(it.name || t.itemId || t.id);
+            const expT = Number(t.expires || t.expiresAt) || 0;
+            const wasExpired = Boolean(expT > 0 && expT <= nowMs);
+            const totalVal = (Number(t.price) || 0) * Math.max(1, Number(t.n) || 1);
+            autoCanceled.push(label);
+            autoCanceledDetails.push({ id: String(t.id), name: label, price: Number(t.price) || 0, totalVal, wasExpired });
             try { W.send({ action: 'cmarket', kind: 'unlist', listingId: t.id }); } catch (_) {}
             await new Promise(r => setTimeout(r, 260));
           }
@@ -1168,7 +1205,7 @@ function createStealthMarketConsolidator(deps = {}) {
             if (mineBefore.filter(l => l && l.id && l.state === 'open').length < maxSlots) break;
           }
         }
-        const prevIds = new Set(mineBefore.map(x => String(x?.id || '')).filter(Boolean));
+        let prevIds = new Set(mineBefore.map(x => String(x?.id || '')).filter(Boolean));
         const targetUid = Number(${Number(weapon.u)});
         const curBagList = (typeof NC.GEAR?.bag === 'function' ? NC.GEAR.bag(p) : p.bag) || [];
         const curItemObj = curBagList.find(x => x && Number(x.u) === targetUid);
@@ -1190,63 +1227,153 @@ function createStealthMarketConsolidator(deps = {}) {
           }
         }
 
-        let listServerErr = '';
-        let listAcked = false;
-        const listEventHook = (ev) => {
-          if (!ev) return;
-          if (ev.type === 'error') {
-            const rawMsg = ev.message || ev.error || 'server error';
-            listServerErr = String((!/[ก-๙]/.test(rawMsg) && typeof W.thaiError === 'function' ? W.thaiError(ev) : rawMsg) || rawMsg);
-            return;
-          }
-          if (ev.type === 'cmarket') {
-            if (ev.ok === false || ev.error) {
-              listServerErr = String(ev.error || ev.msg || 'listing rejected');
-            } else if (ev.kind === 'list') {
-              listAcked = true;
+        const attemptListOnce = async (prevIdsSet) => {
+          let listServerErr = '';
+          let listAcked = false;
+          const listEventHook = (ev) => {
+            if (!ev) return;
+            if (ev.type === 'error') {
+              const rawMsg = ev.message || ev.error || 'server error';
+              listServerErr = String((!/[ก-๙]/.test(rawMsg) && typeof W.thaiError === 'function' ? W.thaiError(ev) : rawMsg) || rawMsg);
+              return;
+            }
+            if (ev.type === 'cmarket') {
+              if (ev.ok === false || ev.error) {
+                listServerErr = String(ev.error || ev.msg || 'listing rejected');
+              } else if (ev.kind === 'list') {
+                listAcked = true;
+              }
+            }
+          };
+          if (Array.isArray(W.eventHooks)) W.eventHooks.push(listEventHook);
+
+          let created = null;
+          try {
+            W.send({
+              action: 'cmarket',
+              kind: 'list',
+              price,
+              thing: { k: 'item', id: ${JSON.stringify(weapon.id)}, u: targetUid }
+            });
+
+            for (let i = 0; i < (listAcked ? 8 : 9); i++) {
+              if (listServerErr) break;
+              await new Promise(r => setTimeout(r, 450));
+              if (listServerErr) break;
+              const mineNow = await fetchMineRows();
+              created = mineNow.find(l =>
+                l && l.id && !prevIdsSet.has(String(l.id)) &&
+                l.itemId === ${JSON.stringify(weapon.id)} &&
+                Number(l.price) === price &&
+                l.state === 'open'
+              );
+              if (created) break;
+            }
+          } finally {
+            if (Array.isArray(W.eventHooks)) {
+              const hi = W.eventHooks.indexOf(listEventHook);
+              if (hi >= 0) W.eventHooks.splice(hi, 1);
             }
           }
+          return {
+            created,
+            listServerErr,
+            slotFullRejected: Boolean(listServerErr && slotFullRe.test(listServerErr))
+          };
         };
-        if (Array.isArray(W.eventHooks)) W.eventHooks.push(listEventHook);
 
-        let created = null;
-        try {
-          W.send({
-            action: 'cmarket',
-            kind: 'list',
-            price,
-            thing: { k: 'item', id: ${JSON.stringify(weapon.id)}, u: targetUid }
-          });
+        let attempt = await attemptListOnce(prevIds);
+        let reactiveAttempted = false;
+        let reactiveUnlisted = false;
 
-          for (let i = 0; i < (listAcked ? 8 : 9); i++) {
-            if (listServerErr) break;
-            await new Promise(r => setTimeout(r, 450));
-            if (listServerErr) break;
+        // Reactive auto-unlist fallback: even if local 'mine' cache had < maxSlots visible 'open' rows
+        // (e.g. server 'mine' truncated at 200 history items leaving 18 open visible while 20/20 are active),
+        // when server explicitly rejects 'cmarket list' due to slot limit, unlist cheapest/oldest open item and retry!
+        if (!attempt.created && attempt.slotFullRejected && ${autoCancelIfFull ? 'true' : 'false'}) {
+          reactiveAttempted = true;
+          const triedUnlistIds = new Set();
+          let successfulUnlists = 0;
+          for (let candLoop = 0; candLoop < 3 && successfulUnlists < 2 && !attempt.created && attempt.slotFullRejected; candLoop++) {
             const mineNow = await fetchMineRows();
-            created = mineNow.find(l =>
-              l && l.id && !prevIds.has(String(l.id)) &&
-              l.itemId === ${JSON.stringify(weapon.id)} &&
-              Number(l.price) === price &&
-              l.state === 'open'
+            const nowMs = Date.now();
+            const cancelable = sortCancelableListings(
+              mineNow.filter(l =>
+                l && l.id && l.state === 'open' &&
+                !protectedSet.has(String(l.id)) &&
+                !triedUnlistIds.has(String(l.id))
+              ),
+              nowMs
             );
-            if (created) break;
-          }
-        } finally {
-          if (Array.isArray(W.eventHooks)) {
-            const hi = W.eventHooks.indexOf(listEventHook);
-            if (hi >= 0) W.eventHooks.splice(hi, 1);
+            if (cancelable.length === 0) break;
+
+            const t = cancelable[0];
+            triedUnlistIds.add(String(t.id));
+            const it = NC.ITEMS?.[t.itemId] || NC.MATERIALS?.[t.itemId] || {};
+            const label = (t.copy && typeof NC.copyName === 'function') ? NC.copyName(t.copy) : String(it.name || t.itemId || t.id);
+            const expT = Number(t.expires || t.expiresAt) || 0;
+            const wasExpired = Boolean(expT > 0 && expT <= nowMs);
+            const totalVal = (Number(t.price) || 0) * Math.max(1, Number(t.n) || 1);
+
+            let unlistErr = '';
+            const unlistErrHook = (ev) => {
+              if (!ev) return;
+              if (ev.type === 'error') {
+                const rawMsg = ev.message || ev.error || 'unlist rejected';
+                unlistErr = String((!/[ก-๙]/.test(rawMsg) && typeof W.thaiError === 'function' ? W.thaiError(ev) : rawMsg) || rawMsg);
+                return;
+              }
+              if (ev.type === 'cmarket' && (ev.ok === false || ev.error)) {
+                unlistErr = String(ev.error || ev.msg || 'unlist rejected');
+              }
+            };
+            if (Array.isArray(W.eventHooks)) W.eventHooks.push(unlistErrHook);
+            let latestMine = mineNow;
+            let stillPresent = true;
+            try {
+              try { W.send({ action: 'cmarket', kind: 'unlist', listingId: t.id }); } catch (e) { unlistErr = String(e?.message || e); }
+              for (let poll = 0; poll < 5; poll++) {
+                await new Promise(r => setTimeout(r, 400));
+                latestMine = await fetchMineRows();
+                stillPresent = latestMine.some(l => l && String(l.id) === String(t.id) && l.state === 'open');
+                if (!stillPresent || unlistErr) break;
+              }
+            } finally {
+              if (Array.isArray(W.eventHooks)) {
+                const hi = W.eventHooks.indexOf(unlistErrHook);
+                if (hi >= 0) W.eventHooks.splice(hi, 1);
+              }
+            }
+            if (unlistErr || stillPresent) continue;
+
+            successfulUnlists++;
+            reactiveUnlisted = true;
+            autoCanceled.push(label);
+            autoCanceledDetails.push({ id: String(t.id), name: label, price: Number(t.price) || 0, totalVal, wasExpired });
+            prevIds = new Set(latestMine.map(x => String(x?.id || '')).filter(Boolean));
+            const stillHasWeapon = ((typeof NC.GEAR?.bag === 'function' ? NC.GEAR.bag(p) : p.bag) || []).some(x => x && Number(x.u) === targetUid);
+            if (!stillHasWeapon) break;
+            attempt = await attemptListOnce(prevIds);
           }
         }
 
+        const created = attempt.created;
+        const listServerErr = attempt.listServerErr;
         if (!created) {
+          const slotFullRejected = Boolean(attempt.slotFullRejected);
           const itemRejected = Boolean(
-            !listServerErr ||
-            /สวมอยู่|ผูก|ล็อก|ไม่อยู่ในกระเป๋า|ขายไม่ได้|วางขายไม่ได้|ชุด|เซต|bound|worn|locked|not found/i.test(listServerErr)
+            !slotFullRejected && (
+              !listServerErr ||
+              /สวมอยู่|ผูก|ล็อก|ไม่อยู่ในกระเป๋า|ขายไม่ได้|วางขายไม่ได้|ชุด|เซต|bound|worn|locked|not found/i.test(listServerErr)
+            )
           );
           return {
             ok: false,
             serverError: listServerErr || '',
+            slotFullRejected,
             itemRejected,
+            reactiveAttempted,
+            autoCanceled,
+            autoCanceledDetails,
             error: listServerErr
               ? ('เซิร์ฟเวอร์ปฏิเสธการวางขาย: ' + listServerErr)
               : 'วางขายอาวุธไม่สำเร็จหรือไม่พบ listingId ใหม่บนชั้นขาย'
@@ -1258,12 +1385,14 @@ function createStealthMarketConsolidator(deps = {}) {
           price,
           deposit: dep,
           itemId: created.itemId,
-          autoCanceled
+          autoCanceled,
+          autoCanceledDetails,
+          reactiveUnlisted
         };
       } catch (e) {
         return { ok: false, error: String(e?.message || e) };
       }
-    })()`, 22000);
+    })()`, 30000);
   }
 
   // Safely unlist an active JIT listing if cycle aborts/fails
@@ -2145,7 +2274,7 @@ function createStealthMarketConsolidator(deps = {}) {
       let estTax = quote.estTax;
       let estNet = quote.estNet;
 
-      // 6. Receiver posts JIT weapon listing on Central Market (with 1-shot blacklist + fallback retry if bag weapon is rejected!)
+      // 6. Receiver posts JIT weapon listing on Central Market (with reactive slot-full auto-unlist + 1-shot blacklist fallback retry!)
       let listRes = await listReceiverWeapon(
         receiverProf,
         weapon,
@@ -2154,7 +2283,40 @@ function createStealthMarketConsolidator(deps = {}) {
         config.autoCancelFullReceiverSlots !== false
       );
 
-      if ((!listRes.ok || !listRes.listingId) && usedExistingBagWeapon && listRes.itemRejected) {
+      // Node-side safety-net fallback: if `listReceiverWeapon` failed due to server slot limit without running reactive unlist in-eval,
+      // force-cancel 1 oldest/cheapest non-protected open listing right before releasing Receiver and retry listing immediately!
+      const isListSlotFull = Boolean(
+        (!listRes.ok || !listRes.listingId) &&
+        (listRes.slotFullRejected || SLOT_FULL_ERROR_RE.test(String(listRes.serverError || listRes.error || '')))
+      );
+      if (isListSlotFull && config.autoCancelFullReceiverSlots !== false && !listRes.reactiveAttempted) {
+        const freeRes = await ensureReceiverFreeMarketSlot(
+          receiverProf,
+          Array.from(activeListings.keys()),
+          { forceCancelCount: 1 }
+        );
+        if (freeRes.ok && freeRes.canceledCount > 0) {
+          const namesTxt = (freeRes.canceledItems || []).map(x => `${x.name}${x.price ? ' (' + x.price.toLocaleString() + 'g)' : ''}`).join(', ');
+          const estCancelDepLost = (freeRes.canceledItems || []).reduce((sum, x) => sum + (x.wasExpired ? 0 : Math.floor((Number(x.totalVal || x.price || 0) * 2) / 100)), 0);
+          if (estCancelDepLost > 0) {
+            stats.totalCancelDepositLost = Number(stats.totalCancelDepositLost || 0) + estCancelDepLost;
+            savePersistedStats();
+          }
+          addLog(
+            `🗑️ [${step.receiverCharName}] เซิร์ฟเวอร์แจ้งช่องตลาดเต็ม — ถอนรายการเก่า [${namesTxt || (freeRes.canceledCount + ' รายการ')}] ทิ้งอัตโนมัติแล้ว กำลังลงขายใหม่ทันที`,
+            'info'
+          );
+          listRes = await listReceiverWeapon(
+            receiverProf,
+            weapon,
+            listPrice,
+            Array.from(activeListings.keys()),
+            config.autoCancelFullReceiverSlots !== false
+          );
+        }
+      }
+
+      if ((!listRes.ok || !listRes.listingId) && usedExistingBagWeapon && listRes.itemRejected && !listRes.slotFullRejected) {
         markWeaponUnlistable(step.receiverProfileId, weapon.u);
         addLog(
           `⏭️ [${step.receiverCharName}] อาวุธ "${weapon.name}" วางขายไม่ได้ (${listRes.error}) — ข้ามชิ้นนี้และเปลี่ยนไปใช้อาวุธอื่นในรอบเดียว`,
@@ -2192,12 +2354,30 @@ function createStealthMarketConsolidator(deps = {}) {
       receiverMovedToCoco = false;
       activeBurstProfiles.delete(step.receiverProfileId);
 
+      if (Array.isArray(listRes.autoCanceledDetails) && listRes.autoCanceledDetails.length > 0) {
+        const estListCancelDepLost = listRes.autoCanceledDetails.reduce(
+          (sum, x) => sum + (x.wasExpired ? 0 : Math.floor((Number(x.totalVal || x.price || 0) * 2) / 100)),
+          0
+        );
+        if (estListCancelDepLost > 0) {
+          stats.totalCancelDepositLost = Number(stats.totalCancelDepositLost || 0) + estListCancelDepLost;
+          savePersistedStats();
+        }
+      }
       if (Array.isArray(listRes.autoCanceled) && listRes.autoCanceled.length > 0) {
-        addLog(`🗑️ [${step.receiverCharName}] ช่องตลาดเต็มระหว่างลงขาย — ยกเลิกของเก่า [${listRes.autoCanceled.join(', ')}] อัตโนมัติแล้ว`, 'info');
+        const detailTxt = Array.isArray(listRes.autoCanceledDetails) && listRes.autoCanceledDetails.length > 0
+          ? listRes.autoCanceledDetails.map(x => `${x.name}${x.price ? ' (' + x.price.toLocaleString() + 'g)' : ''}`).join(', ')
+          : listRes.autoCanceled.join(', ');
+        addLog(
+          listRes.reactiveUnlisted
+            ? `🗑️ [${step.receiverCharName}] เซิร์ฟเวอร์แจ้งช่องตลาดเต็ม — ถอนรายการเก่า [${detailTxt}] อัตโนมัติแล้วลงขายใหม่สำเร็จ`
+            : `🗑️ [${step.receiverCharName}] ช่องตลาดเต็มระหว่างลงขาย — ยกเลิกของเก่า [${detailTxt}] อัตโนมัติแล้ว`,
+          'info'
+        );
       }
 
       if (!listRes.ok || !listRes.listingId) {
-        if (usedExistingBagWeapon && listRes.itemRejected) {
+        if (usedExistingBagWeapon && listRes.itemRejected && !listRes.slotFullRejected) {
           markWeaponUnlistable(step.receiverProfileId, weapon.u);
         }
         step.status = 'skipped';
