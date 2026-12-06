@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "fcecf764b81c65e68760399eeb2d21c4f84f7c27",
+  "sourceCommit": "e475e3250f31ac156cde6baecdf1c8e1c3de4c04",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -139,8 +139,8 @@
     },
     {
       "path": "manager/market_list_sync.js",
-      "sha": "ea27e0cebb34360ce36b04fe6225f9d92cbed0ec",
-      "sha256": "6456aad6a66169aaf912b5b85b5d52c854c9ed49ba633d750dffa9a5ccfb20c1"
+      "sha": "f549f1b15fc244d6777e40fc9e9fdf4366ddc196",
+      "sha256": "cec091ad7b1f6e1e3f4e20d6b1f061afffc8718597e6d4a5662fb5c3855268c5"
     },
     {
       "path": "manager/market_sniper_api.js",
@@ -769,8 +769,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "99d5501d7b7ce11f111c90303f1c0bf074d09919",
-      "sha256": "1ddbfe780891a39187aa9f6816984d3e994b814be6ad2a7be4d01046c9049195"
+      "sha": "9bbeef0fc2c97612e7caa8277501edf4e3cd75cc",
+      "sha256": "a0910c30fac68f6564059ae58838f3aed337f89b17331a46d538fd580e425605"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -944,8 +944,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "4297e1f7ea87172c9ff30e35fa407e7e51f50341",
-      "sha256": "f598f4819a001634e6682ee15e93f908c1f4eec562a461eaabdf202aaf6ecbd4"
+      "sha": "63742fedb5073bd98df03928cdb7c568b8c104db",
+      "sha256": "fe5119177820127c29e5274cb8030aa441deabceedeaef1bc0a7107ebb3b6bb0"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

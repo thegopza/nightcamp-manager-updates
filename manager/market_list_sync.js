@@ -173,6 +173,57 @@ function isRuleSameAsSnapshot(rule, snap) {
   );
 }
 
+function buildDefaultRuleMap(defaultRules) {
+  const byId = new Map();
+  const byName = new Map();
+  const arr = Array.isArray(defaultRules) ? defaultRules : [];
+  for (let idx = 0; idx < arr.length; idx++) {
+    const norm = normalizeSingleCMarketRule(arr[idx], idx);
+    if (!norm) continue;
+    const fp = ruleFingerprint(norm);
+    if (!fp) continue;
+    const info = getRuleKeyInfo(norm);
+    const entry = { rule: norm, fp };
+    if (info.idKey && !byId.has(info.idKey)) byId.set(info.idKey, entry);
+    if (info.nmKey && !byName.has(info.nmKey)) byName.set(info.nmKey, entry);
+  }
+  return { byId, byName };
+}
+
+function findUntouchedDefaultRule(rule, defaultRuleMap) {
+  if (!rule || !defaultRuleMap || !defaultRuleMap.byId || !defaultRuleMap.byName) return null;
+  if (defaultRuleMap.byId.size === 0 && defaultRuleMap.byName.size === 0) return null;
+  const info = getRuleKeyInfo(rule);
+  if (!info.key) return null;
+  const entry = (info.idKey ? defaultRuleMap.byId.get(info.idKey) : null)
+    || (info.nmKey ? defaultRuleMap.byName.get(info.nmKey) : null)
+    || null;
+  if (!entry || !isRuleSameAsSnapshot(rule, entry.fp)) return null;
+  return { ...entry.rule };
+}
+
+function hasUnadoptedDefaultOverlap(currentRules, prevMeta, targetList, defaultRuleMap) {
+  if (!defaultRuleMap || (!defaultRuleMap.byId?.size && !defaultRuleMap.byName?.size)) return false;
+  const cur = Array.isArray(currentRules) ? currentRules : [];
+  const incoming = Array.isArray(targetList?.rules) ? targetList.rules : [];
+  if (cur.length === 0 || incoming.length === 0) return false;
+  const ownedSet = new Set(
+    (Array.isArray(prevMeta?.cloudAddedKeys) ? prevMeta.cloudAddedKeys : [])
+      .map(k => String(k || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  for (const r of cur) {
+    if (!r) continue;
+    if (matchKeyFromSet(r, ownedSet)) continue;
+    if (!findUntouchedDefaultRule(r, defaultRuleMap)) continue;
+    const inIdx = findMatchingRuleIndex(incoming, r);
+    if (inIdx < 0) continue;
+    const inSnap = ruleFingerprint(incoming[inIdx]);
+    if (inSnap && !isRuleSameAsSnapshot(r, inSnap)) return true;
+  }
+  return false;
+}
+
 function dedupNormalizedRules(rules) {
   const out = [];
   const seenIds = new Set();
@@ -256,12 +307,18 @@ function surgicallyRemoveCloudRules(currentRules, prevMeta, normalizeListFn) {
     ? normalizeListFn(currentRules)
     : dedupNormalizedRules((Array.isArray(currentRules) ? currentRules : []).map((r, i) => normalizeSingleCMarketRule(r, i)).filter(Boolean));
   const { stillOwnedSet, promotedKeys } = extractCloudOwnedKeys(cur, prevMeta);
+  const prevReplaced = (prevMeta?.replacedDefaults && typeof prevMeta.replacedDefaults === 'object')
+    ? prevMeta.replacedDefaults
+    : {};
   const kept = [];
   const removedKeys = [];
   for (const r of cur) {
     const matched = matchKeyFromSet(r, stillOwnedSet);
     if (matched) {
       removedKeys.push(matched);
+      if (prevReplaced[matched] && typeof prevReplaced[matched] === 'object') {
+        kept.push({ ...prevReplaced[matched] });
+      }
     } else {
       kept.push({ ...r });
     }
@@ -269,7 +326,7 @@ function surgicallyRemoveCloudRules(currentRules, prevMeta, normalizeListFn) {
   return { rules: kept, removedKeys, promotedKeys };
 }
 
-function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalizeListFn) {
+function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalizeListFn, defaultRuleMap = null) {
   const normFn = typeof normalizeListFn === 'function'
     ? normalizeListFn
     : (arr) => dedupNormalizedRules((Array.isArray(arr) ? arr : []).map((r, i) => normalizeSingleCMarketRule(r, i)).filter(Boolean));
@@ -278,6 +335,9 @@ function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalize
   const incoming = normFn(targetList?.rules || []);
   const targetListId = String(targetList?.id || '').trim();
   const prevListId = String(prevMeta?.listId || '').trim();
+  const prevReplaced = (prevMeta?.replacedDefaults && typeof prevMeta.replacedDefaults === 'object')
+    ? prevMeta.replacedDefaults
+    : {};
   const isSameList = Boolean(prevListId && targetListId && prevListId === targetListId);
   const isSwitchList = Boolean(prevListId && targetListId && prevListId !== targetListId);
 
@@ -286,6 +346,7 @@ function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalize
     const nextRules = [];
     const nextCloudAddedKeys = [];
     const nextSnapshots = {};
+    const nextReplacedDefaults = {};
     const updatedKeys = [];
     const removedKeys = [];
     const addedKeys = [];
@@ -293,7 +354,24 @@ function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalize
     for (const r of cur) {
       const matchedKey = matchKeyFromSet(r, stillOwnedSet);
       if (!matchedKey) {
-        // Original local rule OR manually edited rule promoted to local -> NEVER touch!
+        const untouchedDef = findUntouchedDefaultRule(r, defaultRuleMap);
+        const inIdx = untouchedDef ? findMatchingRuleIndex(incoming, r) : -1;
+        if (untouchedDef && inIdx >= 0) {
+          const updatedRule = { ...incoming[inIdx] };
+          const newKey = getRuleCanonicalKey(updatedRule) || getRuleCanonicalKey(r);
+          const newSnap = ruleFingerprint(updatedRule);
+          nextRules.push(updatedRule);
+          if (newKey) {
+            nextCloudAddedKeys.push(newKey);
+            if (newSnap) nextSnapshots[newKey] = newSnap;
+            nextReplacedDefaults[newKey] = { ...r };
+            if (newSnap && !isRuleSameAsSnapshot(r, newSnap)) {
+              updatedKeys.push(newKey);
+            }
+          }
+          continue;
+        }
+        // Original custom local rule OR manually edited rule promoted to local -> NEVER touch!
         nextRules.push({ ...r });
         continue;
       }
@@ -305,12 +383,18 @@ function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalize
         nextRules.push(updatedRule);
         nextCloudAddedKeys.push(newKey);
         if (newSnap) nextSnapshots[newKey] = newSnap;
+        if (prevReplaced[matchedKey] && typeof prevReplaced[matchedKey] === 'object') {
+          nextReplacedDefaults[newKey] = { ...prevReplaced[matchedKey] };
+        }
         if (newSnap && !isRuleSameAsSnapshot(r, newSnap)) {
           updatedKeys.push(newKey);
         }
       } else {
-        // Key was removed from Cloud list -> surgically remove!
+        // Key was removed from Cloud list -> surgically remove (or restore untouched default if any)!
         removedKeys.push(matchedKey);
+        if (prevReplaced[matchedKey] && typeof prevReplaced[matchedKey] === 'object') {
+          nextRules.push({ ...prevReplaced[matchedKey] });
+        }
       }
     }
 
@@ -339,6 +423,7 @@ function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalize
       rules: nextRules,
       cloudAddedKeys: nextCloudAddedKeys,
       appliedSnapshots: nextSnapshots,
+      replacedDefaults: nextReplacedDefaults,
       addedKeys,
       updatedKeys,
       removedKeys,
@@ -357,24 +442,48 @@ function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalize
   }
 
   const nextRules = baseRules.map(r => ({ ...r }));
-  const existingIds = new Set();
-  const existingNames = new Set();
-  for (const r of nextRules) {
-    const info = getRuleKeyInfo(r);
-    if (info.idKey) existingIds.add(info.idKey);
-    if (info.nmKey) existingNames.add(info.nmKey);
+  const existingIdIdx = new Map();
+  const existingNameIdx = new Map();
+  for (let i = 0; i < nextRules.length; i++) {
+    const info = getRuleKeyInfo(nextRules[i]);
+    if (info.idKey && !existingIdIdx.has(info.idKey)) existingIdIdx.set(info.idKey, i);
+    if (info.nmKey && !existingNameIdx.has(info.nmKey)) existingNameIdx.set(info.nmKey, i);
   }
 
   const nextCloudAddedKeys = [];
   const nextSnapshots = {};
+  const nextReplacedDefaults = {};
+  const addedKeys = [];
+  const updatedKeys = [];
   for (const inRule of incoming) {
     const info = getRuleKeyInfo(inRule);
     if (!info.key) continue;
-    if ((info.idKey && existingIds.has(info.idKey)) || (info.nmKey && existingNames.has(info.nmKey))) continue;
+    const exIdx = (info.idKey && existingIdIdx.has(info.idKey))
+      ? existingIdIdx.get(info.idKey)
+      : ((info.nmKey && existingNameIdx.has(info.nmKey)) ? existingNameIdx.get(info.nmKey) : -1);
+    if (exIdx >= 0) {
+      const existingRule = nextRules[exIdx];
+      const untouchedDef = findUntouchedDefaultRule(existingRule, defaultRuleMap);
+      if (!untouchedDef) continue;
+      const origDefault = { ...existingRule };
+      nextReplacedDefaults[info.key] = origDefault;
+      nextRules[exIdx] = { ...inRule };
+      nextCloudAddedKeys.push(info.key);
+      const snap = ruleFingerprint(inRule);
+      if (snap) {
+        nextSnapshots[info.key] = snap;
+        if (!isRuleSameAsSnapshot(origDefault, snap)) {
+          updatedKeys.push(info.key);
+        }
+      }
+      continue;
+    }
+    const newIdx = nextRules.length;
     nextRules.push({ ...inRule });
-    if (info.idKey) existingIds.add(info.idKey);
-    if (info.nmKey) existingNames.add(info.nmKey);
+    if (info.idKey) existingIdIdx.set(info.idKey, newIdx);
+    if (info.nmKey) existingNameIdx.set(info.nmKey, newIdx);
     nextCloudAddedKeys.push(info.key);
+    addedKeys.push(info.key);
     const snap = ruleFingerprint(inRule);
     if (snap) nextSnapshots[info.key] = snap;
   }
@@ -383,8 +492,9 @@ function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalize
     rules: nextRules,
     cloudAddedKeys: nextCloudAddedKeys,
     appliedSnapshots: nextSnapshots,
-    addedKeys: [...nextCloudAddedKeys],
-    updatedKeys: [],
+    replacedDefaults: nextReplacedDefaults,
+    addedKeys,
+    updatedKeys,
     removedKeys,
     promotedKeys
   };
@@ -411,6 +521,7 @@ function createMarketListSync({
   writeJsonAtomic
 }) {
   const MARKET_LISTS_FILE = path.join(dataDir, 'market_lists.json');
+  const defaultRuleMap = buildDefaultRuleMap(defaultCMarketRules);
   let syncInFlight = false;
   let lastAutoSyncEvent = null;
 
@@ -559,7 +670,8 @@ function createMarketListSync({
       return {
         listId: String(storedMeta.listId || data?.assignments?.[pid] || ''),
         cloudAddedKeys: Array.isArray(storedMeta.cloudAddedKeys) ? [...storedMeta.cloudAddedKeys] : [],
-        appliedSnapshots: (storedMeta.appliedSnapshots && typeof storedMeta.appliedSnapshots === 'object') ? { ...storedMeta.appliedSnapshots } : {}
+        appliedSnapshots: (storedMeta.appliedSnapshots && typeof storedMeta.appliedSnapshots === 'object') ? { ...storedMeta.appliedSnapshots } : {},
+        replacedDefaults: (storedMeta.replacedDefaults && typeof storedMeta.replacedDefaults === 'object') ? { ...storedMeta.replacedDefaults } : {}
       };
     }
     const assignedId = pid ? String(data?.assignments?.[pid] || '') : '';
@@ -572,7 +684,8 @@ function createMarketListSync({
     return {
       listId: effListId,
       cloudAddedKeys: profileAdded,
-      appliedSnapshots: {}
+      appliedSnapshots: {},
+      replacedDefaults: {}
     };
   }
 
@@ -669,7 +782,7 @@ function createMarketListSync({
     for (const p of matchedProfiles) {
       const prevMeta = resolveEffectivePrevMeta(data, p);
       const baseRules = resolveProfileBaseRules(p, liveProbeMap[p.id], prevMeta);
-      const merged = applyAdditiveMergeToRules(baseRules, prevMeta, listForMerge, normalizeRules);
+      const merged = applyAdditiveMergeToRules(baseRules, prevMeta, listForMerge, normalizeRules, defaultRuleMap);
 
       writeProfileMarketConfig(p, {
         rules: merged.rules,
@@ -684,6 +797,7 @@ function createMarketListSync({
         listId: String(listForMerge.id || ''),
         cloudAddedKeys: merged.cloudAddedKeys,
         appliedSnapshots: merged.appliedSnapshots,
+        replacedDefaults: merged.replacedDefaults || {},
         updatedAt
       };
       addedCountsByProfile[p.id] = merged.cloudAddedKeys.length;
@@ -836,6 +950,9 @@ function createMarketListSync({
       if (meta.appliedSnapshots && Object.prototype.hasOwnProperty.call(meta.appliedSnapshots, targetKey)) {
         delete meta.appliedSnapshots[targetKey];
       }
+      if (meta.replacedDefaults && Object.prototype.hasOwnProperty.call(meta.replacedDefaults, targetKey)) {
+        delete meta.replacedDefaults[targetKey];
+      }
       if (meta.cloudAddedKeys.length !== beforeLen) {
         saveMarketLists(data);
         changed = true;
@@ -876,6 +993,11 @@ function createMarketListSync({
     if (meta.appliedSnapshots && typeof meta.appliedSnapshots === 'object') {
       for (const pk of promotedKeys) {
         delete meta.appliedSnapshots[pk];
+      }
+    }
+    if (meta.replacedDefaults && typeof meta.replacedDefaults === 'object') {
+      for (const pk of promotedKeys) {
+        delete meta.replacedDefaults[pk];
       }
     }
     saveMarketLists(data);
@@ -921,22 +1043,35 @@ function createMarketListSync({
     const assignedKeys = Object.keys(assignments);
     if (assignedKeys.length === 0) return;
 
-    const profiles = loadProfiles().filter(p => p && p.debugPort && assignments[p.id]);
+    const profiles = loadProfiles().filter(p => p && assignments[p.id]);
     for (const p of profiles) {
-      const listId = assignments[p.id];
-      const list = (data.lists || []).find(x => x && x.id === listId);
+      const latestData = loadMarketLists();
+      const listId = latestData.assignments?.[p.id];
+      if (!listId) continue;
+      const list = (latestData.lists || []).find(x => x && x.id === listId);
       if (!list) continue;
-      try {
-        const cur = await probeLiveState(p);
-        if (!cur || !cur.ready) continue;
-        const wantUpdatedAt = Number(list.updatedAt) || 0;
-        const wantCount = Array.isArray(list.rules) ? list.rules.length : 0;
-        if (cur.id !== String(list.id) || cur.u !== wantUpdatedAt || (cur.rc === 0 && wantCount > 0)) {
-          await applyListToProfiles(list, [p.id], { preProbedById: { [p.id]: cur } });
-        } else if (Array.isArray(cur.rules) && cur.rules.length > 0) {
-          syncManualEditsFromRules(p.id, cur.rules, p, { persistProfile: true });
-        }
-      } catch (_) {}
+      const prevMeta = resolveEffectivePrevMeta(latestData, p);
+      if (p.debugPort) {
+        try {
+          const cur = await probeLiveState(p);
+          if (!cur || !cur.ready) continue;
+          const wantUpdatedAt = Number(list.updatedAt) || 0;
+          const wantCount = Array.isArray(list.rules) ? list.rules.length : 0;
+          const needsDefaultAdopt = hasUnadoptedDefaultOverlap(cur.rules, prevMeta, list, defaultRuleMap);
+          if (cur.id !== String(list.id) || cur.u !== wantUpdatedAt || (cur.rc === 0 && wantCount > 0) || needsDefaultAdopt) {
+            await applyListToProfiles(list, [p.id], { preProbedById: { [p.id]: cur } });
+          } else if (Array.isArray(cur.rules) && cur.rules.length > 0) {
+            syncManualEditsFromRules(p.id, cur.rules, p, { persistProfile: true });
+          }
+        } catch (_) {}
+      } else {
+        try {
+          const savedRules = Array.isArray(p.cmarketAutoSellConfig?.rules) ? p.cmarketAutoSellConfig.rules : [];
+          if (hasUnadoptedDefaultOverlap(savedRules, prevMeta, list, defaultRuleMap)) {
+            await applyListToProfiles(list, [p.id]);
+          }
+        } catch (_) {}
+      }
     }
   }
 
@@ -1759,6 +1894,9 @@ module.exports = {
   getRuleCanonicalKey,
   ruleFingerprint,
   isRuleSameAsSnapshot,
+  buildDefaultRuleMap,
+  findUntouchedDefaultRule,
+  hasUnadoptedDefaultOverlap,
   applyAdditiveMergeToRules,
   surgicallyRemoveCloudRules
 };
