@@ -22694,12 +22694,13 @@ function normalizeLocalCMRule(entry, idx = 0) {
   if (typeof entry === 'string') {
     const name = entry.trim();
     if (!name) return null;
-    const isRuneName = /^รูน/i.test(name);
+    const isRuneBoxStr = name === 'กล่องรูน';
+    const isRuneName = !isRuneBoxStr && /^รูน/i.test(name);
     return {
       id: 'cmrule_' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 1000),
-      itemId: '',
+      itemId: isRuneBoxStr ? 'bl_runebox' : '',
       itemName: name,
-      kind: isRuneName ? 'rune' : 'auto',
+      kind: isRuneBoxStr ? 'mat' : (isRuneName ? 'rune' : 'auto'),
       minQty: 1,
       sellMode: isRuneName ? 'single' : 'all',
       runeGrade: isRuneName ? 'no_gold' : 'inherit',
@@ -22709,14 +22710,16 @@ function normalizeLocalCMRule(entry, idx = 0) {
     };
   }
   if (typeof entry !== 'object') return null;
-  const itemId = String(entry.itemId || entry.id_item || '').trim();
+  let itemId = String(entry.itemId || entry.id_item || '').trim();
   const itemName = String(entry.itemName || entry.name || itemId || '').trim();
   if (!itemId && !itemName) return null;
+  const isRuneBox = itemId.toLowerCase() === 'bl_runebox' || (!itemId && itemName === 'กล่องรูน');
+  if (isRuneBox && !itemId) itemId = 'bl_runebox';
   const rawKind = String(entry.kind || 'auto').toLowerCase();
-  const kind = ['mat', 'pot', 'item', 'rune', 'auto'].includes(rawKind) ? rawKind : 'auto';
+  const kind = isRuneBox ? 'mat' : (['mat', 'pot', 'item', 'rune', 'auto'].includes(rawKind) ? rawKind : 'auto');
   const rawMode = String(entry.sellMode || 'all').toLowerCase();
   const sellMode = rawMode === 'min' || rawMode === 'pack' ? 'min' : (rawMode === 'single' ? 'single' : 'all');
-  const isRune = kind === 'rune' || /^bl_rune_/i.test(itemId) || /^รูน/i.test(itemName);
+  const isRune = !isRuneBox && (kind === 'rune' || /^bl_rune_/i.test(itemId) || /^รูน/i.test(itemName));
   return {
     id: String(entry.id || ('cmrule_' + Date.now() + '_' + idx)),
     itemId,
@@ -22740,9 +22743,12 @@ function getCMRuleDisplayName(rule) {
 function getCMRuleKey(rule) {
   if (!rule) return '';
   if (typeof rule === 'string') return rule.trim().toLowerCase();
-  const base = String(rule.itemId || rule.itemName || '').trim().toLowerCase();
+  const rawId = String(rule.itemId || '').trim();
+  const rawNm = String(rule.itemName || '').trim();
+  const base = (rawId || rawNm).toLowerCase();
   if (!base) return '';
-  const isRune = rule.kind === 'rune' || /^bl_rune_/i.test(String(rule.itemId || ''));
+  const isRuneBox = rawId.toLowerCase() === 'bl_runebox' || rawNm === 'กล่องรูน';
+  const isRune = !isRuneBox && (rule.kind === 'rune' || /^bl_rune_/i.test(rawId));
   return isRune ? `${base}::${normalizeLocalCMRuneGrade(rule.runeGrade)}` : base;
 }
 

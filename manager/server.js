@@ -401,14 +401,15 @@ function mergeCMarketRulesDedup(existingRules, incomingRules) {
     const baseId = String(r.itemId || "").trim().toLowerCase();
     const baseNm = String(r.itemName || "").trim().toLowerCase();
     if (!baseId && !baseNm) return;
-    const isRune = r.kind === "rune" || /^bl_rune_/i.test(baseId) || /^รูน/i.test(baseNm);
+    const isRB = baseId === "bl_runebox" || (!baseId && baseNm === "กล่องรูน");
+    const isRune = !isRB && (r.kind === "rune" || /^bl_rune_/i.test(baseId) || /^รูน/i.test(baseNm));
     const rgSuffix = isRune ? `::${normalizeCMarketRuneGradeKey(r.runeGrade)}` : "";
-    const idKey = baseId ? (baseId + rgSuffix) : "";
+    const idKey = (isRB && !baseId) ? "bl_runebox" : (baseId ? (baseId + rgSuffix) : "");
     const nmKey = baseNm ? (baseNm + rgSuffix) : "";
     if ((idKey && seenIds.has(idKey)) || (nmKey && seenNames.has(nmKey))) return;
     if (idKey) seenIds.add(idKey);
     if (nmKey) seenNames.add(nmKey);
-    out.push(r);
+    out.push(isRB && (r.kind === "rune" || !baseId) ? { ...r, itemId: r.itemId || "bl_runebox", kind: "mat", runeGrade: "inherit" } : r);
   };
   for (const r of (Array.isArray(existingRules) ? existingRules : [])) addIfNew(r);
   for (const r of (Array.isArray(incomingRules) ? incomingRules : [])) addIfNew(r);
@@ -9582,7 +9583,7 @@ function buildRenewValuablesScanExpr(optsObj) {
       for (const [mid, rawQ] of Object.entries(p.mats || {})) {
         const total = Math.max(0, rawQ | 0);
         if (total <= 0 || (NC.matLocked && NC.matLocked(p, mid))) continue;
-        const isRM = Boolean(NC.BL?.isRune && NC.BL.isRune(mid));
+        const isRM = mid !== "bl_runebox" && mid !== (NC.RuneBox?.ID || "bl_runebox") && Boolean(NC.BL?.isRune && NC.BL.isRune(mid));
         if (isRM && hasRP) continue;
         const M = NC.MATERIALS?.[mid] || NC.ITEMS?.[mid] || {};
         const name = String(M.name || mid);
@@ -18184,8 +18185,16 @@ const server = http.createServer(async (req, res) => {
               : JSON.parse(JSON.stringify(newCMRules));
             p.cmarketAutoSellConfig = Object.assign({}, p.cmarketAutoSellConfig || {}, {
               rules: nextRules,
-              __userClearedRules: nextRules.length === 0
+              __userClearedRules: nextRules.length === 0,
+              __marketListId: '',
+              __marketListName: '',
+              __marketListUpdatedAt: 0
             });
+            if (p.liveState && p.liveState.cmarketAutoSellConfig && typeof p.liveState.cmarketAutoSellConfig === "object") {
+              p.liveState.cmarketAutoSellConfig.__marketListId = '';
+              p.liveState.cmarketAutoSellConfig.__marketListName = '';
+              p.liveState.cmarketAutoSellConfig.__marketListUpdatedAt = 0;
+            }
           }
         };
 
@@ -18216,7 +18225,7 @@ const server = http.createServer(async (req, res) => {
                 const rules = ${JSON.stringify(newCMRules)};
                 const shouldMerge = ${Boolean(mergeCM)};
                 if (typeof window.__setCMarketAutoSellConfig === 'function') {
-                  window.__setCMarketAutoSellConfig({ rules }, shouldMerge);
+                  window.__setCMarketAutoSellConfig({ rules, __marketListId: '', __marketListName: '', __marketListUpdatedAt: 0 }, shouldMerge);
                 } else {
                   if (!window.__cmarketAutoSellConfig) window.__cmarketAutoSellConfig = { enabled: true, rules: [] };
                   if (shouldMerge) {
@@ -18233,14 +18242,15 @@ const server = http.createServer(async (req, res) => {
                       const baseId = String(r.itemId || '').trim().toLowerCase();
                       const baseNm = String(r.itemName || '').trim().toLowerCase();
                       if (!baseId && !baseNm) return;
-                      const isRune = r.kind === 'rune' || /^bl_rune_/i.test(baseId) || /^รูน/i.test(baseNm);
+                      const isRB = baseId === 'bl_runebox' || (!baseId && baseNm === 'กล่องรูน');
+                      const isRune = !isRB && (r.kind === 'rune' || /^bl_rune_/i.test(baseId) || /^รูน/i.test(baseNm));
                       const rgSuffix = isRune ? ('::' + normRg(r.runeGrade)) : '';
-                      const idKey = baseId ? (baseId + rgSuffix) : '';
+                      const idKey = (isRB && !baseId) ? 'bl_runebox' : (baseId ? (baseId + rgSuffix) : '');
                       const nmKey = baseNm ? (baseNm + rgSuffix) : '';
                       if ((idKey && seenIds.has(idKey)) || (nmKey && seenNames.has(nmKey))) return;
                       if (idKey) seenIds.add(idKey);
                       if (nmKey) seenNames.add(nmKey);
-                      out.push(r);
+                      out.push(isRB && (r.kind === 'rune' || !baseId) ? Object.assign({}, r, { itemId: r.itemId || 'bl_runebox', kind: 'mat', runeGrade: 'inherit' }) : r);
                     };
                     (window.__cmarketAutoSellConfig.rules || []).forEach(addIfNew);
                     rules.forEach(addIfNew);
@@ -18248,6 +18258,9 @@ const server = http.createServer(async (req, res) => {
                   } else {
                     window.__cmarketAutoSellConfig.rules = rules;
                   }
+                  window.__cmarketAutoSellConfig.__marketListId = '';
+                  window.__cmarketAutoSellConfig.__marketListName = '';
+                  window.__cmarketAutoSellConfig.__marketListUpdatedAt = 0;
                   try { localStorage.setItem('pelican_nc_cmarket_autosell', JSON.stringify(window.__cmarketAutoSellConfig)); } catch (_) {}
                 }
               }
@@ -18260,12 +18273,14 @@ const server = http.createServer(async (req, res) => {
 
         await syncToLiveClient(profile, updateWL, updateFS, updateCM, false);
 
+        const detachedIds = [profile.id];
         let copiedTargetsCount = 0;
         if (Array.isArray(payload.targets) && payload.targets.length > 0) {
           for (const targetId of payload.targets) {
             const targetProfile = profiles.find(p => p.id === targetId);
             if (targetProfile) {
               const isOther = targetProfile.id !== profile.id;
+              detachedIds.push(targetProfile.id);
               applyRecordToProfile(targetProfile, isOther && mergeCMTargets);
               await syncToLiveClient(targetProfile, updateWL, updateFS, updateCM, isOther && mergeCMTargets);
               if (isOther) copiedTargetsCount++;
@@ -18273,6 +18288,9 @@ const server = http.createServer(async (req, res) => {
           }
         }
 
+        if (updateCM && typeof marketListSync.unassignProfiles === "function") {
+          marketListSync.unassignProfiles(detachedIds);
+        }
         saveProfiles(profiles);
         const listLabel = mode === "cmarket"
           ? `List ตลาดกลาง (Auto-Sell · ${mergeCMTargets ? "เพิ่มเฉพาะที่ยังไม่มี ไม่ซ้ำ" : "เขียนทับทั้งหมด"})`

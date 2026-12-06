@@ -62,10 +62,11 @@
       if (!x) continue;
       if (x.enabled !== false) e++;
       const k = String(x.kind || '').toLowerCase();
-      const id = String(x.itemId || '').toLowerCase();
-      const nm = String(x.itemName || '').toLowerCase();
+      const id = String(x.itemId || '').trim().toLowerCase();
+      const nm = String(x.itemName || '').trim().toLowerCase();
+      const isRuneBox = id === 'bl_runebox' || (!id && nm === 'กล่องรูน');
       if (k === 'card' || /^การ์ด/.test(nm)) c++;
-      else if (k === 'rune' || /^bl_rune_/.test(id) || /^รูน/.test(nm)) r++;
+      else if (!isRuneBox && (k === 'rune' || /^bl_rune_/.test(id) || /^รูน/.test(nm))) r++;
       else if (k === 'item') i++;
       else m++;
     }
@@ -397,8 +398,11 @@
     const rows = [];
     editingRules.forEach((r, idx) => {
       if (!r) return;
-      const kind = String(r.kind || 'mat').toLowerCase();
-      const isRune = kind === 'rune' || /^bl_rune_/i.test(String(r.itemId || ''));
+      const rawIdLow = String(r.itemId || '').trim().toLowerCase();
+      const rawNmLow = String(r.itemName || '').trim().toLowerCase();
+      const isRuneBox = rawIdLow === 'bl_runebox' || (!rawIdLow && rawNmLow === 'กล่องรูน');
+      const kind = isRuneBox ? 'mat' : String(r.kind || 'mat').toLowerCase();
+      const isRune = !isRuneBox && (kind === 'rune' || /^bl_rune_/i.test(rawIdLow));
       if (editingRuleFilter === 'card' && kind !== 'card') return;
       if (editingRuleFilter === 'rune' && !isRune) return;
       if (editingRuleFilter === 'item' && kind !== 'item') return;

@@ -491,7 +491,8 @@
     try {
       for (const [mid, rawQ] of Object.entries(p.mats || {})) {
         const qty = Math.max(0, Number(rawQ) || 0); if (qty <= 0) continue;
-        const isRuneMat = Boolean((typeof NC.BL?.isRune === 'function' && NC.BL.isRune(mid)) || /^bl_rune_/.test(mid)); if (isRuneMat && hasRP) continue;
+        const isRuneBox = mid === 'bl_runebox' || mid === (NC.RuneBox?.ID || 'bl_runebox');
+        const isRuneMat = !isRuneBox && Boolean((typeof NC.BL?.isRune === 'function' && NC.BL.isRune(mid)) || /^bl_rune_/.test(mid)); if (isRuneMat && hasRP) continue;
         const it = NC.MATERIALS?.[mid] || NC.ITEMS?.[mid] || {}, nm = String(it.name || mid), locked = Boolean(typeof NC.invLocked === 'function' && NC.invLocked(mid));
         const freeQty = BD?.free ? Math.max(0, Math.min(qty, BD.free(p, 'mat:' + mid) | 0)) : qty, boundQty = Math.max(0, qty - freeQty), cat = catOf('mat', mid, '', it, nm), mk = mkOf(isRuneMat ? 'rune' : 'mat', mid);
         const up = freeQty > 0 ? priceOf(mk, typeof FT.refOf === 'function' ? Number(FT.refOf(isRuneMat ? 'rune' : 'mat', mid)) || 0 : 0) : 0;

@@ -77,9 +77,10 @@ function computeRuleStats(rules) {
     const baseId = String(rule.itemId || '').trim().toLowerCase();
     const baseNm = String(rule.itemName || '').trim().toLowerCase();
     const kind = String(rule.kind || '').trim().toLowerCase();
+    const isRuneBox = baseId === 'bl_runebox' || (!baseId && baseNm === 'กล่องรูน');
     if (kind === 'card' || /^card_|^การ์ด/.test(baseId) || /^การ์ด/.test(baseNm)) {
       c++;
-    } else if (kind === 'rune' || /^bl_rune_/i.test(baseId) || /^รูน/.test(baseNm)) {
+    } else if (!isRuneBox && (kind === 'rune' || /^bl_rune_/i.test(baseId) || /^รูน/.test(baseNm))) {
       r++;
     } else if (kind === 'item') {
       i++;
@@ -124,21 +125,25 @@ function createMarketListSync({
     const arr = Array.isArray(rawRules) ? rawRules : [];
     const normalized = arr.map((r, idx) => {
       if (!r || typeof r !== 'object') return null;
-      const itemId = String(r.itemId || '').trim();
+      let itemId = String(r.itemId || '').trim();
       const itemName = String(r.itemName || r.name || itemId).trim();
       if (!itemId && !itemName) return null;
       const baseIdLow = itemId.toLowerCase();
-      const inferredKind = r.kind
-        ? String(r.kind).trim().toLowerCase()
-        : ((/^bl_rune_/i.test(baseIdLow) || /^รูน/.test(itemName)) ? 'rune'
-          : ((/^card_/i.test(baseIdLow) || /^การ์ด/.test(itemName)) ? 'card' : 'mat'));
+      const isRuneBox = baseIdLow === 'bl_runebox' || (!baseIdLow && itemName === 'กล่องรูน');
+      if (isRuneBox && !itemId) itemId = 'bl_runebox';
+      const inferredKind = isRuneBox
+        ? 'mat'
+        : (r.kind
+            ? String(r.kind).trim().toLowerCase()
+            : ((/^bl_rune_/i.test(baseIdLow) || /^รูน/.test(itemName)) ? 'rune'
+              : ((/^card_/i.test(baseIdLow) || /^การ์ด/.test(itemName)) ? 'card' : 'mat')));
       const sellMode = ['all', 'min', 'single'].includes(r.sellMode) ? r.sellMode : 'all';
       return {
         id: String(r.id || `cmrule_${idx}_${Date.now().toString(36)}`).trim(),
         itemId,
         itemName,
         kind: inferredKind,
-        runeGrade: inferredKind === 'rune' ? normalizeRuneGrade(r.runeGrade) : (r.runeGrade ? normalizeRuneGrade(r.runeGrade) : 'inherit'),
+        runeGrade: isRuneBox ? 'inherit' : (inferredKind === 'rune' ? normalizeRuneGrade(r.runeGrade) : (r.runeGrade ? normalizeRuneGrade(r.runeGrade) : 'inherit')),
         minQty: Math.max(1, Math.min(9999, Math.floor(Number(r.minQty) || 1))),
         sellMode,
         customPrice: Math.max(0, Math.floor(Number(r.customPrice) || 0)),
@@ -278,6 +283,22 @@ function createMarketListSync({
     return Object.keys(assignments).filter(pid => assignments[pid] === listId);
   }
 
+  function unassignProfiles(profileIds) {
+    const ids = Array.isArray(profileIds) ? profileIds.map(x => String(x || '').trim()).filter(Boolean) : [];
+    if (ids.length === 0) return 0;
+    const data = loadMarketLists();
+    if (!data.assignments || typeof data.assignments !== 'object') return 0;
+    let removed = 0;
+    for (const pid of ids) {
+      if (Object.prototype.hasOwnProperty.call(data.assignments, pid)) {
+        delete data.assignments[pid];
+        removed++;
+      }
+    }
+    if (removed > 0) saveMarketLists(data);
+    return removed;
+  }
+
   async function pushAssignedForProfile(profile) {
     if (!profile || !profile.id || !profile.debugPort) return false;
     const data = loadMarketLists();
@@ -318,7 +339,7 @@ function createMarketListSync({
         if (!cur || !cur.ready) continue;
         const wantUpdatedAt = Number(list.updatedAt) || 0;
         const wantCount = Array.isArray(list.rules) ? list.rules.length : 0;
-        if (cur.id !== String(list.id) || cur.u !== wantUpdatedAt || cur.rc !== wantCount) {
+        if (cur.id !== String(list.id) || cur.u !== wantUpdatedAt || (cur.rc === 0 && wantCount > 0)) {
           await pushToProfile(p, list);
         }
       } catch (_) {}
@@ -1049,6 +1070,7 @@ function createMarketListSync({
     saveMarketLists,
     applyListToProfiles,
     pushAssignedForProfile,
+    unassignProfiles,
     reconcile,
     syncCloudUpdatesNow,
     start,

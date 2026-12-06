@@ -2776,7 +2776,6 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling',
       // many game windows in one browser: Chrome drops the oldest WebGL context past 16 live ones
       '--max-active-webgl-contexts=64',
-      '--disable-gpu-shader-disk-cache',
       '--no-first-run', '--no-default-browser-check', '--mute-audio', 'about:blank'
     ];
     browserProc = spawn(exe, args, { detached: true, stdio: 'ignore', windowsHide: false });
