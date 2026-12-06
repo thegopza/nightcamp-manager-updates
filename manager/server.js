@@ -10810,6 +10810,26 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
     rs.statusText = "🕊️ อยู่หน้าเลือกตัวละคร — กำลังสร้าง/เข้าตัวละครใหม่...";
   }
 
+  // Stuck initial pre-vault check watchdog: kick __kickCharRenewWorldTick if leaving_world stays on initial check >= 15s
+  if (
+    rs && rs.active &&
+    rs.phase === "leaving_world" &&
+    isOnline && liveState && !liveState._cachedFallback &&
+    liveState.screenPhase === "in_game" &&
+    /กำลังเตรียมเช[็้]?[กค]ของราคาแพง/.test(String(rs.statusText || "")) &&
+    (now - Number(rs.startedAt || 0) >= 15000) &&
+    (now - Number(rs._lastKickAt || 0) >= 15000) &&
+    profile.debugPort &&
+    typeof evalProfilePort === "function"
+  ) {
+    rs._lastKickAt = now;
+    evalProfilePort(
+      profile.debugPort,
+      "(() => { try { if (typeof window.__kickCharRenewWorldTick === 'function') return window.__kickCharRenewWorldTick(); if (typeof window.executeAutoLogin === 'function') { window.executeAutoLogin(false).catch(() => {}); return true; } } catch (_) {} return false; })()",
+      3000
+    ).catch(() => {});
+  }
+
   // Server-side completion detector (handles tabs running older bot.js or stale client state that already entered world on the brand-new hero!)
   if (
     rs && rs.active &&
