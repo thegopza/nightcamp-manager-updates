@@ -219,6 +219,138 @@
     }
   }
 
+  function formatCompactCountdown(ms) {
+    const totalSec = Math.max(0, Math.ceil(Number(ms || 0) / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    if (mins > 0) return `${mins}น. ${secs}วิ`;
+    return `${secs}วิ`;
+  }
+
+  function isChCooldownErrorMessage(msg, code) {
+    if (String(code || '').toUpperCase() === 'CH_COOLDOWN_BOTH') return true;
+    return /คูลดาวน์|cooling|5\s*นาที|channel.*cool|cooldown/i.test(String(msg || ''));
+  }
+
+  function renderChCooldownGuideHtml(btnId) {
+    return `
+      <div class="sm-cooldown-guide-card" data-sm-cooldown-guide="1">
+        <div class="sm-cooldown-guide-title">⏱️ ติดคูลดาวน์ย้าย CH 5 นาทีของเซิร์ฟเวอร์เกม</div>
+        <div class="sm-cooldown-guide-body">
+          ตัวเกม Nightcamp ล็อกคูลดาวน์ย้าย CH ที่ฝั่งเซิร์ฟเวอร์ครบ <b>5 นาที</b> (การกลับหน้าล็อบบี้หรือเลือกตัวละครใหม่ไม่สามารถข้ามคูลดาวน์นี้ได้ และจะเพิ่มเวลาล็อกออกเกมอีก 1 นาที + เสี่ยงติดคิวเข้าเครื่องเต็ม) — แนะนำสลับไปดึงผ่านตลาดกลางทันทีโดยไม่ต้องย้าย CH
+        </div>
+        <div class="sm-cooldown-guide-actions">
+          <button type="button" class="sm-btn green sm" id="${esc(btnId)}">🏪 สลับไปเทรดผ่านตลาดกลาง (ไม่ต้องย้าย CH)</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function resolveListingLiveFields(l, nowMs = Date.now()) {
+    const ls = (l && l.liveStatus && typeof l.liveStatus === 'object') ? l.liveStatus : {};
+    const screenPhase = String(l?.screenPhase || ls.screenPhase || '').trim();
+    const screenPhaseLabel = String(l?.screenPhaseLabel || ls.screenPhaseLabel || '').trim();
+    const screenDetail = String(l?.screenDetail || ls.screenDetail || '').trim();
+    const activeStep = String(l?.activeTrade?.stepText || l?.jobProgressText || ls.jobProgressText || '').trim();
+    const inLoginQueue = Boolean(l?.inLoginQueue || ls.inLoginQueue || screenPhase === 'login_queue');
+    const queuePos = Math.max(0, Math.floor(Number(l?.queuePos ?? ls.queuePos ?? 0) || 0));
+    const queueMessage = String(l?.queueMessage || ls.queueMessage || '').trim();
+    const postTradeHoldUntilMs = Math.max(0, Math.floor(Number(l?.postTradeHoldUntilMs ?? ls.postTradeHoldUntilMs ?? 0) || 0));
+    const postTradeHoldLeftMs = postTradeHoldUntilMs > nowMs ? (postTradeHoldUntilMs - nowMs) : 0;
+    const chCooldownUntilMs = Math.max(0, Math.floor(Number(l?.chCooldownUntilMs ?? ls.chCooldownUntilMs ?? 0) || 0));
+    const rawCdLeft = Math.max(0, Math.floor(Number(l?.chCooldownLeftMs ?? ls.chCooldownLeftMs ?? 0) || 0));
+    const chCooldownLeftMs = chCooldownUntilMs > nowMs ? (chCooldownUntilMs - nowMs) : rawCdLeft;
+    const machineNo = Number(l?.machineNo ?? ls.machineNo ?? 0) || null;
+    const postTradeTargetCh = Number(l?.postTradeTargetCh ?? ls.postTradeTargetCh ?? 0) || null;
+    return {
+      screenPhase,
+      screenPhaseLabel,
+      screenDetail,
+      activeStep,
+      inLoginQueue,
+      queuePos,
+      queueMessage,
+      postTradeHoldUntilMs,
+      postTradeHoldLeftMs,
+      chCooldownUntilMs,
+      chCooldownLeftMs,
+      machineNo,
+      postTradeTargetCh
+    };
+  }
+
+  function formatScreenPhaseLabel(phase, customLabel) {
+    if (customLabel) return customLabel;
+    const p = String(phase || '').toLowerCase();
+    if (p === 'loading') return 'กำลังโหลด';
+    if (p === 'char_select') return 'อยู่หน้าเลือกตัวละคร';
+    if (p === 'disconnected' || p === 'offline') return 'หลุดการเชื่อมต่อ';
+    if (p === 'login') return 'อยู่หน้าล็อกอิน';
+    if (p === 'lobby') return 'อยู่หน้าล็อบบี้';
+    if (p === 'login_queue') return 'ติดคิวเข้าเซิร์ฟ';
+    return phase || '';
+  }
+
+  function renderListingChannelCell(l, nowMs = Date.now()) {
+    const f = resolveListingLiveFields(l, nowMs);
+    if (f.inLoginQueue) {
+      const qTag = f.queuePos > 0 ? `🚦 คิว #${f.queuePos}` : '🚦 ติดคิว';
+      const mTag = f.machineNo ? ` · M${f.machineNo}` : '';
+      return `<span class="sm-ch-tag is-queue" title="${esc(f.queueMessage || qTag)}">${esc(qTag + mTag)}</span>`;
+    }
+    if (f.postTradeHoldLeftMs > 0) {
+      const chTag = f.postTradeTargetCh ? ` · CH ${f.postTradeTargetCh}` : '';
+      return `<span class="sm-ch-tag is-hold">⏳ ล็อบบี้${esc(chTag)}</span>`;
+    }
+    if (f.screenPhase && f.screenPhase !== 'in_game') {
+      const lbl = formatScreenPhaseLabel(f.screenPhase, f.screenPhaseLabel);
+      return `<span class="sm-ch-tag is-phase">🖥️ ${esc(lbl)}</span>`;
+    }
+    const chText = l?.channel ? `CH ${l.channel}` : '-';
+    const mapText = l?.mapName ? ` · ${esc(l.mapName)}` : '';
+    return `${chText}${mapText}`;
+  }
+
+  function renderListingDetailCell(l, nowMs = Date.now()) {
+    const f = resolveListingLiveFields(l, nowMs);
+    const note = String(l?.note || '').trim();
+    let livePillHtml = '';
+
+    if (f.activeStep && (l?.inTrade || f.activeStep)) {
+      livePillHtml = `<span class="sm-live-pill is-trade">🔄 ${esc(f.activeStep)}</span>`;
+    } else if (f.inLoginQueue) {
+      const posPart = f.queuePos > 0 ? ` · คิวที่ ${f.queuePos}` : '';
+      const locPart = [f.machineNo ? `M${f.machineNo}` : '', f.postTradeTargetCh ? `CH ${f.postTradeTargetCh}` : ''].filter(Boolean).join(' ');
+      const label = `🚦 ติดคิวเข้าเซิร์ฟ${posPart}${locPart ? ' (' + locPart + ')' : ''}`;
+      livePillHtml = `<span class="sm-live-pill is-queue" title="${esc(f.queueMessage || label)}">${esc(label)}</span>`;
+    } else if (f.postTradeHoldLeftMs > 0) {
+      livePillHtml = `<span class="sm-live-pill is-hold">⏳ พักหน้าล็อบบี้หลังเทรด · เหลือ ${esc(formatCompactCountdown(f.postTradeHoldLeftMs))}</span>`;
+    } else if (f.chCooldownLeftMs > 0) {
+      livePillHtml = `<span class="sm-live-pill is-cooldown">⏱️ คูลดาวน์ย้าย CH · เหลือ ${esc(formatCompactCountdown(f.chCooldownLeftMs))}</span>`;
+    } else if (f.screenPhase && f.screenPhase !== 'in_game') {
+      const phaseText = formatScreenPhaseLabel(f.screenPhase, f.screenPhaseLabel);
+      livePillHtml = `<span class="sm-live-pill is-phase">ℹ️ ${esc(phaseText)}</span>`;
+    }
+
+    if (livePillHtml) {
+      return note
+        ? `${livePillHtml}<div class="sm-detail-note">${esc(note)}</div>`
+        : livePillHtml;
+    }
+    return note ? `<span class="sm-muted">${esc(note)}</span>` : '<span class="sm-muted">-</span>';
+  }
+
+  if (typeof window !== 'undefined') {
+    window.__smUiHelpers = {
+      formatCompactCountdown,
+      isChCooldownErrorMessage,
+      renderChCooldownGuideHtml,
+      resolveListingLiveFields,
+      renderListingChannelCell,
+      renderListingDetailCell
+    };
+  }
+
   async function apiFetch(url, opts = {}) {
     const timeoutMs = Math.max(2000, Math.min(60000, Number(opts.timeoutMs) || 18000));
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -2217,21 +2349,26 @@
                     </td>
                     <td>
                       <div style="font-size:12px;">🖥️ ${esc(l.machineName)}</div>
-                      <div class="sm-muted" style="font-size:11px;">${l.channel ? 'CH ' + l.channel : '-'} ${l.mapName ? '· ' + esc(l.mapName) : ''}</div>
+                      <div class="sm-muted" style="font-size:11px;">${renderListingChannelCell(l)}</div>
                     </td>
                     <td>
                       <div class="sm-zeny">${fmtNum(l.availableZeny)} Z</div>
                       <div class="sm-muted" style="font-size:11px;">ตัว ${fmtShortZ(l.freeGold)} · คลัง ${fmtShortZ(l.vaultCoins)}${l.keepZeny > 0 ? ' · เก็บ ' + fmtShortZ(l.keepZeny) : ''}</div>
                     </td>
-                    <td class="sm-muted" style="max-width:180px;">${esc(l.note || '-')}</td>
+                    <td class="sm-detail-cell">${renderListingDetailCell(l)}</td>
                     <td style="text-align:right;">
                       <div class="sm-row-actions">
-                        <button type="button" class="sm-btn gold sm" data-sm-open-pull="${esc(l.listingId)}" ${l.canPullNow ? '' : 'disabled'}>
-                          🤝 ดึงเงินข้ามเครื่อง
-                        </button>
-                        <button type="button" class="sm-btn danger sm" data-sm-kick-listing="${esc(l.listingId)}" ${l.inTrade ? 'disabled title="กำลังอยู่ในระหว่างเทรด"' : `title="เตะจอ ${esc(l.charName)} ออกจาก List ฝากขาย"`}>
-                          🚫 เตะจอ
-                        </button>
+                        ${l.inTrade ? `
+                          ${l.activeTrade?.tradeId ? `<button type="button" class="sm-btn sky sm" data-sm-watch-trade="${esc(l.activeTrade.tradeId)}" title="เปิดหน้าต่างดูสถานะการเทรดสด">👁️ ดูสด</button>` : ''}
+                          <button type="button" class="sm-btn danger sm" data-sm-force-unlock="${esc(l.listingId)}" data-sm-unlock-trade="${esc(l.activeTrade?.tradeId || '')}" data-sm-unlock-char="${esc(l.charName || '')}" title="ยกเลิกคิวเทรดที่ค้างและปลดล็อกสถานะกำลังเทรดทันที">🛑 ปลดล็อก</button>
+                        ` : `
+                          <button type="button" class="sm-btn gold sm" data-sm-open-pull="${esc(l.listingId)}" ${l.canPullNow ? '' : 'disabled'}>
+                            🤝 ดึงเงินข้ามเครื่อง
+                          </button>
+                          <button type="button" class="sm-btn danger sm" data-sm-kick-listing="${esc(l.listingId)}" title="เตะจอ ${esc(l.charName)} ออกจาก List ฝากขาย">
+                            🚫 เตะจอ
+                          </button>
+                        `}
                       </div>
                     </td>
                   </tr>
@@ -2327,6 +2464,54 @@
           if (hit) { foundListing = hit; foundUser = u; break; }
         }
         if (foundListing) openKickConfirmModal({ mode: 'listing', user: foundUser, listing: foundListing, serverDetail: d });
+      };
+    });
+    container.querySelectorAll('[data-sm-watch-trade]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const tid = btn.getAttribute('data-sm-watch-trade');
+        if (tid) openLiveTradeTracker(tid);
+      };
+    });
+    container.querySelectorAll('[data-sm-force-unlock]').forEach(btn => {
+      btn.onclick = async (e) => {
+        e.stopPropagation();
+        const lid = btn.getAttribute('data-sm-force-unlock') || '';
+        const tid = btn.getAttribute('data-sm-unlock-trade') || '';
+        const charName = btn.getAttribute('data-sm-unlock-char') || 'ตัวละครนี้';
+        const confirmed = (window.PmDialog && typeof window.PmDialog.confirm === 'function')
+          ? await window.PmDialog.confirm({
+              title: '🛑 ปลดล็อกสถานะกำลังเทรด',
+              message: `ต้องการยกเลิกและปลดล็อกคิวเทรดที่ค้างอยู่ของ "${charName}" ทันทีหรือไม่? (ใช้เมื่อคิวเทรดค้างหรือไม่ตอบสนอง)`,
+              confirmText: '🛑 ปลดล็อกทันที',
+              cancelText: 'ยกเลิก',
+              tone: 'danger'
+            })
+          : true;
+        if (!confirmed) return;
+        const origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = '⏳ กำลังปลดล็อก...';
+        try {
+          await apiFetch('/api/stock-money/trade/cancel', {
+            method: 'POST',
+            body: {
+              ...(tid ? { tradeId: tid } : {}),
+              listingId: lid,
+              force: true
+            }
+          });
+          notifyToast(`🔓 ปลดล็อกสถานะกำลังเทรดของ ${charName} เรียบร้อยแล้ว`);
+          await loadMarketServerDetail(srvKey).catch(() => {});
+          const bodyEl = document.getElementById('sm-modal-body');
+          if (bodyEl && STATE.activeTab === 'market' && STATE.selectedServerKey === srvKey) {
+            renderMarketServerDetailTab(bodyEl);
+          }
+        } catch (err) {
+          notifyToast('⚠️ ปลดล็อกไม่สำเร็จ: ' + err.message);
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
       };
     });
     container.querySelectorAll('[data-sm-open-pull]').forEach(btn => {
@@ -2963,7 +3148,7 @@
     if (sub) sub.classList.remove('is-open');
   }
 
-  function openPullConfirmModal(consignorUser, listing, localProfiles, initialMode = 'merchant_pull') {
+  function openPullConfirmModal(consignorUser, listing, localProfiles, initialMode = 'merchant_pull', initialTransferMethod = 'p2p') {
     const serverNorm = String(listing.serverName || '').toLowerCase();
     const candidates = (localProfiles || [])
       .filter(p => p && p.profileId)
@@ -2976,7 +3161,7 @@
       });
 
     let activeMode = initialMode === 'direct_customer' ? 'direct_customer' : 'merchant_pull';
-    let selectedTransferMethod = 'p2p';
+    let selectedTransferMethod = initialTransferMethod === 'cmarket' ? 'cmarket' : 'p2p';
     const defaultPullAmt = roundCleanPullAmount(listing.availableZeny);
 
     openSubModal(`
@@ -3014,7 +3199,7 @@
                   }).join('')}
             </select>
           </div>
-          ${renderTransferMethodPickerHtml('sm-pull', 'p2p')}
+          ${renderTransferMethodPickerHtml('sm-pull', selectedTransferMethod)}
           <div id="sm-pull-cmarket-preview" class="sm-cmarket-preview-box" style="display:none;"></div>
         </div>
 
@@ -3076,6 +3261,8 @@
         <div id="sm-mode-note-merchant" style="${activeMode === 'merchant_pull' ? '' : 'display:none;'}font-size:11.5px;color:#94a3b8;background:rgba(15,23,42,0.8);border:1px solid rgba(148,163,184,0.16);border-radius:10px;padding:9px 11px;line-height:1.5;">
           🛡️ <b>ระบบเทรดอัตโนมัติโดยเซิร์ฟเวอร์กลาง:</b> จัดการ CH และคูลดาวน์ย้าย CH ให้อัตโนมัติ, ยืนยันยอดจากส่วนต่างเงินจริงทั้ง 2 ฝั่ง (ป้องกันยอดเบิ้ล/จอแลค), และบันทึกบัญชีค้างเคลียร์ให้ผู้ฝากขายทราบทันที
         </div>
+
+        <div id="sm-pull-cooldown-guide"></div>
 
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
           <button type="button" class="sm-btn ghost" id="sm-pull-cancel">ยกเลิก</button>
@@ -3258,6 +3445,22 @@
         openLiveTradeTracker(res.tradeId);
       } catch (e) {
         notifyToast('⚠️ เริ่มเทรดไม่สำเร็จ: ' + e.message);
+        const guideEl = sub.querySelector('#sm-pull-cooldown-guide');
+        if (guideEl && selectedTransferMethod !== 'cmarket' && isChCooldownErrorMessage(e?.message, e?.code)) {
+          guideEl.innerHTML = renderChCooldownGuideHtml('sm-pull-switch-cmarket-btn');
+          const swBtn = guideEl.querySelector('#sm-pull-switch-cmarket-btn');
+          if (swBtn) {
+            swBtn.onclick = () => {
+              selectedTransferMethod = 'cmarket';
+              sub.querySelectorAll('#sm-pull-xfer-grid [data-xfer-method]').forEach(c => {
+                c.classList.toggle('is-active', c.getAttribute('data-xfer-method') === 'cmarket');
+              });
+              guideEl.innerHTML = '';
+              updatePullMethodPreview();
+              notifyToast('🏪 สลับเป็นโหมดเทรดผ่านตลาดกลางแล้ว (ไม่ต้องย้าย CH) — กดเริ่มดึงเงินได้ทันที');
+            };
+          }
+        }
         startBtn.disabled = false;
         updatePullMethodPreview();
       }
@@ -3514,6 +3717,7 @@
           ${esc(trade?.stepText || '')}
         </div>
         ${trade?.error ? `<div class="sm-banner warn" style="border-color:rgba(239,68,68,0.5);background:rgba(239,68,68,0.12);color:#fecaca;">⚠️ ${esc(trade.error)}</div>` : ''}
+        ${(!isCmarket && !isDirect && isChCooldownErrorMessage(trade?.error, trade?.code || trade?.errorCode)) ? renderChCooldownGuideHtml('sm-trade-switch-cmarket-btn') : ''}
 
         <div class="sm-log-box" id="sm-trade-log-box">${logsHtml}</div>
 
@@ -3705,6 +3909,91 @@
         backMarket.onclick = () => {
           closeSubModal();
           activateTab('market');
+        };
+      }
+      const switchCmarketBtn = sub.querySelector('#sm-trade-switch-cmarket-btn');
+      if (switchCmarketBtn && trade) {
+        switchCmarketBtn.onclick = async () => {
+          switchCmarketBtn.disabled = true;
+          switchCmarketBtn.textContent = '⏳ กำลังสลับไปดึงผ่านตลาดกลาง...';
+          try {
+            if (trade.mode === 'consignor_consolidate' && trade.holderListingId) {
+              const res = await apiFetch('/api/stock-money/consolidate/start', {
+                method: 'POST',
+                body: {
+                  serverKey: trade.serverKey,
+                  serverName: trade.serverName,
+                  consignorUsernameNorm: trade.consignorUsernameNorm || trade.consignorUsername,
+                  holderListingId: trade.holderListingId,
+                  minTransferZeny: Number(trade.minTransferZeny || 0),
+                  transferMethod: 'cmarket'
+                }
+              });
+              STATE.activeTradeId = res.tradeId;
+              STATE.activeTrade = res.trade;
+              openLiveTradeTracker(res.tradeId);
+              return;
+            }
+            if (trade.mode === 'server_consolidate' && trade.receiverProfileId) {
+              const res = await apiFetch('/api/stock-money/server-consolidate/start', {
+                method: 'POST',
+                body: {
+                  serverKey: trade.serverKey,
+                  serverName: trade.serverName,
+                  receiverProfileId: trade.receiverProfileId,
+                  receiverCharName: trade.consolidateStats?.receiverCharName || trade.merchantCharName || '',
+                  minTransferZeny: Number(trade.minTransferZeny || 0),
+                  listingIds: Array.isArray(trade.listingIds) ? trade.listingIds : undefined,
+                  depositReceiverVault: trade.depositReceiverVault !== false,
+                  note: trade.note || '',
+                  transferMethod: 'cmarket',
+                  maxReceiverHops: 0
+                }
+              });
+              STATE.activeTradeId = res.tradeId;
+              STATE.activeTrade = res.trade;
+              openLiveTradeTracker(res.tradeId);
+              return;
+            }
+            if (trade.listingId && trade.receiverProfileId) {
+              const res = await apiFetch('/api/stock-money/trade/start', {
+                method: 'POST',
+                body: {
+                  mode: 'merchant_pull',
+                  transferMethod: 'cmarket',
+                  listingId: trade.listingId,
+                  receiverProfileId: trade.receiverProfileId,
+                  receiverCharName: trade.merchantCharName || '',
+                  requestedZeny: Number(trade.requestedZeny || trade.plannedZeny || 0),
+                  buyerName: trade.buyerName || '',
+                  saleThb: Number(trade.saleThb || 0),
+                  note: trade.note || '',
+                  depositReceiverVault: trade.depositReceiverVault !== false
+                }
+              });
+              STATE.activeTradeId = res.tradeId;
+              STATE.activeTrade = res.trade;
+              openLiveTradeTracker(res.tradeId);
+              return;
+            }
+            // Fallback: reopen Pull modal pre-selected to Central Market
+            const detail = STATE.marketServerDetail;
+            if (detail && Array.isArray(detail.users) && trade.listingId) {
+              for (const u of detail.users) {
+                const hit = (u.listings || []).find(x => x.listingId === trade.listingId);
+                if (hit) {
+                  openPullConfirmModal(u, hit, detail.localProfiles || [], 'merchant_pull', 'cmarket');
+                  return;
+                }
+              }
+            }
+            closeSubModal();
+            notifyToast('🏪 กรุณาเปิดรายการที่ต้องการและเลือก "เทรดผ่านตลาดกลาง"');
+          } catch (err) {
+            notifyToast('⚠️ สลับไปตลาดกลางไม่สำเร็จ: ' + err.message);
+            switchCmarketBtn.disabled = false;
+            switchCmarketBtn.textContent = '🏪 สลับไปเทรดผ่านตลาดกลาง (ไม่ต้องย้าย CH)';
+          }
         };
       }
     };

@@ -141,7 +141,53 @@ function createStockMoneyClient(deps = {}) {
   }
 
   let syncTimer = null;
+  let staleLockTimer = null;
   let lastSyncAt = 0;
+
+  const STALE_LOCK_MAX_IDLE_MS = 4 * 60 * 1000; // 4 minutes without a running local job -> auto-release
+
+  function hasRunningJobForProfile(profileId) {
+    const pid = String(profileId || '');
+    if (!pid) return false;
+    for (const j of activeJobs.values()) {
+      if (j && j.status === 'running' && String(j.profileId || '') === pid) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function getRunningJobProgressForProfile(profileId) {
+    const pid = String(profileId || '');
+    if (!pid) return '';
+    for (const j of activeJobs.values()) {
+      if (j && j.status === 'running' && String(j.profileId || '') === pid && j.progressText) {
+        return String(j.progressText).trim();
+      }
+    }
+    return '';
+  }
+
+  function bestEffortClearClientConsolidating(profileId) {
+    const found = findOnlineProfile(profileId);
+    if (!found.ok || !found.profile?.debugPort || typeof evalProfilePort !== 'function') return;
+    evalProfilePort(
+      found.profile.debugPort,
+      `(() => {
+        try {
+          window.__isConsolidating = false;
+          window.__consolidationPending = false;
+          window.__consolidationReceiverMode = false;
+          window.__consolidatingStartedAt = 0;
+          window.__consolidatingHeartbeatAt = 0;
+          window.__ncStockTradeProgressText = '';
+          window.NC?.Travel?.stop?.('');
+        } catch (_) {}
+        return true;
+      })()`,
+      4000
+    ).catch(() => {});
+  }
 
   function pruneOldJobs() {
     const now = Date.now();
@@ -150,10 +196,12 @@ function createStockMoneyClient(deps = {}) {
         activeJobs.delete(jid);
       }
     }
-    // Auto-expire stale local locks > 3.5 min so a crashed server can never leave a local char wedged (active jobs refresh lockedAt)
+    // Stale-lock watchdog: if a lock has NO running local job and is older than 4 minutes, auto-release & clear client consolidating flag
     for (const [pid, lock] of lockedProfiles.entries()) {
-      if (now - Number(lock.lockedAt || 0) > 210000) {
+      const ageMs = now - Number(lock?.lockedAt || 0);
+      if (ageMs > STALE_LOCK_MAX_IDLE_MS && !hasRunningJobForProfile(pid)) {
         lockedProfiles.delete(pid);
+        bestEffortClearClientConsolidating(pid);
       }
     }
   }
@@ -178,26 +226,64 @@ function createStockMoneyClient(deps = {}) {
   }
 
   function buildLocalProfilesSnapshot() {
+    pruneOldJobs();
     const profiles = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
+    const nowMs = Date.now();
     const out = [];
     for (const p of profiles) {
       if (!p || !p.id) continue;
+      const pid = String(p.id);
       const running = typeof isProfileRunning === 'function' ? Boolean(isProfileRunning(p)) : false;
       const st = (typeof getClientLiveState === 'function' ? getClientLiveState(p) : null) || null;
       const freeGold = Math.max(0, Math.floor(Number(st?.freeGold ?? st?.zeny ?? p.lastZeny ?? 0) || 0));
       const vaultCoins = Math.max(0, Math.floor(Number(st?.vaultCoins ?? p.lastVaultCoins ?? 0) || 0));
       const totalCoins = Math.max(0, Math.floor(Number(st?.totalCoins ?? (freeGold + vaultCoins)) || 0));
       const baseLv = Math.max(1, Math.floor(Number(st?.baseLv ?? p.lastBaseLv ?? 1) || 1));
-      const hasPremium = Boolean(st?.hasPremium || (Number(st?.premiumUntil || p.lastPremiumUntil || 0) > Date.now()));
+      const hasPremium = Boolean(st?.hasPremium || (Number(st?.premiumUntil || p.lastPremiumUntil || 0) > nowMs));
       const rawReqLv = Number(st?.tradeLevel || (hasPremium ? 1 : 31));
       const reqLv = hasPremium ? 1 : (rawReqLv === 45 ? 31 : rawReqLv);
       const tradeLockMsg = String(st?.tradeLockMsg || '').trim();
       const canTrade = Boolean(!tradeLockMsg && (hasPremium || baseLv >= reqLv));
-      const isOnline = Boolean(running && st && (!st.screenPhase || st.screenPhase === 'in_game'));
+
+      const screenPhase = running ? String(st?.screenPhase || '').trim() : '';
+      const screenPhaseLabel = running ? String(st?.screenPhaseLabel || '').trim() : '';
+      const screenDetail = running ? String(st?.screenDetail || '').trim() : '';
+      const botStatus = running ? String(st?.botStatus || '').trim() : '';
+      const inLoginQueue = Boolean(running && (st?.inLoginQueue || screenPhase === 'login_queue'));
+      const queuePos = inLoginQueue ? Math.max(0, Math.floor(Number(st?.queuePos || 0) || 0)) : 0;
+      const queueMessage = inLoginQueue ? String(st?.queueMessage || '').trim() : '';
+
+      const rawCdLeft = Math.max(0, Math.floor(Number(st?.chCooldownLeftMs || 0) || 0));
+      const rawCdUntil = Math.max(0, Math.floor(Number(st?.chCooldownUntilMs || 0) || 0));
+      const chCooldownUntilMs = running
+        ? (rawCdUntil > nowMs ? rawCdUntil : (rawCdLeft > 0 ? nowMs + rawCdLeft : 0))
+        : 0;
+      const chCooldownLeftMs = chCooldownUntilMs > nowMs ? (chCooldownUntilMs - nowMs) : (running ? rawCdLeft : 0);
+
+      const rawHoldUntil = Math.max(0, Math.floor(Number(st?.postTradeHoldUntilMs || 0) || 0));
+      const rawHoldLeft = Math.max(0, Math.floor(Number(st?.postTradeHoldLeftMs || 0) || 0));
+      const postTradeHoldUntilMs = running
+        ? (rawHoldUntil > nowMs ? rawHoldUntil : (rawHoldLeft > 0 ? nowMs + rawHoldLeft : 0))
+        : 0;
+      const isPostTradeLobbyHold = Boolean(running && (st?.isPostTradeLobbyHold || postTradeHoldUntilMs > nowMs));
+      const postTradeTargetCh = running ? (Number(st?.postTradeTargetCh || st?.targetChannel || 0) || null) : null;
+      const machineNo = running ? (Number(st?.machineNo || 0) || null) : null;
+      const jobProgressText = running
+        ? String(getRunningJobProgressForProfile(pid) || st?.stockTradeProgressText || st?.jobProgressText || '').trim()
+        : '';
+
+      const isInLobbyOrQueue = Boolean(
+        inLoginQueue ||
+        isPostTradeLobbyHold ||
+        (screenPhase && screenPhase !== 'in_game')
+      );
+      const isOnline = Boolean(running && st && !isInLobbyOrQueue);
+      const channel = isOnline ? (Number(st?.channel || 0) || null) : null;
+      const mapName = isOnline ? String(st?.map || st?.mapId || '') : '';
       const srvRaw = st?.serverName || st?.server || p.serverName || p.lastServerName || '';
       out.push({
-        profileId: String(p.id),
-        profileName: String(p.name || p.lastCharName || p.id),
+        profileId: pid,
+        profileName: String(p.name || p.lastCharName || pid),
         charName: String(st?.charName || p.lastCharName || p.charName || p.name || ''),
         charClass: String(st?.charClass || p.lastCharClass || ''),
         serverName: normalizeServerLabel(srvRaw),
@@ -205,18 +291,108 @@ function createStockMoneyClient(deps = {}) {
         freeGold,
         vaultCoins,
         totalCoins,
-        channel: Number(st?.channel || 0) || null,
-        mapName: String(st?.map || st?.mapId || ''),
+        channel,
+        mapName,
         isRunning: running,
         isOnline,
         isBotRunning: Boolean(st?.isBotRunning),
         hasPremium,
         canTrade,
         tradeLockMsg: tradeLockMsg || ((!hasPremium && baseLv < reqLv) ? `เลเวล ${baseLv} ต่ำกว่าเกณฑ์เทรด Lv.${reqLv} (ต้อง Lv.${reqLv}+ หรือมี Premium)` : ''),
-        inStockTrade: lockedProfiles.has(String(p.id))
+        inStockTrade: lockedProfiles.has(pid),
+        screenPhase,
+        screenPhaseLabel,
+        screenDetail,
+        botStatus,
+        inLoginQueue,
+        queuePos,
+        queueMessage,
+        chCooldownLeftMs,
+        chCooldownUntilMs,
+        postTradeHoldUntilMs,
+        postTradeTargetCh,
+        machineNo,
+        jobProgressText
       });
     }
     return out;
+  }
+
+  function overlayLocalTelemetryOnListing(listing, localByPid, curMachineKey) {
+    if (!listing || typeof listing !== 'object') return listing;
+    const pid = String(listing.profileId || '');
+    if (!pid || !localByPid.has(pid)) return listing;
+    const lmKey = String(listing.machineKey || '').trim();
+    if (curMachineKey && lmKey && lmKey !== curMachineKey) return listing;
+    const lp = localByPid.get(pid);
+    const prevLive = (listing.liveStatus && typeof listing.liveStatus === 'object') ? listing.liveStatus : {};
+    const mergedProgress = lp.jobProgressText || String(prevLive.jobProgressText || listing.jobProgressText || '').trim();
+    const liveStatus = {
+      ...prevLive,
+      screenPhase: lp.screenPhase,
+      screenPhaseLabel: lp.screenPhaseLabel,
+      screenDetail: lp.screenDetail,
+      botStatus: lp.botStatus,
+      inLoginQueue: lp.inLoginQueue,
+      queuePos: lp.queuePos,
+      queueMessage: lp.queueMessage,
+      chCooldownLeftMs: lp.chCooldownLeftMs,
+      chCooldownUntilMs: lp.chCooldownUntilMs,
+      postTradeHoldUntilMs: lp.postTradeHoldUntilMs,
+      postTradeTargetCh: lp.postTradeTargetCh,
+      machineNo: lp.machineNo,
+      jobProgressText: mergedProgress
+    };
+    const isInLobbyOrQueue = Boolean(
+      lp.inLoginQueue ||
+      (lp.postTradeHoldUntilMs > Date.now()) ||
+      (lp.screenPhase && lp.screenPhase !== 'in_game')
+    );
+    const nextChannel = isInLobbyOrQueue ? null : (lp.isOnline ? (lp.channel ?? listing.channel ?? null) : null);
+    const nextMapName = isInLobbyOrQueue ? '' : (lp.isOnline ? (lp.mapName || listing.mapName || '') : '');
+    const nextOnline = lp.isOnline;
+    return {
+      ...listing,
+      isOnline: nextOnline,
+      channel: nextChannel,
+      mapName: nextMapName,
+      screenPhase: lp.screenPhase,
+      screenPhaseLabel: lp.screenPhaseLabel,
+      screenDetail: lp.screenDetail,
+      botStatus: lp.botStatus,
+      inLoginQueue: lp.inLoginQueue,
+      queuePos: lp.queuePos,
+      queueMessage: lp.queueMessage,
+      chCooldownLeftMs: lp.chCooldownLeftMs,
+      chCooldownUntilMs: lp.chCooldownUntilMs,
+      postTradeHoldUntilMs: lp.postTradeHoldUntilMs,
+      postTradeTargetCh: lp.postTradeTargetCh,
+      machineNo: lp.machineNo,
+      jobProgressText: mergedProgress,
+      liveStatus
+    };
+  }
+
+  function overlayLocalTelemetryOnResponse(data, localProfiles, curMachineKey) {
+    if (!data || typeof data !== 'object' || !Array.isArray(localProfiles) || localProfiles.length === 0) return data;
+    const localByPid = new Map(localProfiles.map(p => [String(p.profileId), p]));
+    const next = { ...data };
+    if (Array.isArray(next.users)) {
+      next.users = next.users.map(u => {
+        if (!u || !Array.isArray(u.listings)) return u;
+        return {
+          ...u,
+          listings: u.listings.map(l => overlayLocalTelemetryOnListing(l, localByPid, curMachineKey))
+        };
+      });
+    }
+    if (Array.isArray(next.myListings)) {
+      next.myListings = next.myListings.map(l => overlayLocalTelemetryOnListing(l, localByPid, curMachineKey));
+    }
+    if (Array.isArray(next.listings)) {
+      next.listings = next.listings.map(l => overlayLocalTelemetryOnListing(l, localByPid, curMachineKey));
+    }
+    return next;
   }
 
   function findOnlineProfile(profileId) {
@@ -234,13 +410,25 @@ function createStockMoneyClient(deps = {}) {
     const canAutoClearStaleConsolidating = Boolean(opts && opts.canAutoClearStaleConsolidating);
     const raw = await evalProfilePort(
       profile.debugPort,
-      `(() => {
+      `(async () => {
         try {
           const NC = window.NC;
           const G = NC?.game;
           const p = G?.player;
+          const liveSt = (typeof window.__getClientLiveState === 'function') ? (window.__getClientLiveState() || {}) : {};
+          const inLoginQueue = Boolean(liveSt.inLoginQueue || liveSt.screenPhase === 'login_queue');
+          const queuePos = Math.max(0, Math.floor(Number(liveSt.queuePos || 0) || 0));
+          const machineNo = Number(NC?.Online?.machine?.no || liveSt.machineNo || 0) || null;
           if (!G || !p || NC?.OnlineLobby?.entered === false) {
-            return { ok: false, error: 'ตัวละครยังไม่ได้เข้าโลกเกม (อยู่หน้าล็อกอินหรือหน้าเลือกตัวละคร)' };
+            return {
+              ok: false,
+              inLoginQueue,
+              queuePos,
+              machineNo,
+              error: inLoginQueue
+                ? ('ตัวละครกำลังติดคิวเข้าเซิร์ฟ' + (queuePos > 0 ? (' (คิวที่ ' + queuePos + ')') : ''))
+                : 'ตัวละครยังไม่ได้เข้าโลกเกม (อยู่หน้าล็อกอินหรือหน้าเลือกตัวละคร)'
+            };
           }
           let healedStaleLock = false;
           if (window.__isConsolidating) {
@@ -316,6 +504,24 @@ function createStockMoneyClient(deps = {}) {
           if (!hasHelpers) {
             return { ok: false, error: 'จอเกมใช้สคริปต์เวอร์ชันเก่า กรุณารีโหลดหน้าเกมก่อน' };
           }
+          let machineLoad = null;
+          try {
+            if (typeof window.__ncPickBestTradeChannel === 'function') {
+              const pick = await Promise.race([
+                Promise.resolve(window.__ncPickBestTradeChannel(ch)),
+                new Promise(resolve => setTimeout(() => resolve(null), 2500))
+              ]);
+              if (pick && typeof pick === 'object') {
+                machineLoad = {
+                  preferredIsFull: Boolean(pick.preferredIsFull),
+                  bestCh: Number(pick.bestCh || 0) || null,
+                  bestMachineNo: Number(pick.bestMachineNo || 0) || null,
+                  bestMachineFree: Number.isFinite(Number(pick.bestMachineFree)) ? Number(pick.bestMachineFree) : null,
+                  ...(Array.isArray(pick.machines) ? { machines: pick.machines } : {})
+                };
+              }
+            }
+          } catch (_) {}
           return {
             ok: true,
             charName: String(p.name || window.getCharacterName?.() || '').trim(),
@@ -327,6 +533,10 @@ function createStockMoneyClient(deps = {}) {
             channel: ch,
             chCooldownLeftMs: chCd,
             chBusy: Boolean(NC?.OnlineChannels?.busy),
+            inLoginQueue,
+            queuePos,
+            machineNo,
+            machineLoad,
             healedStaleLock,
             freeGold,
             vaultCoins,
@@ -1819,19 +2029,60 @@ function createStockMoneyClient(deps = {}) {
     }, { timeoutMs: 12000 }).catch(() => ({ skipped: true }));
   }
 
+  function releaseLocalLocksForCancel({ tradeId = '', listingId = '', profileId = '' } = {}) {
+    const tid = String(tradeId || '').trim();
+    const lid = String(listingId || '').trim();
+    const pidArg = String(profileId || '').trim();
+    const releasedPids = new Set();
+
+    for (const [pid, lock] of lockedProfiles.entries()) {
+      const matchTrade = Boolean(tid && String(lock?.tradeId || '') === tid);
+      const matchProfile = Boolean(pidArg && pid === pidArg);
+      const matchListing = Boolean(lid && (pid === lid || lid.endsWith(':' + pid) || lid.endsWith('_' + pid)));
+      if (matchTrade || matchProfile || matchListing) {
+        lockedProfiles.delete(pid);
+        releasedPids.add(pid);
+      }
+    }
+    for (const j of activeJobs.values()) {
+      if (!j || j.status !== 'running') continue;
+      const matchTrade = Boolean(tid && String(j.tradeId || '') === tid);
+      const matchPid = Boolean(j.profileId && (releasedPids.has(String(j.profileId)) || (pidArg && String(j.profileId) === pidArg)));
+      if (matchTrade || matchPid) {
+        j.cancelled = true;
+        if (j.profileId) releasedPids.add(String(j.profileId));
+      }
+    }
+    for (const pid of releasedPids) {
+      bestEffortClearClientConsolidating(pid);
+    }
+    return Array.from(releasedPids);
+  }
+
   function start() {
-    if (syncTimer) return;
-    syncTimer = setInterval(() => {
-      syncListingsNow().catch(() => {});
-    }, 25000);
-    if (typeof syncTimer.unref === 'function') syncTimer.unref();
-    setTimeout(() => syncListingsNow().catch(() => {}), 6000);
+    if (!syncTimer) {
+      syncTimer = setInterval(() => {
+        syncListingsNow().catch(() => {});
+      }, 25000);
+      if (typeof syncTimer.unref === 'function') syncTimer.unref();
+      setTimeout(() => syncListingsNow().catch(() => {}), 6000);
+    }
+    if (!staleLockTimer) {
+      staleLockTimer = setInterval(() => {
+        pruneOldJobs();
+      }, 30000);
+      if (typeof staleLockTimer.unref === 'function') staleLockTimer.unref();
+    }
   }
 
   function stop() {
     if (syncTimer) {
       clearInterval(syncTimer);
       syncTimer = null;
+    }
+    if (staleLockTimer) {
+      clearInterval(staleLockTimer);
+      staleLockTimer = null;
     }
   }
 
@@ -1875,10 +2126,13 @@ function createStockMoneyClient(deps = {}) {
         const data = await dedupStockMoneyGet('GET:/me', () =>
           humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/me', null, { timeoutMs: 15000 })
         );
+        const localProfiles = buildLocalProfilesSnapshot();
+        const curMachineKey = getMachineKey();
+        const overlaid = overlayLocalTelemetryOnResponse(data, localProfiles, curMachineKey);
         sendJSON({
-          ...data,
-          localProfiles: buildLocalProfilesSnapshot(),
-          currentMachineKey: getMachineKey(),
+          ...overlaid,
+          localProfiles,
+          currentMachineKey: curMachineKey,
           currentMachineName: getMachineName()
         });
         return true;
@@ -1996,15 +2250,18 @@ function createStockMoneyClient(deps = {}) {
         return true;
       }
 
-      if (sub === '/market/server' && req.method === 'GET') {
+      if ((sub === '/market/server' || sub === '/market/server-detail') && req.method === 'GET') {
         const srv = String(parsedUrl?.searchParams?.get('server') || '').trim();
         const data = await dedupStockMoneyGet('GET:/market/server:' + srv, () =>
           humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/market/server?server=' + encodeURIComponent(srv), null, { timeoutMs: 15000 })
         );
+        const localProfiles = buildLocalProfilesSnapshot();
+        const curMachineKey = getMachineKey();
+        const overlaid = overlayLocalTelemetryOnResponse(data, localProfiles, curMachineKey);
         sendJSON({
-          ...data,
-          localProfiles: buildLocalProfilesSnapshot(),
-          currentMachineKey: getMachineKey()
+          ...overlaid,
+          localProfiles,
+          currentMachineKey: curMachineKey
         });
         return true;
       }
@@ -2030,9 +2287,36 @@ function createStockMoneyClient(deps = {}) {
 
       if (sub === '/trade/cancel' && req.method === 'POST') {
         const body = await readJsonBody(req, 16384);
-        const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/trade/cancel', body, { timeoutMs: 12000 });
-        sendJSON(data);
-        return true;
+        const force = Boolean(body?.force);
+        const cancelPayload = {
+          ...body,
+          ...(force ? { force: true } : {})
+        };
+        let releasedLocal = [];
+        try {
+          const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/trade/cancel', cancelPayload, { timeoutMs: 12000 });
+          if (force || data?.success !== false) {
+            releasedLocal = releaseLocalLocksForCancel({
+              tradeId: body?.tradeId || data?.tradeId,
+              listingId: body?.listingId,
+              profileId: body?.profileId || data?.profileId
+            });
+          }
+          sendJSON({
+            ...data,
+            ...(releasedLocal.length > 0 ? { releasedLocalProfiles: releasedLocal } : {})
+          });
+          return true;
+        } catch (err) {
+          if (force) {
+            releasedLocal = releaseLocalLocksForCancel({
+              tradeId: body?.tradeId,
+              listingId: body?.listingId,
+              profileId: body?.profileId
+            });
+          }
+          throw err;
+        }
       }
 
       if (sub === '/trade/confirm' && req.method === 'POST') {
@@ -2167,7 +2451,13 @@ function createStockMoneyClient(deps = {}) {
     syncListingsNow,
     hasActiveTradeLock,
     isProfileLocked,
-    handleRoute
+    buildLocalProfilesSnapshot,
+    overlayLocalTelemetryOnResponse,
+    pruneOldJobs,
+    releaseLocalLocksForCancel,
+    handleRoute,
+    _lockedProfiles: lockedProfiles,
+    _activeJobs: activeJobs
   };
 }
 
