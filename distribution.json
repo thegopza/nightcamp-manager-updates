@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "ff142343d38fb89fda6934d2ff6e86c26b34e07e",
+  "sourceCommit": "5385f5b5f8b9d9b6dfee73d1e1a405c684b6e071",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -84,8 +84,8 @@
     },
     {
       "path": "manager/global_inventory_api.js",
-      "sha": "5053c8df8fb23638a9643e39e06dba0402df7ed9",
-      "sha256": "8b33d7c53aaa3683ee833522387df9cad276a2a1ee5ea830f57c13f44b7b90a1"
+      "sha": "82d9671fd9a93f7e6d14f6ee47aeeed80c42db99",
+      "sha256": "913104fd912c31f50ae8bd22d973273d6ed87c3ad72ac2aeabbb7ad5466adba8"
     },
     {
       "path": "manager/global_item_trade_api.js",
@@ -229,8 +229,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "4493226396713726a2826cbc456a693bc5bf02ac",
-      "sha256": "994e8a23430353c5763ff2f947e2c53917c12f2adf4b6d852749243fb9821c65"
+      "sha": "1fe9c161f983c0caca6be1b36c1fc29a835e1755",
+      "sha256": "0103e4945ca8813d8484293193af8b684f5a2f6d56af352ef1dee9e876a2675a"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -548,6 +548,11 @@
       "sha256": "3aa0fdb130adab47839758e163eb352cefb8c81756a0de8b2c249564f5ec9a83"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23124_renew_unlist_hat_acc_and_runebox_inv.svg",
+      "sha": "b908ac5ad0482e5459ebe07847996d704c815298",
+      "sha256": "7fab85ef3f48d68f10a9cfc7024528c846bbe2e3888e15c2cf19010704dd4e7e"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -679,8 +684,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "d7c854d46514dc6a1274f156a70e949d0ac16a50",
-      "sha256": "c63787296da2e25d90435b6e15d49bb23c577c7152075e107de801fe36f1a86b"
+      "sha": "1fac2cc8479f3bf7113b8eb60c8d39fedcc53992",
+      "sha256": "68c80c8991b9ca703247597c1681ef8898352bb456b086375fb30d9e94001d85"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -834,8 +839,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "f4ec180d491eb4ff1659ae7c548e391d4c3f4965",
-      "sha256": "642c7f6c644c165d719d7fc4453de7b3d474f63a4dc9eaa11ce1ec9395ec1ebb"
+      "sha": "52ae72d05b5df048ccda756864ed2c64c6cd8615",
+      "sha256": "29fecadd46e5f73b9cce7c99b0bd82ee4e9d37529a78138fb21337fca3c75d26"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

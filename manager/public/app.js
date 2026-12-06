@@ -11460,7 +11460,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
           </select>
         </div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
-          <span style="color:#cbd5e1;">🛡️ ชุดเกราะ/หมวก/โล่:</span>
+          <span style="color:#cbd5e1;">🛡️ ชุดเกราะ/โล่:</span>
           <select id="p-nc-sell-armor-grade" style="width:100%; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(56,189,248,0.4); color:#e2e8f0; border-radius:4px; font-size:10px; padding:3px 4px;">
             <option value="0" ${Number(sc.armorMaxGrade ?? 3) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
             <option value="1" ${Number(sc.armorMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
@@ -11470,7 +11470,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
           </select>
         </div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
-          <span style="color:#cbd5e1;">💍 เครื่องประดับ:</span>
+          <span style="color:#cbd5e1;">💍 เครื่องประดับ/หมวก/แว่น:</span>
           <select id="p-nc-sell-acc-grade" style="width:100%; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(56,189,248,0.4); color:#e2e8f0; border-radius:4px; font-size:10px; padding:3px 4px;">
             <option value="0" ${Number(sc.accMaxGrade ?? 3) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
             <option value="1" ${Number(sc.accMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>

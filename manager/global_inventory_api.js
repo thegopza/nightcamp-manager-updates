@@ -388,7 +388,8 @@ function buildGlobalInventoryScanCode() {
       for (const [mid, rawQ] of Object.entries(p.mats || {})) {
         const qty = Math.max(0, Number(rawQ) || 0);
         if (qty <= 0) continue;
-        const isRuneMat = Boolean((typeof NC.BL?.isRune === 'function' && NC.BL.isRune(mid)) || /^bl_rune_/.test(mid));
+        const isRuneBox = mid === 'bl_runebox' || mid === (NC.RuneBox?.ID || 'bl_runebox');
+        const isRuneMat = !isRuneBox && Boolean((typeof NC.BL?.isRune === 'function' && NC.BL.isRune(mid)) || /^bl_rune_/.test(mid));
         if (isRuneMat && hasRP) continue;
         const it = NC.MATERIALS?.[mid] || NC.ITEMS?.[mid] || {};
         const nm = String(it.name || mid);

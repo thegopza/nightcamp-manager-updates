@@ -9,6 +9,40 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.124',
+      date: '2026-12-06 10:50',
+      type: 'feature',
+      title: 'อัปเกรดระบบ Renew ถอนของตลาดกลางเข้าคลังร่วมอัตโนมัติ, ย้ายหมวก+แว่นเข้าหมวดเครื่องประดับ และแก้กระเป๋ารวมค้นหากล่องรูน',
+      badge: 'RENEW MARKET UNLIST · ACCESSORY SELL CATEGORY · GLOBAL BAG RUNEBOX',
+      features: [
+        'อัปเกรดระบบ Renew ตัวละคร: ก่อนลบตัวเก่า บอทจะเช็กและกดรับจดหมาย จากนั้นวาร์ปกลับค่ายไปถอนรายการที่วางขายค้างอยู่ในตลาดกลางทั้งหมดกลับเข้ากระเป๋า แล้วนำของที่ถอนมาพร้อมของราคาแพงและเหรียญทั้งหมดฝากเข้าคลังร่วมไอดีให้อัตโนมัติ (ถ้าคลังเต็มหรือไม่มีสิทธิ์ฝากคลัง จะเก็บตัวเก่าไว้ไม่ลบเพื่อป้องกันของหาย)',
+        'ย้าย "หมวก" และ "แว่น" ไปรวมอยู่ในหมวด "เครื่องประดับ/หมวก/แว่น" ในตั้งค่า Auto ขายของร้านลุงโกโก้ เพื่อให้แยกการขายออกจากเสื้อผ้า/ชุดเกราะ/โล่ได้ตามต้องการทั้งในหน้าตั้งค่าในเกมและหน้า Manager'
+      ],
+      fixes: [
+        'แก้ปัญหาหน้าต่าง "กระเป๋ารวม" ค้นหา "กล่องรูน" ไม่เจอเมื่อตัวละครอยู่ในโลกออนไลน์ ทำให้ตอนนี้แสดงจำนวน มูลค่า และจัดการกล่องรูนในกระเป๋ารวมได้ครบทุกจอ'
+      ],
+      uiPreviews: [
+        {
+          title: '🕊️ Renew ถอนตลาดกลาง + ฝากคลัง · 💍 หมวดเครื่องประดับ/หมวก/แว่น · 📦 กระเป๋ารวมพบกล่องรูน',
+          desc: 'ถอนของตลาดกลางและรับจดหมายเข้าคลังร่วมอัตโนมัติก่อน Renew พร้อมแยกหมวก/แว่นออกจากชุดเกราะ และแสดงกล่องรูนครบในกระเป๋ารวม',
+          img: 'assets/updates/ui_v23124_renew_unlist_hat_acc_and_runebox_inv.svg',
+          mockupHtml: '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;font-family:sans-serif;font-size:11.5px;color:#e2e8f0;">'
+            + '<div style="background:#0c192c;border:1px solid rgba(56,189,248,0.55);border-radius:10px;padding:10px;">'
+            + '<div style="color:#7dd3fc;font-weight:700;margin-bottom:4px;">🕊️ Renew ถอนตลาดกลางก่อนฝากคลัง</div>'
+            + '<div style="color:#cbd5e1;">รับจดหมาย ➔ กลับค่ายถอนของที่ตั้งขายอยู่ ➔ ฝากคลังร่วมและเหรียญครบก่อนลบตัวเก่า</div>'
+            + '</div>'
+            + '<div style="background:#1a1228;border:1px solid rgba(192,132,252,0.55);border-radius:10px;padding:10px;">'
+            + '<div style="color:#e9d5ff;font-weight:700;margin-bottom:4px;">💍 หมวดเครื่องประดับ/หมวก/แว่น</div>'
+            + '<div style="color:#cbd5e1;">ย้ายหมวกและแว่นออกจากหมวดชุดเกราะ มาควบคุมระดับการขายร่วมกับเครื่องประดับ</div>'
+            + '</div>'
+            + '<div style="background:#07231d;border:1px solid rgba(16,185,129,0.55);border-radius:10px;padding:10px;">'
+            + '<div style="color:#6ee7b7;font-weight:700;margin-bottom:4px;">📦 กระเป๋ารวมพบกล่องรูนครบ</div>'
+            + '<div style="color:#cbd5e1;">แสดงกล่องรูน ราคากลาง และจำนวนที่มีอยู่ในหน้ากระเป๋ารวมทุกจอ</div>'
+            + '</div></div>'
+        }
+      ]
+    },
+    {
       version: 'v2.3.123',
       date: '2026-12-06 10:12',
       type: 'fix',
