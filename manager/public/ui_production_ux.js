@@ -785,6 +785,8 @@
 
       let settled = false;
       let pointerStartedOnBackdrop = false;
+      let pointerDownX = 0;
+      let pointerDownY = 0;
 
       function settle(result) {
         if (settled) return;
@@ -854,11 +856,18 @@
       if (cancelBtn) cancelBtn.addEventListener('click', () => settle(cancelValue()));
       if (confirmBtn) confirmBtn.addEventListener('click', () => settle(confirmValue()));
 
-      backdrop.addEventListener('pointerdown', (e) => {
+      const onBackdropDown = (e) => {
         pointerStartedOnBackdrop = (e.target === backdrop);
-      });
+        pointerDownX = Number(e.clientX) || 0;
+        pointerDownY = Number(e.clientY) || 0;
+      };
+      backdrop.addEventListener('pointerdown', onBackdropDown);
+      backdrop.addEventListener('mousedown', onBackdropDown);
       backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop && pointerStartedOnBackdrop) {
+        const startedOnBackdrop = pointerStartedOnBackdrop;
+        const dist = Math.hypot((Number(e.clientX) || 0) - pointerDownX, (Number(e.clientY) || 0) - pointerDownY);
+        pointerStartedOnBackdrop = false;
+        if (e.target === backdrop && startedOnBackdrop && dist <= 6) {
           settle(cancelValue());
         }
       });
@@ -1500,8 +1509,21 @@
       inputEl = overlayEl.querySelector('#nc-cmdk-input');
       listEl = overlayEl.querySelector('#nc-cmdk-list');
 
+      let cmdkDownOnOverlay = false;
+      let cmdkDownX = 0;
+      let cmdkDownY = 0;
+      const onCmdkDown = (e) => {
+        cmdkDownOnOverlay = (e.target === overlayEl);
+        cmdkDownX = Number(e.clientX) || 0;
+        cmdkDownY = Number(e.clientY) || 0;
+      };
+      overlayEl.addEventListener('pointerdown', onCmdkDown);
+      overlayEl.addEventListener('mousedown', onCmdkDown);
       overlayEl.addEventListener('click', (e) => {
-        if (e.target === overlayEl) close();
+        const startedOnOverlay = cmdkDownOnOverlay;
+        const dist = Math.hypot((Number(e.clientX) || 0) - cmdkDownX, (Number(e.clientY) || 0) - cmdkDownY);
+        cmdkDownOnOverlay = false;
+        if (e.target === overlayEl && startedOnOverlay && dist <= 6) close();
       });
 
       inputEl.addEventListener('input', () => {
@@ -2329,6 +2351,218 @@
   })();
 
   // =========================================================================
+  // 7. Universal Capture-Phase Modal Drag-Select Guard
+  // Prevents releasing a mouse drag-selection on any modal/dialog backdrop
+  // from closing the dialog anywhere in Nightcamp Manager.
+  // =========================================================================
+  const PmModalDragGuard = (function () {
+    const BACKDROP_SELECTOR = [
+      '.modal-overlay',
+      '.modal-backdrop',
+      '.sm-modal-overlay',
+      '.sm-modal-backdrop',
+      '.camp-modal-backdrop',
+      '.nc-dialog-backdrop',
+      '.nc-cmdk-overlay',
+      '#nc-cmdk-overlay',
+      '.gi-modal-overlay',
+      '.mko-modal-overlay',
+      '.cs-modal-overlay',
+      '.cc-overlay',
+      '.gb-backdrop',
+      '#stock-money-modal',
+      '#sm-submodal',
+      '#stock-money-lightbox',
+      '#sz-picker-modal',
+      '#modal-game-patcher',
+      '#pmhee-update-image-lightbox',
+      '[data-close-backdrop]',
+      '[class*="modal-overlay"]',
+      '[class*="modal-backdrop"]',
+      '[class*="dialog-backdrop"]',
+      '[class*="lightbox"]'
+    ].join(', ');
+
+    const DIALOG_CONTENT_SELECTOR = [
+      'input',
+      'textarea',
+      'select',
+      '[contenteditable="true"]',
+      '.modal-content',
+      '.modal-box',
+      '.modal-card',
+      '.modal-dialog',
+      '.sm-modal',
+      '.sm-dialog',
+      '.sm-subdialog',
+      '.camp-char-dialog',
+      '.camp-building-dialog',
+      '.nc-dialog-box',
+      '#nc-cmdk-modal',
+      '[role="dialog"]'
+    ].join(', ');
+
+    let lastDownTarget = null;
+    let lastDownX = 0;
+    let lastDownY = 0;
+    let lastDownAt = 0;
+    let lastDownStartedInsideDialog = false;
+    let lastDownSelectionText = '';
+    let maxDragDist = 0;
+    let installed = false;
+
+    function safeMatches(el, selector) {
+      if (!el || el.nodeType !== 1 || typeof el.matches !== 'function') return false;
+      try { return el.matches(selector); } catch (_) { return false; }
+    }
+
+    function safeClosest(el, selector) {
+      if (!el || typeof el.closest !== 'function') return null;
+      try { return el.closest(selector); } catch (_) { return null; }
+    }
+
+    function getSelectionText() {
+      try {
+        return String((window.getSelection && window.getSelection()?.toString?.()) || '');
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function isModalBackdrop(el) {
+      if (!el || el.nodeType !== 1) return false;
+      if (safeMatches(el, BACKDROP_SELECTOR)) return true;
+      const tag = String(el.tagName || '').toUpperCase();
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'LABEL') {
+        return false;
+      }
+      const clsAndId = `${el.className || ''} ${el.id || ''}`;
+      if (/(modal|dialog|overlay|backdrop|lightbox)/i.test(clsAndId) && typeof el.querySelector === 'function') {
+        const hasInnerDialog = Boolean(el.querySelector(
+          '.modal-content, .modal-box, .modal-card, .modal-dialog, .sm-dialog, .sm-subdialog, .nc-dialog-box, .camp-char-dialog, .camp-building-dialog, [role="dialog"]'
+        ));
+        if (hasInnerDialog) return true;
+      }
+      return false;
+    }
+
+    function isInsideDialogContent(target, backdrop) {
+      if (!target || target.nodeType !== 1) return false;
+      if (backdrop && target === backdrop) return false;
+      if (!isModalBackdrop(target) && (safeMatches(target, DIALOG_CONTENT_SELECTOR) || safeClosest(target, DIALOG_CONTENT_SELECTOR))) {
+        return true;
+      }
+      if (backdrop && typeof backdrop.contains === 'function' && backdrop.contains(target) && target !== backdrop) {
+        return true;
+      }
+      return false;
+    }
+
+    function resetDownState() {
+      lastDownTarget = null;
+      lastDownX = 0;
+      lastDownY = 0;
+      lastDownAt = 0;
+      lastDownStartedInsideDialog = false;
+      lastDownSelectionText = '';
+      maxDragDist = 0;
+    }
+
+    function onPointerOrMouseDown(e) {
+      const target = (e && e.target && e.target.nodeType === 3) ? e.target.parentNode : (e ? e.target : null);
+      lastDownTarget = target || null;
+      lastDownX = Number(e && e.clientX) || 0;
+      lastDownY = Number(e && e.clientY) || 0;
+      lastDownAt = Date.now();
+      maxDragDist = 0;
+      lastDownSelectionText = getSelectionText();
+      lastDownStartedInsideDialog = Boolean(
+        target &&
+        !isModalBackdrop(target) &&
+        (safeMatches(target, DIALOG_CONTENT_SELECTOR) || safeClosest(target, DIALOG_CONTENT_SELECTOR))
+      );
+    }
+
+    function onPointerOrMouseMove(e) {
+      if (!lastDownAt || !lastDownTarget) return;
+      if (e && typeof e.buttons === 'number' && e.buttons === 0) return;
+      const dx = (Number(e && e.clientX) || 0) - lastDownX;
+      const dy = (Number(e && e.clientY) || 0) - lastDownY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxDragDist) maxDragDist = dist;
+    }
+
+    function onClickCapture(e) {
+      if (!e || !e.target) {
+        resetDownState();
+        return;
+      }
+      const target = e.target.nodeType === 3 ? e.target.parentNode : e.target;
+      const downTarget = lastDownTarget;
+      const hasRecentDown = Boolean(downTarget && lastDownAt > 0 && (Date.now() - lastDownAt) < 15000);
+      const savedDownX = lastDownX;
+      const savedDownY = lastDownY;
+      const savedStartedInside = lastDownStartedInsideDialog;
+      const savedDownSelection = lastDownSelectionText;
+      const savedMaxDragDist = maxDragDist;
+
+      resetDownState();
+
+      if (!target || target.nodeType !== 1) return;
+
+      const isBackdrop = isModalBackdrop(target);
+      const isGenericDialogBackdrop = !isBackdrop &&
+        hasRecentDown &&
+        downTarget !== target &&
+        typeof target.contains === 'function' &&
+        target.contains(downTarget) &&
+        savedStartedInside &&
+        typeof target.querySelector === 'function' &&
+        Boolean(target.querySelector(
+          '.modal-content, .modal-box, .modal-card, .modal-dialog, .sm-dialog, .sm-subdialog, .nc-dialog-box, .camp-char-dialog, .camp-building-dialog, [role="dialog"]'
+        ));
+
+      if (!isBackdrop && !isGenericDialogBackdrop) return;
+      if (!hasRecentDown) return;
+
+      const clickDist = Math.hypot((Number(e.clientX) || 0) - savedDownX, (Number(e.clientY) || 0) - savedDownY);
+      const effectiveDragDist = Math.max(clickDist, savedMaxDragDist);
+      const selText = getSelectionText();
+      const hasDraggedSelection = selText.trim().length > 0 && (
+        selText !== savedDownSelection ||
+        effectiveDragDist > 2 ||
+        downTarget !== target ||
+        savedStartedInside
+      );
+
+      const startedInsideRatherThanBackdrop = downTarget !== target && (
+        (typeof target.contains === 'function' && target.contains(downTarget)) ||
+        savedStartedInside ||
+        isInsideDialogContent(downTarget, target)
+      );
+      const draggedPointer = effectiveDragDist > 6;
+
+      if (startedInsideRatherThanBackdrop || draggedPointer || hasDraggedSelection) {
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+      }
+    }
+
+    function install() {
+      if (installed) return;
+      installed = true;
+      document.addEventListener('pointerdown', onPointerOrMouseDown, true);
+      document.addEventListener('mousedown', onPointerOrMouseDown, true);
+      document.addEventListener('pointermove', onPointerOrMouseMove, true);
+      document.addEventListener('mousemove', onPointerOrMouseMove, true);
+      document.addEventListener('click', onClickCapture, true);
+    }
+
+    return { install, isModalBackdrop };
+  })();
+  PmModalDragGuard.install();
+
+  // =========================================================================
   // Expose Global Singletons & Boot
   // =========================================================================
   window.PmDialog = PmDialog;
@@ -2337,6 +2571,7 @@
   window.PmUtilityRail = PmUtilityRail;
   window.PmConnectionBanner = PmConnectionBanner;
   window.PmSkeleton = PmSkeleton;
+  window.PmModalDragGuard = PmModalDragGuard;
 
   function bootProductionUx() {
     ensureBaseStyles();

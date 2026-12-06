@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "7d86b618b5410627fb0bdbb3696002274fae15ec",
+  "sourceCommit": "1d3ca1db87f07133b84d184e95ba9cf951790851",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -229,8 +229,58 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "689a7058942ba3181f64e3786518dee5b6b7143e",
-      "sha256": "7a9b65d8ba7c90a4d0e89ac0d6d28b2be02dc147c2ed186dee4677543dcbe036"
+      "sha": "ef59a10eadbf2f6b558aadfd42ce6b318875e1ab",
+      "sha256": "ad448092999c4a2065dc8b5968c3072dca526dc90dd1397bf78328a456da2634"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_campfire_lounge.webp",
+      "sha": "22dac58064010fb401ded7f31eeaeebb0f26ad41",
+      "sha256": "db4b1cc0ee3fca4e943d0c018f6ff9209a2350d8b7073c5567d2708a4a5d0b58"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_coco_vault.webp",
+      "sha": "f1e834b632837157165a0ab5401256e10e0d97b4",
+      "sha256": "a8b2b01d75341ff5830fc84301baf7c03366b7fde84c69ab8212bb3ee048592a"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_heaven_shrine.webp",
+      "sha": "44a7e92cf81bbf960d56c019de20b38934ea0d59",
+      "sha256": "224de1fac01bf8c5384053564adc30ed5d3f3a3e268b6fe0410f30e9e8b972fa"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_hunting_tent.webp",
+      "sha": "08560135a3f33ff7bf0755a718588b011fd45ce1",
+      "sha256": "8868833f54fbc8af5daa78ee36871f9921b0227027b97967880dc4d79bc3b4d6"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_jail_cage.webp",
+      "sha": "6e0413a2fe4e6d21e8b84596c9377659844cbeb9",
+      "sha256": "bb52fb24cc2dda009c7fe33db89f892a1f378b7c8b3ea58f3b6aaa2723daddb4"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_lantern_post.webp",
+      "sha": "3e26407620842deed43204cd4ba91641aa971550",
+      "sha256": "a8d209ee7d1e0753f20fdbffd44003cf829cb22342116d66535356d4e7b2adb6"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_market_stall.webp",
+      "sha": "e4e6eaa8898a993abdd0f9e8de82c24d6766ed72",
+      "sha256": "c2c3063c4dd82d711d43a5373631dbc777eb4b159646232daf6deb5017cdce67"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_pier_buoy.webp",
+      "sha": "41acfc712d402d5ef36de740706dd2bde8767034",
+      "sha256": "9b8b5e30bf126bb821d5fc3080c62198260877aed0d4d3aee05997e2c4fd2a20"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_pine_tree.webp",
+      "sha": "101409033e0400b5fa7d454510d0e587cb1220ed",
+      "sha256": "787fa4526b3f06a37242db2987fe92f2fe27a451c7fa1a8a47e55a6aa76a964d"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_treasury_pouch.webp",
+      "sha": "346fe16316fe31d924acc3c40e92561357df951a",
+      "sha256": "665e9384cc24ebc6915d690fd5f46ee53c7d5eee80543d594da460dd90e4b30c"
     },
     {
       "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
@@ -558,6 +608,11 @@
       "sha256": "891feadb5a8b10725f7c591081b6f895e172c21d108485349bdd56acdf472bf6"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23127_live_idle_camp_view.svg",
+      "sha": "699a253272ea31e3144e0610774e529e41ac16a5",
+      "sha256": "c5f116fd65c15e0cf945898fba8359e7fb3e4a19546f6005b28a6f10fea4c31b"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -664,8 +719,8 @@
     },
     {
       "path": "manager/public/global_inventory.js",
-      "sha": "28663738edd4358901108ea024b78e9f9a74d384",
-      "sha256": "c0dc4f1d02959a3cee0be57d22e1145a5e0fda116141d477a73a7adffc9e9623"
+      "sha": "c4d445f13a70784df8c0f4ac5ca715ca33902bea",
+      "sha256": "47e56371f1fc786d4a4376db519129ace4b6f480589246e7bcf7e01ae3165906"
     },
     {
       "path": "manager/public/nightcamp_gear_catalog.json",
@@ -689,8 +744,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "52d5e4bf7315e1409022d0ebc84f603f1e2cafe6",
-      "sha256": "6eb24374abeb580a601044468db1c67d2f076590b99c0dc06641d5e33238440a"
+      "sha": "90c6e81043542a15841a1ee241d8e73f4fa91392",
+      "sha256": "12447c8d16b1967e9fdb0fb24587898ce672839f00847e3a3a46a6cb266a5671"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -716,6 +771,16 @@
       "path": "manager/public/jail_manager.js",
       "sha": "7161d96f8f34b544fe71f46f6f7aed9d5d9539c5",
       "sha256": "1fb697ae958c2f2600359261e43b5278d417f09b3f2bc07076e7b8a3d1d47080"
+    },
+    {
+      "path": "manager/public/live_camp.css",
+      "sha": "5b2b53e1a083517475cc4970f975078f4900e0d6",
+      "sha256": "61e148882d6a08cb0f9734859c6905148384e4f7ab355a733203c655c893764e"
+    },
+    {
+      "path": "manager/public/live_camp.js",
+      "sha": "ae51f0d370d25c2576d076029752eacb97c18aef",
+      "sha256": "601ea4f89314d8c489ddabf5a22cfd8891050c16e9967e76717d6e1a9d556c1c"
     },
     {
       "path": "manager/public/market_overview.css",
@@ -814,8 +879,8 @@
     },
     {
       "path": "manager/public/stock_money.js",
-      "sha": "ae8bbe06af071566558f9a6246837516a3aa9324",
-      "sha256": "cd48aa8b51c5d72967b7639e0e8d29ec8dbe40291b1cb11248750043c11df093"
+      "sha": "e9c8976d94c914806e9a94eadd5ad94c134f5616",
+      "sha256": "14d18672dd07403bc46678b7127102e7378859611f3960a2d8fe8fffad25a183"
     },
     {
       "path": "manager/public/support_chat.css",
@@ -844,8 +909,8 @@
     },
     {
       "path": "manager/public/ui_production_ux.js",
-      "sha": "49f1997e2b9b4fd49fea5929da625108cb2f15c9",
-      "sha256": "4971c68208b272f90d971f1e1590322af4807dd4ec5774561638708a1a342162"
+      "sha": "03d890c661562686a8d6d22ba17ea9853ecb8a00",
+      "sha256": "6ce0607bd609e55bb85381f8cdf2d9fff5b8024e4f665108ffa1890362f30001"
     },
     {
       "path": "manager/public/ui_tokens.css",
@@ -854,8 +919,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "0b69f037ce26847de0a72c325bd7eb9f4a0490d2",
-      "sha256": "63437f5864e508dd2acd6e643fb3c65090ceb1242d71b7cc613757cc32f54d2f"
+      "sha": "d7789c142e52e0d7829680a48c92e5fb0912a426",
+      "sha256": "797b73214fa830a8a5e4d2e54ac9bf34c377017db5524e4d5fd0ebf5309c33d6"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -944,8 +1009,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "281ad1e06d13304e07725f0e315eae727224594c",
-      "sha256": "d8e69611b675250a5413e9a2fd85ae6d586f7914e729df1f726570f61d65cbea"
+      "sha": "811987cffe57f13e7ccf9a555fba6da7f06eb75e",
+      "sha256": "1667091116aa126d214e8116cbbf7e33589801a410a7db494c48509cb3ef0a13"
     },
     {
       "path": "manager/sim_api.js",

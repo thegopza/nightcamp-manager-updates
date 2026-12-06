@@ -1580,7 +1580,29 @@
     const existing = document.getElementById('gi-bulk-vault-modal');
     if (existing) existing.remove();
 
-    const onlineClients = state.clients.filter(c => c && c.online);
+    const getClientsList = () => {
+      if (Array.isArray(state.clients) && state.clients.length > 0) return state.clients;
+      if (Array.isArray(window.currentProfiles) && window.currentProfiles.length > 0) {
+        return window.currentProfiles.map(p => {
+          const st = p && p.isRunning ? p.liveState : null;
+          return {
+            profileId: String(p.id),
+            profileName: p.name || String(p.id),
+            charName: (st && st.charName) || p.lastCharName || p.name || String(p.id),
+            serverName: (st && st.serverName) || p.serverName || '',
+            baseLv: Number((st && st.baseLv) ?? p.baseLv ?? 1) || 1,
+            online: Boolean(p.isRunning),
+            vaultCoins: Number((st && st.vaultCoins) ?? p.lastVaultCoins ?? 0) || 0,
+            storageItemCount: 0,
+            items: []
+          };
+        });
+      }
+      return [];
+    };
+
+    const initialClients = getClientsList();
+    const onlineClients = initialClients.filter(c => c && c.online);
     const selectedIds = new Set(onlineClients.map(c => c.profileId));
     let searchQ = '';
     let srvFilter = state.filters.server || 'all';
@@ -1588,7 +1610,7 @@
     const modal = document.createElement('div');
     modal.id = 'gi-bulk-vault-modal';
     modal.className = 'gi-bulk-modal-backdrop';
-    const servers = Array.from(new Set(state.clients.map(c => String(c.serverName || '').trim()).filter(Boolean))).sort();
+    const servers = Array.from(new Set(initialClients.map(c => String(c.serverName || '').trim()).filter(Boolean))).sort();
 
     modal.innerHTML = `
       <div class="gi-bulk-modal-card">
@@ -1634,7 +1656,7 @@
     const countEl = modal.querySelector('#gi-bm-count');
     const startBtn = modal.querySelector('#gi-bm-start');
 
-    const getVisibleList = () => state.clients.filter(c => {
+    const getVisibleList = () => getClientsList().filter(c => {
       if (!c) return false;
       if (srvFilter !== 'all' && String(c.serverName || '') !== srvFilter) return false;
       if (searchQ) {
@@ -1646,7 +1668,8 @@
 
     const renderList = () => {
       const rows = getVisibleList();
-      countEl.textContent = `เลือกแล้ว ${selectedIds.size} จอ (ออนไลน์ทั้งหมด ${onlineClients.length} จอ)`;
+      const onlineTotal = getClientsList().filter(c => c && c.online).length;
+      countEl.textContent = `เลือกแล้ว ${selectedIds.size} จอ (ออนไลน์ทั้งหมด ${onlineTotal} จอ)`;
       startBtn.disabled = selectedIds.size === 0;
       startBtn.textContent = `🚀 เริ่มทยอยดึงคลัง (${selectedIds.size} จอ)`;
       if (rows.length === 0) {
@@ -1756,6 +1779,11 @@
     });
 
     renderList();
+    if (!Array.isArray(state.clients) || state.clients.length === 0) {
+      fetchOverview(false, true).then(() => {
+        if (document.body.contains(modal)) renderList();
+      }).catch(() => {});
+    }
   }
 
   function renderItemTradeProgressBanner() {
@@ -2745,6 +2773,7 @@
     onTabShown,
     refresh: () => fetchOverview(true, false),
     getState: () => state,
+    openBulkVaultDialog,
     filterInventoryData,
     aggregateFilteredItems,
     formatCompactBadgeCount,

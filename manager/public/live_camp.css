@@ -1,0 +1,1171 @@
+/* ==========================================================================
+   live_camp.css — Nightcamp Manager Live Idle Camp View
+   Design System: "Obsidian Telemetry Console" (ui_tokens.css)
+   - Full-width rounded Obsidian Canvas viewport (#camp-sim-stage)
+   - Floating HUD (zone quick-jump pills, camera controls, bottom hint bar)
+   - Interactive Character Control & Building Dialogs (@starting-style + exit)
+   - Tactile view-mode switcher styling (#btn-view-mode-camp)
+   ========================================================================== */
+
+/* ---------- View Mode Switcher: Live Idle Camp Button ---------- */
+.view-mode-switch #btn-view-mode-camp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  position: relative;
+}
+
+.view-mode-switch #btn-view-mode-camp:hover {
+  color: var(--text-primary, #f1f5f9);
+  background: rgba(56, 189, 248, 0.10);
+  border-color: rgba(56, 189, 248, 0.24);
+}
+
+.view-mode-switch #btn-view-mode-camp.active {
+  color: #e0f2fe;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.24), rgba(16, 185, 129, 0.18));
+  border-color: rgba(56, 189, 248, 0.48);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(56, 189, 248, 0.12);
+}
+
+/* ---------- Live Camp Stage Viewport ---------- */
+#camp-sim-stage,
+.camp-sim-stage {
+  position: relative;
+  width: 100%;
+  height: calc(100vh - 210px);
+  min-height: 620px;
+  max-height: 960px;
+  border-radius: var(--r-lg, 14px);
+  border: 1px solid var(--border-default, rgba(148, 163, 184, 0.22));
+  background: #070d19;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 32px rgba(0, 0, 0, 0.45);
+  user-select: none;
+  -webkit-user-select: none;
+  contain: layout style paint;
+  font-family: var(--font-sans, 'Plus Jakarta Sans', 'IBM Plex Sans Thai', system-ui, sans-serif);
+}
+
+.camp-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.camp-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.camp-canvas.is-hovering {
+  cursor: pointer;
+}
+
+/* ---------- Floating Top HUD (Zone Quick-Jump Pills + Camera Controls) ---------- */
+.camp-hud-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 8px 12px;
+  z-index: 12;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.camp-zone-pills,
+.camp-hud-zones {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  pointer-events: none;
+  max-width: calc(100% - 160px);
+}
+
+.camp-zone-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 27px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--border-default, rgba(148, 163, 184, 0.24));
+  background: rgba(12, 18, 30, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--text-primary, #f1f5f9);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition:
+    background var(--dur-micro, 150ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--dur-micro, 150ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform var(--dur-press, 100ms) var(--ease-press, cubic-bezier(0.2, 0, 0, 1)),
+    box-shadow var(--dur-micro, 150ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.camp-zone-pill:hover {
+  background: rgba(22, 32, 51, 0.94);
+  border-color: var(--border-strong, rgba(148, 163, 184, 0.42));
+  transform: translateY(-1px);
+}
+
+.camp-zone-pill:active {
+  transform: scale(0.97);
+}
+
+.camp-zone-pill.active,
+.camp-zone-pill.is-active {
+  background: rgba(24, 34, 53, 0.96);
+  border-color: var(--accent-primary-line, rgba(56, 189, 248, 0.55));
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.22), 0 6px 16px rgba(2, 6, 23, 0.5);
+}
+
+.camp-zone-pill .camp-zone-count,
+.camp-zone-pill .camp-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-pill, 999px);
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-primary, #f1f5f9);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Zone Semantic Accents */
+.camp-zone-pill[data-zone="farm"],
+.camp-zone-pill.zone-farm {
+  border-color: rgba(52, 211, 153, 0.32);
+}
+.camp-zone-pill[data-zone="farm"]:hover,
+.camp-zone-pill.zone-farm:hover,
+.camp-zone-pill[data-zone="farm"].active,
+.camp-zone-pill.zone-farm.active {
+  border-color: rgba(52, 211, 153, 0.62);
+  background: rgba(6, 44, 34, 0.88);
+}
+.camp-zone-pill[data-zone="farm"] .camp-zone-count,
+.camp-zone-pill.zone-farm .camp-zone-count,
+.camp-zone-pill[data-zone="farm"] .camp-pill-count,
+.camp-zone-pill.zone-farm .camp-pill-count {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+}
+
+.camp-zone-pill[data-zone="market"],
+.camp-zone-pill.zone-market {
+  border-color: rgba(251, 191, 36, 0.32);
+}
+.camp-zone-pill[data-zone="market"]:hover,
+.camp-zone-pill.zone-market:hover,
+.camp-zone-pill[data-zone="market"].active,
+.camp-zone-pill.zone-market.active {
+  border-color: rgba(251, 191, 36, 0.62);
+  background: rgba(45, 32, 10, 0.88);
+}
+.camp-zone-pill[data-zone="market"] .camp-zone-count,
+.camp-zone-pill.zone-market .camp-zone-count,
+.camp-zone-pill[data-zone="market"] .camp-pill-count,
+.camp-zone-pill.zone-market .camp-pill-count {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}
+
+.camp-zone-pill[data-zone="renew"],
+.camp-zone-pill.zone-renew {
+  border-color: rgba(253, 224, 71, 0.36);
+}
+.camp-zone-pill[data-zone="renew"]:hover,
+.camp-zone-pill.zone-renew:hover,
+.camp-zone-pill[data-zone="renew"].active,
+.camp-zone-pill.zone-renew.active {
+  border-color: rgba(253, 224, 71, 0.72);
+  background: rgba(48, 38, 12, 0.9);
+}
+.camp-zone-pill[data-zone="renew"] .camp-zone-count,
+.camp-zone-pill.zone-renew .camp-zone-count,
+.camp-zone-pill[data-zone="renew"] .camp-pill-count,
+.camp-zone-pill.zone-renew .camp-pill-count {
+  background: rgba(250, 204, 21, 0.24);
+  color: #fef08a;
+}
+
+.camp-zone-pill[data-zone="rest"],
+.camp-zone-pill.zone-rest {
+  border-color: rgba(251, 146, 60, 0.34);
+}
+.camp-zone-pill[data-zone="rest"]:hover,
+.camp-zone-pill.zone-rest:hover,
+.camp-zone-pill[data-zone="rest"].active,
+.camp-zone-pill.zone-rest.active {
+  border-color: rgba(251, 146, 60, 0.65);
+  background: rgba(52, 24, 12, 0.88);
+}
+.camp-zone-pill[data-zone="rest"] .camp-zone-count,
+.camp-zone-pill.zone-rest .camp-zone-count,
+.camp-zone-pill[data-zone="rest"] .camp-pill-count,
+.camp-zone-pill.zone-rest .camp-pill-count {
+  background: rgba(249, 115, 22, 0.24);
+  color: #fdba74;
+}
+
+.camp-zone-pill[data-zone="pond"],
+.camp-zone-pill.zone-pond {
+  border-color: rgba(56, 189, 248, 0.36);
+}
+.camp-zone-pill[data-zone="pond"]:hover,
+.camp-zone-pill.zone-pond:hover,
+.camp-zone-pill[data-zone="pond"].active,
+.camp-zone-pill.zone-pond.active {
+  border-color: rgba(56, 189, 248, 0.7);
+  background: rgba(12, 36, 56, 0.9);
+}
+.camp-zone-pill[data-zone="pond"] .camp-zone-count,
+.camp-zone-pill.zone-pond .camp-zone-count,
+.camp-zone-pill[data-zone="pond"] .camp-pill-count,
+.camp-zone-pill.zone-pond .camp-pill-count {
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+.camp-zone-pill[data-zone="jail"],
+.camp-zone-pill.zone-jail {
+  border-color: rgba(248, 113, 113, 0.34);
+}
+.camp-zone-pill[data-zone="jail"]:hover,
+.camp-zone-pill.zone-jail:hover,
+.camp-zone-pill[data-zone="jail"].active,
+.camp-zone-pill.zone-jail.active {
+  border-color: rgba(248, 113, 113, 0.72);
+  background: rgba(56, 14, 18, 0.9);
+}
+.camp-zone-pill[data-zone="jail"] .camp-zone-count,
+.camp-zone-pill.zone-jail .camp-zone-count,
+.camp-zone-pill[data-zone="jail"] .camp-pill-count,
+.camp-zone-pill.zone-jail .camp-pill-count {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+
+/* Alert Pulse State for Pond / Jail Pills */
+@keyframes campAlertPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.45), 0 4px 12px rgba(2, 6, 23, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(248, 113, 113, 0), 0 4px 14px rgba(239, 68, 68, 0.28);
+  }
+}
+
+.camp-zone-pill.has-alert {
+  border-color: rgba(248, 113, 113, 0.72);
+  background: rgba(64, 16, 22, 0.90);
+  color: #fee2e2;
+  animation: campAlertPulse 2.1s ease-in-out infinite;
+}
+
+.camp-zone-pill.has-alert .camp-zone-count,
+.camp-zone-pill.has-alert .camp-pill-count {
+  background: rgba(239, 68, 68, 0.36);
+  color: #fecaca;
+}
+
+/* ---------- Camera Controls (+ / - / Fit) ---------- */
+.camp-cam-controls {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-md, 10px);
+  border: 1px solid var(--border-default, rgba(148, 163, 184, 0.24));
+  background: rgba(12, 18, 30, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.48);
+  flex-shrink: 0;
+}
+
+.camp-cam-btn,
+.camp-cam-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary, #f1f5f9);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background var(--dur-micro, 150ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--dur-micro, 150ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform var(--dur-press, 100ms) var(--ease-press, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.camp-cam-btn:hover,
+.camp-cam-controls button:hover {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.34);
+  color: #e0f2fe;
+}
+
+.camp-cam-btn:active,
+.camp-cam-controls button:active {
+  transform: scale(0.95);
+}
+
+.camp-cam-zoom {
+  padding: 0 6px;
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary, #9fb0c8);
+  font-variant-numeric: tabular-nums;
+  min-width: 42px;
+  text-align: center;
+}
+
+/* ---------- Bottom Subtle Hint Bar ---------- */
+.camp-hud-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 8px 12px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.camp-hud-hint,
+.camp-hint-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+  background: rgba(10, 15, 26, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text-secondary, #9fb0c8);
+  font-size: 11px;
+  line-height: 1.35;
+  box-shadow: 0 4px 12px rgba(2, 6, 23, 0.36);
+}
+
+.camp-hud-summary,
+.camp-hud-stats {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 11px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+  background: rgba(10, 15, 26, 0.80);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text-secondary, #9fb0c8);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.camp-hud-summary b,
+.camp-hud-stats b {
+  color: var(--text-primary, #f1f5f9);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-weight: 700;
+}
+
+.camp-hint-close,
+.camp-hud-toggle-hint {
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary, #7c8ea8);
+  cursor: pointer;
+  padding: 0 3px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.camp-hint-close:hover,
+.camp-hud-toggle-hint:hover {
+  color: var(--text-primary, #f1f5f9);
+}
+
+/* ---------- Modal Backdrop & Obsidian Telemetry Dialogs ---------- */
+.camp-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(3, 7, 16, 0.64);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  opacity: 1;
+  transition:
+    opacity var(--dur-overlay-in, 220ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.camp-modal-backdrop.is-fixed {
+  position: fixed;
+  z-index: var(--z-modal, 200);
+}
+
+.camp-modal-backdrop.is-closing {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-overlay-out, 160ms) var(--ease-exit, cubic-bezier(0.4, 0, 1, 1));
+}
+
+@starting-style {
+  .camp-modal-backdrop {
+    opacity: 0;
+  }
+}
+
+.camp-char-dialog,
+.camp-building-dialog,
+#camp-char-dialog,
+#camp-building-dialog {
+  width: 100%;
+  max-width: 460px;
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-lg, 14px);
+  border: 1px solid var(--border-default, rgba(148, 163, 184, 0.24));
+  background: linear-gradient(180deg, var(--surface-3, #182235) 0%, var(--surface-2, #111827) 100%);
+  color: var(--text-primary, #f1f5f9);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--dur-overlay-in, 240ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform var(--dur-overlay-in, 240ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.camp-building-dialog,
+#camp-building-dialog {
+  max-width: 540px;
+}
+
+.camp-modal-backdrop.is-closing .camp-char-dialog,
+.camp-modal-backdrop.is-closing .camp-building-dialog,
+.camp-char-dialog.is-closing,
+.camp-building-dialog.is-closing {
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+  transition:
+    opacity var(--dur-overlay-out, 160ms) var(--ease-exit, cubic-bezier(0.4, 0, 1, 1)),
+    transform var(--dur-overlay-out, 160ms) var(--ease-exit, cubic-bezier(0.4, 0, 1, 1));
+}
+
+@starting-style {
+  .camp-char-dialog,
+  .camp-building-dialog,
+  #camp-char-dialog,
+  #camp-building-dialog {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+
+/* Dialog Header / Body / Footer */
+.camp-dialog-head,
+.camp-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
+  background: rgba(8, 13, 23, 0.48);
+  flex-shrink: 0;
+}
+
+.camp-dialog-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.camp-dialog-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary, #f1f5f9);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.camp-dialog-subtitle {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-secondary, #9fb0c8);
+  line-height: 1.4;
+}
+
+.camp-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.18));
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--text-secondary, #9fb0c8);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.camp-dialog-close:hover {
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.42);
+  color: #fecaca;
+}
+
+.camp-dialog-body {
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.camp-dialog-foot,
+.camp-dialog-footer {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
+  background: rgba(8, 13, 23, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ---------- Character Portrait Ring & Status Badges ---------- */
+.camp-portrait-ring,
+.camp-char-portrait-wrap {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  padding: 2px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.72), rgba(52, 211, 153, 0.52));
+  box-shadow: 0 0 0 2px rgba(8, 13, 23, 0.9), 0 6px 16px rgba(2, 6, 23, 0.45);
+  flex-shrink: 0;
+}
+
+.camp-portrait-ring.is-alert,
+.camp-char-portrait-wrap.is-alert {
+  background: linear-gradient(135deg, #f87171, #f59e0b);
+}
+
+.camp-portrait-ring.is-renew,
+.camp-char-portrait-wrap.is-renew {
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+}
+
+.camp-portrait-ring.is-offline,
+.camp-char-portrait-wrap.is-offline {
+  background: linear-gradient(135deg, #64748b, #475569);
+}
+
+.camp-char-portrait {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background: var(--surface-inset, #080d17);
+}
+
+.camp-char-lv-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: #0b1324;
+  color: #e0f2fe;
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.camp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--border-default, rgba(148, 163, 184, 0.24));
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--text-primary, #f1f5f9);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  max-width: 100%;
+}
+
+.camp-status-pill.is-ok,
+.camp-status-pill.zone-farm {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #6ee7b7;
+}
+
+.camp-status-pill.is-warn,
+.camp-status-pill.zone-market,
+.camp-status-pill.zone-rest {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+}
+
+.camp-status-pill.is-gold,
+.camp-status-pill.zone-renew {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(253, 224, 71, 0.48);
+  color: #fef08a;
+}
+
+.camp-status-pill.is-danger,
+.camp-status-pill.zone-pond,
+.camp-status-pill.zone-jail {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+/* ---------- HP / SP Telemetry Bars ---------- */
+.camp-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: var(--r-md, 10px);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
+  background: var(--surface-inset, #080d17);
+}
+
+.camp-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.camp-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-secondary, #9fb0c8);
+}
+
+.camp-bar-head .camp-bar-val {
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-weight: 600;
+  color: var(--text-primary, #f1f5f9);
+  font-variant-numeric: tabular-nums;
+}
+
+.camp-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: var(--r-pill, 999px);
+  background: rgba(148, 163, 184, 0.14);
+  overflow: hidden;
+}
+
+.camp-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 260ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.camp-bar-fill.is-hp {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.camp-bar-fill.is-hp.is-mid {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.camp-bar-fill.is-hp.is-low {
+  background: linear-gradient(90deg, #dc2626, #f87171);
+}
+
+.camp-bar-fill.is-sp {
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+}
+
+.camp-bar-fill.is-exp {
+  background: linear-gradient(90deg, #7c3aed, #a78bfa);
+}
+
+/* ---------- Economy / Telemetry Stats Grid (tabular-nums) ---------- */
+.camp-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.camp-stat-cell {
+  padding: 8px 10px;
+  border-radius: var(--r-md, 10px);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
+  background: rgba(8, 13, 23, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.camp-stat-label {
+  font-size: 10.5px;
+  color: var(--text-secondary, #9fb0c8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.camp-stat-val {
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary, #f1f5f9);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.camp-stat-val.is-gold {
+  color: #fde68a;
+}
+
+.camp-stat-val.is-ok {
+  color: #6ee7b7;
+}
+
+.camp-stat-val.is-sky {
+  color: #7dd3fc;
+}
+
+/* ---------- HumanCheck Quick Answer Box ---------- */
+.camp-humancheck-box {
+  padding: 10px 12px;
+  border-radius: var(--r-md, 10px);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.camp-humancheck-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fecaca;
+}
+
+.camp-humancheck-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---------- Responsive 2-Column Action Button Grid ---------- */
+.camp-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.camp-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 7px 11px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid var(--border-default, rgba(148, 163, 184, 0.24));
+  background: rgba(24, 34, 53, 0.92);
+  color: var(--text-primary, #f1f5f9);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background var(--dur-micro, 150ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--dur-micro, 150ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform var(--dur-press, 100ms) var(--ease-press, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.camp-act-btn:hover:not(:disabled) {
+  background: var(--surface-2-hover, #1f2d45);
+  border-color: var(--border-strong, rgba(148, 163, 184, 0.42));
+}
+
+.camp-act-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.camp-act-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.camp-act-btn.is-full {
+  grid-column: 1 / -1;
+}
+
+.camp-act-btn.is-primary {
+  background: var(--cta-primary-bg, #0369a1);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: var(--cta-primary-ink, #f8fafc);
+}
+.camp-act-btn.is-primary:hover:not(:disabled) {
+  background: var(--cta-primary-hover, #0284c7);
+}
+
+.camp-act-btn.is-success {
+  background: var(--cta-success-bg, #047857);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: var(--cta-success-ink, #f0fdf4);
+}
+.camp-act-btn.is-success:hover:not(:disabled) {
+  background: var(--cta-success-hover, #059669);
+}
+
+.camp-act-btn.is-warn,
+.camp-act-btn.is-gold {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+}
+.camp-act-btn.is-warn:hover:not(:disabled),
+.camp-act-btn.is-gold:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: rgba(253, 224, 71, 0.68);
+}
+
+.camp-act-btn.is-danger {
+  background: rgba(220, 38, 38, 0.20);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+.camp-act-btn.is-danger:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.34);
+  border-color: rgba(248, 113, 113, 0.72);
+}
+
+.camp-act-btn.is-sm {
+  min-height: 26px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ---------- Building Dialog Scrollable Lists & Summary ---------- */
+.camp-building-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.camp-building-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.camp-building-cta-row .camp-act-btn {
+  flex: 1 1 160px;
+}
+
+.camp-building-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.camp-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
+  background: rgba(8, 13, 23, 0.78);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.camp-list-row:hover {
+  border-color: var(--border-default, rgba(148, 163, 184, 0.30));
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.camp-list-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.camp-list-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary, #f1f5f9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.camp-list-sub {
+  font-size: 11px;
+  color: var(--text-secondary, #9fb0c8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.camp-list-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.camp-list-empty {
+  padding: 20px 14px;
+  border-radius: var(--r-md, 10px);
+  border: 1px dashed var(--border-subtle, rgba(148, 163, 184, 0.2));
+  background: rgba(8, 13, 23, 0.45);
+  color: var(--text-secondary, #9fb0c8);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* ---------- Central Treasury Hub Per-Server Breakdown ---------- */
+.camp-treasury-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.camp-treasury-srv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: var(--r-md, 10px);
+  border: 1px solid rgba(251, 191, 36, 0.22);
+  background: linear-gradient(135deg, rgba(16, 22, 38, 0.90), rgba(10, 15, 28, 0.88));
+}
+
+.camp-treasury-srv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.camp-treasury-srv-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.camp-treasury-srv-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  background: rgba(251, 191, 36, 0.14);
+  color: #fde68a;
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.camp-treasury-srv-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary, #f1f5f9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.camp-treasury-srv-total {
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.camp-treasury-srv-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 11px;
+  color: var(--text-secondary, #9fb0c8);
+  font-variant-numeric: tabular-nums;
+}
+
+.camp-treasury-srv-meta b {
+  color: var(--text-primary, #f1f5f9);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+}
+
+.camp-treasury-srv-meta .is-gph {
+  margin-left: auto;
+  color: #6ee7b7;
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-weight: 700;
+}
+
+.camp-treasury-srv-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--r-pill, 999px);
+  background: rgba(148, 163, 184, 0.14);
+  overflow: hidden;
+}
+
+.camp-treasury-srv-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #d97706, #fbbf24, #fef08a);
+}
+
+@media (max-width: 560px) {
+  .camp-treasury-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Responsive Adjustments ---------- */
+@media (max-width: 900px) {
+  #camp-sim-stage,
+  .camp-sim-stage {
+    height: calc(100vh - 240px);
+    min-height: 520px;
+  }
+
+  .camp-hud-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .camp-zone-pills,
+  .camp-hud-zones {
+    max-width: 100%;
+  }
+
+  .camp-cam-controls {
+    align-self: flex-end;
+  }
+
+  .camp-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .camp-action-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .camp-hud-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* ---------- Reduced Motion Respect ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .camp-zone-pill,
+  .camp-cam-btn,
+  .camp-cam-controls button,
+  .camp-act-btn,
+  .camp-bar-fill,
+  .camp-modal-backdrop,
+  .camp-char-dialog,
+  .camp-building-dialog {
+    animation: none !important;
+    transition: none !important;
+  }
+}

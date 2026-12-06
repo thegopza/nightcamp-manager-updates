@@ -5105,23 +5105,37 @@
     if (dockBcBtn) dockBcBtn.onclick = () => openModal('broadcast');
     if (closeBtn) closeBtn.onclick = closeModal;
     if (refreshBtn) refreshBtn.onclick = () => activateTab(STATE.activeTab, { forceRefresh: true });
-    if (modal) {
-      modal.addEventListener('click', (e) => {
-        if (e.target === modal) closeModal();
-      });
-    }
-    if (lightbox) {
-      lightbox.addEventListener('click', (e) => {
-        if (e.target === lightbox || e.target.id === 'sm-lb-close') closeLightbox();
-      });
-    }
-    if (submodal) {
-      submodal.addEventListener('click', (e) => {
-        if (e.target === submodal && !(STATE.activeTrade && STATE.activeTrade.status === 'running')) {
-          closeSubModal();
+    function bindBackdropClickClose(overlayEl, onClose, allowCloseCheck) {
+      if (!overlayEl) return;
+      let downOnOverlay = false;
+      let downX = 0;
+      let downY = 0;
+      const onDown = (e) => {
+        downOnOverlay = (e.target === overlayEl);
+        downX = Number(e.clientX) || 0;
+        downY = Number(e.clientY) || 0;
+      };
+      overlayEl.addEventListener('pointerdown', onDown);
+      overlayEl.addEventListener('mousedown', onDown);
+      overlayEl.addEventListener('click', (e) => {
+        const startedOnOverlay = downOnOverlay;
+        const dist = Math.hypot((Number(e.clientX) || 0) - downX, (Number(e.clientY) || 0) - downY);
+        downOnOverlay = false;
+        if (typeof allowCloseCheck === 'function' && allowCloseCheck(e, startedOnOverlay, dist)) {
+          onClose(e);
+        } else if (!allowCloseCheck && e.target === overlayEl && startedOnOverlay && dist <= 6) {
+          onClose(e);
         }
       });
     }
+
+    bindBackdropClickClose(modal, closeModal);
+    bindBackdropClickClose(lightbox, closeLightbox, (e, startedOnOverlay, dist) => (
+      e.target.id === 'sm-lb-close' || (e.target === lightbox && startedOnOverlay && dist <= 6)
+    ));
+    bindBackdropClickClose(submodal, closeSubModal, (e, startedOnOverlay, dist) => (
+      e.target === submodal && startedOnOverlay && dist <= 6 && !(STATE.activeTrade && STATE.activeTrade.status === 'running')
+    ));
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (lightbox && lightbox.classList.contains('is-open')) return closeLightbox();

@@ -50,7 +50,7 @@ window.PmUiGuard = (function () {
     if (isPointerDownIn(containerEl)) {
       return true;
     }
-    if (typeof containerEl.querySelector === 'function' && containerEl.querySelector('.card-top-menu.is-open, .dropdown.open')) {
+    if (typeof containerEl.querySelector === 'function' && containerEl.querySelector('.card-top-menu.is-open, .card-menu-dropdown.is-open, .card-menu-dropdown.open, .dropdown.open')) {
       return true;
     }
     return false;
@@ -210,6 +210,7 @@ window.PmUiGuard = (function () {
     isPointerDownIn,
     isInteracting,
     deferIfInteracting,
+    scheduleFlush,
     syncSelect,
     setHtmlIfChanged
   };
@@ -1580,24 +1581,128 @@ function getActivityTone(text, screenPhase) {
 let openCardMenuProfileId = null;
 const clientZenyTrackers = {};
 
-function toggleCardMenu(profileId, event) {
-  if (event) event.stopPropagation();
-  openCardMenuProfileId = (openCardMenuProfileId === profileId) ? null : profileId;
-  renderProfiles();
+function syncCardMenuDomState() {
+  const targetId = (openCardMenuProfileId !== null && openCardMenuProfileId !== undefined && openCardMenuProfileId !== '')
+    ? String(openCardMenuProfileId)
+    : null;
+  let matchedOpenCard = false;
+  const cards = document.querySelectorAll('.profile-card');
+
+  cards.forEach((card) => {
+    const pid = String(card.getAttribute('data-profile-id') || '');
+    const topMenu = card.querySelector('.card-top-menu');
+    const dropdown = card.querySelector('.card-menu-dropdown');
+    const btn = card.querySelector('.btn-card-menu');
+    const shouldOpen = Boolean(targetId && pid === targetId && topMenu && dropdown);
+    if (shouldOpen) matchedOpenCard = true;
+
+    card.classList.toggle('menu-open', shouldOpen);
+    if (topMenu) topMenu.classList.toggle('is-open', shouldOpen);
+    if (dropdown) {
+      dropdown.classList.toggle('is-open', shouldOpen);
+      if (!shouldOpen) dropdown.classList.remove('open');
+    }
+    if (btn) {
+      btn.classList.toggle('active', shouldOpen);
+      btn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    }
+  });
+
+  // Self-heal any orphaned/stray open dropdown or stuck .menu-open state outside the active card
+  document.querySelectorAll('.profile-card.menu-open, .card-top-menu.is-open, .card-menu-dropdown.is-open, .card-menu-dropdown.open').forEach((el) => {
+    const card = el.classList.contains('profile-card') ? el : el.closest('.profile-card');
+    const pid = card ? String(card.getAttribute('data-profile-id') || '') : '';
+    const isTarget = Boolean(targetId && card && pid === targetId);
+    if (!isTarget) {
+      el.classList.remove('menu-open', 'is-open', 'open');
+      if (card) card.classList.remove('menu-open');
+    } else if (card && !card.querySelector('.card-menu-dropdown.is-open')) {
+      card.classList.remove('menu-open');
+    }
+  });
+
+  if (targetId && !matchedOpenCard) {
+    openCardMenuProfileId = null;
+  }
+}
+
+function closeAllCardMenus(opts) {
+  const hadOpenState = openCardMenuProfileId !== null;
+  const hadDomOpen = Boolean(
+    document.querySelector('.profile-card.menu-open, .card-top-menu.is-open, .card-menu-dropdown.is-open, .card-menu-dropdown.open')
+  );
+  openCardMenuProfileId = null;
+  syncCardMenuDomState();
+  if ((hadOpenState || hadDomOpen) && !(opts && opts.skipFlush)) {
+    if (window.PmUiGuard && typeof window.PmUiGuard.scheduleFlush === 'function') {
+      window.PmUiGuard.scheduleFlush(20);
+    }
+  }
+  return hadOpenState || hadDomOpen;
 }
 
 function closeCardMenu() {
-  if (openCardMenuProfileId !== null) {
-    openCardMenuProfileId = null;
-    renderProfiles();
-  }
+  return closeAllCardMenus();
 }
 
-document.addEventListener('click', (e) => {
-  if (openCardMenuProfileId && !e.target.closest('.card-top-menu')) {
-    closeCardMenu();
+function toggleCardMenu(profileId, event) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
   }
-});
+  const nextId = (profileId !== null && profileId !== undefined && profileId !== '') ? String(profileId) : null;
+  const wasSameOpen = (openCardMenuProfileId !== null && String(openCardMenuProfileId) === nextId);
+  if (wasSameOpen) {
+    closeAllCardMenus();
+    return;
+  }
+  openCardMenuProfileId = nextId;
+  syncCardMenuDomState();
+}
+
+window.toggleCardMenu = toggleCardMenu;
+window.closeCardMenu = closeCardMenu;
+window.closeAllCardMenus = closeAllCardMenus;
+window.syncCardMenuDomState = syncCardMenuDomState;
+
+// Capture-phase outside pointerdown + click close (immune to e.stopPropagation() on other cards/buttons/filters)
+function handleOutsideCardMenuInteraction(e) {
+  const hasOpen = openCardMenuProfileId !== null || Boolean(
+    document.querySelector('.profile-card.menu-open, .card-top-menu.is-open, .card-menu-dropdown.is-open, .card-menu-dropdown.open')
+  );
+  if (!hasOpen) return;
+  const target = e.target;
+  if (!target || typeof target.closest !== 'function') {
+    closeAllCardMenus();
+    return;
+  }
+  const topMenu = target.closest('.card-top-menu');
+  if (topMenu) {
+    const card = topMenu.closest('.profile-card');
+    const pid = card ? String(card.getAttribute('data-profile-id') || '') : '';
+    if (openCardMenuProfileId !== null && pid === String(openCardMenuProfileId)) {
+      if (e.type === 'click' && target.closest('.card-menu-item')) {
+        setTimeout(() => closeAllCardMenus(), 0);
+      }
+      return;
+    }
+    // Clicking ☰ on another card switches cleanly inside toggleCardMenu()
+    if (target.closest('.btn-card-menu')) {
+      return;
+    }
+  }
+  closeAllCardMenus();
+}
+
+document.addEventListener('pointerdown', handleOutsideCardMenuInteraction, true);
+document.addEventListener('click', handleOutsideCardMenuInteraction, true);
+
+// Pressing Escape ALWAYS closes all open card menus immediately
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeAllCardMenus();
+  }
+}, true);
 
 function getProfileZenyRate(p) {
   const isOnline = p.isRunning;
@@ -2057,7 +2162,7 @@ function buildProfileCard(p) {
   const emailVerifyInfo = resolveProfileEmailVerifyInfo(p, state);
   const isWindowHidden = Boolean(state && typeof state.zeroRender === 'boolean' ? state.zeroRender : p.windowState?.isHidden);
   const isBotRunning = Boolean(state && state.isBotRunning);
-  const isMenuOpen = openCardMenuProfileId === p.id;
+  const isMenuOpen = openCardMenuProfileId !== null && String(openCardMenuProfileId) === String(p.id);
   const hasPremium = isProfilePremium(p);
   const isJailed = Boolean(p.isJailed || (state && typeof state.map === 'string' && /คุก|เรือนจำ|\bprison\b|\bjail\b/i.test(state.map)));
   const isBanned = Boolean(p.isBanned || (state && (state.accountBanned || state.isBanned || state.screenPhase === 'account_banned')));
@@ -2341,10 +2446,10 @@ function buildProfileCard(p) {
               ${isOnline ? `<span class="chip chip-render is-icon-only ${isWindowHidden ? 'chip-warn' : 'chip-ok'}" onclick="toggleClientWindow('${p.id}')" title="${isWindowHidden ? 'โหมดพักการ์ดจอ (Zero-Render — บอททำงานปกติ 100%) · คลิกเพื่อแสดงภาพ' : 'กำลังแสดงภาพปกติ · คลิกเพื่อพักการ์ดจอ (Zero-Render)'}">${isWindowHidden ? '⚡' : '🖥️'}</span>` : ''}
               <span class="chip chip-port" title="Debug Port">:${p.debugPort || 48876}</span>
               <div class="card-top-menu ${isMenuOpen ? 'is-open' : ''}">
-                <button type="button" class="btn-card-menu ${isMenuOpen ? 'active' : ''}" onclick="toggleCardMenu('${p.id}', event)" title="เมนูจัดการโปรไฟล์และการตั้งค่า">
+                <button type="button" class="btn-card-menu ${isMenuOpen ? 'active' : ''}" aria-expanded="${isMenuOpen ? 'true' : 'false'}" onclick="toggleCardMenu('${p.id}', event)" title="เมนูจัดการโปรไฟล์และการตั้งค่า">
                   <span class="card-menu-bars">☰</span>
                 </button>
-                <div class="card-menu-dropdown" onclick="event.stopPropagation()">
+                <div class="card-menu-dropdown ${isMenuOpen ? 'is-open' : ''}" onclick="event.stopPropagation()">
                   <div class="card-menu-header">⚙️ จัดการจอ: ${escapeHTML(p.name)}</div>
                   <div class="card-menu-bw-box">
                     <div class="cm-bw-head">
@@ -2800,19 +2905,30 @@ window.__ncSelectedProfileIds = window.__ncSelectedProfileIds || new Set();
 window.__ncVisibleProfileIds = [];
 let __ncLastSelectedProfileId = null;
 
+const VALID_CARD_VIEW_MODES = new Set(['default', 'party', 'camp']);
 const VALID_CARD_SORTS = new Set(['default', 'alerts_first', 'zeny_desc', 'gph_desc', 'level_desc', 'weight_desc', 'gpm_desc', 'gpm_asc']);
 const VALID_VIEW_MODES = new Set(['compact', 'standard', 'table']);
 const VALID_STATUS_FILTERS = new Set(['all', 'farming', 'alert', 'stopped', 'online']);
+let __ncLiveCampMountedStage = null;
 
 try {
   const urlView = new URLSearchParams(window.location.search).get('view');
-  cardViewMode = (urlView === 'party' || urlView === 'default') ? urlView : (localStorage.getItem('pelican_card_view_mode') || 'default');
+  const savedCardView = localStorage.getItem('pelican_card_view_mode') || 'default';
+  cardViewMode = VALID_CARD_VIEW_MODES.has(urlView)
+    ? urlView
+    : (VALID_CARD_VIEW_MODES.has(savedCardView) ? savedCardView : 'default');
   const savedSort = localStorage.getItem('pelican_card_sort_mode') || 'default';
   cardSortMode = VALID_CARD_SORTS.has(savedSort) ? savedSort : 'default';
   const savedDensity = localStorage.getItem('nc_profiles_view_mode') || 'standard';
   profilesViewMode = VALID_VIEW_MODES.has(savedDensity) ? savedDensity : 'standard';
 } catch (_) {}
 const collapsedCardGroups = new Set();
+
+function isProfilesMainTabActive() {
+  const pane = document.querySelector('.tab-pane[data-pane="profiles"]');
+  if (pane) return pane.classList.contains('active');
+  return ((document.body && document.body.dataset && document.body.dataset.activeTab) || 'profiles') === 'profiles';
+}
 
 function runWithUserLayoutTransition(mutatorFn) {
   if (window.PmMotion && typeof window.PmMotion.transitionLayout === 'function') {
@@ -2825,9 +2941,23 @@ function runWithUserLayoutTransition(mutatorFn) {
 function syncViewModeControls() {
   const btnDefault = document.getElementById('btn-view-mode-default');
   const btnParty = document.getElementById('btn-view-mode-party');
+  const btnCamp = document.getElementById('btn-view-mode-camp');
   const sortSel = document.getElementById('card-sort-select');
-  if (btnDefault) btnDefault.classList.toggle('active', cardViewMode !== 'party');
-  if (btnParty) btnParty.classList.toggle('active', cardViewMode === 'party');
+  if (btnDefault) {
+    const active = cardViewMode === 'default';
+    btnDefault.classList.toggle('active', active);
+    btnDefault.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  if (btnParty) {
+    const active = cardViewMode === 'party';
+    btnParty.classList.toggle('active', active);
+    btnParty.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  if (btnCamp) {
+    const active = cardViewMode === 'camp';
+    btnCamp.classList.toggle('active', active);
+    btnCamp.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
   if (sortSel && !(window.PmUiGuard && window.PmUiGuard.isSelectBusy(sortSel)) && sortSel.value !== cardSortMode) {
     sortSel.value = cardSortMode;
   }
@@ -2848,13 +2978,18 @@ function syncViewModeControls() {
 }
 
 function setCardViewMode(mode) {
-  cardViewMode = mode === 'party' ? 'party' : 'default';
+  const prevMode = cardViewMode;
+  cardViewMode = VALID_CARD_VIEW_MODES.has(mode) ? mode : 'default';
   try { localStorage.setItem('pelican_card_view_mode', cardViewMode); } catch (_) {}
   syncViewModeControls();
   if (cardViewMode === 'party' && typeof window.refreshPartyManagerData === 'function') {
     window.refreshPartyManagerData();
   }
-  runWithUserLayoutTransition(() => renderProfiles());
+  if (cardViewMode === 'camp' || prevMode === 'camp') {
+    renderProfiles();
+  } else {
+    runWithUserLayoutTransition(() => renderProfiles());
+  }
 }
 
 function setCardSortMode(sort) {
@@ -3887,6 +4022,40 @@ function renderProfiles() {
       window.__notifiedUserOwnOtpSet.delete(p.id);
     }
   }
+  const campStageEl = document.getElementById('camp-sim-stage');
+  if (cardViewMode === 'camp') {
+    closeAllCardMenus({ skipFlush: true });
+    const filteredForCamp = currentProfiles.filter(matchesProfilesFilter);
+    window.__ncVisibleProfileIds = filteredForCamp.map(p => String(p.id));
+    updateBulkActionBar();
+    if (gridEl) gridEl.style.display = 'none';
+    if (campStageEl) {
+      campStageEl.style.display = '';
+      if (window.NightcampLiveCamp) {
+        if (__ncLiveCampMountedStage !== campStageEl && typeof window.NightcampLiveCamp.mount === 'function') {
+          window.NightcampLiveCamp.mount(campStageEl);
+          __ncLiveCampMountedStage = campStageEl;
+        }
+        if (typeof window.NightcampLiveCamp.setActive === 'function') {
+          window.NightcampLiveCamp.setActive(isProfilesMainTabActive());
+        }
+        if (typeof window.NightcampLiveCamp.updateProfiles === 'function') {
+          window.NightcampLiveCamp.updateProfiles(currentProfiles, {
+            search: profilesSearchQuery || '',
+            filter: profilesStatusFilter || 'all'
+          });
+        }
+      }
+    }
+    return;
+  } else {
+    if (campStageEl) campStageEl.style.display = 'none';
+    if (gridEl) gridEl.style.display = '';
+    if (window.NightcampLiveCamp && typeof window.NightcampLiveCamp.setActive === 'function') {
+      window.NightcampLiveCamp.setActive(false);
+    }
+  }
+
   if (currentProfiles.length === 0) {
     window.__ncVisibleProfileIds = [];
     updateBulkActionBar();
@@ -4011,10 +4180,12 @@ function renderProfiles() {
         morphNode(oc, nc);
       }
     });
+    syncCardMenuDomState();
     return;
   }
 
   reconcileKeyedChildren(gridEl, newChildren);
+  syncCardMenuDomState();
   // Keep ordered visible IDs synced to actual rendered DOM order for accurate Shift+Click range select
   const renderedIds = Array.from(gridEl.querySelectorAll('.profile-card[data-profile-id], .profile-table-row[data-profile-id]'))
     .map(el => String(el.getAttribute('data-profile-id') || ''))
@@ -9188,6 +9359,14 @@ function switchMainTab(tabName) {
     if (window.NCBuildSim && typeof window.NCBuildSim.onTabShown === "function") {
       window.NCBuildSim.onTabShown();
     }
+  }
+  if (safeTab === "profiles" && cardViewMode === "camp") {
+    if (typeof renderProfiles === "function") renderProfiles();
+    if (window.NightcampLiveCamp && typeof window.NightcampLiveCamp.setActive === "function") {
+      window.NightcampLiveCamp.setActive(true);
+    }
+  } else if (window.NightcampLiveCamp && typeof window.NightcampLiveCamp.setActive === "function") {
+    window.NightcampLiveCamp.setActive(false);
   }
   try { window.dispatchEvent(new CustomEvent("pm-main-tab-changed", { detail: { tabName: safeTab } })); } catch (e) {}
 }

@@ -10055,68 +10055,109 @@ async function triggerProfileRenew(profileId, opts = {}) {
               return { deleted: false, note: 'ลบตัวเก่า "' + obj.name + '" ไม่ได้ (ปล่อยไว้ตามเดิม)' };
             };
 
-            let delEarly = false, delNote = '';
-            if (empty.length === 0) {
-              if (st.skipDeleteOldChar) {
-                const pMsg = '🛡️ หยุด Renew: ช่องตัวละครเต็ม (3/3) และตัวเก่ามีของราคาแพงที่ยังไม่ได้ฝากคลัง — ' + (st.vaultDepositSummary || 'เก็บตัวเก่าไว้ปลอดภัยแล้ว');
-                saveSt({ active: false, phase: 'error', error: pMsg, deleteNote: st.vaultDepositSummary || '', statusText: pMsg });
-                setTimeout(() => { window.location.reload(); }, 500);
-                return;
-              }
-              saveSt({ statusText: '🗑️ ช่องเต็ม (3/3) — กำลังพยายามลบตัวเก่า...' });
-              const cands = [];
-              if (oldObj) cands.push(oldObj);
-              cands.push(...filled.filter(s => !oldObj || s.slot !== oldObj.slot).sort((a, b) => (Number(a.lv) || 0) - (Number(b.lv) || 0)));
-              for (const c of cands) {
-                const r = await tryDel(c, 4);
-                delNote = r.note;
-                if (r.deleted) { delEarly = true; break; }
-              }
-              if (delEarly) {
-                try { slotsData = await O.characters(); empty = (slotsData?.slots || []).filter(s => s && s.empty); } catch (_) {}
-              }
+            const findReusableLv1RenewSlot = (list, oSlot, oName) => {
+              const oL = String(oName || '').trim().toLowerCase();
+              const oI = (oSlot != null && oSlot !== '' && Number.isInteger(Number(oSlot)) && Number(oSlot) >= 0) ? Number(oSlot) : -1;
+              return (Array.isArray(list) ? list : []).filter(c => {
+                if (!c || c.empty) return false;
+                const nm = String(c.name || '').trim();
+                if (!nm || (oL && nm.toLowerCase() === oL)) return false;
+                if (oI >= 0 && Number(c.slot) === oI) return false;
+                return Number(c.level ?? c.lv ?? c.baseLv ?? c.base_lv ?? 99) === 1;
+              }).sort((a, b) => (Number(b.slot) || 0) - (Number(a.slot) || 0))[0] || null;
+            };
+
+            const oldMatchesName = Boolean(oldObj && (!oldLow || String(oldObj.name || '').trim().toLowerCase() === oldLow));
+            const reuseOldSlot = oldMatchesName ? Number(oldObj.slot) : (oldSlot >= 0 ? oldSlot : -1);
+            const reuseOldName = oldMatchesName ? String(oldObj.name || oldName || '').trim() : String(oldName || '').trim();
+
+            let delEarly = false, delNote = '', targetSlot = -1, createdName = '', createdId = '', lastErr = '', reusedLv1 = null;
+            const adoptLv1 = (lv1) => {
+              reusedLv1 = lv1;
+              targetSlot = Number(lv1.slot);
+              createdName = String(lv1.name).trim();
+              createdId = String(lv1.id || lv1.heroId || lv1.charId || '').trim();
+              saveSt({
+                active: true,
+                newSlot: targetSlot,
+                newCharName: createdName,
+                ...(createdId ? { newCharId: createdId } : {}),
+                statusText: '✨ พบตัวละคร Lv.1 อยู่ในไอดีแล้ว (' + createdName + ') — สลับเข้าตัวนี้แทนทันที!'
+              });
+            };
+            const initLv1 = findReusableLv1RenewSlot(slots, reuseOldSlot, reuseOldName);
+            if (initLv1) adoptLv1(initLv1);
+
+            if (!reusedLv1) {
               if (empty.length === 0) {
-                saveSt({ active: false, phase: 'error', error: 'ช่องตัวละครเต็ม (3/3) ลบตัวเก่าไม่ได้', statusText: '⚠️ ช่องตัวละครเต็ม (3/3) ลบตัวเก่าไม่ได้' });
-                setTimeout(() => { window.location.reload(); }, 400);
-                return;
+                if (st.skipDeleteOldChar) {
+                  const pMsg = '🛡️ หยุด Renew: ช่องตัวละครเต็ม (3/3) และตัวเก่ามีของราคาแพงที่ยังไม่ได้ฝากคลัง — ' + (st.vaultDepositSummary || 'เก็บตัวเก่าไว้ปลอดภัยแล้ว');
+                  saveSt({ active: false, phase: 'error', error: pMsg, deleteNote: st.vaultDepositSummary || '', statusText: pMsg });
+                  setTimeout(() => { window.location.reload(); }, 500);
+                  return;
+                }
+                saveSt({ statusText: '🗑️ ช่องเต็ม (3/3) — กำลังพยายามลบตัวเก่า...' });
+                const cands = [];
+                if (oldObj) cands.push(oldObj);
+                cands.push(...filled.filter(s => !oldObj || s.slot !== oldObj.slot).sort((a, b) => (Number(a.lv) || 0) - (Number(b.lv) || 0)));
+                for (const c of cands) {
+                  const r = await tryDel(c, 4);
+                  delNote = r.note;
+                  if (r.deleted) { delEarly = true; break; }
+                }
+                if (delEarly) {
+                  try { slotsData = await O.characters(); empty = (slotsData?.slots || []).filter(s => s && s.empty); } catch (_) {}
+                }
+                if (empty.length === 0) {
+                  saveSt({ active: false, phase: 'error', error: 'ช่องตัวละครเต็ม (3/3) ลบตัวเก่าไม่ได้', statusText: '⚠️ ช่องตัวละครเต็ม (3/3) ลบตัวเก่าไม่ได้' });
+                  setTimeout(() => { window.location.reload(); }, 400);
+                  return;
+                }
+              }
+
+              targetSlot = Number(empty[0].slot);
+              const avoid = (slotsData?.slots || []).filter(s => s && !s.empty && s.name).map(s => String(s.name).trim());
+              const look = (NC?.Look && typeof NC.Look.random === 'function') ? NC.Look.random() : { g: 'f', hair: 'bun', hc: 'pink', eyes: 'round', ec: 'blue', mouth: 'smile' };
+              for (let rd = 0; rd < 5 && !createdName; rd++) {
+                if (rd > 0) {
+                  saveSt({ statusText: '⏳ ลองสร้างตัวละครใหม่อีกครั้ง (รอบ ' + (rd + 1) + '/5)...' });
+                  await sleep(2200);
+                  try {
+                    const chk = await O.characters();
+                    const hit = (chk?.slots || []).find(s => s && Number(s.slot) === targetSlot && !s.empty && s.name);
+                    if (hit) { createdName = String(hit.name).trim(); createdId = String(hit.id || hit.heroId || hit.charId || '').trim(); break; }
+                  } catch (_) {}
+                }
+                for (let nt = 0; nt < 8; nt++) {
+                  let cand = (rd === 0 && nt === 0 && st.customName.length >= 2) ? st.customName : '';
+                  if (!cand && typeof window.__pickFreeNightcampCharName === 'function') {
+                    try {
+                      const pickedFree = String(await window.__pickFreeNightcampCharName(5, 13) || '').trim();
+                      if (pickedFree && !avoid.some(x => String(x || '').toLowerCase() === pickedFree.toLowerCase())) cand = pickedFree;
+                    } catch (_) {}
+                  }
+                  if (!cand) cand = genName(avoid);
+                  avoid.push(cand);
+                  saveSt({ newSlot: targetSlot, newCharName: cand, statusText: '🕊️ กำลังสร้างตัวใหม่ "' + cand + '" (ช่อง ' + (targetSlot + 1) + ')...' });
+                  try {
+                    const cRes = await O.createHero(targetSlot, cand, look);
+                    createdName = cand;
+                    createdId = String(cRes?.id || cRes?.heroId || cRes?.charId || '').trim();
+                    break;
+                  } catch (e) {
+                    lastErr = String(e && e.message || e);
+                    if (/name|ชื่อ|duplicate|ซ้ำ|invalid|คำ|already|taken|length|ตัวอักษร/i.test(lastErr)) continue;
+                    break;
+                  }
+                }
               }
             }
 
-            const targetSlot = Number(empty[0].slot);
-            const avoid = (slotsData?.slots || []).filter(s => s && !s.empty && s.name).map(s => String(s.name).trim());
-            const look = (NC?.Look && typeof NC.Look.random === 'function') ? NC.Look.random() : { g: 'f', hair: 'bun', hc: 'pink', eyes: 'round', ec: 'blue', mouth: 'smile' };
-            let createdName = '', lastErr = '';
-            for (let rd = 0; rd < 5 && !createdName; rd++) {
-              if (rd > 0) {
-                saveSt({ statusText: '⏳ ลองสร้างตัวละครใหม่อีกครั้ง (รอบ ' + (rd + 1) + '/5)...' });
-                await sleep(2200);
-                try {
-                  const chk = await O.characters();
-                  const hit = (chk?.slots || []).find(s => s && Number(s.slot) === targetSlot && !s.empty && s.name);
-                  if (hit) { createdName = String(hit.name).trim(); break; }
-                } catch (_) {}
-              }
-              for (let nt = 0; nt < 8; nt++) {
-                let cand = (rd === 0 && nt === 0 && st.customName.length >= 2) ? st.customName : '';
-                if (!cand && typeof window.__pickFreeNightcampCharName === 'function') {
-                  try {
-                    const pickedFree = String(await window.__pickFreeNightcampCharName(5, 13) || '').trim();
-                    if (pickedFree && !avoid.some(x => String(x || '').toLowerCase() === pickedFree.toLowerCase())) cand = pickedFree;
-                  } catch (_) {}
-                }
-                if (!cand) cand = genName(avoid);
-                avoid.push(cand);
-                saveSt({ newSlot: targetSlot, newCharName: cand, statusText: '🕊️ กำลังสร้างตัวใหม่ "' + cand + '" (ช่อง ' + (targetSlot + 1) + ')...' });
-                try {
-                  await O.createHero(targetSlot, cand, look);
-                  createdName = cand;
-                  break;
-                } catch (e) {
-                  lastErr = String(e && e.message || e);
-                  if (/name|ชื่อ|duplicate|ซ้ำ|invalid|คำ|already|taken|length|ตัวอักษร/i.test(lastErr)) continue;
-                  break;
-                }
-              }
+            if (!createdName) {
+              try {
+                const lv1Fb = findReusableLv1RenewSlot((await O.characters())?.slots, reuseOldSlot, reuseOldName);
+                if (lv1Fb) adoptLv1(lv1Fb);
+              } catch (_) {}
             }
 
             if (!createdName) {
@@ -10124,19 +10165,47 @@ async function triggerProfileRenew(profileId, opts = {}) {
               return;
             }
 
+            try {
+              const rawAuth0 = localStorage.getItem('pelican_auth_cfg');
+              const ac0 = rawAuth0 ? (JSON.parse(rawAuth0) || {}) : {};
+              ac0.charName = createdName;
+              ac0.charEditedAt = Date.now();
+              localStorage.setItem('pelican_auth_cfg', JSON.stringify(ac0));
+              if (window.__authConfig) { window.__authConfig.charName = createdName; window.__authConfig.charEditedAt = ac0.charEditedAt; }
+            } catch (_) {}
+
             let deletedOld = delEarly;
             if (!delEarly && st.skipDeleteOldChar) {
               deletedOld = false;
               delNote = st.vaultDepositSummary || 'เก็บตัวเก่าไว้ไม่ลบเพราะมีของแพง';
             } else if (!delEarly && oldObj && Number(oldObj.slot) !== targetSlot && oldObj.name) {
-              saveSt({ newSlot: targetSlot, newCharName: createdName, statusText: '✨ สร้างตัว "' + createdName + '" แล้ว — กำลังลบตัวเก่า "' + oldObj.name + '"...' });
+              saveSt({
+                newSlot: targetSlot,
+                newCharName: createdName,
+                statusText: reusedLv1
+                  ? ('✨ พบตัวละคร Lv.1 อยู่ในไอดีแล้ว (' + createdName + ') — กำลังลบตัวเก่า "' + oldObj.name + '"...')
+                  : ('✨ สร้างตัว "' + createdName + '" แล้ว — กำลังลบตัวเก่า "' + oldObj.name + '"...')
+              });
               const dr = await tryDel(oldObj, 3);
               deletedOld = dr.deleted;
               delNote = dr.note;
             }
 
+            let pickSlotNum = targetSlot;
+            try {
+              const freshSlots = await O.characters();
+              const freshList = Array.isArray(freshSlots?.slots) ? freshSlots.slots : [];
+              const hitNew = (createdId ? freshList.find(s => s && !s.empty && String(s.id || s.heroId || s.charId || '').trim() === createdId) : null)
+                || freshList.find(s => s && !s.empty && String(s.name || '').trim().toLowerCase() === createdName.toLowerCase());
+              if (hitNew && Number.isInteger(Number(hitNew.slot))) pickSlotNum = Number(hitNew.slot);
+            } catch (_) {}
             for (let pt = 0; pt < 3; pt++) {
-              try { await O.pickSlot(targetSlot); break; } catch (_) { if (pt < 2) await sleep(800); }
+              try {
+                await O.pickSlot(pickSlotNum);
+                O.activeSlot = pickSlotNum;
+                if (window.NC?.OnlineLobby?.slots) window.NC.OnlineLobby.slots.active = pickSlotNum;
+                break;
+              } catch (_) { if (pt < 2) await sleep(800); }
             }
 
             try {
@@ -10153,13 +10222,19 @@ async function triggerProfileRenew(profileId, opts = {}) {
             } catch (_) {}
 
             saveSt({
+              active: true,
               phase: 'entering_new_char',
-              newSlot: targetSlot,
+              phaseStartedAt: Date.now(),
+              newSlot: pickSlotNum,
               newCharName: createdName,
+              ...(createdId ? { newCharId: createdId } : {}),
+              wrongCharRetries: 0,
               deletedOldChar: deletedOld,
               deleteNote: delNote,
               error: '',
-              statusText: '🚀 สร้างตัว "' + createdName + '" สำเร็จ' + (st.vaultDepositSummary ? ' (' + st.vaultDepositSummary + (deletedOld ? ' · ลบตัวเก่าแล้ว' : '') + ')' : (deletedOld ? ' (ลบตัวเก่าแล้ว)' : '')) + ' — กำลังเข้าเกม...'
+              statusText: reusedLv1
+                ? ('✨ พบตัวละคร Lv.1 อยู่ในไอดีแล้ว (' + createdName + ') — สลับเข้าตัวนี้แทนทันที!')
+                : ('🚀 สร้างตัว "' + createdName + '" สำเร็จ' + (st.vaultDepositSummary ? ' (' + st.vaultDepositSummary + (deletedOld ? ' · ลบตัวเก่าแล้ว' : '') + ')' : (deletedOld ? ' (ลบตัวเก่าแล้ว)' : '')) + ' — กำลังเข้าเกม...')
             });
             await sleep(400);
             try {
@@ -10545,8 +10620,9 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
     const oldChar = String(rs.oldCharName || cr?.oldCharName || "").trim();
     const matchedNewChar = Boolean(
       liveChar && liveChar !== "…" && (
-        (expectedNewChar && liveChar.toLowerCase() === expectedNewChar.toLowerCase()) ||
-        (oldChar && liveChar.toLowerCase() !== oldChar.toLowerCase())
+        expectedNewChar
+          ? liveChar.toLowerCase() === expectedNewChar.toLowerCase()
+          : (oldChar && liveChar.toLowerCase() !== oldChar.toLowerCase())
       )
     );
     if (matchedNewChar) {
