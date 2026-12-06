@@ -6,8 +6,9 @@
   <title>Nightcamp — PmheeNightcamp Multi-Client Manager</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Noto+Sans+Thai:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=nc2.3.99">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="ui_tokens.css?v=nc2.3.125">
+  <link rel="stylesheet" href="style.css?v=nc2.3.125">
   <link rel="stylesheet" href="build_sim.css?v=nc2.3.28b">
   <link rel="stylesheet" href="inventory_market.css?v=nc1.1.1">
   <link rel="stylesheet" href="bot_update.css?v=nc1.1.1">
@@ -26,7 +27,7 @@
   <link rel="stylesheet" href="global_inventory.css?v=nc2.3.114">
   <link rel="stylesheet" href="nc_item_sniper.css?v=nc2.3.113">
   <link rel="stylesheet" href="cloud_market_list.css?v=nc2.3.120">
-  <link rel="stylesheet" href="ui_impeccable.css?v=nc2.3.121">
+  <link rel="stylesheet" href="ui_impeccable.css?v=nc2.3.125">
   <style id="nc-cleanup-overrides">
     #hw-tab, #hw-scrim, #hw-drawer,
     #pm-tab, #pm-scrim, #pm-drawer,
@@ -52,8 +53,15 @@
       visibility: visible;
     }
     #pm-boot-splash.is-hidden {
+      display: none !important;
       visibility: hidden;
       pointer-events: none;
+    }
+    #pm-boot-splash.is-hidden *,
+    #pm-boot-splash.is-hidden *::before,
+    #pm-boot-splash.is-hidden *::after {
+      animation: none !important;
+      will-change: auto !important;
     }
     /* Deep Night Sky Base Veil behind the Low-Poly Clouds (fades out as clouds part to reveal Manager underneath) */
     #pm-cloud-base-veil {
@@ -68,6 +76,7 @@
     }
     #pm-boot-splash.is-parting #pm-cloud-base-veil {
       opacity: 0;
+      transition-duration: 0.24s;
     }
     /* Soft Atmospheric Mist Glow in Center */
     #pm-splash-aura {
@@ -160,36 +169,36 @@
     #pm-boot-splash.is-parting .lp-cloud-bank.bank-far-left {
       transform: translate3d(-44%, -14%, 0) scale3d(1.06, 1.06, 1);
       opacity: 0;
-      transition-duration: 1.32s, 1.18s;
+      transition-duration: 0.24s, 0.22s;
     }
     #pm-boot-splash.is-parting .lp-cloud-bank.bank-far-right {
       transform: translate3d(44%, -14%, 0) scale3d(1.06, 1.06, 1);
       opacity: 0;
-      transition-duration: 1.32s, 1.18s;
+      transition-duration: 0.24s, 0.22s;
     }
     #pm-boot-splash.is-parting .lp-cloud-bank.bank-mid-left {
       transform: translate3d(-58%, -3%, 0) scale3d(1.10, 1.10, 1);
       opacity: 0;
-      transition-duration: 1.38s, 1.24s;
-      transition-delay: 0.03s;
+      transition-duration: 0.25s, 0.23s;
+      transition-delay: 0.01s;
     }
     #pm-boot-splash.is-parting .lp-cloud-bank.bank-mid-right {
       transform: translate3d(58%, -3%, 0) scale3d(1.10, 1.10, 1);
       opacity: 0;
-      transition-duration: 1.38s, 1.24s;
-      transition-delay: 0.03s;
+      transition-duration: 0.25s, 0.23s;
+      transition-delay: 0.01s;
     }
     #pm-boot-splash.is-parting .lp-cloud-bank.bank-fore-left {
       transform: translate3d(-68%, 11%, 0) scale3d(1.15, 1.15, 1);
       opacity: 0;
-      transition-duration: 1.44s, 1.28s;
-      transition-delay: 0.06s;
+      transition-duration: 0.26s, 0.24s;
+      transition-delay: 0.02s;
     }
     #pm-boot-splash.is-parting .lp-cloud-bank.bank-fore-right {
       transform: translate3d(68%, 11%, 0) scale3d(1.15, 1.15, 1);
       opacity: 0;
-      transition-duration: 1.44s, 1.28s;
-      transition-delay: 0.06s;
+      transition-duration: 0.26s, 0.24s;
+      transition-delay: 0.02s;
     }
 
     /* Soft Wisp Mist Layers bridging the Low-Poly Cloud facets */
@@ -599,9 +608,9 @@
       if (!splash) return;
       const prefersReduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       let splashStart = performance.now();
-      const minPresentMs = prefersReduced ? 60 : 1220;
-      const hardMaxWaitMs = prefersReduced ? 200 : 1750;
-      const cloudPartDurationMs = prefersReduced ? 120 : 1460;
+      const minPresentMs = prefersReduced ? 20 : 120;
+      const hardMaxWaitMs = prefersReduced ? 60 : 220;
+      const cloudPartDurationMs = prefersReduced ? 60 : 260;
       let accessHydrated = false;
       let parting = false;
       let timerId = null;
@@ -690,8 +699,13 @@
 
       splash.addEventListener('click', () => startCloudParting(true));
       document.addEventListener('keydown', onKeyDown);
-      fallbackTimerId = setTimeout(() => {
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => startCloudParting(false), { once: true });
+      } else {
         startCloudParting(false);
+      }
+      fallbackTimerId = setTimeout(() => {
+        startCloudParting(true);
       }, hardMaxWaitMs);
     })();
   </script>
@@ -816,11 +830,15 @@
           <span class="icon">📖</span> คัมภีร์ Wiki <span class="tab-count tab-badge-ss2">SS2</span>
         </button>
         <button type="button" class="tab-btn" data-tab="buildsim" data-external="/build_sim.html" id="tab-btn-buildsim" role="tab" title="เปิด Build Simulate &amp; DPS Lab เต็มจอในแท็บใหม่">
-          <span class="icon">🧪</span> Build Simulate <span class="tab-count tab-badge-sim">SIM</span>
+          <span class="icon">🧪</span> Build Simulate <span class="tab-count tab-badge-sim">SIM</span><span class="tab-ext-arrow" aria-hidden="true" style="font-size:11px;opacity:0.75;margin-left:2px;">↗</span>
         </button>
       </nav>
       <div class="main-top-nav-meta">
-        <span class="live-pill" id="live-polling-badge"><i></i> Realtime Sync · 2s</span>
+        <button type="button" id="nc-cmdk-trigger" class="nc-cmdk-trigger" title="ค้นหาด่วน โปรไฟล์ แท็บ หรือคำสั่ง (Ctrl+K)" aria-label="ค้นหาด่วน (Ctrl+K)">
+          <span aria-hidden="true">🔍</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <span class="live-pill" id="live-polling-badge" title="ซิงก์ข้อมูลแบบเรียลไทม์ทุก 2 วินาที"><i></i> Sync · 2s</span>
       </div>
     </div>
   </div>
@@ -918,7 +936,7 @@
               <input type="text" id="device-nickname-input" class="device-nickname-field" placeholder="ชื่อเครื่อง..." maxlength="25" spellcheck="false" title="ตั้งชื่อเล่นประจำเครื่องนี้ เพื่อให้รู้ว่าแจ้งเตือน Discord มาจากเครื่องไหน">
               <span id="device-nickname-saved" style="display: none; font-size: 11px; color: #34d399; font-weight: bold;" title="บันทึกแล้ว">✓</span>
             </div>
-            <div id="device-hwid-badge" class="device-hwid-badge" role="button" tabindex="0" title="คลิกเพื่อคัดลอก ชื่อเครื่อง + รหัสประจำเครื่อง (HWID)">
+            <div id="device-hwid-badge" class="device-hwid-badge nc-hide-when-fleet-bar" role="button" tabindex="0" title="คลิกเพื่อคัดลอก ชื่อเครื่อง + รหัสประจำเครื่อง (HWID)">
               <span class="hwid-icon">🔑</span>
               <span class="hwid-label">HWID:</span>
               <span id="device-hwid-short" class="hwid-code">----</span>
@@ -937,7 +955,7 @@
               <span>อ่าน !!</span>
             </button>
           </div>
-          <span class="subtext">Multi-Client Isolated Sessions & Bot Control <span class="ver-pill">v4.3.0</span></span>
+          <span class="subtext">Multi-Client Isolated Sessions &amp; Bot Control <span class="ver-pill">v4.3.0</span></span>
         </div>
       </div>
 
@@ -962,33 +980,107 @@
         <button id="btn-add-profile" class="btn btn-primary">
           <span class="icon">➕</span> เพิ่มโปรไฟล์
         </button>
-        <button type="button" id="btn-email-reg-settings" class="btn btn-ghost nc-quiet-btn" onclick="if(window.__openEmailRegSettingsModal){window.__openEmailRegSettingsModal();}else{var m=document.getElementById('email-reg-settings-modal');if(m){m.style.display='flex';m.classList.add('active');}}" title="ตั้งค่าระบบสมัครเมล &amp; รับ OTP (สลับโหมดระบบเราสมัครเอง / SmailPro API + กันเมลซ้ำในเซิร์ฟเวอร์)">
-          <span class="icon">⚙️</span> <span>ตั้งค่าสมัครเมล</span>
-          <span id="email-reg-mode-badge" class="badge nc-status-chip">Outlook</span>
-        </button>
-        <button type="button" id="btn-auto-renew-settings" class="btn btn-ghost nc-quiet-btn" onclick="if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal();}" title="ตั้งค่าระบบ Auto Renew (เงื่อนไขตาย / เลเวลมากกว่ากำหนด) พร้อมวน Plan เฉลี่ยและดึงของคลัง Lv.31 อัตโนมัติ">
-          <span class="icon">🕊️</span> <span>Auto Renew</span>
-          <span id="auto-renew-status-badge" class="badge nc-status-chip">ปิด</span>
-          <span id="auto-renew-trash-count-badge" class="badge nc-status-chip nc-status-chip--green" style="display: none;">🗑️ 0</span>
-        </button>
-        <button type="button" id="btn-death-count-settings" class="btn btn-ghost nc-quiet-btn" onclick="if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal({focusDeathCount:true});}" title="ตั้งค่าระบบ Death Count (จำกัดจำนวนการตายต่อชั่วโมง/นาที, รีเซ็ตเป็น 0 อัตโนมัติ และเลือก Action เมื่อตายครบ)">
-          <span class="icon">💀</span> <span>Death Count</span>
-          <span id="death-count-summary-badge" class="badge nc-status-chip nc-status-chip--green">5/5น.</span>
-        </button>
-        <button type="button" id="btn-bulk-renew" class="btn btn-ghost nc-quiet-btn" onclick="if(window.openBulkRenewModal){window.openBulkRenewModal();}" title="เลือกหลายโปรไฟล์พร้อมกันเพื่อสั่ง Renew ตัวละครพร้อมกัน (แสดงชื่อจอ อาชีพ และเงินในตัว)">
-          <span class="icon">🪽</span> <span>Renew หลายจอ</span>
-        </button>
-        <button type="button" id="btn-open-bulk-server-profiles" class="btn btn-ghost nc-quiet-btn" onclick="if(window.openBulkServerProfilesModal){window.openBulkServerProfilesModal();}" title="ตั้งค่าหรือล็อก Server ของโปรไฟล์ทีละหลายจอ พร้อมซิงก์เข้าหน้าต่างเกมที่เปิดอยู่">
-          <span class="icon">🌐</span> <span>จัดการ Server</span>
-          <span id="bsp-auto-warn-badge" class="badge nc-status-chip nc-status-chip--amber" style="display: none;">⚠️ 0</span>
-        </button>
-        <button id="btn-open-bulk-delete-profiles" class="btn btn-ghost nc-quiet-btn nc-quiet-btn--danger" title="เลือกลบโปรไฟล์หลายรายการ หรือลบทุกโปรไฟล์">
-          <span class="icon">🗑️</span> ลบโปรไฟล์
-        </button>
-        <button id="btn-game-patcher" class="btn btn-ghost nc-quiet-btn" title="เลือกเบราว์เซอร์หลักสำหรับเปิดจอเกม Nightcamp">
-          <span class="icon">🌐</span> <span>เลือก Browser</span>
-          <span id="game-patcher-status-badge" class="badge nc-status-chip nc-status-chip--green">Chrome</span>
-        </button>
+
+        <!-- CONSOLIDATED SETTINGS DROPDOWN (Preserves all original button IDs & handlers) -->
+        <div class="nc-menu-dropdown" id="nc-menu-settings">
+          <button type="button" class="btn btn-ghost nc-quiet-btn nc-menu-trigger" aria-haspopup="menu" aria-expanded="false" title="การตั้งค่าระบบทั้งหมด (สมัครเมล, Auto Renew, Death Count, Proxy, Browser, Cache)">
+            <span class="icon">⚙️</span> <span>ตั้งค่า</span> <span class="nc-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="nc-menu-panel" role="menu">
+            <div class="nc-menu-section-label">การตั้งค่าระบบและอัตโนมัติ</div>
+            <button type="button" id="btn-email-reg-settings" class="nc-menu-item btn btn-ghost nc-quiet-btn" role="menuitem" onclick="if(window.__openEmailRegSettingsModal){window.__openEmailRegSettingsModal();}else{var m=document.getElementById('email-reg-settings-modal');if(m){m.style.display='flex';m.classList.add('active');}}" title="ตั้งค่าระบบสมัครเมล &amp; รับ OTP (สลับโหมดระบบเราสมัครเอง / SmailPro API + กันเมลซ้ำในเซิร์ฟเวอร์)">
+              <span class="icon">⚙️</span> <span class="nc-menu-item-label">ตั้งค่าสมัครเมล</span>
+              <span id="email-reg-mode-badge" class="badge nc-status-chip">Outlook</span>
+            </button>
+            <button type="button" id="btn-auto-renew-settings" class="nc-menu-item btn btn-ghost nc-quiet-btn" role="menuitem" onclick="if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal();}" title="ตั้งค่าระบบ Auto Renew (เงื่อนไขตาย / เลเวลมากกว่ากำหนด) พร้อมวน Plan เฉลี่ยและดึงของคลัง Lv.31 อัตโนมัติ">
+              <span class="icon">🕊️</span> <span class="nc-menu-item-label">Auto Renew</span>
+              <span id="auto-renew-status-badge" class="badge nc-status-chip">ปิด</span>
+              <span id="auto-renew-trash-count-badge" class="badge nc-status-chip nc-status-chip--green" style="display: none;">🗑️ 0</span>
+            </button>
+            <button type="button" id="btn-death-count-settings" class="nc-menu-item btn btn-ghost nc-quiet-btn" role="menuitem" onclick="if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal({focusDeathCount:true});}" title="ตั้งค่าระบบ Death Count (จำกัดจำนวนการตายต่อชั่วโมง/นาที, รีเซ็ตเป็น 0 อัตโนมัติ และเลือก Action เมื่อตายครบ)">
+              <span class="icon">💀</span> <span class="nc-menu-item-label">Death Count</span>
+              <span id="death-count-summary-badge" class="badge nc-status-chip nc-status-chip--green">5/5น.</span>
+            </button>
+            <button type="button" id="btn-game-patcher" class="nc-menu-item btn btn-ghost nc-quiet-btn" role="menuitem" title="เลือกเบราว์เซอร์หลักสำหรับเปิดจอเกม Nightcamp">
+              <span class="icon">🌐</span> <span class="nc-menu-item-label">เลือก Browser</span>
+              <span id="game-patcher-status-badge" class="badge nc-status-chip nc-status-chip--green">Chrome</span>
+            </button>
+            <button type="button" id="btn-open-game-cache-modal" class="nc-menu-item btn btn-ghost nc-quiet-btn" role="menuitem" title="ระบบแคชไฟล์เกมในเครื่อง (Shared Local Game Cache) — เก็บสคริปต์ รูปภาพ แมพ และเสียงไว้บน SSD/RAM ใช้ร่วมกันทุกจอทั้งเน็ตบ้านและ Proxy โหลดเข้าเกมไวขึ้นมาก">
+              <span class="icon">⚡</span> <span class="nc-menu-item-label">Cache เกม</span>
+              <span id="toolbar-game-cache-badge" class="badge nc-status-chip nc-status-chip--green">ON</span>
+            </button>
+            <div class="nc-menu-divider"></div>
+            <div class="nc-menu-section-label">เครือข่าย Proxy &amp; คิวสมัคร</div>
+            <button type="button" id="btn-toggle-proxy-register" class="nc-menu-item btn btn-ghost nc-toolbar-toggle" role="menuitem" title="เปิด/ปิด ระบบ Proxy สำหรับสมัครไอดีอัตโนมัติ (ป้องกันชนลิมิต 3 ID/ชม./IP) คลิกเพื่อสลับหรือดูเงื่อนไข">
+              <span class="icon">🌐</span> <span id="lbl-toggle-proxy-register" class="nc-menu-item-label">Proxy สมัคร: ปิด</span>
+            </button>
+            <button type="button" id="btn-toggle-screen-proxy" class="nc-menu-item btn btn-ghost nc-toolbar-toggle" role="menuitem" title="เปิด/ปิด ระบบแยกจอแยก IP (จัดเรียงคิว 1 IP ต่อ 3 จอ อัตโนมัติ) คลิกซ้ายเพื่อตั้งค่า / คลิกขวาเพื่อเปิด-ปิดด่วน">
+              <span class="icon">🛡️</span> <span id="lbl-toggle-screen-proxy" class="nc-menu-item-label">แยก IP (1:3): ปิด</span>
+            </button>
+            <button type="button" id="btn-toggle-register-queue" class="nc-menu-item btn btn-ghost nc-toolbar-toggle" role="menuitem" title="เปิด/ปิด ระบบคิวหน่วงเวลาสมัครไอดี — ปิด = ไล่สมัครต่อเนื่องทันทีไม่รอ Delay · เปิด = ทยอยสมัครเป็นชุดแล้วสุ่มหน่วงเวลา (คลิกเพื่อสลับเปิด/ปิดทันที)">
+              <span class="icon" id="ico-toggle-register-queue">⚡</span> <span id="lbl-toggle-register-queue" class="nc-menu-item-label">คิวหน่วงสมัคร: ปิด (สมัครต่อเนื่อง)</span>
+            </button>
+            <button type="button" id="btn-open-invite-code" class="nc-menu-item btn btn-ghost nc-quiet-btn" role="menuitem" title="ตั้งค่าโค้ดเชิญเพื่อนสำหรับกรอกให้อัตโนมัติตอนสมัครไอดี (รองรับหลายโค้ด คละสมัครอัตโนมัติ)">
+              <span class="icon">🤝</span> <span class="nc-menu-item-label">โค้ดเชิญเพื่อน</span>
+              <span id="toolbar-invite-code-badge" class="badge nc-status-chip">ปิด</span>
+            </button>
+            <button type="button" id="btn-captcha-settings" class="nc-menu-item btn btn-ghost captcha-settings-toolbar-btn nc-aetheria-only" role="menuitem" title="ตั้งค่าเงื่อนไขการตอบคำถามอัตโนมัติ (Captcha Setting) และการแจ้งเตือนบนหน้า Manager">
+              <span class="icon">🤖</span>
+              <span class="nc-menu-item-label">Captcha Setting</span>
+              <span id="captcha-settings-mode-pill" class="captcha-mode-pill is-on">เปิดปกติ</span>
+              <span id="captcha-pending-toolbar-badge" class="captcha-pending-pill" style="display:none;">🚨 0</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- CONSOLIDATED TOOLS DROPDOWN (Preserves all original button IDs & handlers) -->
+        <div class="nc-menu-dropdown" id="nc-menu-tools">
+          <button type="button" class="btn btn-ghost nc-quiet-btn nc-menu-trigger" aria-haspopup="menu" aria-expanded="false" title="เครื่องมือจัดการหลายจอ, Plan Script, Cloud Market, Save List, Import/Export">
+            <span class="icon">🧰</span> <span>เครื่องมือ</span> <span class="nc-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="nc-menu-panel" role="menu">
+            <div class="nc-menu-section-label">จัดการหลายจอ &amp; บอทส่วนกลาง</div>
+            <button type="button" id="btn-open-central-bot-menu" class="nc-menu-item btn btn-ghost" role="menuitem" title="เปิดเมนูส่วนกลาง (Master Bot Menu) — คุม START/STOP ทุกจอ พักกราฟิก และตรวจสอบ Runtime">
+              <span class="icon">🎛️</span> <span class="nc-menu-item-label">เมนูส่วนกลาง</span>
+            </button>
+            <button type="button" id="btn-global-plan-setup" class="nc-menu-item btn btn-ghost nc-toolbar-accent" role="menuitem" title="ตั้งค่าแผนการเล่น &amp; Smart Auto-Quest (Nightcamp Plan Script Builder)">
+              <span class="icon">📜</span> <span class="nc-menu-item-label">Plan Script</span>
+            </button>
+            <button type="button" id="btn-open-cloud-market-list" class="nc-menu-item btn btn-ghost nc-toolbar-accent" role="menuitem" title="คลัง List ตลาดกลาง &amp; Cloud ซิงก์อัตโนมัติ (อัปโหลด แชร์ โหลด และกำหนดใช้กับจอ)">
+              <span class="icon">☁️</span> <span class="nc-menu-item-label">Cloud List Market</span>
+              <span id="toolbar-cloud-market-badge" class="badge nc-status-chip" style="display:none;"></span>
+            </button>
+            <button type="button" id="btn-bulk-renew" class="nc-menu-item btn btn-ghost nc-quiet-btn" role="menuitem" onclick="if(window.openBulkRenewModal){window.openBulkRenewModal();}" title="เลือกหลายโปรไฟล์พร้อมกันเพื่อสั่ง Renew ตัวละครพร้อมกัน (แสดงชื่อจอ อาชีพ และเงินในตัว)">
+              <span class="icon">🪽</span> <span class="nc-menu-item-label">Renew หลายจอ</span>
+            </button>
+            <button type="button" id="btn-open-bulk-server-profiles" class="nc-menu-item btn btn-ghost nc-quiet-btn" role="menuitem" onclick="if(window.openBulkServerProfilesModal){window.openBulkServerProfilesModal();}" title="ตั้งค่าหรือล็อก Server ของโปรไฟล์ทีละหลายจอ พร้อมซิงก์เข้าหน้าต่างเกมที่เปิดอยู่">
+              <span class="icon">🌐</span> <span class="nc-menu-item-label">จัดการ Server</span>
+              <span id="bsp-auto-warn-badge" class="badge nc-status-chip nc-status-chip--amber" style="display: none;">⚠️ 0</span>
+            </button>
+            <button type="button" id="btn-open-redeem-code" class="nc-menu-item btn btn-ghost" role="menuitem" title="กรอก Redeem Code ให้ทุกจอที่ออนไลน์พร้อมกัน (พร้อมแยกหน้าต่างส่งซ้ำเฉพาะจอที่ผิดพลาด)">
+              <span class="icon">🎁</span> <span class="nc-menu-item-label">Redeem Code</span>
+            </button>
+            <div class="nc-menu-divider"></div>
+            <div class="nc-menu-section-label">สำรองข้อมูล &amp; Preset</div>
+            <button type="button" id="btn-open-presets-modal" class="nc-menu-item btn btn-ghost" role="menuitem" title="ระบบ Save List จัดการการตั้งค่าส่วนกลาง (บันทึก/คัดลอก Config, Whitelist, List ตลาดกลาง — ไม่รวม ID/รหัส/ชื่อตัวละคร/เซิร์ฟเวอร์)">
+              <span class="icon">💾</span> <span class="nc-menu-item-label">Save List</span>
+            </button>
+            <button type="button" id="btn-import-profile-global" class="nc-menu-item btn btn-ghost" role="menuitem" title="นำเข้าไฟล์สำรองโปรไฟล์เต็มรูปแบบ (.json — ครบ ID/รหัส + Server + Config) หรือไฟล์รหัส (.txt)">
+              <span class="icon">📥</span> <span class="nc-menu-item-label">Import โปรไฟล์ / รหัส</span>
+            </button>
+            <button type="button" id="btn-export-profile-global" class="nc-menu-item btn btn-ghost nc-aetheria-only" role="menuitem" title="ส่งออกโปรไฟล์ทั้งหมด (Export All Profiles)">
+              <span class="icon">📤</span> <span class="nc-menu-item-label">Export</span>
+            </button>
+            <button type="button" id="btn-export-credentials-txt" class="nc-menu-item btn btn-ghost" role="menuitem" title="ส่งออกโปรไฟล์เต็มรูปแบบ (.json — ครบ ID/รหัส + Server + Config บอททุกจอ) หรือรายการรหัส (.txt)">
+              <span class="icon">📦</span> <span class="nc-menu-item-label">Export โปรไฟล์ / รหัส</span>
+            </button>
+            <div class="nc-menu-divider"></div>
+            <button type="button" id="btn-open-bulk-delete-profiles" class="nc-menu-item btn btn-ghost nc-quiet-btn nc-quiet-btn--danger" role="menuitem" title="เลือกลบโปรไฟล์หลายรายการ หรือลบทุกโปรไฟล์">
+              <span class="icon">🗑️</span> <span class="nc-menu-item-label">ลบโปรไฟล์หลายจอ</span>
+            </button>
+          </div>
+        </div>
+
         <!-- DAILY MERIT RATE BADGE (CLICKABLE) -->
         <div id="header-merit-rate-badge" class="nc-merit-pill" role="button" tabindex="0" title="อัตราเก็บค่าส่วนบุญประจำวันนี้ (คลิกเพื่อดูใบสรุปส่วนบุญ)">
           <span>🏷️</span>
@@ -1000,7 +1092,7 @@
           <span id="topup-point-badge" class="badge nc-status-chip nc-status-chip--amber">0 ส่วนบุญ</span>
           <span id="topup-machine-debt-badge" class="badge nc-status-chip nc-status-chip--red" style="display:none;">เครื่องนี้ 0</span>
         </button>
-        <button id="btn-refresh" class="btn btn-icon" title="รีเฟรชข้อมูล">
+        <button id="btn-refresh" class="btn btn-icon nc-hide-when-fleet-bar" title="รีเฟรชข้อมูล">
           <span class="icon">🔄</span>
         </button>
       </div>
@@ -1020,7 +1112,7 @@
         <div class="metric-body">
           <div class="metric-label">จอที่ออนไลน์</div>
           <div class="metric-val text-success"><span id="metric-online-profiles">0</span><small class="metric-of" id="metric-online-of">/ 0</small></div>
-          <div class="metric-bar"><div class="metric-bar-fill ok" id="metric-online-bar"></div></div>
+          <div class="metric-bar"><div class="metric-bar-fill ok" id="metric-online-bar" data-gpu-bar="1" style="--gauge-pct: 0;"></div></div>
           <div id="btn-open-usage-statement" class="online-expense-pill" role="button" tabindex="0" title="คลิกเพื่อดูประวัติการติดหนี้และชำระส่วนบุญ">
             <span class="expense-pill-icon">🧾</span>
             <span class="expense-pill-text" id="online-expense-text">รอใบสรุปจากเซิร์ฟเวอร์</span>
@@ -1033,14 +1125,14 @@
         <div class="metric-body">
           <div class="metric-label">บอทกำลังทำงาน</div>
           <div class="metric-val text-cyan"><span id="metric-farming-profiles">0</span><small class="metric-of" id="metric-farming-of">/ 0</small></div>
-          <div class="metric-bar"><div class="metric-bar-fill cyan" id="metric-farming-bar"></div></div>
+          <div class="metric-bar"><div class="metric-bar-fill cyan" id="metric-farming-bar" data-gpu-bar="1" style="--gauge-pct: 0;"></div></div>
         </div>
       </div>
       <div class="metric-card metric-zeny">
         <div class="metric-icon" id="btn-secret-market-sniper" style="--h: 45; cursor: pointer; position: relative;">💰</div>
         <div class="metric-body">
           <div class="metric-label">ยอดเงินรวมทุกตัว (ติดตัว + คลังร่วม)</div>
-          <div class="metric-val" id="metric-total-zeny">0 g</div>
+          <div class="metric-val" id="metric-total-zeny">0 z</div>
         </div>
       </div>
     </section>
@@ -1050,20 +1142,13 @@
       <div class="section-title-row" data-tab-only="profiles">
         <div class="section-title-left">
           <div class="view-mode-bar" data-tab-only="profiles">
-            <div class="view-mode-switch" role="group" aria-label="โหมดการแสดงผลการ์ด">
+            <div class="view-mode-switch" role="group" aria-label="โหมดการจัดกลุ่มการ์ด">
               <button type="button" class="view-mode-btn active" id="btn-view-mode-default" onclick="setCardViewMode('default')" title="แสดงการ์ดเรียงปกติ (แยกกลุ่มตามเซิร์ฟเวอร์)">
                 <span>📋</span> <span>เรียงปกติ</span>
               </button>
               <button type="button" class="view-mode-btn" id="btn-view-mode-party" onclick="setCardViewMode('party')" title="จัดกลุ่มการ์ดตามปาร์ตี้ vs โซโล่">
                 <span>👑</span> <span>จัดกลุ่มตามตี้</span>
               </button>
-            </div>
-            <div class="view-sort-box" title="เรียงลำดับการ์ดภายในกลุ่ม">
-              <span class="view-sort-lbl">เรียง:</span>
-              <select id="card-sort-select" class="view-sort-select" onchange="setCardSortMode(this.value)">
-                <option value="default">ลำดับเดิม</option>
-                <option value="level_desc">🆙 Lv สูง → ต่ำ</option>
-              </select>
             </div>
             <div class="view-sort-box" title="โหมดเช็ค/ย้าย Channel คนน้อยสุดเมื่อถึงแมพฟาร์ม · แยก CH ไม่ทับกันเอง และกระจายแยกแนลอัตโนมัติทันทีที่ครบดีเลย์ย้าย CH 5 นาทีหลังรวมเงิน">
               <span class="view-sort-lbl">เช็ค CH:</span>
@@ -1085,7 +1170,7 @@
                 <span class="icon">📐</span> จัดหน้าต่าง ▾
               </button>
               <div class="dropdown-content">
-                <a href="#" id="btn-auto-tile-shrink" title="ย่อหน้าต่างเกมทุกจอให้พอดีหน้าจอ เช่น 6 จอ = 3x2 ขนาด 640x520">ย่อ & จัดเรียงอัตโนมัติ (Compact)</a>
+                <a href="#" id="btn-auto-tile-shrink" title="ย่อหน้าต่างเกมทุกจอให้พอดีหน้าจอ เช่น 6 จอ = 3x2 ขนาด 640x520">ย่อ &amp; จัดเรียงอัตโนมัติ (Compact)</a>
                 <a href="#" id="tile-side">แบ่งครึ่งจอ (ซ้าย-ขวา)</a>
                 <a href="#" id="tile-grid" title="2x2 สำหรับ 3-4 จอ, 3x2 สำหรับ 5-6 จอ, 3x3 สำหรับ 7-9 จอ">จัดตารางเต็มจอ (อัตโนมัติตามจำนวนจอ)</a>
                 <div class="dropdown-sep">ตารางคงที่ (จอเกินช่อง = วนกลับไปซ้อนช่องแรก)</div>
@@ -1104,61 +1189,69 @@
             <button id="btn-stop-bot-all" class="btn btn-ghost btn-sm" title="กด STOP BOT ในทุกจอที่ออนไลน์อยู่">
               <span class="icon">⏹️</span> STOP BOT ทุกจอ
             </button>
-            <button id="btn-captcha-settings" class="btn btn-ghost btn-sm captcha-settings-toolbar-btn nc-aetheria-only" title="ตั้งค่าเงื่อนไขการตอบคำถามอัตโนมัติ (Captcha Setting) และการแจ้งเตือนบนหน้า Manager">
-              <span class="icon">🤖</span>
-              <span>Captcha Setting</span>
-              <span id="captcha-settings-mode-pill" class="captcha-mode-pill is-on">เปิดปกติ</span>
-              <span id="captcha-pending-toolbar-badge" class="captcha-pending-pill" style="display:none;">🚨 0</span>
-            </button>
-            <button id="btn-toggle-proxy-register" class="btn btn-ghost btn-sm nc-toolbar-toggle" title="เปิด/ปิด ระบบ Proxy สำหรับสมัครไอดีอัตโนมัติ (ป้องกันชนลิมิต 3 ID/ชม./IP) คลิกเพื่อสลับหรือดูเงื่อนไข">
-              <span class="icon">🌐</span> <span id="lbl-toggle-proxy-register">Proxy สมัคร: ปิด</span>
-            </button>
-            <button id="btn-toggle-screen-proxy" class="btn btn-ghost btn-sm nc-toolbar-toggle" title="เปิด/ปิด ระบบแยกจอแยก IP (จัดเรียงคิว 1 IP ต่อ 3 จอ อัตโนมัติ) คลิกซ้ายเพื่อตั้งค่า / คลิกขวาเพื่อเปิด-ปิดด่วน">
-              <span class="icon">🛡️</span> <span id="lbl-toggle-screen-proxy">แยก IP (1:3): ปิด</span>
-            </button>
-            <button id="btn-toggle-register-queue" class="btn btn-ghost btn-sm nc-toolbar-toggle" title="เปิด/ปิด ระบบคิวหน่วงเวลาสมัครไอดี — ปิด = ไล่สมัครต่อเนื่องทันทีไม่รอ Delay · เปิด = ทยอยสมัครเป็นชุดแล้วสุ่มหน่วงเวลา (คลิกเพื่อสลับเปิด/ปิดทันที)">
-              <span class="icon" id="ico-toggle-register-queue">⚡</span> <span id="lbl-toggle-register-queue">คิวหน่วงสมัคร: ปิด (สมัครต่อเนื่อง)</span>
-            </button>
-          </div>
-          <div class="toolbar-group">
-            <button id="btn-open-central-bot-menu" class="btn btn-ghost btn-sm" title="เปิดเมนูส่วนกลาง (Master Bot Menu) — คุม START/STOP ทุกจอ พักกราฟิก และตรวจสอบ Runtime">
-              <span class="icon">🎛️</span> เมนูส่วนกลาง
-            </button>
-            <button id="btn-open-redeem-code" class="btn btn-ghost btn-sm" title="กรอก Redeem Code ให้ทุกจอที่ออนไลน์พร้อมกัน (พร้อมแยกหน้าต่างส่งซ้ำเฉพาะจอที่ผิดพลาด)">
-              <span class="icon">🎁</span> Redeem Code
-            </button>
-            <button id="btn-open-invite-code" class="btn btn-ghost btn-sm" title="ตั้งค่าโค้ดเชิญเพื่อนสำหรับกรอกให้อัตโนมัติตอนสมัครไอดี (รองรับหลายโค้ด คละสมัครอัตโนมัติ)">
-              <span class="icon">🤝</span> โค้ดเชิญเพื่อน <span id="toolbar-invite-code-badge" class="badge nc-status-chip">ปิด</span>
-            </button>
-            <button id="btn-global-plan-setup" class="btn btn-ghost btn-sm nc-toolbar-accent" title="ตั้งค่าแผนการเล่น &amp; Smart Auto-Quest (Nightcamp Plan Script Builder)">
-              <span class="icon">📜</span> Plan Script
-            </button>
-            <button id="btn-open-cloud-market-list" class="btn btn-ghost btn-sm nc-toolbar-accent" title="คลัง List ตลาดกลาง &amp; Cloud ซิงก์อัตโนมัติ (อัปโหลด แชร์ โหลด และกำหนดใช้กับจอ)">
-              <span class="icon">☁️</span> Cloud List Market <span id="toolbar-cloud-market-badge" class="badge nc-status-chip" style="display:none;"></span>
-            </button>
-            <button id="btn-open-presets-modal" class="btn btn-ghost btn-sm" title="ระบบ Save List จัดการการตั้งค่าส่วนกลาง (บันทึก/คัดลอก Config, Whitelist, List ตลาดกลาง — ไม่รวม ID/รหัส/ชื่อตัวละคร/เซิร์ฟเวอร์)">
-              <span class="icon">💾</span> Save List
-            </button>
-            <button id="btn-import-profile-global" class="btn btn-ghost btn-sm" title="นำเข้าไฟล์สำรองโปรไฟล์เต็มรูปแบบ (.json — ครบ ID/รหัส + Server + Config) หรือไฟล์รหัส (.txt)">
-              <span class="icon">📥</span> Import โปรไฟล์ / รหัส
-            </button>
-            <button id="btn-export-profile-global" class="btn btn-ghost btn-sm nc-aetheria-only" title="ส่งออกโปรไฟล์ทั้งหมด (Export All Profiles)">
-              <span class="icon">📤</span> Export
-            </button>
-            <button id="btn-export-credentials-txt" class="btn btn-ghost btn-sm" title="ส่งออกโปรไฟล์เต็มรูปแบบ (.json — ครบ ID/รหัส + Server + Config บอททุกจอ) หรือรายการรหัส (.txt)">
-              <span class="icon">📦</span> Export โปรไฟล์ / รหัส
-            </button>
-            <button id="btn-open-game-cache-modal" class="btn btn-ghost btn-sm" title="ระบบแคชไฟล์เกมในเครื่อง (Shared Local Game Cache) — เก็บสคริปต์ รูปภาพ แมพ และเสียงไว้บน SSD/RAM ใช้ร่วมกันทุกจอทั้งเน็ตบ้านและ Proxy โหลดเข้าเกมไวขึ้นมาก">
-              <span class="icon">⚡</span> Cache เกม <span id="toolbar-game-cache-badge" class="badge nc-status-chip nc-status-chip--green">ON</span>
-            </button>
           </div>
         </div>
       </div>
 
       <!-- TAB: GAME CLIENTS & BOTS -->
       <section class="tab-pane active" data-pane="profiles">
-        <div class="profiles-grid" id="profiles-grid">
-          <!-- Rendered via JS -->
+        <!-- STICKY PROFILES SEARCH / FILTER / SORT / VIEW-DENSITY BAR -->
+        <div id="profiles-filter-bar" class="profiles-filter-bar" role="region" aria-label="ค้นหาและกรองโปรไฟล์">
+          <div class="pf-search-wrap">
+            <span class="pf-search-icon" aria-hidden="true">🔍</span>
+            <input type="search" id="profiles-search-input" class="pf-search-input" placeholder="ค้นหาชื่อจอ, ตัวละคร, แมพ, เซิร์ฟเวอร์, อีเมล..." autocomplete="off" spellcheck="false">
+            <button type="button" id="profiles-search-clear" class="pf-search-clear" title="ล้างคำค้นหา" aria-label="ล้างคำค้นหา" style="display:none;">✕</button>
+          </div>
+
+          <div class="pf-filter-pills" role="group" aria-label="กรองตามสถานะ">
+            <button type="button" class="pf-filter-pill active" data-pf-status="all">
+              <span>ทั้งหมด</span> <span class="pf-pill-count" id="pf-count-all">0</span>
+            </button>
+            <button type="button" class="pf-filter-pill" data-pf-status="farming">
+              <span>⚔️ กำลังฟาร์ม</span> <span class="pf-pill-count" id="pf-count-farming">0</span>
+            </button>
+            <button type="button" class="pf-filter-pill" data-pf-status="alert">
+              <span>🚨 แจ้งเตือน/ปัญหา</span> <span class="pf-pill-count" id="pf-count-alert">0</span>
+            </button>
+            <button type="button" class="pf-filter-pill" data-pf-status="stopped">
+              <span>⏸️ หยุดอยู่</span> <span class="pf-pill-count" id="pf-count-stopped">0</span>
+            </button>
+            <button type="button" class="pf-filter-pill" data-pf-status="online">
+              <span>🟢 ออนไลน์</span> <span class="pf-pill-count" id="pf-count-online">0</span>
+            </button>
+          </div>
+
+          <div class="pf-controls-right">
+            <div class="pf-sort-wrap" title="เรียงลำดับการ์ดและแถว">
+              <label for="card-sort-select" class="pf-sort-lbl">เรียง:</label>
+              <select id="card-sort-select" class="pf-sort-select view-sort-select" onchange="setCardSortMode(this.value)">
+                <option value="default">ค่าเริ่มต้น</option>
+                <option value="alerts_first">🚨 แจ้งเตือนก่อน</option>
+                <option value="zeny_desc">💰 Zeny มาก → น้อย</option>
+                <option value="gph_desc">📈 GP/H มาก → น้อย</option>
+                <option value="level_desc">🆙 เลเวล มาก → น้อย</option>
+                <option value="weight_desc">⚖️ น้ำหนัก% มาก → น้อย</option>
+              </select>
+            </div>
+
+            <div class="pf-view-switch" role="group" aria-label="ความหนาแน่นการแสดงผล">
+              <button type="button" class="pf-view-btn" id="btn-pf-view-compact" data-pf-view="compact" data-view="compact" title="โหมด Compact: กะทัดรัด เห็น 12–18 จอบนหน้าจอพร้อมกัน">Compact</button>
+              <button type="button" class="pf-view-btn active" id="btn-pf-view-standard" data-pf-view="standard" data-view="standard" title="โหมด Standard: การ์ดมาตรฐานพร้อมเกจ HP/SP/EXP">Standard</button>
+              <button type="button" class="pf-view-btn" id="btn-pf-view-table" data-pf-view="table" data-view="table" title="โหมด Table: ตารางปฏิบัติการสแกนเร็ว">Table</button>
+            </div>
+
+            <button type="button" id="btn-select-filtered-profiles" class="btn btn-ghost btn-sm pf-select-all-btn" title="เลือกหรือยกเลิกการเลือกทุกจอที่แสดงอยู่ (รองรับ Shift+Click บนการ์ดเพื่อเลือกช่วง)">
+              <span>☑️</span> <span id="lbl-select-filtered-profiles">เลือกทั้งหมด</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="profiles-grid" id="profiles-grid" data-view-mode="standard">
+          <!-- Instant boot skeletons replaced on first profiles payload -->
+          <div class="nc-skeleton-card"><div class="nc-skeleton nc-sk-head"></div><div class="nc-skeleton nc-sk-line"></div><div class="nc-skeleton nc-sk-line short"></div></div>
+          <div class="nc-skeleton-card"><div class="nc-skeleton nc-sk-head"></div><div class="nc-skeleton nc-sk-line"></div><div class="nc-skeleton nc-sk-line short"></div></div>
+          <div class="nc-skeleton-card"><div class="nc-skeleton nc-sk-head"></div><div class="nc-skeleton nc-sk-line"></div><div class="nc-skeleton nc-sk-line short"></div></div>
+          <div class="nc-skeleton-card"><div class="nc-skeleton nc-sk-head"></div><div class="nc-skeleton nc-sk-line"></div><div class="nc-skeleton nc-sk-line short"></div></div>
         </div>
       </section>
 
@@ -2279,6 +2372,8 @@
         <input type="hidden" id="form-map">
         <input type="hidden" id="form-notes">
 
+        <div id="profile-form-validation-msg" class="nc-inline-error" role="alert" style="display:none;margin:8px 0 0;padding:8px 11px;border-radius:8px;background:rgba(248,113,113,0.14);border:1px solid rgba(248,113,113,0.45);color:#fecaca;font-size:12px;font-weight:600;"></div>
+
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="modal-cancel-btn" onclick="document.getElementById('profile-modal')?.classList.remove('active')">ยกเลิก</button>
           <button type="submit" class="btn btn-primary" id="modal-submit-btn">💾 บันทึกโปรไฟล์</button>
@@ -2836,7 +2931,7 @@
   </div>
 
   <script src="image_board_solver.js?v=nc1.9.4"></script>
-  <script src="app.js?v=nc2.3.124"></script>
+  <script src="app.js?v=nc2.3.125"></script>
   <script src="sim_engine.js?v=nc2.3.28b"></script>
   <script src="build_sim_arena.js?v=nc2.3.28b"></script>
   <script src="build_sim.js?v=nc2.3.28b"></script>
@@ -2849,11 +2944,11 @@
   <script src="card_manager.js?v=nc2.3.100"></script>
   <script src="jail_manager.js?v=nc1.9.4"></script>
   <script src="device_manager.js?v=nc2.3.83"></script>
-  <script src="market_overview.js?v=nc2.3.54"></script>
-  <script src="fleet_dashboard.js?v=nc2.3.110"></script>
+  <script src="market_overview.js?v=nc2.3.125"></script>
+  <script src="fleet_dashboard.js?v=nc2.3.125"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.124"></script>
+  <script src="update_log.js?v=nc2.3.125"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -4971,7 +5066,7 @@
         <div style="display: flex; flex-direction: column; gap: 4px; margin-left: auto;">
           <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #6ee7b7; font-weight: 700; cursor: pointer;">
             <input type="checkbox" id="br-vault-save" checked style="accent-color: #10b981; width: 15px; height: 15px;">
-            <span>🏦 ฝากของแพง &amp; เงินเข้าคลังร่วมก่อน Renew (ดึงคืนอัตโนมัติตอน Lv.31)</span>
+            <span>🏦 ฝากของแพง &amp; เงินเข้าคลังร่วมก่อน Renew (📦 รอดึงคลังอัตโนมัติหลังสร้างตัวใหม่)</span>
           </label>
           <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #bae6fd; font-weight: 700; cursor: pointer;">
             <input type="checkbox" id="br-noprem-market" checked style="accent-color: #38bdf8; width: 14px; height: 14px;">
@@ -5136,10 +5231,11 @@
   <script src="bulk_renew.js?v=nc2.3.91"></script>
   <script src="stock_money.js?v=nc2.3.101"></script>
   <script src="stealth_consolidate.js?v=nc2.3.108"></script>
-  <script src="global_inventory.js?v=nc2.3.123"></script>
+  <script src="global_inventory.js?v=nc2.3.125"></script>
   <script src="nc_item_sniper.js?v=nc2.3.113"></script>
-  <script src="cloud_market_list.js?v=nc2.3.123"></script>
-  <script src="ui_motion.js?v=nc2.3.121"></script>
+  <script src="cloud_market_list.js?v=nc2.3.125"></script>
+  <script src="ui_production_ux.js?v=nc2.3.125"></script>
+  <script src="ui_motion.js?v=nc2.3.125"></script>
 
   <!-- MODAL: CLOUD LIST MARKET (CMarket Auto-Sell Presets & Auto-Sync) -->
   <div class="modal-overlay" id="cloud-market-list-modal">
@@ -5347,6 +5443,22 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- CONTEXTUAL MULTI-SELECT FLOATING BULK ACTION BAR -->
+  <div id="nc-bulk-action-bar" class="nc-bulk-bar" role="region" aria-label="การดำเนินการแบบกลุ่มสำหรับจอที่เลือก" aria-live="polite">
+    <div class="nc-bulk-bar-left">
+      <span class="nc-bulk-count-pill">☑️ เลือกแล้ว <b id="nc-bulk-selected-count">0</b> จอ</span>
+    </div>
+    <div class="nc-bulk-bar-actions">
+      <button type="button" id="nc-bulk-start-bot" class="btn btn-success btn-sm" title="สั่ง START BOT ทุกจอที่เลือก">▶️ Start Bot</button>
+      <button type="button" id="nc-bulk-stop-bot" class="btn btn-warning btn-sm" title="สั่ง STOP BOT ทุกจอที่เลือก">⏹️ Stop Bot</button>
+      <button type="button" id="nc-bulk-assign-plan" class="btn btn-primary btn-sm" title="กำหนด Plan Script ให้ทุกจอที่เลือก">📜 ตั้ง Plan</button>
+      <button type="button" id="nc-bulk-renew" class="btn btn-ghost btn-sm" title="เปิดหน้าต่าง Renew สำหรับจอที่เลือก">🕊️ Renew</button>
+      <button type="button" id="nc-bulk-set-server" class="btn btn-ghost btn-sm" title="เปลี่ยนหรือล็อก Server สำหรับจอที่เลือก">🌐 ตั้ง Server</button>
+      <button type="button" id="nc-bulk-delete" class="btn btn-danger btn-sm" title="ลบโปรไฟล์ที่เลือกทั้งหมด">🗑️ ลบที่เลือก</button>
+      <button type="button" id="nc-bulk-clear" class="btn btn-ghost btn-sm" title="ยกเลิกการเลือกทั้งหมด">✕ ล้างที่เลือก</button>
     </div>
   </div>
 

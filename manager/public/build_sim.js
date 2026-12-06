@@ -266,8 +266,102 @@
   }
 
   // =========================================================================
-  // 60 FPS LIGHTWEIGHT LIVE HUD UPDATER
+  // 60 FPS LIGHTWEIGHT LIVE HUD UPDATER (CACHED DOM REFS — ZERO PER-TICK innerHTML)
   // =========================================================================
+  let hudRefs = null;
+
+  function ensureBossHudRefs(bossEl) {
+    if (hudRefs && hudRefs.boss && hudRefs.boss.root === bossEl && bossEl.contains(hudRefs.boss.nameEl)) {
+      return hudRefs.boss;
+    }
+    bossEl.textContent = '';
+
+    const topRow = document.createElement('div');
+    topRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:12px;';
+    const nameEl = document.createElement('b');
+    const metaEl = document.createElement('span');
+    metaEl.style.cssText = 'font-size:10.5px;font-weight:700;';
+    topRow.appendChild(nameEl);
+    topRow.appendChild(metaEl);
+
+    const hpTrack = document.createElement('div');
+    hpTrack.className = 'ncsim-boss-hp-track';
+    const trailEl = document.createElement('div');
+    trailEl.className = 'ncsim-boss-hp-trail';
+    trailEl.style.width = '100%';
+    trailEl.style.transformOrigin = 'left center';
+    trailEl.style.transition = 'transform 0.2s linear';
+    const hpFillEl = document.createElement('div');
+    hpFillEl.className = 'ncsim-boss-hp-fill';
+    hpFillEl.style.width = '100%';
+    hpFillEl.style.transformOrigin = 'left center';
+    hpFillEl.style.transition = 'transform 0.1s linear';
+    const hpTxtEl = document.createElement('div');
+    hpTxtEl.className = 'ncsim-bar-txt';
+    hpTrack.appendChild(trailEl);
+    hpTrack.appendChild(hpFillEl);
+    hpTrack.appendChild(hpTxtEl);
+
+    const armTrack = document.createElement('div');
+    armTrack.className = 'ncsim-boss-arm-track';
+    const armFillEl = document.createElement('div');
+    armFillEl.className = 'ncsim-boss-arm-fill';
+    armFillEl.style.width = '100%';
+    armFillEl.style.transformOrigin = 'left center';
+    armFillEl.style.transition = 'transform 0.12s linear';
+    armTrack.appendChild(armFillEl);
+
+    bossEl.appendChild(topRow);
+    bossEl.appendChild(hpTrack);
+    bossEl.appendChild(armTrack);
+
+    const refs = { root: bossEl, nameEl, metaEl, trailEl, hpFillEl, hpTxtEl, armFillEl };
+    if (!hudRefs) hudRefs = {};
+    hudRefs.boss = refs;
+    return refs;
+  }
+
+  function ensureDmBarsRefs(dmBars) {
+    if (hudRefs && hudRefs.dm && hudRefs.dm.root === dmBars && dmBars.contains(hudRefs.dm.emptyEl)) {
+      return hudRefs.dm;
+    }
+    dmBars.textContent = '';
+
+    const emptyEl = document.createElement('div');
+    emptyEl.style.cssText = 'font-size:10px;color:#64748b;text-align:center;padding:8px 0;';
+    emptyEl.innerHTML = 'กด <b>Space</b> หรือ <b>Z (Auto)</b> ตีหุ่นเพื่อวัด DPS สด';
+    dmBars.appendChild(emptyEl);
+
+    const slots = [];
+    for (let i = 0; i < 5; i++) {
+      const row = document.createElement('div');
+      row.className = 'ncsim-dps-bitem';
+      row.style.display = 'none';
+      const fill = document.createElement('div');
+      fill.className = 'ncsim-dps-bfill';
+      fill.style.width = '100%';
+      fill.style.transformOrigin = 'left center';
+      fill.style.transition = 'transform 0.15s linear';
+      const txt = document.createElement('div');
+      txt.className = 'ncsim-dps-btxt';
+      const nameSpan = document.createElement('span');
+      nameSpan.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:118px;';
+      const valSpan = document.createElement('span');
+      valSpan.style.cssText = 'font-family:monospace;color:#fde68a;';
+      txt.appendChild(nameSpan);
+      txt.appendChild(valSpan);
+      row.appendChild(fill);
+      row.appendChild(txt);
+      dmBars.appendChild(row);
+      slots.push({ row, fill, nameSpan, valSpan });
+    }
+
+    const refs = { root: dmBars, emptyEl, slots };
+    if (!hudRefs) hudRefs = {};
+    hudRefs.dm = refs;
+    return refs;
+  }
+
   function onGameHudTick(hud) {
     state.liveHud = hud;
 
@@ -289,28 +383,29 @@
     const revBtn = document.getElementById('ncsim-q-revive');
     if (revBtn) revBtn.style.display = hud.heroDead ? 'inline-flex' : 'none';
 
-    // Top-Center Boss HUD
+    // Top-Center Boss HUD (patched in-place via cached DOM refs)
     const bossEl = document.getElementById('ncsim-hud-boss');
     if (bossEl && hud.boss) {
       const b = hud.boss;
       const elI = E.ELEMENT_INFO[b.el] || E.ELEMENT_INFO.neutral;
-      const hpPct = Math.max(0, Math.min(100, (b.hp / Math.max(1, b.maxHp)) * 100));
-      const trPct = Math.max(0, Math.min(100, (b.hpTrail / Math.max(1, b.maxHp)) * 100));
-      const armPct = b.breakLeft > 0 ? (b.breakLeft / 6) * 100 : (b.arm / Math.max(1, b.maxArm)) * 100;
-      bossEl.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
-          <b style="color:${hud.isDummyTarget ? '#fde68a' : (b.boss ? '#fde047' : '#f1f5f9')};">${hud.isDummyTarget ? '🌾 ' : (b.boss ? '👑 ' : '🎯 ')}${esc(b.name)} Lv.${b.lv}</b>
-          <span style="font-size:10.5px;color:${elI.color};font-weight:700;">${esc(elI.th)} · DEF ${b.def} / MDEF ${b.mdef}${b.breakLeft > 0 ? ' · 💥 เกราะแตก!' : ''}</span>
-        </div>
-        <div class="ncsim-boss-hp-track">
-          <div class="ncsim-boss-hp-trail" style="width:${trPct.toFixed(1)}%;"></div>
-          <div class="ncsim-boss-hp-fill" style="width:${hpPct.toFixed(1)}%;"></div>
-          <div class="ncsim-bar-txt">${b.hp.toLocaleString()} / ${b.maxHp.toLocaleString()} (${Math.round(hpPct)}%)</div>
-        </div>
-        <div class="ncsim-boss-arm-track">
-          <div class="ncsim-boss-arm-fill" style="width:${armPct.toFixed(1)}%;background:${b.breakLeft > 0 ? '#fbbf24' : '#38bdf8'};"></div>
-        </div>
-      `;
+      const hpRatio = Math.max(0, Math.min(1, b.hp / Math.max(1, b.maxHp)));
+      const trRatio = Math.max(0, Math.min(1, b.hpTrail / Math.max(1, b.maxHp)));
+      const armRatio = Math.max(0, Math.min(1, b.breakLeft > 0 ? (b.breakLeft / 6) : (b.arm / Math.max(1, b.maxArm))));
+      const refs = ensureBossHudRefs(bossEl);
+      const nextName = `${hud.isDummyTarget ? '🌾 ' : (b.boss ? '👑 ' : '🎯 ')}${b.name} Lv.${b.lv}`;
+      const nextNameColor = hud.isDummyTarget ? '#fde68a' : (b.boss ? '#fde047' : '#f1f5f9');
+      if (refs.nameEl.textContent !== nextName) refs.nameEl.textContent = nextName;
+      if (refs.nameEl.style.color !== nextNameColor) refs.nameEl.style.color = nextNameColor;
+      const nextMeta = `${elI.th} · DEF ${b.def} / MDEF ${b.mdef}${b.breakLeft > 0 ? ' · 💥 เกราะแตก!' : ''}`;
+      if (refs.metaEl.textContent !== nextMeta) refs.metaEl.textContent = nextMeta;
+      if (refs.metaEl.style.color !== elI.color) refs.metaEl.style.color = elI.color;
+      refs.trailEl.style.transform = `scaleX(${trRatio.toFixed(4)})`;
+      refs.hpFillEl.style.transform = `scaleX(${hpRatio.toFixed(4)})`;
+      const nextHpTxt = `${b.hp.toLocaleString()} / ${b.maxHp.toLocaleString()} (${Math.round(hpRatio * 100)}%)`;
+      if (refs.hpTxtEl.textContent !== nextHpTxt) refs.hpTxtEl.textContent = nextHpTxt;
+      refs.armFillEl.style.transform = `scaleX(${armRatio.toFixed(4)})`;
+      const nextArmBg = b.breakLeft > 0 ? '#fbbf24' : '#38bdf8';
+      if (refs.armFillEl.style.background !== nextArmBg) refs.armFillEl.style.background = nextArmBg;
     }
 
     // Cast bar
@@ -342,17 +437,35 @@
     if (dmMeta) dmMeta.textContent = `รวม ${(hud.totalDamage || 0).toLocaleString()} · แรงสุด ${(hud.maxHit || 0).toLocaleString()} · คริ ${(hud.critRatePct || 0).toFixed(1)}%`;
     const dmBars = document.getElementById('ncsim-dm-bars');
     if (dmBars) {
+      const dm = ensureDmBarsRefs(dmBars);
       const br = Array.isArray(hud.breakdown) ? hud.breakdown.slice(0, 5) : [];
       const totD = Math.max(1, hud.totalDamage || 0);
       if (br.length === 0) {
-        dmBars.innerHTML = `<div style="font-size:10px;color:#64748b;text-align:center;padding:8px 0;">กด <b>Space</b> หรือ <b>Z (Auto)</b> ตีหุ่นเพื่อวัด DPS สด</div>`;
+        dm.emptyEl.style.display = 'block';
+        for (let i = 0; i < dm.slots.length; i++) {
+          dm.slots[i].row.style.display = 'none';
+        }
       } else {
-        dmBars.innerHTML = br.map(r => {
-          const pct = Math.min(100, (r.totalDmg / totD) * 100);
+        dm.emptyEl.style.display = 'none';
+        for (let i = 0; i < dm.slots.length; i++) {
+          const slot = dm.slots[i];
+          const r = br[i];
+          if (!r) {
+            slot.row.style.display = 'none';
+            continue;
+          }
+          const ratio = Math.max(0, Math.min(1, r.totalDmg / totD));
+          const pct = ratio * 100;
           const sdps = hud.elapsedSec > 0.2 ? Math.round(r.totalDmg / hud.elapsedSec) : r.totalDmg;
           const col = (E && E.ELEMENT_INFO && E.ELEMENT_INFO[r.el]) ? E.ELEMENT_INFO[r.el].color : '#fbbf24';
-          return `<div class="ncsim-dps-bitem"><div class="ncsim-dps-bfill" style="width:${pct.toFixed(1)}%;background:${col};"></div><div class="ncsim-dps-btxt"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:118px;">${esc(r.name)}</span><span style="font-family:monospace;color:#fde68a;">${sdps.toLocaleString()}/s (${pct.toFixed(0)}%)</span></div></div>`;
-        }).join('');
+          slot.row.style.display = '';
+          slot.fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+          if (slot.fill.style.background !== col) slot.fill.style.background = col;
+          const nm = String(r.name || '');
+          if (slot.nameSpan.textContent !== nm) slot.nameSpan.textContent = nm;
+          const valTxt = `${sdps.toLocaleString()}/s (${pct.toFixed(0)}%)`;
+          if (slot.valSpan.textContent !== valTxt) slot.valSpan.textContent = valTxt;
+        }
       }
     }
 
@@ -446,8 +559,16 @@
     `;
 
     document.getElementById('ncsim-plate-click').onclick = () => toggleWindow('status');
-    document.getElementById('ncsim-b-save').onclick = () => {
-      const name = prompt('ตั้งชื่อบิลด์:', state.build.name);
+    document.getElementById('ncsim-b-save').onclick = async () => {
+      const name = (window.PmDialog && typeof window.PmDialog.prompt === 'function')
+        ? await window.PmDialog.prompt({
+            title: 'ตั้งชื่อบิลด์',
+            message: 'ระบุชื่อบิลด์ที่ต้องการบันทึก:',
+            defaultValue: state.build.name,
+            confirmText: 'บันทึก',
+            cancelText: 'ยกเลิก'
+          })
+        : window.prompt('ตั้งชื่อบิลด์:', state.build.name);
       if (name === null) return;
       state.build.name = name.trim() || state.build.name;
       persistBuilds(); renderHudTopLeft();

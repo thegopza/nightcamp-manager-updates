@@ -15,6 +15,7 @@
   let lastError = null;
   let lastUpdatedAt = 0;
   let loading = false;
+  let hasLoadedOnce = false;
   let searchQuery = "";
   let statusFilter = "all"; // 'all' | 'online' | 'offline' | 'debt'
   let editingMachineKey = null;
@@ -22,6 +23,40 @@
   let activeRemoteKey = null;
   let initializedDom = false;
   let pollTimer = null;
+  let lastKpiHtml = "";
+  let lastOverviewHtml = "";
+  let lastGridStructSig = "";
+
+  function notifyFleet(msg, tone = "info") {
+    if (window.PmToast && typeof window.PmToast.show === "function") {
+      window.PmToast.show(msg, tone);
+      return;
+    }
+    if (typeof window.showToast === "function") {
+      window.showToast(msg, tone === "warn" ? "warning" : tone);
+      return;
+    }
+    if (tone === "error") {
+      if (window.PmDialog && typeof window.PmDialog.alert === "function") {
+        window.PmDialog.alert({ title: "แจ้งเตือน", message: msg, tone: "danger" });
+      } else {
+        window.alert(msg);
+      }
+    }
+  }
+
+  async function confirmFleet(title, message, tone = "danger") {
+    if (window.PmDialog && typeof window.PmDialog.confirm === "function") {
+      return Boolean(await window.PmDialog.confirm({
+        title,
+        message,
+        confirmText: "ยืนยัน",
+        cancelText: "ยกเลิก",
+        tone
+      }));
+    }
+    return window.confirm(message);
+  }
 
   function esc(val) {
     return String(val == null ? "" : val)
@@ -362,6 +397,81 @@
           fetchMachines(true);
         });
       }
+
+      const cardsContainer = document.getElementById("fleet-cards-container");
+      if (cardsContainer && cardsContainer.dataset.delegated !== "1") {
+        cardsContainer.dataset.delegated = "1";
+        cardsContainer.addEventListener("click", function (ev) {
+          const retryBtn = ev.target.closest("#fleet-retry-btn");
+          if (retryBtn) {
+            fetchMachines(true);
+            return;
+          }
+          const copyEl = ev.target.closest("[data-fleet-copy-hwid]");
+          if (copyEl) {
+            const val = copyEl.getAttribute("data-fleet-copy-hwid") || "";
+            if (navigator.clipboard && val) {
+              navigator.clipboard.writeText(val).catch(() => {});
+            }
+            copyEl.textContent = val + " ✓";
+            setTimeout(() => { copyEl.textContent = val + " 📋"; }, 1200);
+            return;
+          }
+          const renameStart = ev.target.closest("[data-fleet-rename-start]");
+          if (renameStart) {
+            const key = renameStart.getAttribute("data-fleet-rename-start");
+            const found = machines.find(x => x.machineKey === key);
+            editingMachineKey = key;
+            editingDraft = (found && found.deviceName) || key || "";
+            lastGridStructSig = "";
+            renderCards();
+            const inp = document.getElementById("fleet-rename-input");
+            if (inp) { inp.focus(); inp.select(); }
+            return;
+          }
+          const renameSave = ev.target.closest("[data-fleet-rename-save]");
+          if (renameSave) {
+            submitRename(renameSave.getAttribute("data-fleet-rename-save"), editingDraft);
+            return;
+          }
+          const renameCancel = ev.target.closest("[data-fleet-rename-cancel]");
+          if (renameCancel) {
+            editingMachineKey = null;
+            lastGridStructSig = "";
+            renderCards();
+            return;
+          }
+          const removeBtn = ev.target.closest("[data-fleet-remove]");
+          if (removeBtn) {
+            removeMachine(removeBtn.getAttribute("data-fleet-remove"));
+            return;
+          }
+          const goLocalBtn = ev.target.closest("[data-fleet-go-local]");
+          if (goLocalBtn) {
+            if (typeof window.switchMainTab === "function") window.switchMainTab("profiles");
+            return;
+          }
+          const openRemoteBtn = ev.target.closest("[data-fleet-open-remote]");
+          if (openRemoteBtn) {
+            openRemote(openRemoteBtn.getAttribute("data-fleet-open-remote"));
+          }
+        });
+        cardsContainer.addEventListener("input", function (ev) {
+          if (ev.target && ev.target.id === "fleet-rename-input") {
+            editingDraft = ev.target.value;
+          }
+        });
+        cardsContainer.addEventListener("keydown", function (ev) {
+          if (ev.target && ev.target.id === "fleet-rename-input") {
+            if (ev.key === "Enter") submitRename(editingMachineKey, ev.target.value);
+            if (ev.key === "Escape") {
+              editingMachineKey = null;
+              lastGridStructSig = "";
+              renderCards();
+            }
+          }
+        });
+      }
     }
     return pane;
   }
@@ -402,7 +512,7 @@
       ? "กำลังโหลดข้อมูล..."
       : (negMachines > 0 ? `ติดลบ ${negMachines} / ${totalMachines} เครื่อง` : "ไม่ติดลบทุกเครื่อง");
 
-    grid.innerHTML = `
+    const kpiHtml = `
       <div class="fleet-kpi-card">
         <span class="fleet-kpi-label">🖥️ เครื่องทั้งหมดในบัญชี</span>
         <span class="fleet-kpi-val accent-sky">${totalMachines.toLocaleString()} เครื่อง</span>
@@ -429,6 +539,10 @@
         <span class="fleet-kpi-sub ${negMachines > 0 ? "is-debt" : "is-clean"}">${meritSubText}</span>
       </div>
     `;
+    if (kpiHtml !== lastKpiHtml) {
+      grid.innerHTML = kpiHtml;
+      lastKpiHtml = kpiHtml;
+    }
 
     const overviewBar = document.getElementById("fleet-merit-overview-bar");
     if (overviewBar) {
@@ -447,10 +561,17 @@
           const unMerit = ws.unassignedDebtMerit != null ? ws.unassignedDebtMerit : (Number(ws.unassignedDebtUnits) / 100);
           chips.push(`<span class="fleet-merit-chip is-debt">⏳ <b>ยอดค้างเดิมก่อนผูกเครื่อง</b>: ติดลบ ${formatMerit(unMerit)} ส่วนบุญ</span>`);
         }
-        overviewBar.innerHTML = `<span class="fleet-merit-overview-lbl">💳 ส่วนบุญแยกตามเครื่อง:</span>${chips.join("")}`;
+        const overviewHtml = `<span class="fleet-merit-overview-lbl">💳 ส่วนบุญแยกตามเครื่อง:</span>${chips.join("")}`;
+        if (overviewHtml !== lastOverviewHtml) {
+          overviewBar.innerHTML = overviewHtml;
+          lastOverviewHtml = overviewHtml;
+        }
         overviewBar.style.display = "flex";
       } else {
-        overviewBar.innerHTML = "";
+        if (lastOverviewHtml !== "") {
+          overviewBar.innerHTML = "";
+          lastOverviewHtml = "";
+        }
         overviewBar.style.display = "none";
       }
     }
@@ -469,31 +590,146 @@
     }
   }
 
-  function renderClientRow(c) {
+  function getClientKey(c, idx) {
+    return String(c.id || c.profileId || c.name || c.charName || idx);
+  }
+
+  function getClientVisualState(c) {
     let dotCls = "offline";
     let stateCls = "";
     if (c.isBanned) { dotCls = "banned"; stateCls = "banned"; }
     else if (c.isJailed) { dotCls = "jailed"; stateCls = "jailed"; }
     else if (c.isBotRunning) { dotCls = "farming"; stateCls = "farming"; }
     else if (c.isRunning) { dotCls = "online"; stateCls = "online"; }
-
-    const label = esc(c.charName || c.name || c.id || "Client");
+    const rawName = String(c.charName || c.name || c.id || "Client");
     const lvText = c.baseLv > 0 ? ` Lv.${c.baseLv}` : "";
-    const mapText = esc(c.map || (c.isRunning ? "-" : "ออฟไลน์"));
+    const mapText = String(c.map || (c.isRunning ? "-" : "ออฟไลน์"));
     const zenyText = formatZeny(c.zeny);
-    const statusText = esc(c.statusText || (c.isRunning ? "เปิดจอ" : "ออฟไลน์"));
+    const statusText = String(c.statusText || (c.isRunning ? "เปิดจอ" : "ออฟไลน์"));
+    const titleText = `${rawName}${lvText} (${c.charClass || ""})`;
+    return { dotCls, stateCls, nameText: rawName + lvText, mapText, zenyText, statusText, titleText };
+  }
 
+  function renderClientRow(c, idx) {
+    const cid = getClientKey(c, idx);
+    const v = getClientVisualState(c);
     return `
-      <div class="fleet-client-row">
-        <div class="fleet-client-main" title="${label}${esc(lvText)} (${esc(c.charClass || "")})">
-          <span class="fleet-client-dot ${dotCls}"></span>
-          <span class="fleet-client-name">${label}${esc(lvText)}</span>
+      <div class="fleet-client-row" data-client-id="${esc(cid)}">
+        <div class="fleet-client-main" data-fc-main title="${esc(v.titleText)}">
+          <span class="fleet-client-dot ${v.dotCls}" data-fc-dot></span>
+          <span class="fleet-client-name" data-fc-name>${esc(v.nameText)}</span>
         </div>
-        <span class="fleet-client-sub" title="${mapText}">${mapText}</span>
-        <span class="fleet-client-zeny">${esc(zenyText)}</span>
-        <span class="fleet-client-state ${stateCls}">${statusText}</span>
+        <span class="fleet-client-sub" data-fc-map title="${esc(v.mapText)}">${esc(v.mapText)}</span>
+        <span class="fleet-client-zeny" data-fc-zeny>${esc(v.zenyText)}</span>
+        <span class="fleet-client-state ${v.stateCls}" data-fc-state>${esc(v.statusText)}</span>
       </div>
     `;
+  }
+
+  function computeFleetStructSig(filtered) {
+    return filtered.map(m => {
+      const clients = Array.isArray(m.summary?.clients) ? m.summary.clients : [];
+      const clientIds = clients.map((c, idx) => getClientKey(c, idx)).join(",");
+      return [
+        m.machineKey || "",
+        m.isOnline ? "1" : "0",
+        m.isCurrentMachine ? "1" : "0",
+        m.remoteReady ? "1" : "0",
+        m.legacyOnly ? "1" : "0",
+        editingMachineKey === m.machineKey ? "E" : "V",
+        m.deviceName || m.hostname || "",
+        m.managerVersion || "",
+        clientIds
+      ].join("|");
+    }).join(";;");
+  }
+
+  function setTextIfChanged(el, nextText) {
+    if (el && el.textContent !== nextText) el.textContent = nextText;
+  }
+
+  function patchFleetCardsInPlace(grid, filtered) {
+    const cardsById = new Map();
+    grid.querySelectorAll("article.fleet-card[data-machine-id]").forEach(el => {
+      cardsById.set(el.getAttribute("data-machine-id"), el);
+    });
+    for (const m of filtered) {
+      const card = cardsById.get(String(m.machineKey || ""));
+      if (!card) return false;
+      const sum = m.summary || {};
+      const clients = Array.isArray(sum.clients) ? sum.clients : [];
+
+      setTextIfChanged(card.querySelector("[data-fleet-last-seen]"), `• ${formatAgo(m.lastSeenAt)}`);
+
+      const mr = m.merit || null;
+      const mDebtUnits = Number(mr?.debtUnits || 0);
+      const mDebtMerit = mr && mr.debtMerit != null ? mr.debtMerit : (mDebtUnits / 100);
+      const mTodayMerit = mr && mr.todayUsedMerit != null ? mr.todayUsedMerit : (Number(mr?.todayUsedUnits || 0) / 100);
+      const mTotalMerit = mr && mr.totalUsedMerit != null ? mr.totalUsedMerit : (Number(mr?.totalUsedUnits || 0) / 100);
+      const mIsDebt = mDebtUnits < 0;
+      const meritStrip = card.querySelector("[data-fleet-merit-strip]");
+      if (meritStrip) {
+        meritStrip.classList.toggle("is-debt", Boolean(mr && mIsDebt));
+        meritStrip.classList.toggle("is-clean", Boolean(mr && !mIsDebt));
+      }
+      setTextIfChanged(
+        card.querySelector("[data-fleet-merit-sub]"),
+        mr ? `ใช้วันนี้ ${formatMerit(mTodayMerit)} บุญ • สะสม ${formatMerit(mTotalMerit)} บุญ` : "ใช้วันนี้ 0 บุญ • สะสม 0 บุญ"
+      );
+      const meritBadge = card.querySelector("[data-fleet-merit-badge]");
+      if (meritBadge) {
+        meritBadge.classList.toggle("is-debt", Boolean(mr && mIsDebt));
+        meritBadge.classList.toggle("is-clean", !mr || !mIsDebt);
+        setTextIfChanged(meritBadge, (mr && mIsDebt) ? `ติดลบ ${formatMerit(mDebtMerit)} ส่วนบุญ` : "ไม่ติดลบ (0 บุญ)");
+      }
+
+      setTextIfChanged(card.querySelector('[data-fleet-stat="online"]'), `${Number(sum.onlineCount || 0)} / ${Number(sum.totalProfiles || 0)}`);
+      setTextIfChanged(card.querySelector('[data-fleet-stat="farming"]'), `${Number(sum.farmingCount || 0)}`);
+      const jbEl = card.querySelector('[data-fleet-stat="jailban"]');
+      if (jbEl) {
+        const warnJailBan = (Number(sum.jailedCount || 0) + Number(sum.bannedCount || 0)) > 0;
+        jbEl.classList.toggle("danger", warnJailBan);
+        setTextIfChanged(jbEl, `${Number(sum.jailedCount || 0)} / ${Number(sum.bannedCount || 0)}`);
+      }
+      const zenyEl = card.querySelector('[data-fleet-stat="zeny"]');
+      if (zenyEl) {
+        const zStr = formatZeny(sum.totalZeny);
+        setTextIfChanged(zenyEl, zStr);
+        if (zenyEl.title !== zStr) zenyEl.title = zStr;
+      }
+
+      setTextIfChanged(card.querySelector("[data-fleet-clients-count]"), `รายการตัวละคร (${clients.length})`);
+
+      const rowsById = new Map();
+      card.querySelectorAll(".fleet-client-row[data-client-id]").forEach(row => {
+        rowsById.set(row.getAttribute("data-client-id"), row);
+      });
+      for (let i = 0; i < clients.length; i++) {
+        const c = clients[i];
+        const row = rowsById.get(getClientKey(c, i));
+        if (!row) return false;
+        const v = getClientVisualState(c);
+        const mainEl = row.querySelector("[data-fc-main]");
+        if (mainEl && mainEl.title !== v.titleText) mainEl.title = v.titleText;
+        const dotEl = row.querySelector("[data-fc-dot]");
+        const nextDotCls = `fleet-client-dot ${v.dotCls}`;
+        if (dotEl && dotEl.className !== nextDotCls) dotEl.className = nextDotCls;
+        setTextIfChanged(row.querySelector("[data-fc-name]"), v.nameText);
+        const mapEl = row.querySelector("[data-fc-map]");
+        if (mapEl) {
+          setTextIfChanged(mapEl, v.mapText);
+          if (mapEl.title !== v.mapText) mapEl.title = v.mapText;
+        }
+        setTextIfChanged(row.querySelector("[data-fc-zeny]"), v.zenyText);
+        const stEl = row.querySelector("[data-fc-state]");
+        if (stEl) {
+          const nextStCls = v.stateCls ? `fleet-client-state ${v.stateCls}` : "fleet-client-state";
+          if (stEl.className !== nextStCls) stEl.className = nextStCls;
+          setTextIfChanged(stEl, v.statusText);
+        }
+      }
+    }
+    return true;
   }
 
   function renderCards() {
@@ -502,7 +738,23 @@
     const container = document.getElementById("fleet-cards-container");
     if (!container) return;
 
+    if ((loading || !hasLoadedOnce) && machines.length === 0 && !lastError) {
+      lastGridStructSig = "";
+      if (window.PmSkeleton && typeof window.PmSkeleton.renderCards === "function") {
+        container.innerHTML = `<div class="fleet-cards-grid">${window.PmSkeleton.renderCards(4)}</div>`;
+      } else {
+        container.innerHTML = `
+          <div class="fleet-empty-box">
+            <div style="font-size:26px;">⏳</div>
+            <div style="font-size:14px;font-weight:700;color:#e2e8f0;">กำลังโหลดข้อมูลเครื่องทั้งหมด...</div>
+          </div>
+        `;
+      }
+      return;
+    }
+
     if (lastError && machines.length === 0) {
+      lastGridStructSig = "";
       container.innerHTML = `
         <div class="fleet-empty-box">
           <div style="font-size:28px;">🔐</div>
@@ -511,8 +763,6 @@
           <button type="button" class="btn btn-primary btn-sm" id="fleet-retry-btn">🔄 ลองใหม่อีกครั้ง</button>
         </div>
       `;
-      const retryBtn = document.getElementById("fleet-retry-btn");
-      if (retryBtn) retryBtn.addEventListener("click", () => fetchMachines(true));
       return;
     }
 
@@ -533,6 +783,7 @@
     });
 
     if (filtered.length === 0) {
+      lastGridStructSig = "";
       container.innerHTML = `
         <div class="fleet-empty-box">
           <div style="font-size:26px;">🖥️</div>
@@ -547,7 +798,25 @@
     if (!grid) {
       container.innerHTML = '<div class="fleet-cards-grid" id="fleet-cards-grid"></div>';
       grid = document.getElementById("fleet-cards-grid");
+      lastGridStructSig = "";
     }
+
+    const structSig = computeFleetStructSig(filtered);
+    if (lastGridStructSig && lastGridStructSig === structSig) {
+      if (patchFleetCardsInPlace(grid, filtered)) {
+        return;
+      }
+    }
+
+    // Preserve scroll positions of every client list before structural DOM update
+    const savedScrollByMachine = new Map();
+    grid.querySelectorAll("article.fleet-card[data-machine-id]").forEach(card => {
+      const mid = card.getAttribute("data-machine-id");
+      const listEl = card.querySelector(".fleet-clients-list");
+      if (mid && listEl && listEl.scrollTop > 0) {
+        savedScrollByMachine.set(mid, listEl.scrollTop);
+      }
+    });
 
     grid.innerHTML = filtered.map(m => {
       const sum = m.summary || {};
@@ -589,7 +858,7 @@
 
       const warnJailBan = (Number(sum.jailedCount || 0) + Number(sum.bannedCount || 0)) > 0;
       const clientListHtml = clients.length > 0
-        ? clients.map(renderClientRow).join("")
+        ? clients.map((c, idx) => renderClientRow(c, idx)).join("")
         : '<div style="font-size:11.5px;color:#64748b;padding:8px 4px;text-align:center;">ยังไม่มีโปรไฟล์จอเกมในเครื่องนี้</div>';
 
       let actionHtml = "";
@@ -614,23 +883,23 @@
       const mTotalMerit = mr && mr.totalUsedMerit != null ? mr.totalUsedMerit : (Number(mr?.totalUsedUnits || 0) / 100);
       const mIsDebt = mDebtUnits < 0;
       const meritStripHtml = mr
-        ? `<div class="fleet-merit-strip ${mIsDebt ? "is-debt" : "is-clean"}">
+        ? `<div class="fleet-merit-strip ${mIsDebt ? "is-debt" : "is-clean"}" data-fleet-merit-strip>
             <div class="fleet-merit-strip-left">
               <span class="fleet-merit-strip-title">💳 ส่วนบุญเครื่องนี้</span>
-              <span class="fleet-merit-strip-sub">ใช้วันนี้ ${formatMerit(mTodayMerit)} บุญ • สะสม ${formatMerit(mTotalMerit)} บุญ</span>
+              <span class="fleet-merit-strip-sub" data-fleet-merit-sub>ใช้วันนี้ ${formatMerit(mTodayMerit)} บุญ • สะสม ${formatMerit(mTotalMerit)} บุญ</span>
             </div>
-            <span class="fleet-merit-strip-badge ${mIsDebt ? "is-debt" : "is-clean"}">${mIsDebt ? `ติดลบ ${formatMerit(mDebtMerit)} ส่วนบุญ` : "ไม่ติดลบ (0 บุญ)"}</span>
+            <span class="fleet-merit-strip-badge ${mIsDebt ? "is-debt" : "is-clean"}" data-fleet-merit-badge>${mIsDebt ? `ติดลบ ${formatMerit(mDebtMerit)} ส่วนบุญ` : "ไม่ติดลบ (0 บุญ)"}</span>
           </div>`
-        : `<div class="fleet-merit-strip">
+        : `<div class="fleet-merit-strip" data-fleet-merit-strip>
             <div class="fleet-merit-strip-left">
               <span class="fleet-merit-strip-title">💳 ส่วนบุญเครื่องนี้</span>
-              <span class="fleet-merit-strip-sub">ใช้วันนี้ 0 บุญ • สะสม 0 บุญ</span>
+              <span class="fleet-merit-strip-sub" data-fleet-merit-sub>ใช้วันนี้ 0 บุญ • สะสม 0 บุญ</span>
             </div>
-            <span class="fleet-merit-strip-badge is-clean">ไม่ติดลบ (0 บุญ)</span>
+            <span class="fleet-merit-strip-badge is-clean" data-fleet-merit-badge>ไม่ติดลบ (0 บุญ)</span>
           </div>`;
 
       return `
-        <article class="${cardCls}" data-machine-key="${esc(m.machineKey)}">
+        <article class="${cardCls}" data-machine-id="${esc(m.machineKey)}" data-machine-key="${esc(m.machineKey)}">
           <div class="fleet-card-top">
             <div class="fleet-badges-left">
               ${statusPill}
@@ -646,31 +915,31 @@
             <div class="fleet-meta-row">
               <span>HWID: <code class="fleet-hwid-chip" data-fleet-copy-hwid="${esc(m.hwidCode || m.machineKey)}" title="คลิกเพื่อคัดลอก HWID">${esc(m.hwidCode || m.machineKey)} 📋</code></span>
               ${m.hostname ? `<span>• ${esc(m.hostname)}</span>` : ""}
-              <span>• ${esc(formatAgo(m.lastSeenAt))}</span>
+              <span data-fleet-last-seen>• ${esc(formatAgo(m.lastSeenAt))}</span>
             </div>
           </div>
           ${meritStripHtml}
           <div class="fleet-card-stats">
             <div class="fleet-stat-box">
               <span class="fleet-stat-lbl">จอออนไลน์</span>
-              <span class="fleet-stat-num ok">${Number(sum.onlineCount || 0)} / ${Number(sum.totalProfiles || 0)}</span>
+              <span class="fleet-stat-num ok" data-fleet-stat="online">${Number(sum.onlineCount || 0)} / ${Number(sum.totalProfiles || 0)}</span>
             </div>
             <div class="fleet-stat-box">
               <span class="fleet-stat-lbl">กำลังฟาร์ม</span>
-              <span class="fleet-stat-num">${Number(sum.farmingCount || 0)}</span>
+              <span class="fleet-stat-num" data-fleet-stat="farming">${Number(sum.farmingCount || 0)}</span>
             </div>
             <div class="fleet-stat-box">
               <span class="fleet-stat-lbl">คุก / แบน</span>
-              <span class="fleet-stat-num ${warnJailBan ? "danger" : ""}">${Number(sum.jailedCount || 0)} / ${Number(sum.bannedCount || 0)}</span>
+              <span class="fleet-stat-num ${warnJailBan ? "danger" : ""}" data-fleet-stat="jailban">${Number(sum.jailedCount || 0)} / ${Number(sum.bannedCount || 0)}</span>
             </div>
             <div class="fleet-stat-box">
               <span class="fleet-stat-lbl">Zeny รวม</span>
-              <span class="fleet-stat-num gold" title="${esc(formatZeny(sum.totalZeny))}">${Number(sum.totalZeny || 0).toLocaleString("en-US")} z</span>
+              <span class="fleet-stat-num gold" data-fleet-stat="zeny" title="${esc(formatZeny(sum.totalZeny))}">${esc(formatZeny(sum.totalZeny))}</span>
             </div>
           </div>
           <div class="fleet-clients-box">
             <div class="fleet-clients-hdr">
-              <span>รายการตัวละคร (${clients.length})</span>
+              <span data-fleet-clients-count>รายการตัวละคร (${clients.length})</span>
               <span>สถานะ / เงิน</span>
             </div>
             <div class="fleet-clients-list">${clientListHtml}</div>
@@ -680,61 +949,18 @@
       `;
     }).join("");
 
-    // Wire events safely via delegation
-    grid.querySelectorAll("[data-fleet-copy-hwid]").forEach(el => {
-      el.addEventListener("click", () => {
-        const val = el.getAttribute("data-fleet-copy-hwid") || "";
-        if (navigator.clipboard && val) {
-          navigator.clipboard.writeText(val).catch(() => {});
+    lastGridStructSig = structSig;
+
+    if (savedScrollByMachine.size > 0) {
+      grid.querySelectorAll("article.fleet-card[data-machine-id]").forEach(card => {
+        const mid = card.getAttribute("data-machine-id");
+        const prevTop = savedScrollByMachine.get(mid);
+        if (prevTop > 0) {
+          const listEl = card.querySelector(".fleet-clients-list");
+          if (listEl) listEl.scrollTop = prevTop;
         }
-        el.textContent = val + " ✓";
-        setTimeout(() => { el.textContent = val + " 📋"; }, 1200);
-      });
-    });
-
-    grid.querySelectorAll("[data-fleet-rename-start]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const key = btn.getAttribute("data-fleet-rename-start");
-        const found = machines.find(x => x.machineKey === key);
-        editingMachineKey = key;
-        editingDraft = (found && found.deviceName) || key || "";
-        renderCards();
-        const inp = document.getElementById("fleet-rename-input");
-        if (inp) { inp.focus(); inp.select(); }
-      });
-    });
-
-    const renameInput = document.getElementById("fleet-rename-input");
-    if (renameInput) {
-      renameInput.addEventListener("input", function () { editingDraft = this.value; });
-      renameInput.addEventListener("keydown", function (ev) {
-        if (ev.key === "Enter") submitRename(editingMachineKey, this.value);
-        if (ev.key === "Escape") { editingMachineKey = null; renderCards(); }
       });
     }
-
-    grid.querySelectorAll("[data-fleet-rename-save]").forEach(btn => {
-      btn.addEventListener("click", () => submitRename(btn.getAttribute("data-fleet-rename-save"), editingDraft));
-    });
-    grid.querySelectorAll("[data-fleet-rename-cancel]").forEach(btn => {
-      btn.addEventListener("click", () => { editingMachineKey = null; renderCards(); });
-    });
-
-    grid.querySelectorAll("[data-fleet-remove]").forEach(btn => {
-      btn.addEventListener("click", () => removeMachine(btn.getAttribute("data-fleet-remove")));
-    });
-
-    grid.querySelectorAll("[data-fleet-go-local]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        if (typeof window.switchMainTab === "function") window.switchMainTab("profiles");
-      });
-    });
-
-    grid.querySelectorAll("[data-fleet-open-remote]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        openRemote(btn.getAttribute("data-fleet-open-remote"));
-      });
-    });
   }
 
   async function submitRename(machineKey, newName) {
@@ -749,9 +975,11 @@
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "เปลี่ยนชื่อไม่สำเร็จ");
       editingMachineKey = null;
+      lastGridStructSig = "";
       await fetchMachines(true);
+      notifyFleet(`✏️ เปลี่ยนชื่อเครื่องเป็น "${clean}" แล้ว`, "success");
     } catch (e) {
-      alert(e.message || "เปลี่ยนชื่อเครื่องไม่สำเร็จ");
+      notifyFleet(e.message || "เปลี่ยนชื่อเครื่องไม่สำเร็จ", "error");
     }
   }
 
@@ -762,7 +990,7 @@
     const confirmText = target && target.isOnline
       ? `ยืนยันลบเครื่อง "${label}" ออกจากบัญชีผู้ใช้?\n\n⚠️ เครื่องนี้กำลังออนไลน์อยู่ — ระบบจะลบออกจากรายการและบังคับ Logout ทันที (เครื่องดังกล่าวต้อง Login ใหม่)`
       : `ยืนยันลบการ์ดเครื่อง "${label}" ออกจากบัญชีผู้ใช้?\n(ระบบจะลบเครื่องนี้ออกจากรายการและตัดสิทธิ์เซสชันเดิม — หากเปิดใช้อีกครั้งต้อง Login ใหม่)`;
-    if (!confirm(confirmText)) return;
+    if (!(await confirmFleet("ยืนยันลบเครื่องออกจากบัญชี", confirmText, "danger"))) return;
     try {
       const res = await fetch("/api/fleet/remove", {
         method: "POST",
@@ -775,19 +1003,18 @@
         closeRemote();
       }
       machines = machines.filter(m => m.machineKey !== machineKey);
+      lastGridStructSig = "";
       renderKpis();
       renderCards();
       await fetchMachines(true);
-      if (typeof window.showToast === "function") {
-        window.showToast(
-          data.forcedLogout
-            ? `🗑️ ลบเครื่อง "${label}" และบังคับ Logout แล้ว`
-            : `🗑️ ลบเครื่อง "${label}" ออกจากรายการแล้ว`,
-          "success"
-        );
-      }
+      notifyFleet(
+        data.forcedLogout
+          ? `🗑️ ลบเครื่อง "${label}" และบังคับ Logout แล้ว`
+          : `🗑️ ลบเครื่อง "${label}" ออกจากรายการแล้ว`,
+        "success"
+      );
     } catch (e) {
-      alert(e.message || "ลบการ์ดเครื่องไม่สำเร็จ");
+      notifyFleet(e.message || "ลบการ์ดเครื่องไม่สำเร็จ", "error");
     }
   }
 
@@ -891,7 +1118,10 @@
     }
 
     loading = true;
-    if (isFleetTabActive()) renderKpis();
+    if (isFleetTabActive()) {
+      if (!hasLoadedOnce && machines.length === 0) renderCards();
+      else renderKpis();
+    }
     try {
       const res = await fetch("/api/fleet/machines");
       const data = await res.json();
@@ -913,6 +1143,7 @@
       lastError = "ไม่สามารถโหลดข้อมูลเครื่องได้: " + (e.message || "Network error");
     } finally {
       loading = false;
+      hasLoadedOnce = true;
       updateTabBadge();
       syncGlobalTopbar();
       if (activeRemoteKey) {

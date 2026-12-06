@@ -423,8 +423,19 @@ let topHudZIndex = 10000;
 let fetchProfilesInFlight = null;
 let hasSeededJailAutoCloseEvent = false;
 let seenJailAutoCloseEventId = null;
+let __ncProfilesFirstLoaded = false;
+
+function __ncEnsureInitialSkeletons() {
+  if (__ncProfilesFirstLoaded || !gridEl) return;
+  if (gridEl.querySelector('.profile-card, .profile-group-section, .nc-profiles-table-wrap')) return;
+  if (window.PmSkeleton && typeof window.PmSkeleton.renderCards === 'function') {
+    gridEl.innerHTML = window.PmSkeleton.renderCards(8);
+  }
+}
+
 async function fetchProfiles() {
   if (fetchProfilesInFlight) return fetchProfilesInFlight;
+  if (!__ncProfilesFirstLoaded) __ncEnsureInitialSkeletons();
   fetchProfilesInFlight = (async () => {
     try {
       const openHudIds = typeof activeWebHuds === 'object' && activeWebHuds
@@ -434,10 +445,19 @@ async function fetchProfiles() {
         ? `${API_BASE}/api/profiles?openHuds=${encodeURIComponent(openHudIds.join(','))}`
         : `${API_BASE}/api/profiles`;
       const res = await fetch(profilesUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.success) {
+        __ncProfilesFirstLoaded = true;
+        if (window.PmConnectionBanner && typeof window.PmConnectionBanner.reportSuccess === 'function') {
+          window.PmConnectionBanner.reportSuccess();
+        }
+        if (window.__pmBootSplashState && window.__pmBootSplashState.active && typeof window.__pmDismissBootSplash === 'function') {
+          window.__pmDismissBootSplash(false);
+        }
         currentProfiles = data.profiles;
         window.currentProfiles = currentProfiles;
+        window.profiles = currentProfiles;
         currentBandwidthSummary = data.bandwidthSummary || null;
         allWindowsHidden = !!data.allWindowsHidden;
         autoFocusZeroRender = typeof data.autoFocusZeroRender === "boolean" ? data.autoFocusZeroRender : allWindowsHidden;
@@ -521,9 +541,16 @@ async function fetchProfiles() {
         if (typeof updateCaptchaPendingNotifications === 'function') {
           updateCaptchaPendingNotifications();
         }
+      } else {
+        if (window.PmConnectionBanner && typeof window.PmConnectionBanner.reportError === 'function') {
+          window.PmConnectionBanner.reportError(new Error(data?.error || 'ไม่สามารถซิงก์ข้อมูลโปรไฟล์ได้'));
+        }
       }
     } catch (err) {
       console.error("Failed to fetch profiles:", err);
+      if (window.PmConnectionBanner && typeof window.PmConnectionBanner.reportError === 'function') {
+        window.PmConnectionBanner.reportError(err);
+      }
     } finally {
       fetchProfilesInFlight = null;
     }
@@ -1322,8 +1349,57 @@ if (document.readyState === "loading") {
 
 
 
+async function ncConfirm(opts) {
+  const cfg = typeof opts === 'string' ? { message: opts } : (opts || {});
+  if (window.PmDialog && typeof window.PmDialog.confirm === 'function') {
+    return await window.PmDialog.confirm({
+      title: cfg.title || 'ยืนยันการทำรายการ',
+      message: cfg.message || '',
+      confirmText: cfg.confirmText || 'ยืนยัน',
+      cancelText: cfg.cancelText || 'ยกเลิก',
+      tone: cfg.tone || 'primary'
+    });
+  }
+  return confirm(cfg.message || '');
+}
+
+async function ncAlert(opts) {
+  const cfg = typeof opts === 'string' ? { message: opts } : (opts || {});
+  if (window.PmDialog && typeof window.PmDialog.alert === 'function') {
+    return await window.PmDialog.alert({
+      title: cfg.title || 'แจ้งเตือน',
+      message: cfg.message || '',
+      okText: cfg.okText || 'ตกลง',
+      tone: cfg.tone || 'info'
+    });
+  }
+  alert(cfg.message || '');
+}
+
+async function ncPrompt(opts) {
+  const cfg = typeof opts === 'string' ? { message: opts } : (opts || {});
+  if (window.PmDialog && typeof window.PmDialog.prompt === 'function') {
+    return await window.PmDialog.prompt({
+      title: cfg.title || 'ระบุข้อมูล',
+      message: cfg.message || '',
+      defaultValue: cfg.defaultValue || '',
+      placeholder: cfg.placeholder || '',
+      confirmText: cfg.confirmText || 'ตกลง',
+      cancelText: cfg.cancelText || 'ยกเลิก'
+    });
+  }
+  return prompt(cfg.message || '', cfg.defaultValue || '');
+}
+
 window.answerHumanCheckQuick = async function(profileId, pick) {
-  if (!confirm(`ยืนยันการตอบตัวเลือกที่ ${pick + 1} ให้จอ [${profileId}] ใช่หรือไม่?`)) return;
+  const ok = await ncConfirm({
+    title: 'ยืนยันตอบ Human Check',
+    message: `ยืนยันการตอบตัวเลือกที่ ${pick + 1} ให้จอ [${profileId}] ใช่หรือไม่?`,
+    confirmText: `ตอบตัวเลือกที่ ${pick + 1}`,
+    cancelText: 'ยกเลิก',
+    tone: 'primary'
+  });
+  if (!ok) return;
   try {
     const res = await fetch('/api/human-check/answer', {
       method: 'POST',
@@ -1331,15 +1407,19 @@ window.answerHumanCheckQuick = async function(profileId, pick) {
       body: JSON.stringify({ profileId, pick })
     }).then(r => r.json());
     if (res && res.success) {
-      alert(`✅ ตอบตัวเลือกที่ ${pick + 1} เรียบร้อยแล้ว!`);
+      if (typeof showToast === 'function') showToast(`✅ ตอบตัวเลือกที่ ${pick + 1} เรียบร้อยแล้ว!`, 'success');
       fetchProfiles();
     } else {
-      alert(`❌ สั่งตอบไม่สำเร็จ: ${res.error || 'Unknown error'}`);
+      if (typeof showToast === 'function') showToast(`❌ สั่งตอบไม่สำเร็จ: ${res?.error || 'Unknown error'}`, 'error');
     }
   } catch (e) {
-    alert(`❌ เกิดข้อผิดพลาด: ${e.message}`);
+    if (typeof showToast === 'function') showToast(`❌ เกิดข้อผิดพลาด: ${e.message}`, 'error');
   }
 };
+
+let __prevMetricOnline = null;
+let __prevMetricFarming = null;
+let __prevMetricZeny = null;
 
 function updateMetrics() {
   const total = currentProfiles.length;
@@ -1350,13 +1430,27 @@ function updateMetrics() {
     updateHeaderBulkServerAutoBadge();
   }
   const onlineCount = currentProfiles.filter(p => p.isRunning).length;
-  if (onlineEl) onlineEl.innerText = onlineCount;
+  if (onlineEl) {
+    onlineEl.innerText = onlineCount;
+    if (__prevMetricOnline !== null && window.PmMotion && typeof window.PmMotion.flashDelta === 'function') {
+      window.PmMotion.flashDelta(onlineEl, __prevMetricOnline, onlineCount);
+    }
+  }
   const farmingCount = currentProfiles.filter(p => p.liveState && p.liveState.isBotRunning && (!p.liveState.screenPhase || p.liveState.screenPhase === 'in_game')).length;
-  if (farmingEl) farmingEl.innerText = farmingCount;
+  if (farmingEl) {
+    farmingEl.innerText = farmingCount;
+    if (__prevMetricFarming !== null && window.PmMotion && typeof window.PmMotion.flashDelta === 'function') {
+      window.PmMotion.flashDelta(farmingEl, __prevMetricFarming, farmingCount);
+    }
+  }
 
   const setBar = (id, ofId, count) => {
     const bar = document.getElementById(id);
-    if (bar) bar.style.width = `${total > 0 ? Math.round((count / total) * 100) : 0}%`;
+    if (bar) {
+      const ratio = total > 0 ? Math.max(0, Math.min(1, count / total)) : 0;
+      bar.setAttribute("data-gpu-bar", "1");
+      bar.style.setProperty("--gauge-pct", ratio.toFixed(4));
+    }
     const of = document.getElementById(ofId);
     if (of) of.innerText = `/ ${total}`;
   };
@@ -1376,8 +1470,14 @@ function updateMetrics() {
     return sum + z;
   }, 0);
   if (zenyEl) {
-    zenyEl.innerText = `${totalZeny.toLocaleString()} g`;
+    zenyEl.innerText = `${totalZeny.toLocaleString()} z`;
+    if (__prevMetricZeny !== null && window.PmMotion && typeof window.PmMotion.flashDelta === 'function') {
+      window.PmMotion.flashDelta(zenyEl, __prevMetricZeny, totalZeny);
+    }
   }
+  __prevMetricOnline = onlineCount;
+  __prevMetricFarming = farmingCount;
+  __prevMetricZeny = totalZeny;
 }
 
 // ==========================================
@@ -2077,12 +2177,17 @@ function buildProfileCard(p) {
     }
   }
 
-  const gauge = (kind, label, pct, val) => `
+  const gauge = (kind, label, pct, val) => {
+    const ratio = (Math.min(100, Math.max(0, Number(pct) || 0)) / 100).toFixed(4);
+    return `
         <div class="gauge-row">
           <span class="gauge-lbl ${kind}">${label}</span>
-          <div class="gauge-track"><div class="gauge-fill ${kind}" style="width: ${pct}%;"></div></div>
+          <div class="gauge-track"><div class="gauge-fill ${kind}" data-gpu-bar="1" style="--gauge-pct: ${ratio};"></div></div>
           <span class="gauge-val">${val}</span>
         </div>`;
+  };
+  const isSelected = Boolean(window.__ncSelectedProfileIds && window.__ncSelectedProfileIds.has(String(p.id)));
+  const isCompact = profilesViewMode === 'compact';
 
   const isHighlightTarget = (captchaHighlightUntilMap.get(String(p.id)) || 0) > Date.now();
   const safeSvgUid = String(p.id || 'x').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -2171,7 +2276,7 @@ function buildProfileCard(p) {
       </div>` : '';
 
   return `
-    <article class="profile-card ${isOnline ? 'is-online' : 'is-offline'} ${p.isMain ? 'is-main' : ''} ${hasPremium ? 'is-premium' : ''} ${isActivelyFarming ? 'is-farming' : ''} ${isErrorScreen ? 'is-screen-error' : ''} ${(isJailed || isBanned || isIpDeviceBlocked) ? 'is-jailed' : ''} ${isTrashMarked ? 'is-trash-marked' : ''} ${isAngelRenew ? 'is-angel-renew' : ''} ${isMenuOpen ? 'menu-open' : ''} ${isHighlightTarget ? 'is-captcha-target-highlight' : ''}" id="card-${p.id}" data-profile-id="${p.id}" style="--h: ${hue};">
+    <article class="profile-card ${isOnline ? 'is-online' : 'is-offline'} ${p.isMain ? 'is-main' : ''} ${hasPremium ? 'is-premium' : ''} ${isActivelyFarming ? 'is-farming' : ''} ${isErrorScreen ? 'is-screen-error' : ''} ${(isJailed || isBanned || isIpDeviceBlocked) ? 'is-jailed' : ''} ${isTrashMarked ? 'is-trash-marked' : ''} ${isAngelRenew ? 'is-angel-renew' : ''} ${isMenuOpen ? 'menu-open' : ''} ${isHighlightTarget ? 'is-captcha-target-highlight' : ''} ${isSelected ? 'is-selected' : ''} ${isCompact ? 'is-compact' : ''}" id="card-${p.id}" data-profile-id="${p.id}" style="--h: ${hue};">
       ${angelOverlayHtml}
       ${trashOverlayHtml}
       ${isBanned ? `
@@ -2223,6 +2328,7 @@ function buildProfileCard(p) {
         <div class="card-identity">
           <div class="card-title-row">
             <div class="card-title-left">
+              <input type="checkbox" class="profile-select-cb" data-select-id="${p.id}" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); window.__ncToggleProfileSelect && window.__ncToggleProfileSelect('${p.id}', event)" title="เลือกจอนี้เพื่อทำรายการแบบกลุ่ม (กด Shift+Click เพื่อเลือกเป็นช่วง)" aria-label="เลือกโปรไฟล์ ${escapeHTML(p.name)}">
               <h3 class="profile-title" onclick="openNightcampCharacterModal('${p.id}')" style="cursor:pointer;" title="คลิกเพื่อดูข้อมูลตัวละคร / อุปกรณ์ / กระเป๋า">${escapeHTML(p.name)}</h3>
               ${isBanned ? `<span class="jail-card-badge" title="${escapeHTML(banReason || 'บัญชีถูกระงับ')}">🚫 โดนระงับ</span>` : ''}
               ${isIpDeviceBlocked ? `<span class="jail-card-badge" title="ปิดจออัตโนมัติเพราะอยู่ในวง IP/Device เดียวกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}">☣️ มะเร็ง</span>` : ''}
@@ -2361,17 +2467,17 @@ function buildProfileCard(p) {
       ${state && (typeof hpCur === 'number' || typeof spCur === 'number') ? `
       <div class="char-gauges">
         ${gauge('hp', 'HP', hpPct, hpStr)}
-        ${gauge('sp', 'SP', spPct, spStr)}
-        ${hasExp ? `
+        ${!isCompact ? gauge('sp', 'SP', spPct, spStr) : ''}
+        ${!isCompact && hasExp ? `
         <div class="exp-row">
           <div class="exp-item">
             <span class="exp-lbl">Base EXP</span>
-            <div class="gauge-track thin"><div class="gauge-fill exp" style="width: ${expPct(state.baseExp)}%;"></div></div>
+            <div class="gauge-track thin"><div class="gauge-fill exp" data-gpu-bar="1" style="--gauge-pct: ${(expPct(state.baseExp) / 100).toFixed(4)};"></div></div>
             <span class="exp-val">${escapeHTML(state.baseExp || '--')}</span>
           </div>
           <div class="exp-item">
             <span class="exp-lbl">Job EXP</span>
-            <div class="gauge-track thin"><div class="gauge-fill exp job" style="width: ${expPct(state.jobExp)}%;"></div></div>
+            <div class="gauge-track thin"><div class="gauge-fill exp job" data-gpu-bar="1" style="--gauge-pct: ${(expPct(state.jobExp) / 100).toFixed(4)};"></div></div>
             <span class="exp-val">${escapeHTML(state.jobExp || '--')}</span>
           </div>
         </div>` : ''}
@@ -2451,14 +2557,14 @@ function buildProfileCard(p) {
         </div>
         ${isOnline ? `
         <div class="stat-item">
-          <span class="stat-lbl">${state?.durabilitySummary?.minPct != null ? 'ความทน' : 'HP'}</span>
-          <span class="stat-val mono" style="${state?.durabilitySummary?.minPct != null && state.durabilitySummary.minPct <= 25 ? 'color:#fca5a5;' : ''}" title="${escapeHTML(state?.durabilitySummary?.summaryText || `HP ${hpStr}`)}">${state?.durabilitySummary?.minPct != null ? `${state.durabilitySummary.minPct}%` : escapeHTML(hpStr)}</span>
+          <span class="stat-lbl">HP${state?.durabilitySummary?.minPct != null && state.durabilitySummary.minPct <= 25 ? ` <small style="color:#fca5a5;" title="${escapeHTML(state.durabilitySummary.summaryText || 'ความทนทานต่ำ')}">🔧${state.durabilitySummary.minPct}%</small>` : ''}</span>
+          <span class="stat-val mono" title="${escapeHTML(`HP ${hpStr}${state?.durabilitySummary?.minPct != null ? ` · ความทน ${state.durabilitySummary.minPct}%` : ''}`)}">${escapeHTML(hpStr)}</span>
         </div>
         <div class="stat-item">
           <span class="stat-lbl">น้ำหนัก</span>
           <div style="display:flex;align-items:center;gap:6px;">
             <span class="stat-val mono">${escapeHTML(state?.weight || '--')}</span>
-            ${!isNaN(weightPct) ? `<div class="mini-track" style="flex:1;margin-top:0;"><div class="mini-fill ${weightTone}" style="width: ${Math.min(100, weightPct)}%;"></div></div>` : ''}
+            ${!isNaN(weightPct) ? `<div class="mini-track" style="flex:1;margin-top:0;"><div class="mini-fill ${weightTone}" data-gpu-bar="1" style="--gauge-pct: ${(Math.min(100, Math.max(0, weightPct)) / 100).toFixed(4)};"></div></div>` : ''}
           </div>
         </div>
         <div class="stat-item">
@@ -2469,7 +2575,7 @@ function buildProfileCard(p) {
           <span class="stat-lbl">💰 เงินล่าสุด</span>
           <span class="stat-val mono text-gold">${curZeny}${curVault ? ` <small style="color:#94a3b8;">(คลัง ${curVault})</small>` : ''}</span>
         </div>` : '')}
-        <div class="gp-rate-row" onclick="resetZenyRate('${p.id}', event)" title="รายได้เฉลี่ยต่อนาที (GP/M) และต่อชั่วโมง (GP/H)${zenyRate.totalGained > 0 ? ` · สะสมรอบนี้ +${zenyRate.totalGained.toLocaleString()} z` : ''} — คลิกเพื่อรีเซ็ตการนับใหม่">
+        ${!isCompact ? `<div class="gp-rate-row" onclick="resetZenyRate('${p.id}', event)" title="รายได้เฉลี่ยต่อนาที (GP/M) และต่อชั่วโมง (GP/H)${zenyRate.totalGained > 0 ? ` · สะสมรอบนี้ +${zenyRate.totalGained.toLocaleString()} z` : ''} — คลิกเพื่อรีเซ็ตการนับใหม่">
           <div class="gp-rate-cell">
             <span class="gp-rate-lbl">⚡ GP/M</span>
             <span class="gp-rate-val gp-m">${isOnline ? `${zenyRate.gpm.toLocaleString()} <small>z/m</small>` : '--'}</span>
@@ -2479,33 +2585,10 @@ function buildProfileCard(p) {
             <span class="gp-rate-lbl">📈 GP/H</span>
             <span class="gp-rate-val gp-h">${isOnline ? `${zenyRate.gph.toLocaleString()} <small>z/h</small>` : '--'}</span>
           </div>
-        </div>
-        <div class="bw-rate-row" onclick="resetProfileBandwidth('${p.id}', event)" title="ปริมาณการใช้เน็ตของจอนี้วันนี้ (↓${formatBytes(bw.todayRxBytes)} / ↑${formatBytes(bw.todayTxBytes)}) · ความเร็ว ${formatBytes(bw.bps, 1)}/s (~${formatBytes(bw.bytesPerHour)}/ชม.) · รวมทุกจอวันนี้ ${formatBytes(allBw.todayBytes)} (คาดการณ์รวม ~${formatBytes(allBw.totalEstDayBytes)}/วัน) — คลิกเพื่อรีเซ็ตสถิติของจอนี้">
-          <div class="bw-rate-cell">
-            <div class="bw-cell-top">
-              <span class="bw-rate-lbl">🌐 วันนี้</span>
-              <span class="bw-rate-val bw-today">${(bw.todayBytes > 0 || isOnline) ? formatBytes(bw.todayBytes) : '--'}</span>
-            </div>
-            <div class="bw-cell-sub">
-              <span>↓${formatBytesShort(bw.todayRxBytes)}</span>
-              <span>↑${formatBytesShort(bw.todayTxBytes)}</span>
-            </div>
-          </div>
-          <div class="bw-rate-sep"></div>
-          <div class="bw-rate-cell">
-            <div class="bw-cell-top">
-              <span class="bw-rate-lbl">📊 ต่อวัน</span>
-              <span class="bw-rate-val bw-est">${(bw.estDayBytes > 0 || isOnline) ? `~${formatBytes(bw.estDayBytes)}<small>/d</small>` : '--'}</span>
-            </div>
-            <div class="bw-cell-sub">
-              <span>${isOnline && bw.bps > 0 ? `${formatBytes(bw.bps, 1)}/s` : 'ออฟไลน์'}</span>
-              <span>${bw.bytesPerHour > 0 ? `~${formatBytesShort(bw.bytesPerHour)}/ชม.` : '24h'}</span>
-            </div>
-          </div>
-        </div>
+        </div>` : ''}
       </div>
 
-      ${p.notes ? `<div class="card-notes" title="${escapeHTML(p.notes)}">📝 ${escapeHTML(p.notes)}</div>` : ''}
+      ${!isCompact && p.notes ? `<div class="card-notes" title="${escapeHTML(p.notes)}">📝 ${escapeHTML(p.notes)}</div>` : ''}
 
       <div class="card-footer-controls">
         <div class="card-action-row main-actions">
@@ -2533,11 +2616,66 @@ function buildProfileCard(p) {
     </article>`;
 }
 
+// Keyed reconciliation for profile grids/tables/groups so unchanged cards are patched
+// in-place by data-profile-id / data-group-id (preserving checkbox selection, hover, open menus & scroll).
+function getDomReconcileKey(el) {
+  if (!el || el.nodeType !== Node.ELEMENT_NODE) return '';
+  return el.getAttribute('data-profile-id') || el.getAttribute('data-group-id') || '';
+}
+
+function reconcileKeyedChildren(parentEl, newChildren) {
+  if (!parentEl) return;
+  const existingByKey = new Map();
+  const unkeyedOld = [];
+  for (const child of Array.from(parentEl.children)) {
+    const k = getDomReconcileKey(child);
+    if (k) existingByKey.set(k, child);
+    else unkeyedOld.push(child);
+  }
+
+  const usedKeys = new Set();
+  const orderedNodes = [];
+  for (const nc of newChildren) {
+    const k = getDomReconcileKey(nc);
+    if (k && existingByKey.has(k)) {
+      const existing = existingByKey.get(k);
+      usedKeys.add(k);
+      if (!(window.PmUiGuard && window.PmUiGuard.isInteracting(existing))) {
+        morphNode(existing, nc);
+      }
+      orderedNodes.push(existing);
+    } else {
+      orderedNodes.push(nc);
+    }
+  }
+
+  // Remove stale children no longer present
+  for (const [k, el] of existingByKey.entries()) {
+    if (!usedKeys.has(k) && el.parentNode === parentEl) {
+      el.remove();
+    }
+  }
+  for (const el of unkeyedOld) {
+    if (el.parentNode === parentEl && !orderedNodes.includes(el)) {
+      el.remove();
+    }
+  }
+
+  // Reorder/insert only when DOM position actually differs
+  for (let i = 0; i < orderedNodes.length; i++) {
+    const target = orderedNodes[i];
+    const currentAtPos = parentEl.children[i];
+    if (currentAtPos !== target) {
+      parentEl.insertBefore(target, currentAtPos || null);
+    }
+  }
+}
+
 // Minimal DOM morph: update only changed attributes/text so images don't reload
 // and HP/SP bars animate instead of the whole grid being rebuilt every poll.
 function morphNode(oldNode, newNode) {
   if (oldNode.isEqualNode(newNode)) return;
-  if (oldNode.nodeType !== newNode.nodeType || oldNode.nodeName !== newNode.nodeName || oldNode.childNodes.length !== newNode.childNodes.length) {
+  if (oldNode.nodeType !== newNode.nodeType || oldNode.nodeName !== newNode.nodeName) {
     oldNode.replaceWith(newNode);
     return;
   }
@@ -2545,24 +2683,65 @@ function morphNode(oldNode, newNode) {
     oldNode.nodeValue = newNode.nodeValue;
     return;
   }
+
+  // Keyed container fast-path (e.g. .profile-group-grid or table tbody)
+  const isKeyedContainer =
+    oldNode.classList.contains('profile-group-grid') ||
+    oldNode.classList.contains('nc-profiles-tbody');
+  if (isKeyedContainer) {
+    Array.from(oldNode.attributes).forEach(a => { if (!newNode.hasAttribute(a.name)) oldNode.removeAttribute(a.name); });
+    Array.from(newNode.attributes).forEach(a => { if (oldNode.getAttribute(a.name) !== a.value) oldNode.setAttribute(a.name, a.value); });
+    reconcileKeyedChildren(oldNode, Array.from(newNode.children));
+    return;
+  }
+
+  if (oldNode.childNodes.length !== newNode.childNodes.length) {
+    oldNode.replaceWith(newNode);
+    return;
+  }
   Array.from(oldNode.attributes).forEach(a => { if (!newNode.hasAttribute(a.name)) oldNode.removeAttribute(a.name); });
   Array.from(newNode.attributes).forEach(a => { if (oldNode.getAttribute(a.name) !== a.value) oldNode.setAttribute(a.name, a.value); });
+  if (oldNode.tagName === 'INPUT' && oldNode.type === 'checkbox') {
+    const shouldCheck = newNode.hasAttribute('checked');
+    if (oldNode.checked !== shouldCheck) oldNode.checked = shouldCheck;
+  }
   const newKids = Array.from(newNode.childNodes);
   Array.from(oldNode.childNodes).forEach((child, i) => morphNode(child, newKids[i]));
 }
 
 // ==========================================
-// PARTY GROUP VIEW & GP/M · GP/H COMPARISON
+// PARTY GROUP VIEW, PROFILES SEARCH/FILTER/DENSITY & MULTI-SELECT
 // ==========================================
 let cardViewMode = 'default';
 let cardSortMode = 'default';
+let profilesViewMode = 'standard';
+let profilesSearchQuery = '';
+let profilesStatusFilter = 'all';
+window.__ncSelectedProfileIds = window.__ncSelectedProfileIds || new Set();
+window.__ncVisibleProfileIds = [];
+let __ncLastSelectedProfileId = null;
+
+const VALID_CARD_SORTS = new Set(['default', 'alerts_first', 'zeny_desc', 'gph_desc', 'level_desc', 'weight_desc', 'gpm_desc', 'gpm_asc']);
+const VALID_VIEW_MODES = new Set(['compact', 'standard', 'table']);
+const VALID_STATUS_FILTERS = new Set(['all', 'farming', 'alert', 'stopped', 'online']);
+
 try {
   const urlView = new URLSearchParams(window.location.search).get('view');
   cardViewMode = (urlView === 'party' || urlView === 'default') ? urlView : (localStorage.getItem('pelican_card_view_mode') || 'default');
   const savedSort = localStorage.getItem('pelican_card_sort_mode') || 'default';
-  cardSortMode = (savedSort === 'default' || savedSort === 'level_desc') ? savedSort : 'default';
+  cardSortMode = VALID_CARD_SORTS.has(savedSort) ? savedSort : 'default';
+  const savedDensity = localStorage.getItem('nc_profiles_view_mode') || 'standard';
+  profilesViewMode = VALID_VIEW_MODES.has(savedDensity) ? savedDensity : 'standard';
 } catch (_) {}
 const collapsedCardGroups = new Set();
+
+function runWithUserLayoutTransition(mutatorFn) {
+  if (window.PmMotion && typeof window.PmMotion.transitionLayout === 'function') {
+    window.PmMotion.transitionLayout(mutatorFn, gridEl);
+  } else {
+    mutatorFn();
+  }
+}
 
 function syncViewModeControls() {
   const btnDefault = document.getElementById('btn-view-mode-default');
@@ -2573,6 +2752,19 @@ function syncViewModeControls() {
   if (sortSel && !(window.PmUiGuard && window.PmUiGuard.isSelectBusy(sortSel)) && sortSel.value !== cardSortMode) {
     sortSel.value = cardSortMode;
   }
+  if (gridEl && gridEl.dataset.viewMode !== profilesViewMode) {
+    gridEl.dataset.viewMode = profilesViewMode;
+  }
+  document.querySelectorAll('.pf-view-btn[data-pf-view]').forEach(btn => {
+    const active = btn.getAttribute('data-pf-view') === profilesViewMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('.pf-filter-pill[data-pf-status]').forEach(btn => {
+    const active = btn.getAttribute('data-pf-status') === profilesStatusFilter;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
   if (typeof syncChannelCheckModeUI === 'function') syncChannelCheckModeUI(currentChannelCheckMode);
 }
 
@@ -2583,14 +2775,307 @@ function setCardViewMode(mode) {
   if (cardViewMode === 'party' && typeof window.refreshPartyManagerData === 'function') {
     window.refreshPartyManagerData();
   }
-  renderProfiles();
+  runWithUserLayoutTransition(() => renderProfiles());
 }
 
 function setCardSortMode(sort) {
-  cardSortMode = sort || 'default';
+  cardSortMode = VALID_CARD_SORTS.has(sort) ? sort : 'default';
   try { localStorage.setItem('pelican_card_sort_mode', cardSortMode); } catch (_) {}
   syncViewModeControls();
+  runWithUserLayoutTransition(() => renderProfiles());
+}
+window.setCardSortMode = setCardSortMode;
+
+function setProfilesViewMode(mode) {
+  const norm = VALID_VIEW_MODES.has(mode) ? mode : 'standard';
+  profilesViewMode = norm;
+  try { localStorage.setItem('nc_profiles_view_mode', norm); } catch (_) {}
+  syncViewModeControls();
+  runWithUserLayoutTransition(() => renderProfiles());
+}
+window.setProfilesViewMode = setProfilesViewMode;
+
+function setProfilesStatusFilter(status) {
+  const norm = VALID_STATUS_FILTERS.has(status) ? status : 'all';
+  profilesStatusFilter = norm;
+  syncViewModeControls();
+  runWithUserLayoutTransition(() => renderProfiles());
+}
+window.setProfilesStatusFilter = setProfilesStatusFilter;
+
+function setProfilesSearchQuery(q) {
+  profilesSearchQuery = String(q || '');
+  const clearBtn = document.getElementById('profiles-search-clear');
+  if (clearBtn) clearBtn.style.display = profilesSearchQuery.trim() ? '' : 'none';
   renderProfiles();
+}
+window.setProfilesSearchQuery = setProfilesSearchQuery;
+
+function resetProfilesFilters() {
+  profilesSearchQuery = '';
+  profilesStatusFilter = 'all';
+  const input = document.getElementById('profiles-search-input');
+  if (input) input.value = '';
+  const clearBtn = document.getElementById('profiles-search-clear');
+  if (clearBtn) clearBtn.style.display = 'none';
+  syncViewModeControls();
+  runWithUserLayoutTransition(() => renderProfiles());
+}
+window.resetProfilesFilters = resetProfilesFilters;
+
+function isProfileAlertState(p) {
+  if (!p) return false;
+  const st = p.isRunning ? p.liveState : null;
+  if (p.isBanned || p.isIpDeviceBlocked || p.isJailed || p.userOtpRequired || p.registerError) return true;
+  if (p.postSellOverweightStop || st?.postSellOverweightStop) return true;
+  if (p.trashState?.marked) return true;
+  if (st && st.humanCheck && st.humanCheck.active) return true;
+  if (st && typeof st.map === 'string' && /คุก|เรือนจำ|\bprison\b|\bjail\b/i.test(st.map)) return true;
+  if (typeof isProfileProblemNotInGame === 'function' && isProfileProblemNotInGame(p)) return true;
+  return false;
+}
+
+function getProfileAlertSeverity(p) {
+  if (!p) return 0;
+  const st = p.isRunning ? p.liveState : null;
+  if (st?.humanCheck?.active) return 100;
+  if (p.isBanned || st?.accountBanned) return 95;
+  if (p.isJailed || (st && typeof st.map === 'string' && /คุก|เรือนจำ|\bprison\b|\bjail\b/i.test(st.map))) return 90;
+  if (p.isIpDeviceBlocked) return 85;
+  if (p.userOtpRequired) return 80;
+  if (p.postSellOverweightStop || st?.postSellOverweightStop) return 75;
+  if (typeof isProfileProblemNotInGame === 'function' && isProfileProblemNotInGame(p)) return 70;
+  if (p.trashState?.marked) return 60;
+  if (p.registerError) return 55;
+  if (typeof isProfileBotStopped === 'function' && isProfileBotStopped(p)) return 30;
+  if (p.isRunning) return 10;
+  return 0;
+}
+
+function getProfileWeightPctNum(p) {
+  const w = p?.isRunning ? p?.liveState?.weight : null;
+  if (!w) return -1;
+  const n = parseFloat(String(w).replace(/[^\d.]/g, ''));
+  return Number.isFinite(n) ? n : -1;
+}
+
+function getProfileTotalZenyNum(p) {
+  const st = p?.isRunning ? p.liveState : null;
+  const z = (st && typeof st.zeny === 'number')
+    ? st.zeny
+    : ((st && typeof st.coins === 'number') ? st.coins : (typeof p?.lastZeny === 'number' ? p.lastZeny : -1));
+  const v = (st && typeof st.vaultCoins === 'number')
+    ? st.vaultCoins
+    : (typeof p?.lastVaultCoins === 'number' ? p.lastVaultCoins : 0);
+  return z >= 0 ? (z + (v > 0 ? v : 0)) : -1;
+}
+
+function matchesProfilesFilter(p) {
+  if (!p) return false;
+  const st = p.isRunning ? p.liveState : null;
+  const isActivelyFarming = Boolean(p.isRunning && st && st.isBotRunning && (!st.screenPhase || st.screenPhase === 'in_game') && !p.isBanned);
+
+  if (profilesStatusFilter === 'farming' && !isActivelyFarming) return false;
+  if (profilesStatusFilter === 'alert' && !isProfileAlertState(p)) return false;
+  if (profilesStatusFilter === 'stopped' && !(typeof isProfileBotStopped === 'function' && isProfileBotStopped(p))) return false;
+  if (profilesStatusFilter === 'online' && !p.isRunning) return false;
+
+  const q = profilesSearchQuery.trim().toLowerCase();
+  if (!q) return true;
+
+  const srv = resolveProfileServerInfo(p);
+  const haystack = [
+    p.name,
+    p.id,
+    st?.charName,
+    p.lastCharName,
+    st?.charClass,
+    p.lastCharClass,
+    p.charClass,
+    st?.map,
+    p.targetMap,
+    p.account,
+    p.email,
+    srv?.label,
+    srv?.shortLabel,
+    srv?.name,
+    p.notes
+  ].filter(Boolean).join(' ').toLowerCase();
+  return haystack.includes(q);
+}
+
+function updateProfileFilterCounts() {
+  const list = Array.isArray(currentProfiles) ? currentProfiles : [];
+  let farming = 0, alertCnt = 0, stopped = 0, online = 0;
+  for (const p of list) {
+    if (!p) continue;
+    const st = p.isRunning ? p.liveState : null;
+    if (p.isRunning) online++;
+    if (p.isRunning && st && st.isBotRunning && (!st.screenPhase || st.screenPhase === 'in_game') && !p.isBanned) farming++;
+    if (isProfileAlertState(p)) alertCnt++;
+    if (typeof isProfileBotStopped === 'function' && isProfileBotStopped(p)) stopped++;
+  }
+  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val); };
+  setTxt('pf-count-all', list.length);
+  setTxt('pf-count-farming', farming);
+  setTxt('pf-count-alert', alertCnt);
+  setTxt('pf-count-stopped', stopped);
+  setTxt('pf-count-online', online);
+}
+
+function updateBulkActionBar() {
+  const validIds = new Set((currentProfiles || []).map(p => String(p.id)));
+  for (const sid of Array.from(window.__ncSelectedProfileIds)) {
+    if (!validIds.has(sid)) window.__ncSelectedProfileIds.delete(sid);
+  }
+  const count = window.__ncSelectedProfileIds.size;
+  const bar = document.getElementById('nc-bulk-action-bar');
+  const countEl = document.getElementById('nc-bulk-selected-count');
+  if (countEl) countEl.textContent = String(count);
+  if (bar) bar.classList.toggle('is-visible', count > 0);
+
+  const visible = window.__ncVisibleProfileIds || [];
+  const allVisibleSelected = visible.length > 0 && visible.every(id => window.__ncSelectedProfileIds.has(id));
+  const selLbl = document.getElementById('lbl-select-filtered-profiles');
+  if (selLbl) selLbl.textContent = allVisibleSelected ? `ยกเลิกเลือก (${visible.length})` : `เลือกทั้งหมด (${visible.length})`;
+}
+window.__ncUpdateBulkActionBar = updateBulkActionBar;
+
+function syncSelectionDomClasses() {
+  document.querySelectorAll('.profile-card[data-profile-id], .profile-table-row[data-profile-id]').forEach(el => {
+    const pid = String(el.getAttribute('data-profile-id') || '');
+    const selected = window.__ncSelectedProfileIds.has(pid);
+    el.classList.toggle('is-selected', selected);
+    const cb = el.querySelector('.profile-select-cb');
+    if (cb && cb.checked !== selected) cb.checked = selected;
+  });
+}
+
+window.__ncToggleProfileSelect = function (profileId, event) {
+  const pid = String(profileId || '');
+  if (!pid) return;
+  const visible = window.__ncVisibleProfileIds || [];
+  const willSelect = !window.__ncSelectedProfileIds.has(pid);
+
+  if (event && event.shiftKey && __ncLastSelectedProfileId && visible.includes(__ncLastSelectedProfileId) && visible.includes(pid)) {
+    const a = visible.indexOf(__ncLastSelectedProfileId);
+    const b = visible.indexOf(pid);
+    const [from, to] = a < b ? [a, b] : [b, a];
+    for (let i = from; i <= to; i++) {
+      if (willSelect) window.__ncSelectedProfileIds.add(visible[i]);
+      else window.__ncSelectedProfileIds.delete(visible[i]);
+    }
+  } else {
+    if (willSelect) window.__ncSelectedProfileIds.add(pid);
+    else window.__ncSelectedProfileIds.delete(pid);
+  }
+  __ncLastSelectedProfileId = pid;
+  syncSelectionDomClasses();
+  updateBulkActionBar();
+};
+
+function buildProfileTableRow(p) {
+  const isOnline = Boolean(p.isRunning);
+  const state = isOnline ? p.liveState : null;
+  const isBotRunning = Boolean(state && state.isBotRunning);
+  const screenPhase = state?.screenPhase || 'in_game';
+  const isPreGameScreen = Boolean(isOnline && state && screenPhase !== 'in_game');
+  const isBanned = Boolean(p.isBanned || (state && (state.accountBanned || state.isBanned || screenPhase === 'account_banned')));
+  const isJailed = Boolean(p.isJailed || (state && typeof state.map === 'string' && /คุก|เรือนจำ|\bprison\b|\bjail\b/i.test(state.map)));
+  const isAlert = isProfileAlertState(p);
+  const serverInfo = resolveProfileServerInfo(p);
+  const charName = (state?.charName && String(state.charName).trim()) || p.lastCharName || '';
+  const curClass = (state?.charClass && state.charClass !== 'Novice') ? state.charClass : (p.lastCharClass || p.charClass || 'Traveler');
+  const baseLv = getProfileBaseLevelNum(p);
+  const curMap = (state && state.map && state.map !== 'ไม่ทราบแมพ') ? state.map : (p.targetMap || (isOnline ? 'Nightcamp World' : 'ออฟไลน์'));
+  const hpCur = state?.hp;
+  const hpMax = state?.hpMax || hpCur || 1;
+  const hpPct = (typeof hpCur === 'number' && hpMax > 0) ? Math.min(100, Math.round((hpCur / hpMax) * 100)) : (isOnline ? 100 : 0);
+  const weightPct = getProfileWeightPctNum(p);
+  const weightTone = weightPct >= 80 ? 'bad' : weightPct >= 60 ? 'warn' : 'ok';
+  const rawZenyNum = (state && typeof state.zeny === 'number') ? state.zeny : ((state && typeof state.coins === 'number') ? state.coins : (typeof p.lastZeny === 'number' ? p.lastZeny : null));
+  const curZeny = typeof rawZenyNum === 'number' ? `${rawZenyNum.toLocaleString()} z` : '--';
+  const zenyRate = getProfileZenyRate(p);
+  const deathCountNow = Number(p.trashState?.deathCount) || 0;
+  const deathThresholdNow = Number(p.trashState?.threshold) || 5;
+  const isSelected = window.__ncSelectedProfileIds.has(String(p.id));
+  const dotCls = isBanned || isJailed || isAlert ? 'tone-danger' : (isOnline && isBotRunning && !isPreGameScreen ? 'tone-farm' : (isOnline ? 'tone-idle' : 'tone-offline'));
+  const statusLbl = isBanned ? 'โดนระงับ' : (isJailed ? 'ติดคุก' : (isAlert ? 'แจ้งเตือน' : (isOnline && isBotRunning ? 'ฟาร์ม' : (isOnline ? 'หยุดอยู่' : 'ออฟไลน์'))));
+
+  return `
+    <tr class="profile-table-row ${isOnline ? 'is-online' : 'is-offline'} ${isAlert ? 'is-alert' : ''} ${isSelected ? 'is-selected' : ''}" data-profile-id="${p.id}">
+      <td class="pt-col-cb">
+        <input type="checkbox" class="profile-select-cb" data-select-id="${p.id}" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); window.__ncToggleProfileSelect && window.__ncToggleProfileSelect('${p.id}', event)" aria-label="เลือกโปรไฟล์ ${escapeHTML(p.name)}">
+      </td>
+      <td class="pt-col-status">
+        <span class="pt-status-pill ${dotCls}"><i></i>${statusLbl}</span>
+      </td>
+      <td class="pt-col-name">
+        <div class="pt-name-main" onclick="openNightcampCharacterModal('${p.id}')" title="คลิกเพื่อดูข้อมูลตัวละคร / กระเป๋า">
+          <strong>${escapeHTML(p.name)}</strong>
+          ${charName ? `<span class="pt-char-sub">👤 ${escapeHTML(charName)}</span>` : ''}
+        </div>
+        <div class="pt-name-sub">${escapeHTML(curClass)}${baseLv > 0 ? ` · Lv.${baseLv}` : ''}</div>
+      </td>
+      <td class="pt-col-server">
+        <span class="chip chip-server srv-${serverInfo.tone}" onclick="openEditModal('${p.id}')" title="${escapeHTML(serverInfo.tooltip)}">${serverInfo.icon} ${escapeHTML(serverInfo.shortLabel)}</span>
+      </td>
+      <td class="pt-col-map" title="${escapeHTML(curMap)}">${escapeHTML(curMap)}</td>
+      <td class="pt-col-hp">
+        <div class="pt-bar-cell">
+          <div class="mini-track"><div class="mini-fill hp" data-gpu-bar="1" style="--gauge-pct: ${(hpPct / 100).toFixed(4)};"></div></div>
+          <span class="mono">${isOnline ? `${hpPct}%` : '--'}</span>
+        </div>
+      </td>
+      <td class="pt-col-weight">
+        <div class="pt-bar-cell">
+          <div class="mini-track"><div class="mini-fill ${weightTone}" data-gpu-bar="1" style="--gauge-pct: ${(weightPct >= 0 ? Math.min(100, weightPct) / 100 : 0).toFixed(4)};"></div></div>
+          <span class="mono">${weightPct >= 0 ? `${Math.round(weightPct)}%` : '--'}</span>
+        </div>
+      </td>
+      <td class="pt-col-zeny mono text-gold">${curZeny}</td>
+      <td class="pt-col-gph mono">${isOnline ? `${zenyRate.gph.toLocaleString()}` : '--'}</td>
+      <td class="pt-col-deaths mono ${deathCountNow >= deathThresholdNow ? 'text-danger' : ''}">${deathCountNow}/${deathThresholdNow}</td>
+      <td class="pt-col-actions">
+        <div class="pt-action-btns">
+          ${isOnline ? (isBotRunning
+            ? `<button type="button" class="btn btn-sm btn-bot-toggle is-stop" onclick="toggleBotExecution('${p.id}', false, this)" title="หยุดบอท">⏸️</button>`
+            : `<button type="button" class="btn btn-sm btn-bot-toggle is-start" onclick="toggleBotExecution('${p.id}', true, this)" title="เริ่มบอท">▶️</button>`)
+            : `<button type="button" class="btn btn-sm btn-launch" onclick="launchClient('${p.id}')" title="เปิดจอเกม">🚀</button>`}
+          ${isOnline ? `<button type="button" class="btn btn-sm btn-ghost" onclick="focusClientWindow('${p.id}', this)" title="ดึงจอเกมขึ้นมา">🔝</button>` : ''}
+          <button type="button" class="btn btn-sm btn-ghost" onclick="openWebBotHUD('${p.id}')" title="เมนูบอท">🎮</button>
+          <button type="button" class="btn btn-sm btn-ghost" onclick="openClientQuickPlanPicker('${p.id}')" title="เลือก Plan">📜</button>
+          <button type="button" class="btn btn-sm btn-ghost" onclick="openNightcampCharacterModal('${p.id}')" title="กระเป๋า & ตัวละคร">🎒</button>
+        </div>
+      </td>
+    </tr>`;
+}
+
+function buildProfileTableView(profiles) {
+  const sorted = sortProfileList(profiles);
+  return `
+    <div class="nc-profiles-table-wrap" data-group-id="table-view-root">
+      <table class="nc-profiles-table">
+        <thead>
+          <tr>
+            <th class="pt-col-cb"></th>
+            <th>สถานะ</th>
+            <th>โปรไฟล์ / ตัวละคร</th>
+            <th>เซิร์ฟ</th>
+            <th>แมพ</th>
+            <th>HP%</th>
+            <th>น้ำหนัก%</th>
+            <th>Zeny</th>
+            <th>GP/H</th>
+            <th>ตาย</th>
+            <th>คำสั่งด่วน</th>
+          </tr>
+        </thead>
+        <tbody class="nc-profiles-tbody">
+          ${sorted.map(buildProfileTableRow).join('')}
+        </tbody>
+      </table>
+    </div>`;
 }
 
 let currentChannelCheckMode = 'no_overlap';
@@ -2752,6 +3237,17 @@ function sortProfileList(list) {
   if (!Array.isArray(list) || list.length <= 1 || cardSortMode === 'default') return list;
   const copy = list.slice();
   copy.sort((a, b) => {
+    if (cardSortMode === 'alerts_first') {
+      const sa = getProfileAlertSeverity(a);
+      const sb = getProfileAlertSeverity(b);
+      if (sb !== sa) return sb - sa;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    }
+    if (cardSortMode === 'gph_desc') {
+      const d = (getProfileZenyRate(b).gph || 0) - (getProfileZenyRate(a).gph || 0);
+      if (d !== 0) return d;
+      return (b.isRunning ? 1 : 0) - (a.isRunning ? 1 : 0);
+    }
     if (cardSortMode === 'gpm_desc') {
       const d = getProfileZenyRate(b).gpm - getProfileZenyRate(a).gpm;
       if (d !== 0) return d;
@@ -2764,12 +3260,13 @@ function sortProfileList(list) {
       return aRate - bRate;
     }
     if (cardSortMode === 'zeny_desc') {
-      const az = (a.isRunning && a.liveState && typeof a.liveState.zeny === 'number') ? a.liveState.zeny : -1;
-      const bz = (b.isRunning && b.liveState && typeof b.liveState.zeny === 'number') ? b.liveState.zeny : -1;
-      return bz - az;
+      return getProfileTotalZenyNum(b) - getProfileTotalZenyNum(a);
     }
     if (cardSortMode === 'level_desc') {
       return getProfileBaseLevelNum(b) - getProfileBaseLevelNum(a);
+    }
+    if (cardSortMode === 'weight_desc') {
+      return getProfileWeightPctNum(b) - getProfileWeightPctNum(a);
     }
     return 0;
   });
@@ -2951,7 +3448,7 @@ function buildPartyGroupSection(party, idx, profileById, roleMap, soloAvgGpm) {
         </div>
       </header>
       ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid">
+      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
         ${partyProfiles.map(buildProfileCard).join('')}
       </div>`}
     </section>`;
@@ -2995,7 +3492,7 @@ function buildInGamePartyGroupSection(ig, idx, profileById) {
         </div>
       </header>
       ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid">
+      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
         ${partyProfiles.map(buildProfileCard).join('')}
       </div>`}
     </section>`;
@@ -3135,7 +3632,7 @@ function buildProblemGroupSection(problemProfiles) {
         </div>
       </header>
       ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid">
+      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
         ${sortedProblem.length > 0 ? sortedProblem.map(buildProfileCard).join('') : `<div class="empty-state" style="padding: 20px;"><p style="margin:0;">ไม่มีจอที่ติดปัญหาหรือค้างนอกเกมในขณะนี้ (ทุกจอที่เปิดอยู่อยู่ในตัวเกมปกติ)</p></div>`}
       </div>`}
     </section>`;
@@ -3191,7 +3688,7 @@ function buildStoppedGroupSection(stoppedProfiles) {
         </div>
       </header>
       ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid">
+      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
         ${sortedStopped.length > 0 ? sortedStopped.map(buildProfileCard).join('') : `<div class="empty-state" style="padding: 20px;"><p style="margin:0;">ไม่มีบอทที่หยุดทำงานในขณะนี้ (บอททุกจอที่ออนไลน์กำลังทำงานปกติ)</p></div>`}
       </div>`}
     </section>`;
@@ -3227,7 +3724,7 @@ function buildSoloGroupSection(soloProfiles) {
         </div>
       </header>
       ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid">
+      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
         ${sortedSolo.length > 0 ? sortedSolo.map(buildProfileCard).join('') : `<div class="empty-state" style="padding: 24px;"><p style="margin:0;">ทุกโปรไฟล์ถูกจัดอยู่ในปาร์ตี้หรือหมวดบอทที่หยุดทำงานแล้ว</p></div>`}
       </div>`}
     </section>`;
@@ -3288,7 +3785,7 @@ function buildServerGroupSection(serverMeta, serverProfiles) {
         </div>
       </header>
       ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid">
+      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
         ${sorted.map(buildProfileCard).join('')}
       </div>`}
     </section>`;
@@ -3296,6 +3793,7 @@ function buildServerGroupSection(serverMeta, serverProfiles) {
 
 function renderProfiles() {
   syncViewModeControls();
+  updateProfileFilterCounts();
   if (!window.__notifiedUserOwnOtpSet) window.__notifiedUserOwnOtpSet = new Set();
   for (const p of currentProfiles) {
     if (!p || !p.id) continue;
@@ -3311,6 +3809,12 @@ function renderProfiles() {
     }
   }
   if (currentProfiles.length === 0) {
+    window.__ncVisibleProfileIds = [];
+    updateBulkActionBar();
+    if (!__ncProfilesFirstLoaded) {
+      __ncEnsureInitialSkeletons();
+      return;
+    }
     gridEl.classList.remove('grouped-mode');
     gridEl.innerHTML = `
       <div class="empty-state">
@@ -3322,19 +3826,38 @@ function renderProfiles() {
     return;
   }
 
+  const filteredProfiles = currentProfiles.filter(matchesProfilesFilter);
+  window.__ncVisibleProfileIds = filteredProfiles.map(p => String(p.id));
+  updateBulkActionBar();
+
+  if (filteredProfiles.length === 0) {
+    gridEl.classList.remove('grouped-mode');
+    gridEl.innerHTML = `
+      <div class="empty-state" data-group-id="empty-filtered">
+        <div class="empty-icon">🔍</div>
+        <p>ไม่พบโปรไฟล์ที่ตรงกับคำค้นหาหรือเงื่อนไขที่เลือก</p>
+        <button type="button" class="btn btn-primary btn-sm" onclick="resetProfilesFilters()">↺ ล้างตัวกรองทั้งหมด</button>
+      </div>
+    `;
+    return;
+  }
+
   const tpl = document.createElement('template');
-  if (cardViewMode === 'party') {
+  if (profilesViewMode === 'table') {
+    gridEl.classList.add('grouped-mode');
+    tpl.innerHTML = buildProfileTableView(filteredProfiles);
+  } else if (cardViewMode === 'party') {
     gridEl.classList.add('grouped-mode');
     const pData = window.__partyManagerData;
     const parties = (pData && Array.isArray(pData.parties)) ? pData.parties : [];
     const inGameParties = (pData && Array.isArray(pData.inGameParties)) ? pData.inGameParties : [];
-    const profileById = new Map(currentProfiles.map(p => [p.id, p]));
+    const profileById = new Map(filteredProfiles.map(p => [p.id, p]));
     const roleMap = getPartyRoleMap();
 
-    const problemProfilesAll = currentProfiles.filter(p => isProfileProblemNotInGame(p));
-    const stoppedProfilesAll = currentProfiles.filter(p => !isProfileProblemNotInGame(p) && isProfileBotStopped(p));
-    const partyProfilesAll = currentProfiles.filter(p => roleMap.has(p.id));
-    const soloProfilesAll = currentProfiles.filter(p => !roleMap.has(p.id) && !isProfileProblemNotInGame(p) && !isProfileBotStopped(p));
+    const problemProfilesAll = filteredProfiles.filter(p => isProfileProblemNotInGame(p));
+    const stoppedProfilesAll = filteredProfiles.filter(p => !isProfileProblemNotInGame(p) && isProfileBotStopped(p));
+    const partyProfilesAll = filteredProfiles.filter(p => roleMap.has(p.id));
+    const soloProfilesAll = filteredProfiles.filter(p => !roleMap.has(p.id) && !isProfileProblemNotInGame(p) && !isProfileBotStopped(p));
     const partyStats = summarizeGroupStats(partyProfilesAll);
     const soloStats = summarizeGroupStats(soloProfilesAll);
 
@@ -3360,9 +3883,9 @@ function renderProfiles() {
     tpl.innerHTML = html;
   } else {
     gridEl.classList.add('grouped-mode');
-    const problemProfilesDefault = currentProfiles.filter(p => isProfileProblemNotInGame(p));
-    const stoppedProfilesDefault = currentProfiles.filter(p => !isProfileProblemNotInGame(p) && isProfileBotStopped(p));
-    const activeProfilesDefault = currentProfiles.filter(p => !isProfileProblemNotInGame(p) && !isProfileBotStopped(p));
+    const problemProfilesDefault = filteredProfiles.filter(p => isProfileProblemNotInGame(p));
+    const stoppedProfilesDefault = filteredProfiles.filter(p => !isProfileProblemNotInGame(p) && isProfileBotStopped(p));
+    const activeProfilesDefault = filteredProfiles.filter(p => !isProfileProblemNotInGame(p) && !isProfileBotStopped(p));
 
     const serverBuckets = new Map();
     for (const p of activeProfilesDefault) {
@@ -3388,35 +3911,33 @@ function renderProfiles() {
     tpl.innerHTML = html;
   }
 
-  const newCards = Array.from(tpl.content.children);
-  const oldCards = Array.from(gridEl.children);
-  const sameLayout = oldCards.length === newCards.length &&
-    oldCards.every((el, i) => {
-      const oldKey = el.dataset.profileId || el.dataset.groupId || '';
-      const newKey = newCards[i].dataset.profileId || newCards[i].dataset.groupId || '';
-      return oldKey !== '' && oldKey === newKey;
+  const newChildren = Array.from(tpl.content.children);
+  if (window.PmUiGuard && window.PmUiGuard.deferIfInteracting('profiles-grid', gridEl, renderProfiles)) {
+    // Still patch non-interacting keyed nodes in-place without reordering
+    const newByKey = new Map();
+    newChildren.forEach(nc => {
+      const k = getDomReconcileKey(nc);
+      if (k) newByKey.set(k, nc);
     });
-
-  if (!sameLayout) {
-    if (window.PmUiGuard && window.PmUiGuard.deferIfInteracting('profiles-grid', gridEl, renderProfiles)) {
-      const newByKey = new Map();
-      newCards.forEach(nc => {
-        const k = nc.dataset.profileId || nc.dataset.groupId || '';
-        if (k) newByKey.set(k, nc);
-      });
-      oldCards.forEach(oc => {
-        const k = oc.dataset.profileId || oc.dataset.groupId || '';
-        const nc = k ? newByKey.get(k) : null;
-        if (nc && !(window.PmUiGuard && window.PmUiGuard.isInteracting(oc))) {
-          morphNode(oc, nc);
-        }
-      });
-      return;
-    }
-    gridEl.replaceChildren(...newCards);
+    Array.from(gridEl.children).forEach(oc => {
+      const k = getDomReconcileKey(oc);
+      const nc = k ? newByKey.get(k) : null;
+      if (nc && !(window.PmUiGuard && window.PmUiGuard.isInteracting(oc))) {
+        morphNode(oc, nc);
+      }
+    });
     return;
   }
-  oldCards.forEach((el, i) => morphNode(el, newCards[i]));
+
+  reconcileKeyedChildren(gridEl, newChildren);
+  // Keep ordered visible IDs synced to actual rendered DOM order for accurate Shift+Click range select
+  const renderedIds = Array.from(gridEl.querySelectorAll('.profile-card[data-profile-id], .profile-table-row[data-profile-id]'))
+    .map(el => String(el.getAttribute('data-profile-id') || ''))
+    .filter(Boolean);
+  if (renderedIds.length > 0) {
+    window.__ncVisibleProfileIds = renderedIds;
+    updateBulkActionBar();
+  }
 }
 
 function escapeHTML(str) {
@@ -3505,16 +4026,24 @@ async function launchClient(id) {
     const res = await fetch(`${API_BASE}/api/profiles/${id}/launch`, { method: "POST" });
     const data = await res.json();
     if (!data.success) {
-      alert("❌ เปิดจอไม่สำเร็จ: " + (data.error || "เกิดข้อผิดพลาด"));
+      if (typeof showToast === 'function') showToast("❌ เปิดจอไม่สำเร็จ: " + (data.error || "เกิดข้อผิดพลาด"), "error");
+      else ncAlert({ title: 'เปิดจอไม่สำเร็จ', message: data.error || "เกิดข้อผิดพลาด", tone: 'danger' });
     }
   } catch (err) {
-    alert("❌ เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
+    if (typeof showToast === 'function') showToast("❌ เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์", "error");
   }
   fetchProfiles();
 }
 
 async function stopClient(id) {
-  if (!confirm("ต้องการปิดจอเกมนี้ใช่หรือไม่?")) return;
+  const ok = await ncConfirm({
+    title: 'ปิดจอเกม',
+    message: 'ต้องการปิดจอเกมนี้ใช่หรือไม่?',
+    confirmText: 'ปิดจอเกม',
+    cancelText: 'ยกเลิก',
+    tone: 'danger'
+  });
+  if (!ok) return;
   try {
     await fetch(`${API_BASE}/api/profiles/${id}/stop`, { method: "POST" });
   } catch (err) {}
@@ -4159,8 +4688,17 @@ document.getElementById("btn-launch-all").onclick = (e) => {
   }
 };
 
-// Small notice in the corner (same look as the bag window's toasts)
-function showToast(text, kind = "success") {
+// Small notice in the corner — delegates to accessible window.PmToast stack when available
+function showToast(text, kind = "success", opts) {
+  if (window.PmToast && typeof window.PmToast.show === "function") {
+    const tone = kind === "error" || kind === "err" ? "error"
+      : (kind === "warning" || kind === "warn" ? "warning"
+        : (kind === "info" ? "info" : "success"));
+    if (opts && typeof opts === "object") {
+      return window.PmToast.show(text, Object.assign({ tone }, opts));
+    }
+    return window.PmToast.show(text, tone);
+  }
   let host = document.getElementById("im-toast-host");
   if (!host) {
     host = document.createElement("div");
@@ -4173,6 +4711,7 @@ function showToast(text, kind = "success") {
   host.appendChild(t);
   setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, 3200);
 }
+window.showToast = showToast;
 
 // START / STOP BOT on every online client at once
 async function setBotOnAllClients(start, btn) {
@@ -7629,7 +8168,14 @@ document.getElementById("btn-start-bot-all").onclick = e => setBotOnAllClients(t
 document.getElementById("btn-stop-bot-all").onclick = e => setBotOnAllClients(false, e.currentTarget);
 
 document.getElementById("btn-stop-all").onclick = async () => {
-  if (confirm("ยืนยันสั่งปิดจอเกมทั้งหมดทันที?")) {
+  const ok = await ncConfirm({
+    title: 'ปิดจอเกมทั้งหมด',
+    message: 'ยืนยันสั่งปิดจอเกมทั้งหมดทันที?',
+    confirmText: 'ปิดทุกจอทันที',
+    cancelText: 'ยกเลิก',
+    tone: 'danger'
+  });
+  if (ok) {
     await fetch(`${API_BASE}/api/stop-all`, { method: "POST" });
     fetchProfiles();
   }
@@ -7647,14 +8193,21 @@ async function tileFixedGrid(cols, rows) {
   if (r && r.success) showToast(`📐 จัดจอแบบ ${cols} × ${rows}${online > cols * rows ? ` — ${online} จอ เกิน ${cols * rows} ช่อง: จอที่ ${cols * rows + 1} ขึ้นไปซ้อนช่องเดิมตามลำดับ` : ""}`, "success");
 }
 document.querySelectorAll(".tile-fixed").forEach(a => a.onclick = e => { e.preventDefault(); tileFixedGrid(Number(a.dataset.cols), Number(a.dataset.rows)); });
-document.getElementById("tile-custom").onclick = e => {
+document.getElementById("tile-custom").onclick = async e => {
   e.preventDefault();
   let last = "4x3";
   try { last = localStorage.getItem("pm_tile_custom") || last; } catch (err) {}
-  const v = prompt("จัดจอเป็นตารางกี่คอลัมน์ × กี่แถว? (เช่น 4x3 = 4 คอลัมน์ 3 แถว)", last);
+  const v = await ncPrompt({
+    title: 'กำหนดตารางจัดหน้าต่างเอง',
+    message: 'จัดจอเป็นตารางกี่คอลัมน์ × กี่แถว? (เช่น 4x3 = 4 คอลัมน์ 3 แถว)',
+    defaultValue: last,
+    placeholder: 'เช่น 4x3',
+    confirmText: 'จัดหน้าต่าง',
+    cancelText: 'ยกเลิก'
+  });
   if (!v) return;
   const m = String(v).match(/(\d+)\s*[x×*,\s]\s*(\d+)/i);
-  if (!m) return alert("พิมพ์แบบ 4x3 (คอลัมน์ x แถว)");
+  if (!m) return showToast("⚠️ พิมพ์รูปแบบ คอลัมน์xแถว เช่น 4x3", "warning");
   const cols = Math.max(1, Math.min(10, Number(m[1]))), rows = Math.max(1, Math.min(10, Number(m[2])));
   try { localStorage.setItem("pm_tile_custom", `${cols}x${rows}`); } catch (err) {}
   tileFixedGrid(cols, rows);
@@ -8488,61 +9041,70 @@ function switchMainTab(tabName) {
   if (tabName === "item-sniper" && !window.__secretItemSniperUnlocked) {
     tabName = "profiles";
   }
+  const safeTab = String(tabName || "profiles");
+  if (document.body) {
+    document.body.dataset.activeTab = safeTab;
+    for (const cls of Array.from(document.body.classList)) {
+      if (cls.startsWith("nc-active-tab-")) document.body.classList.remove(cls);
+    }
+    document.body.classList.add(`nc-active-tab-${safeTab}`);
+  }
   document.querySelectorAll(".tab-btn").forEach(btn => {
-    btn.classList.toggle("active", btn.getAttribute("data-tab") === tabName);
+    const active = btn.getAttribute("data-tab") === safeTab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
   });
   document.querySelectorAll(".tab-pane").forEach(pane => {
-    pane.classList.toggle("active", pane.getAttribute("data-pane") === tabName);
+    pane.classList.toggle("active", pane.getAttribute("data-pane") === safeTab);
   });
   document.querySelectorAll("[data-tab-only]").forEach(el => {
     const only = el.getAttribute("data-tab-only");
-    el.style.display = (only === tabName) ? "" : "none";
+    el.style.display = (only === safeTab) ? "" : "none";
   });
-  try { localStorage.setItem("manager.activeTab", tabName); } catch (e) {}
-  try { window.dispatchEvent(new CustomEvent("pm-main-tab-changed", { detail: { tabName } })); } catch (e) {}
+  try { localStorage.setItem("manager.activeTab", safeTab); } catch (e) {}
 
-  if (tabName === "zeny") {
+  if (safeTab === "zeny") {
     updateZenyConsolidationView();
     pollConsolidationStatus();
-  } else if (tabName === "stealth-zeny") {
+  } else if (safeTab === "stealth-zeny") {
     if (window.StealthConsolidate && typeof window.StealthConsolidate.onTabShown === "function") {
       window.StealthConsolidate.onTabShown();
     }
-  } else if (tabName === "market") {
+  } else if (safeTab === "market") {
     if (window.MarketOverview && typeof window.MarketOverview.onTabShown === "function") {
       window.MarketOverview.onTabShown();
     }
-  } else if (tabName === "inventory") {
+  } else if (safeTab === "inventory") {
     if (window.GlobalInventory && typeof window.GlobalInventory.onTabShown === "function") {
       window.GlobalInventory.onTabShown();
     }
-  } else if (tabName === "fleet") {
+  } else if (safeTab === "fleet") {
     if (window.FleetDashboard && typeof window.FleetDashboard.onTabShown === "function") {
       window.FleetDashboard.onTabShown();
     }
-  } else if (tabName === "fleet-zeny") {
+  } else if (safeTab === "fleet-zeny") {
     if (window.FleetZeny && typeof window.FleetZeny.onTabShown === "function") {
       window.FleetZeny.onTabShown();
     }
-  } else if (tabName === "autofarm") {
+  } else if (safeTab === "autofarm") {
     if (typeof window.loadAutoFarmDashboard === "function") {
       window.loadAutoFarmDashboard(true);
     }
-  } else if (tabName === "item-sniper") {
+  } else if (safeTab === "item-sniper") {
     if (window.NCItemSniper && typeof window.NCItemSniper.onTabShown === "function") {
       window.NCItemSniper.onTabShown();
     }
-  } else if (tabName === "wiki") {
+  } else if (safeTab === "wiki") {
     const wikiFrame = document.getElementById("nc-wiki-iframe");
     if (wikiFrame && !wikiFrame.getAttribute("src")) {
       wikiFrame.setAttribute("src", wikiFrame.getAttribute("data-src") || "/wiki/index.html");
     }
-  } else if (tabName === "buildsim") {
+  } else if (safeTab === "buildsim") {
     if (window.NCBuildSim && typeof window.NCBuildSim.onTabShown === "function") {
       window.NCBuildSim.onTabShown();
     }
   }
-  window.dispatchEvent(new CustomEvent("pm-main-tab-changed", { detail: { tabName } }));
+  try { window.dispatchEvent(new CustomEvent("pm-main-tab-changed", { detail: { tabName: safeTab } })); } catch (e) {}
 }
 window.switchMainTab = switchMainTab;
 
@@ -9363,7 +9925,12 @@ window.switchMainTab = switchMainTab;
   try { saved = localStorage.getItem("manager.activeTab"); } catch (e) {}
   // buildsim now opens in a separate tab; fall back to profiles
   if (saved === "buildsim") saved = "profiles";
-  if (saved && document.querySelector(`.tab-pane[data-pane="${saved}"]`)) switchMainTab(saved);
+  if (saved && document.querySelector(`.tab-pane[data-pane="${saved}"]`)) {
+    switchMainTab(saved);
+  } else if (document.body) {
+    document.body.dataset.activeTab = "profiles";
+    document.body.classList.add("nc-active-tab-profiles");
+  }
 })();
 
 function selectSendersForReceiverIp(receiverProfileId) {
@@ -15898,13 +16465,30 @@ function closeScriptPlanModal() {
       modal.style.setProperty("--plan-origin-y", `${Math.round(r.top + r.height / 2)}px`);
     }
     modal.classList.remove("plan-from-fab");
-    modal.classList.add("plan-closing-to-fab");
-    if (planModalCloseTimer) clearTimeout(planModalCloseTimer);
-    planModalCloseTimer = setTimeout(() => {
+    if (planModalCloseTimer) {
+      clearTimeout(planModalCloseTimer);
+      planModalCloseTimer = null;
+    }
+    const finishClose = () => {
       modal.classList.remove("active");
       modal.classList.remove("plan-closing-to-fab");
       planModalCloseTimer = null;
-    }, 230);
+    };
+    if (window.PmMotion && typeof window.PmMotion.closeAnimated === "function") {
+      window.PmMotion.closeAnimated(modal, "plan-closing-to-fab", finishClose, 260);
+    } else {
+      let settled = false;
+      const onEnd = () => {
+        if (settled) return;
+        settled = true;
+        modal.removeEventListener("animationend", onEnd);
+        if (planModalCloseTimer) clearTimeout(planModalCloseTimer);
+        finishClose();
+      };
+      modal.addEventListener("animationend", onEnd);
+      modal.classList.add("plan-closing-to-fab");
+      planModalCloseTimer = setTimeout(onEnd, 260);
+    }
   }
   activePlanClientProfileId = null;
   activeEditingPlan = null;
@@ -20845,21 +21429,53 @@ if (modalCancelBtn) {
   };
 }
 
+function setProfileFormValidationError(msg) {
+  const errEl = document.getElementById("profile-form-validation-msg");
+  if (!errEl) return;
+  if (msg) {
+    errEl.textContent = msg;
+    errEl.style.display = "block";
+  } else {
+    errEl.textContent = "";
+    errEl.style.display = "none";
+  }
+}
+
+if (formServer) {
+  formServer.addEventListener("change", () => {
+    formServer.style.borderColor = "";
+    setProfileFormValidationError("");
+  });
+}
+
 profileForm.onsubmit = async (e) => {
   e.preventDefault();
+  setProfileFormValidationError("");
   const id = formId.value;
   const acctVal = (formAccount.value || "").trim();
   const emailVal = formEmail ? (formEmail.value || "").trim() : "";
   const passVal = formPassword ? (formPassword.value || "").trim() : "";
   const serverVal = normalizeFormServerValue(formServer ? formServer.value : "");
+  const nameVal = String(formName ? formName.value : "").trim();
+  if (!nameVal) {
+    if (formName) {
+      formName.style.borderColor = "#ef4444";
+      formName.focus();
+    }
+    const warnMsg = "⚠️ กรุณาระบุชื่อโปรไฟล์ก่อนบันทึก";
+    setProfileFormValidationError(warnMsg);
+    showToast(warnMsg, "warning");
+    return;
+  }
+  if (formName) formName.style.borderColor = "";
   if (!serverVal) {
     if (formServer) {
       formServer.style.borderColor = "#ef4444";
       formServer.focus();
     }
     const warnMsg = "⚠️ กรุณาเลือก Server ก่อนบันทึกโปรไฟล์ เพื่อป้องกันการสร้างไอดีผิดเซิร์ฟเวอร์";
-    if (typeof showToast === "function") showToast(warnMsg, "warning");
-    else alert(warnMsg);
+    setProfileFormValidationError(warnMsg);
+    showToast(warnMsg, "warning");
     return;
   }
   if (formServer) formServer.style.borderColor = "";
@@ -20872,7 +21488,7 @@ profileForm.onsubmit = async (e) => {
     (formForceSmailProEmailChange || emailVal === "")
   );
   const payload = {
-    name: formName.value,
+    name: nameVal,
     account: acctVal,
     email: shouldForceSmailProChange ? "" : emailVal,
     charClass: formClass.value,
@@ -20895,6 +21511,8 @@ profileForm.onsubmit = async (e) => {
       });
       if (shouldForceSmailProChange && typeof showToast === "function") {
         showToast("🔄 สั่งดึงอีเมลใหม่จาก SmailPro มาเปลี่ยนเมลยืนยัน (1 ครั้ง) & ซิงก์ ID ใหม่ให้อัตโนมัติแล้ว", "success");
+      } else {
+        showToast("💾 บันทึกการตั้งค่าโปรไฟล์แล้ว", "success");
       }
     } else {
       const count = formCount ? Math.max(1, Math.min(50, parseInt(formCount.value) || 1)) : 1;
@@ -20913,23 +21531,38 @@ profileForm.onsubmit = async (e) => {
       }
       if (submitBtn) submitBtn.innerText = "💾 บันทึกโปรไฟล์";
       if (count > 1) showToast(failed.length ? `สร้างได้ ${count - failed.length}/${count} จอ` : `➕ สร้างโปรไฟล์ ${count} จอแล้ว`, failed.length ? "warning" : "success");
-      if (failed.length) alert("สร้างไม่สำเร็จบางจอ:\n" + failed.join("\n"));
+      if (failed.length) {
+        setProfileFormValidationError("สร้างไม่สำเร็จบางจอ: " + failed.slice(0, 3).join(", "));
+        showToast("❌ สร้างไม่สำเร็จบางจอ (" + failed.length + " จอ)", "error");
+      }
     }
     modalEl.classList.remove("active");
     fetchProfiles();
   } catch (err) {
-    alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+    setProfileFormValidationError("❌ เกิดข้อผิดพลาดในการบันทึกข้อมูล: " + (err?.message || ""));
+    showToast("❌ เกิดข้อผิดพลาดในการบันทึกข้อมูล", "error");
   }
 };
 
 async function deleteProfile(id) {
   const p = (currentProfiles || []).find(x => String(x.id) === String(id));
   const label = p ? `${p.name}${p.lastCharName ? ` (${p.lastCharName})` : ''}` : id;
-  if (!confirm(`คุณแน่ใจว่าต้องการลบโปรไฟล์ "${label}" ใช่หรือไม่?`)) return;
+  const ok = await ncConfirm({
+    title: 'ยืนยันการลบโปรไฟล์',
+    message: `คุณแน่ใจว่าต้องการลบโปรไฟล์ "${label}" ใช่หรือไม่?`,
+    confirmText: 'ลบโปรไฟล์',
+    cancelText: 'ยกเลิก',
+    tone: 'danger'
+  });
+  if (!ok) return;
   try {
     await fetch(`${API_BASE}/api/profiles/${id}`, { method: "DELETE" });
+    if (window.__ncSelectedProfileIds) window.__ncSelectedProfileIds.delete(String(id));
+    showToast(`🗑️ ลบโปรไฟล์ "${label}" แล้ว`, "success");
     fetchProfiles();
-  } catch (err) {}
+  } catch (err) {
+    showToast("❌ ลบโปรไฟล์ไม่สำเร็จ", "error");
+  }
 }
 
 // ==========================================
@@ -21507,11 +22140,16 @@ function renderBulkServerProfileList(force = true) {
   });
 }
 
-function openBulkServerProfilesModal() {
+function openBulkServerProfilesModal(preselectIds) {
   bindBulkServerModalEvents();
   const modal = document.getElementById("modal-bulk-server-profiles");
   if (!modal) return;
   bspSelectedIds.clear();
+  if (preselectIds && typeof preselectIds[Symbol.iterator] === "function") {
+    for (const sid of preselectIds) {
+      if (sid) bspSelectedIds.add(String(sid));
+    }
+  }
   bspLastClickedIdx = -1;
   const searchEl = document.getElementById("bsp-search-input");
   const filterEl = document.getElementById("bsp-filter-server");
@@ -29475,6 +30113,355 @@ if (document.readyState === 'loading') {
 } else {
   setTimeout(initAutoRenewToolbarBadge, 200);
 }
+
+// ==========================================
+// PRODUCTION SHELL: DROPDOWNS, PROFILES FILTER BAR & CONTEXTUAL BULK ACTION BAR
+// ==========================================
+(function initProductionShellControls() {
+  let initialized = false;
+
+  function closeAllHeaderDropdowns(exceptEl) {
+    document.querySelectorAll('.nc-menu-dropdown.is-open').forEach(dd => {
+      if (dd === exceptEl) return;
+      dd.classList.remove('is-open');
+      const trig = dd.querySelector('.nc-menu-trigger');
+      if (trig) trig.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function clampHeaderDropdownPanel(dd) {
+    const panel = dd && dd.querySelector('.nc-menu-panel');
+    if (!panel) return;
+    panel.style.left = '';
+    panel.style.right = '0';
+    requestAnimationFrame(() => {
+      const rect = panel.getBoundingClientRect();
+      if (!rect.width) return;
+      if (rect.left < 12) {
+        panel.style.right = 'auto';
+        panel.style.left = '0';
+      } else if (rect.right > window.innerWidth - 12) {
+        panel.style.left = 'auto';
+        panel.style.right = '0';
+      }
+    });
+  }
+
+  function wireHeaderDropdowns() {
+    document.querySelectorAll('.nc-menu-dropdown').forEach(dd => {
+      const trigger = dd.querySelector('.nc-menu-trigger');
+      const panel = dd.querySelector('.nc-menu-panel');
+      if (!trigger || !panel) return;
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !dd.classList.contains('is-open');
+        closeAllHeaderDropdowns(dd);
+        dd.classList.toggle('is-open', willOpen);
+        trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        if (willOpen) clampHeaderDropdownPanel(dd);
+      });
+      panel.addEventListener('click', (e) => {
+        const item = e.target && e.target.closest('.nc-menu-item');
+        if (item) {
+          // Close dropdown smoothly after action executes (keeps toggle feedback visible briefly)
+          setTimeout(() => closeAllHeaderDropdowns(null), 60);
+        }
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target || !e.target.closest('.nc-menu-dropdown')) {
+        closeAllHeaderDropdowns(null);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllHeaderDropdowns(null);
+    });
+  }
+
+  function wireFleetTopbarDedup() {
+    const fleetBar = document.getElementById('fleet-global-topbar');
+    if (!fleetBar || !document.body) return;
+    const syncFleetClass = () => {
+      const visible = fleetBar.style.display !== 'none' && fleetBar.offsetHeight > 0;
+      document.body.classList.toggle('has-fleet-topbar', visible);
+    };
+    syncFleetClass();
+    try {
+      const mo = new MutationObserver(syncFleetClass);
+      mo.observe(fleetBar, { attributes: true, attributeFilter: ['style', 'class'], childList: true });
+    } catch (_) {}
+  }
+
+  function wireProfilesFilterBar() {
+    const searchInput = document.getElementById('profiles-search-input');
+    const searchClear = document.getElementById('profiles-search-clear');
+    let searchTimer = null;
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        const val = searchInput.value;
+        if (searchClear) searchClear.style.display = val.trim() ? '' : 'none';
+        if (searchTimer) clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => setProfilesSearchQuery(val), 80);
+      });
+      searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && searchInput.value) {
+          e.stopPropagation();
+          searchInput.value = '';
+          setProfilesSearchQuery('');
+        }
+      });
+    }
+    if (searchClear) {
+      searchClear.addEventListener('click', () => {
+        if (searchInput) {
+          searchInput.value = '';
+          searchInput.focus();
+        }
+        setProfilesSearchQuery('');
+      });
+    }
+
+    document.querySelectorAll('.pf-filter-pill[data-pf-status]').forEach(pill => {
+      pill.addEventListener('click', () => {
+        setProfilesStatusFilter(pill.getAttribute('data-pf-status') || 'all');
+      });
+    });
+
+    document.querySelectorAll('.pf-view-btn[data-pf-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setProfilesViewMode(btn.getAttribute('data-pf-view') || 'standard');
+      });
+    });
+
+    const selectFilteredBtn = document.getElementById('btn-select-filtered-profiles');
+    if (selectFilteredBtn) {
+      selectFilteredBtn.addEventListener('click', () => {
+        const visible = window.__ncVisibleProfileIds || [];
+        if (visible.length === 0) return;
+        const allSelected = visible.every(id => window.__ncSelectedProfileIds.has(id));
+        if (allSelected) {
+          visible.forEach(id => window.__ncSelectedProfileIds.delete(id));
+        } else {
+          visible.forEach(id => window.__ncSelectedProfileIds.add(id));
+        }
+        syncSelectionDomClasses();
+        updateBulkActionBar();
+      });
+    }
+  }
+
+  async function openBulkAssignPlanDialog(selectedIds) {
+    let plans = Array.isArray(currentPlanProfiles) ? currentPlanProfiles : [];
+    if (plans.length === 0) {
+      try {
+        const res = await fetch(`${API_BASE}/api/plan-profiles`).then(r => r.json());
+        if (res && res.success && Array.isArray(res.profiles)) {
+          currentPlanProfiles = res.profiles;
+          plans = res.profiles;
+        }
+      } catch (_) {}
+    }
+    if (plans.length === 0) {
+      showToast('⚠️ ยังไม่มี Plan Script ในระบบ — กรุณาสร้าง Plan ก่อน', 'warning');
+      if (typeof openScriptPlanModal === 'function') openScriptPlanModal(selectedIds[0] || null);
+      return;
+    }
+
+    const old = document.getElementById('nc-bulk-plan-picker-backdrop');
+    if (old) old.remove();
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'nc-bulk-plan-picker-backdrop';
+    backdrop.className = 'nc-dialog-backdrop';
+    backdrop.style.cssText = 'position:fixed;inset:0;z-index:420;display:flex;align-items:center;justify-content:center;background:rgba(4,8,16,0.72);backdrop-filter:blur(4px);padding:16px;';
+    backdrop.innerHTML = `
+      <div class="nc-dialog-box" role="dialog" aria-modal="true" style="width:100%;max-width:460px;background:var(--surface-2,#111827);border:1px solid var(--border-default,rgba(148,163,184,0.22));border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,0.65);color:var(--text-primary,#f1f5f9);">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <h3 style="margin:0;font-size:15px;font-weight:700;">📜 ตั้ง Plan ให้ ${selectedIds.length} จอที่เลือก</h3>
+          <button type="button" id="nc-bp-close" class="btn btn-ghost btn-sm" aria-label="ปิด">✕</button>
+        </div>
+        <div style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
+          ${plans.map(pl => `
+            <button type="button" class="btn btn-ghost nc-bulk-plan-opt" data-plan-id="${escapeHTML(pl.id)}" style="justify-content:space-between;text-align:left;padding:9px 12px;border:1px solid rgba(148,163,184,0.16);border-radius:9px;">
+              <span style="font-weight:600;">📜 ${escapeHTML(pl.name || pl.id)}</span>
+              <span style="font-size:11px;color:var(--text-secondary,#9fb0c8);">ใช้แผนนี้ →</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>`;
+    document.body.appendChild(backdrop);
+
+    const close = () => {
+      document.removeEventListener('keydown', onEsc);
+      backdrop.remove();
+    };
+    const onEsc = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onEsc);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+    const closeBtn = backdrop.querySelector('#nc-bp-close');
+    if (closeBtn) closeBtn.onclick = close;
+
+    backdrop.querySelectorAll('.nc-bulk-plan-opt').forEach(btn => {
+      btn.onclick = async () => {
+        const planId = btn.getAttribute('data-plan-id');
+        const picked = plans.find(x => String(x.id) === String(planId));
+        close();
+        if (!planId) return;
+        showToast(`⏳ กำลังตั้ง Plan "${picked?.name || planId}" ให้ ${selectedIds.length} จอ...`, 'info');
+        const results = await Promise.all(selectedIds.map(pid =>
+          fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(planId)}/assign`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clientProfileId: pid })
+          }).then(r => r.json()).catch(() => ({ success: false }))
+        ));
+        const okCount = results.filter(r => r && r.success).length;
+        showToast(
+          `📜 ตั้ง Plan "${picked?.name || planId}" สำเร็จ ${okCount}/${selectedIds.length} จอ`,
+          okCount === selectedIds.length ? 'success' : 'warning'
+        );
+        fetchProfiles();
+      };
+    });
+  }
+
+  function wireBulkActionBar() {
+    const getSelectedIds = () => Array.from(window.__ncSelectedProfileIds || []);
+
+    const btnStart = document.getElementById('nc-bulk-start-bot');
+    if (btnStart) {
+      btnStart.onclick = async () => {
+        const ids = getSelectedIds();
+        const targets = (currentProfiles || []).filter(p => ids.includes(String(p.id)) && p.isRunning);
+        if (!targets.length) return showToast('⚠️ ไม่มีจอที่ออนไลน์ในรายการที่เลือก', 'warning');
+        btnStart.disabled = true;
+        const results = await Promise.all(targets.map(p =>
+          fetch(`${API_BASE}/api/profiles/${p.id}/toggle-bot?action=start`, { method: 'POST' })
+            .then(r => r.json()).catch(() => ({ success: false }))
+        ));
+        btnStart.disabled = false;
+        const ok = results.filter(r => r && r.success).length;
+        showToast(`▶️ START BOT สำเร็จ ${ok}/${targets.length} จอ`, ok === targets.length ? 'success' : 'warning');
+        fetchProfiles();
+      };
+    }
+
+    const btnStop = document.getElementById('nc-bulk-stop-bot');
+    if (btnStop) {
+      btnStop.onclick = async () => {
+        const ids = getSelectedIds();
+        const targets = (currentProfiles || []).filter(p => ids.includes(String(p.id)) && p.isRunning);
+        if (!targets.length) return showToast('⚠️ ไม่มีจอที่ออนไลน์ในรายการที่เลือก', 'warning');
+        btnStop.disabled = true;
+        const results = await Promise.all(targets.map(p =>
+          fetch(`${API_BASE}/api/profiles/${p.id}/toggle-bot?action=stop`, { method: 'POST' })
+            .then(r => r.json()).catch(() => ({ success: false }))
+        ));
+        btnStop.disabled = false;
+        const ok = results.filter(r => r && r.success).length;
+        showToast(`⏹️ STOP BOT สำเร็จ ${ok}/${targets.length} จอ`, ok === targets.length ? 'success' : 'warning');
+        fetchProfiles();
+      };
+    }
+
+    const btnPlan = document.getElementById('nc-bulk-assign-plan');
+    if (btnPlan) {
+      btnPlan.onclick = () => {
+        const ids = getSelectedIds();
+        if (!ids.length) return;
+        openBulkAssignPlanDialog(ids);
+      };
+    }
+
+    const btnRenew = document.getElementById('nc-bulk-renew');
+    if (btnRenew) {
+      btnRenew.onclick = () => {
+        const ids = getSelectedIds();
+        if (!ids.length) return;
+        if (typeof window.openBulkRenewModal === 'function') {
+          window.openBulkRenewModal();
+          setTimeout(() => {
+            const idSet = new Set(ids);
+            document.querySelectorAll('#bulk-renew-modal input[type="checkbox"][data-br-id], #bulk-renew-modal input[type="checkbox"][data-pid]').forEach(cb => {
+              const pid = String(cb.getAttribute('data-br-id') || cb.getAttribute('data-pid') || '');
+              if (idSet.has(pid) && !cb.disabled && !cb.checked) {
+                cb.click();
+              }
+            });
+          }, 120);
+        } else {
+          showToast('⚠️ ไม่พบหน้าต่าง Bulk Renew', 'warning');
+        }
+      };
+    }
+
+    const btnServer = document.getElementById('nc-bulk-set-server');
+    if (btnServer) {
+      btnServer.onclick = () => {
+        const ids = getSelectedIds();
+        if (!ids.length) return;
+        if (typeof window.openBulkServerProfilesModal === 'function') {
+          window.openBulkServerProfilesModal(ids);
+        }
+      };
+    }
+
+    const btnDelete = document.getElementById('nc-bulk-delete');
+    if (btnDelete) {
+      btnDelete.onclick = async () => {
+        const ids = getSelectedIds();
+        if (!ids.length) return;
+        const ok = await ncConfirm({
+          title: `ลบโปรไฟล์ที่เลือก (${ids.length} จอ)`,
+          message: `คุณแน่ใจว่าต้องการลบโปรไฟล์ที่เลือกทั้ง ${ids.length} จอหรือไม่? การลบไม่สามารถย้อนกลับได้`,
+          confirmText: `ลบ ${ids.length} จอ`,
+          cancelText: 'ยกเลิก',
+          tone: 'danger'
+        });
+        if (!ok) return;
+        btnDelete.disabled = true;
+        const results = await Promise.all(ids.map(pid =>
+          fetch(`${API_BASE}/api/profiles/${encodeURIComponent(pid)}`, { method: 'DELETE' })
+            .then(r => r.ok).catch(() => false)
+        ));
+        btnDelete.disabled = false;
+        const deleted = results.filter(Boolean).length;
+        window.__ncSelectedProfileIds.clear();
+        updateBulkActionBar();
+        showToast(`🗑️ ลบโปรไฟล์สำเร็จ ${deleted}/${ids.length} จอ`, deleted === ids.length ? 'success' : 'warning');
+        fetchProfiles();
+      };
+    }
+
+    const btnClear = document.getElementById('nc-bulk-clear');
+    if (btnClear) {
+      btnClear.onclick = () => {
+        window.__ncSelectedProfileIds.clear();
+        __ncLastSelectedProfileId = null;
+        syncSelectionDomClasses();
+        updateBulkActionBar();
+      };
+    }
+  }
+
+  function initAll() {
+    if (initialized) return;
+    initialized = true;
+    wireHeaderDropdowns();
+    wireFleetTopbarDedup();
+    wireProfilesFilterBar();
+    wireBulkActionBar();
+    syncViewModeControls();
+    updateBulkActionBar();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initAll, { once: true });
+  } else {
+    initAll();
+  }
+})();
 
 
 

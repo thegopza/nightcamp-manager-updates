@@ -382,12 +382,20 @@
     };
   }
 
+  function formatCompactBadgeCount(num) {
+    const n = Math.max(0, Math.round(Number(num) || 0));
+    if (n >= 1000000) return `${(n / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+    if (n >= 10000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    return n.toLocaleString();
+  }
+
   // Export pure helpers immediately if running under Node tests (no DOM)
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       CATEGORY_META,
       filterInventoryData,
       aggregateFilteredItems,
+      formatCompactBadgeCount,
       normalizeTradeTermsFromQuery,
       findTradeCandidatesForReceiver
     };
@@ -563,6 +571,36 @@
   let shellBuilt = false;
   let searchDebounce = null;
   let activeTipEl = null;
+  let lastServerListSig = '';
+  let lastCatBarSig = '';
+  let lastSummaryHtml = '';
+  let lastResultsFingerprint = '';
+
+  function computeResultsFingerprint(clients, summary) {
+    const expP = Array.from(state.expandedProfiles).sort().join(',');
+    const expA = Array.from(state.expandedAggKeys).sort().join(',');
+    const wdP = Array.from(state.withdrawingProfileIds).sort().join(',');
+    const f = state.filters;
+    const head = [
+      state.viewMode,
+      f.query, f.category, f.server, f.rarity, f.trade, f.sort,
+      f.includeBag ? 1 : 0, f.includeStorage ? 1 : 0, f.includeEquipped ? 1 : 0,
+      f.onlineOnly ? 1 : 0, f.showEmptyScreens ? 1 : 0,
+      summary.hiddenEmptyScreens,
+      expP, expA, wdP
+    ].join('|');
+    const body = clients.map(cl => {
+      const expanded = state.expandedProfiles.has(cl.profileId);
+      const vis = state.viewMode === 'items'
+        ? cl.matchedItems
+        : (expanded ? cl.matchedItems : cl.matchedItems.slice(0, MAX_TILES_COLLAPSED));
+      const itemsSig = vis.map(it =>
+        `${it.uid || ''}:${it.id || ''}:${it.source || ''}:${it.qty || 0}:${it.refine || 0}:${it.tier || 0}:${it.bound ? 1 : 0}:${it.locked ? 1 : 0}:${it.totalPrice || it.unitPrice || 0}`
+      ).join(',');
+      return `${cl.profileId}#${cl.online ? 1 : 0}#${cl.charName}#${cl.baseLv}#${cl.serverName}#${cl.matchedCount}#${cl.matchedQty}#${cl.matchedValue}#${cl.scanError || ''}#${itemsSig}`;
+    }).join(';;');
+    return head + '||' + body;
+  }
 
   function esc(str) {
     if (typeof escapeHTML === 'function') return escapeHTML(str == null ? '' : String(str));
@@ -915,15 +953,23 @@
     if (!sel) return;
     const prev = state.filters.server;
     const servers = Array.from(new Set(state.clients.map(c => String(c.serverName || '').trim()).filter(Boolean))).sort();
-    sel.innerHTML = `<option value="all">🌐 ทุกเซิร์ฟเวอร์</option>` +
-      servers.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
-    sel.value = servers.includes(prev) ? prev : 'all';
-    state.filters.server = sel.value;
+    const sig = servers.join('|');
+    if (sig !== lastServerListSig || sel.options.length === 0) {
+      sel.innerHTML = `<option value="all">🌐 ทุกเซิร์ฟเวอร์</option>` +
+        servers.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+      lastServerListSig = sig;
+    }
+    const nextVal = servers.includes(prev) ? prev : 'all';
+    if (sel.value !== nextVal) sel.value = nextVal;
+    state.filters.server = nextVal;
   }
 
   function renderCategoryBar(catCounts) {
     const bar = document.getElementById('gi-cat-bar');
     if (!bar) return;
+    const sig = state.filters.category + '|' + CATEGORY_META.map(c => `${c.key}:${Number(catCounts?.[c.key] || 0)}`).join(',');
+    if (sig === lastCatBarSig && bar.children.length > 0) return;
+    lastCatBarSig = sig;
     bar.innerHTML = CATEGORY_META.map(c => {
       const cnt = Number(catCounts?.[c.key] || 0);
       const active = state.filters.category === c.key;
@@ -957,6 +1003,18 @@
     `;
   }
 
+  function replaceBodyPreservingScroll(pane, bodyEl, html) {
+    const prevPaneTop = pane ? pane.scrollTop : 0;
+    const prevBodyTop = bodyEl ? bodyEl.scrollTop : 0;
+    const prevWinY = typeof window !== 'undefined' ? (window.scrollY || document.documentElement?.scrollTop || 0) : 0;
+    bodyEl.innerHTML = html;
+    if (pane && prevPaneTop > 0) pane.scrollTop = prevPaneTop;
+    if (bodyEl && prevBodyTop > 0) bodyEl.scrollTop = prevBodyTop;
+    if (typeof window !== 'undefined' && prevWinY > 0 && Math.abs((window.scrollY || 0) - prevWinY) > 4) {
+      try { window.scrollTo(0, prevWinY); } catch (_) {}
+    }
+  }
+
   function renderResults() {
     const pane = document.getElementById('global-inventory-pane');
     if (!pane) return;
@@ -966,7 +1024,11 @@
     renderCategoryBar(summary.categoryCounts);
 
     const tabBadge = document.getElementById('tab-count-inventory');
-    if (tabBadge) tabBadge.textContent = summary.totalQty.toLocaleString();
+    if (tabBadge) {
+      const compactCount = formatCompactBadgeCount(summary.totalQty);
+      if (tabBadge.textContent !== compactCount) tabBadge.textContent = compactCount;
+      tabBadge.title = `${summary.totalQty.toLocaleString()} ชิ้น`;
+    }
 
     const strip = document.getElementById('gi-summary-strip');
     if (strip) {
@@ -974,7 +1036,7 @@
       const syncTag = state.loading
         ? `<span style="color:#7dd3fc;">⏳ กำลังสแกนสดทุกจอออนไลน์...</span>`
         : `<span style="color:#94a3b8;">${state.fallbackMode ? '⚡ โหมดสำรอง (รีสตาร์ท Manager เพื่อใช้สแกนเร็วเต็มรูปแบบ) · ' : ''}อัปเดต ${fmtAgo(state.lastUpdated)}</span>`;
-      strip.innerHTML = `
+      const stripHtml = `
         <div class="gi-kpis">
           <span>${hasItemFilter ? '🎯 ผลที่กรอง:' : '🎒 แสดงไอเทมทั้งหมด:'}</span>
           <span class="gi-kpi-pill">รวม ${summary.totalQty.toLocaleString()} ชิ้น (${summary.distinctItemCount.toLocaleString()} ชนิด)</span>
@@ -984,24 +1046,28 @@
         </div>
         <div>${syncTag}</div>
       `;
-      const rstBtn = strip.querySelector('#gi-btn-reset-all');
-      if (rstBtn) {
-        rstBtn.addEventListener('click', () => {
-          state.filters.query = '';
-          state.filters.category = 'all';
-          state.filters.rarity = 'all';
-          state.filters.trade = 'all';
-          state.filters.showEmptyScreens = false;
-          const inp = document.getElementById('gi-search-input');
-          const clr = document.getElementById('gi-search-clear');
-          if (inp) inp.value = '';
-          if (clr) clr.style.display = 'none';
-          const rr = document.getElementById('gi-filter-rarity');
-          const tr = document.getElementById('gi-filter-trade');
-          if (rr) rr.value = 'all';
-          if (tr) tr.value = 'all';
-          renderResults();
-        });
+      if (stripHtml !== lastSummaryHtml) {
+        strip.innerHTML = stripHtml;
+        lastSummaryHtml = stripHtml;
+        const rstBtn = strip.querySelector('#gi-btn-reset-all');
+        if (rstBtn) {
+          rstBtn.addEventListener('click', () => {
+            state.filters.query = '';
+            state.filters.category = 'all';
+            state.filters.rarity = 'all';
+            state.filters.trade = 'all';
+            state.filters.showEmptyScreens = false;
+            const inp = document.getElementById('gi-search-input');
+            const clr = document.getElementById('gi-search-clear');
+            if (inp) inp.value = '';
+            if (clr) clr.style.display = 'none';
+            const rr = document.getElementById('gi-filter-rarity');
+            const tr = document.getElementById('gi-filter-trade');
+            if (rr) rr.value = 'all';
+            if (tr) tr.value = 'all';
+            renderResults();
+          });
+        }
       }
     }
 
@@ -1009,28 +1075,43 @@
     if (!bodyEl) return;
 
     if (state.clients.length === 0 && state.loading) {
-      bodyEl.innerHTML = `<div class="gi-empty-state"><div style="font-size:28px;">⏳</div><div>กำลังสแกนกระเป๋าจากทุกจอที่ออนไลน์...</div></div>`;
+      if (lastResultsFingerprint !== '__loading__') {
+        lastResultsFingerprint = '__loading__';
+        bodyEl.innerHTML = (typeof window !== 'undefined' && window.PmSkeleton && typeof window.PmSkeleton.renderRows === 'function')
+          ? `<div class="gi-skeleton-list">${window.PmSkeleton.renderRows(8)}</div>`
+          : `<div class="gi-empty-state"><div style="font-size:28px;">⏳</div><div>กำลังสแกนกระเป๋าจากทุกจอที่ออนไลน์...</div></div>`;
+      }
       return;
     }
 
     if (clients.length === 0) {
-      bodyEl.innerHTML = `
-        <div class="gi-empty-state">
-          <div style="font-size:32px;">🎒</div>
-          <div style="font-size:14px;font-weight:700;color:#e2e8f0;">ไม่พบไอเทมที่ตรงกับเงื่อนไขที่เลือก</div>
-          <div style="font-size:12px;">${summary.hiddenEmptyScreens > 0 ? `ซ่อน ${summary.hiddenEmptyScreens} จอที่ไม่มีไอเทมตรงกับเงื่อนไข` : 'ลองเปลี่ยนหมวดหมู่หรือกด "🔄 สแกนใหม่" เพื่ออัปเดตข้อมูล'}</div>
-        </div>
-      `;
+      const emptyKey = `__empty__:${summary.hiddenEmptyScreens}`;
+      if (lastResultsFingerprint !== emptyKey) {
+        lastResultsFingerprint = emptyKey;
+        bodyEl.innerHTML = `
+          <div class="gi-empty-state">
+            <div style="font-size:32px;">🎒</div>
+            <div style="font-size:14px;font-weight:700;color:#e2e8f0;">ไม่พบไอเทมที่ตรงกับเงื่อนไขที่เลือก</div>
+            <div style="font-size:12px;">${summary.hiddenEmptyScreens > 0 ? `ซ่อน ${summary.hiddenEmptyScreens} จอที่ไม่มีไอเทมตรงกับเงื่อนไข` : 'ลองเปลี่ยนหมวดหมู่หรือกด "🔄 สแกนใหม่" เพื่ออัปเดตข้อมูล'}</div>
+          </div>
+        `;
+      }
+      return;
+    }
+
+    const fingerprint = computeResultsFingerprint(clients, summary);
+    if (fingerprint === lastResultsFingerprint && bodyEl.children.length > 0) {
       return;
     }
 
     if (state.viewMode === 'items') {
       const agg = aggregateFilteredItems(clients, state.filters.sort);
       if (agg.length === 0) {
+        lastResultsFingerprint = '__agg_empty__';
         bodyEl.innerHTML = `<div class="gi-empty-state"><div style="font-size:28px;">📦</div><div>ยังไม่มีไอเทมสำหรับรวมรายการในเงื่อนไขนี้</div></div>`;
         return;
       }
-      bodyEl.innerHTML = `<div class="gi-agg-list">` + agg.map(g => {
+      const aggHtml = `<div class="gi-agg-list">` + agg.map(g => {
         const expanded = state.expandedAggKeys.has(g.key);
         const rMeta = RARITY_LABEL[g.rarity] || RARITY_LABEL.common;
         return `
@@ -1076,6 +1157,8 @@
           </div>
         `;
       }).join('') + `</div>`;
+      lastResultsFingerprint = fingerprint;
+      replaceBodyPreservingScroll(pane, bodyEl, aggHtml);
       return;
     }
 
@@ -1126,7 +1209,8 @@
         </div>
       `;
     }
-    bodyEl.innerHTML = html;
+    lastResultsFingerprint = fingerprint;
+    replaceBodyPreservingScroll(pane, bodyEl, html);
   }
 
   async function fetchOverviewViaClientFallback(cachedOnly = false) {
@@ -1237,7 +1321,10 @@
 
   async function fetchOverview(forceRefresh = true, cachedOnly = false) {
     if (state.loading && !cachedOnly) return;
-    if (!cachedOnly) state.loading = true;
+    if (!cachedOnly) {
+      state.loading = true;
+      if (state.clients.length === 0 && isTabVisible()) renderResults();
+    }
     const btn = document.getElementById('gi-btn-refresh');
     if (btn && !cachedOnly) {
       btn.disabled = true;
@@ -2660,6 +2747,7 @@
     getState: () => state,
     filterInventoryData,
     aggregateFilteredItems,
+    formatCompactBadgeCount,
     normalizeTradeTermsFromQuery,
     findTradeCandidatesForReceiver,
     CATEGORY_META

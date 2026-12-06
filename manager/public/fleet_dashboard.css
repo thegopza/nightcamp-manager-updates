@@ -3,37 +3,39 @@
 .fleet-shell {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 4px 12px 28px;
+  gap: 12px;
+  padding: 2px 4px 28px;
 }
 
 .fleet-kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .fleet-kpi-card {
-  background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(17, 24, 39, 0.85));
-  border: 1px solid rgba(56, 189, 248, 0.2);
-  border-radius: 12px;
-  padding: 12px 14px;
+  background: var(--surface-2, #111827);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+  border-radius: var(--r-md, 10px);
+  padding: 10px 13px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  gap: 3px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
 }
 
 .fleet-kpi-label {
-  font-size: 11.5px;
-  color: #94a3b8;
+  font-size: var(--text-2xs, 11px);
+  color: var(--text-secondary, #9fb0c8);
   font-weight: 600;
 }
 
 .fleet-kpi-val {
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 800;
-  color: #f8fafc;
+  color: var(--text-primary, #f1f5f9);
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.2px;
 }
 
@@ -119,7 +121,8 @@
 
 .fleet-sync-hint {
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--nc-text-3, #8395b0);
+  font-variant-numeric: tabular-nums;
 }
 
 .fleet-cards-grid {
@@ -523,8 +526,8 @@
 .fleet-remote-overlay {
   position: fixed;
   inset: 0;
-  z-index: 95000;
-  background: #060a14;
+  z-index: var(--z-modal, 200);
+  background: var(--surface-0, #070b12);
   display: flex;
   flex-direction: column;
 }

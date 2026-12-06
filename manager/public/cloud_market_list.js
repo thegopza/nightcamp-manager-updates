@@ -7,11 +7,85 @@
     : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
 
   const toast = (msg, type = 'success') => {
-    if (typeof showToast === 'function') showToast(msg, type);
-    else alert(msg);
+    if (window.PmToast && typeof window.PmToast.show === 'function') {
+      window.PmToast.show(msg, type);
+      return;
+    }
+    if (typeof showToast === 'function') {
+      showToast(msg, type === 'warn' ? 'warning' : type);
+      return;
+    }
+    if (window.PmDialog && typeof window.PmDialog.alert === 'function') {
+      window.PmDialog.alert({ title: 'แจ้งเตือน', message: msg, tone: type === 'error' ? 'danger' : 'info' });
+      return;
+    }
+    console.log('[CloudMarketList]', msg);
   };
 
+  async function cmlConfirm(title, message, tone = 'danger') {
+    if (window.PmDialog && typeof window.PmDialog.confirm === 'function') {
+      return Boolean(await window.PmDialog.confirm({
+        title,
+        message,
+        confirmText: 'ยืนยัน',
+        cancelText: 'ยกเลิก',
+        tone
+      }));
+    }
+    return window.confirm(message);
+  }
+
+  async function cmlPrompt(title, message, defaultValue = '') {
+    if (window.PmDialog && typeof window.PmDialog.prompt === 'function') {
+      return await window.PmDialog.prompt({
+        title,
+        message,
+        defaultValue,
+        confirmText: 'บันทึก',
+        cancelText: 'ยกเลิก'
+      });
+    }
+    return window.prompt(title, defaultValue);
+  }
+
+  function showInlineValidation(inputId, msg) {
+    const inp = document.getElementById(inputId);
+    if (!inp) {
+      toast(`⚠️ ${msg}`, 'warn');
+      return;
+    }
+    const errId = inputId + '-inline-err';
+    let errEl = document.getElementById(errId);
+    if (!errEl) {
+      errEl = document.createElement('div');
+      errEl.id = errId;
+      errEl.className = 'cml-inline-error';
+      errEl.style.cssText = 'color:#fda4af;font-size:11.5px;margin-top:4px;font-weight:600;';
+      inp.insertAdjacentElement('afterend', errEl);
+      inp.addEventListener('input', () => clearInlineValidation(inputId), { once: true });
+    }
+    errEl.textContent = `⚠️ ${msg}`;
+    errEl.style.display = 'block';
+    inp.style.borderColor = '#f87171';
+    inp.focus();
+  }
+
+  function clearInlineValidation(inputId) {
+    const inp = document.getElementById(inputId);
+    if (inp) inp.style.borderColor = '';
+    const errEl = document.getElementById(inputId + '-inline-err');
+    if (errEl) errEl.style.display = 'none';
+  }
+
+  function renderSkeletonCardsHtml(count = 4) {
+    if (window.PmSkeleton && typeof window.PmSkeleton.renderCards === 'function') {
+      return window.PmSkeleton.renderCards(count);
+    }
+    return `<div style="grid-column:1/-1;text-align:center;color:#94a3b8;padding:28px;">⏳ กำลังโหลดข้อมูลรายการตลาดกลาง...</div>`;
+  }
+
   let localMarketLists = [];
+  let hasLoadedLocalLists = false;
   let marketListAssignments = {};
   let cloudMarketLists = [];
   let currentUsername = '';
@@ -74,11 +148,16 @@
   }
 
   async function refreshMarketLists(silent = false) {
+    const localGrid = document.getElementById('cml-local-grid');
+    if (!hasLoadedLocalLists && localGrid && localMarketLists.length === 0) {
+      localGrid.innerHTML = renderSkeletonCardsHtml(4);
+    }
     try {
       const res = await fetch('/api/market-lists');
       const data = await res.json();
       if (!data.success) throw new Error(data.error || 'โหลดข้อมูล List ไม่สำเร็จ');
       localMarketLists = Array.isArray(data.lists) ? data.lists : [];
+      hasLoadedLocalLists = true;
       marketListAssignments = data.assignments || {};
       currentUsername = String(data.username || '').trim();
       updateToolbarBadge();
@@ -99,7 +178,7 @@
   async function fetchCloudMarketLists(showMsg = false) {
     const container = document.getElementById('cml-cloud-grid');
     if (container && cloudMarketLists.length === 0) {
-      container.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#94a3b8;padding:28px;">⏳ กำลังโหลดคลัง Cloud List Market...</div>`;
+      container.innerHTML = renderSkeletonCardsHtml(4);
     }
     try {
       const res = await fetch('/api/cloud-market-lists');
@@ -322,9 +401,10 @@
     const mode = document.getElementById('cml-create-source-mode')?.value || 'profile';
     const sourceProfileId = document.getElementById('cml-create-source-profile')?.value || '';
     if (!name) {
-      alert('กรุณาตั้งชื่อ List ตลาดกลาง');
+      showInlineValidation('cml-create-name', 'กรุณาตั้งชื่อ List ตลาดกลาง');
       return;
     }
+    clearInlineValidation('cml-create-name');
     const payload = { name, description };
     if (mode === 'profile') payload.sourceProfileId = sourceProfileId;
     else if (mode === 'default') payload.useDefaults = true;
@@ -342,7 +422,8 @@
       await refreshMarketLists(true);
       toast(`✅ สร้าง List "${name}" เรียบร้อย (${data.list?.rules?.length || 0} รายการ)`, 'success');
     } catch (err) {
-      alert(err.message);
+      showInlineValidation('cml-create-name', err.message || 'สร้าง List ไม่สำเร็จ');
+      toast(`❌ ${err.message}`, 'error');
     }
   }
 
@@ -465,9 +546,10 @@
     const description = String(document.getElementById('cml-edit-desc')?.value || '').trim();
     const syncToCloud = Boolean(document.getElementById('cml-edit-cloud-sync-cb')?.checked);
     if (!name) {
-      alert('กรุณาตั้งชื่อ List');
+      showInlineValidation('cml-edit-name', 'กรุณาตั้งชื่อ List');
       return;
     }
+    clearInlineValidation('cml-edit-name');
     try {
       const res = await fetch(`/api/market-lists/${encodeURIComponent(editingListId)}`, {
         method: 'PUT',
@@ -483,7 +565,8 @@
       toast(msg, 'success');
       closeEditor();
     } catch (err) {
-      alert(err.message);
+      showInlineValidation('cml-edit-name', err.message || 'บันทึก List ไม่สำเร็จ');
+      toast(`❌ ${err.message}`, 'error');
     }
   }
 
@@ -552,7 +635,7 @@
       document.getElementById('cml-subview-assign').style.display = 'none';
       switchTab(currentTab);
     } catch (err) {
-      alert(err.message);
+      toast(`❌ ${err.message}`, 'error');
     }
   }
 
@@ -563,6 +646,7 @@
     document.getElementById('cml-upload-local-id').value = list.id;
     document.getElementById('cml-upload-name').value = list.cloudName || list.name || '';
     document.getElementById('cml-upload-desc').value = list.description || '';
+    clearInlineValidation('cml-upload-name');
     const delBtn = document.getElementById('cml-upload-del-btn');
     delBtn.style.display = list.cloudListId ? 'inline-flex' : 'none';
     delBtn.onclick = () => deleteCloudList(list.cloudListId, list.cloudName || list.name);
@@ -575,9 +659,10 @@
     const name = String(document.getElementById('cml-upload-name')?.value || '').trim();
     const description = String(document.getElementById('cml-upload-desc')?.value || '').trim();
     if (!name) {
-      alert('กรุณาตั้งชื่อ List บน Cloud');
+      showInlineValidation('cml-upload-name', 'กรุณาตั้งชื่อ List บน Cloud');
       return;
     }
+    clearInlineValidation('cml-upload-name');
     try {
       const res = await fetch('/api/cloud-market-lists/upload', {
         method: 'POST',
@@ -590,7 +675,8 @@
       await refreshMarketLists(true);
       toast(`☁️ ${data.updatedExisting ? 'อัปเดต' : 'แชร์'} List "${name}" ขึ้น Cloud สำเร็จ!`, 'success');
     } catch (err) {
-      alert(err.message);
+      showInlineValidation('cml-upload-name', err.message || 'อัปโหลดขึ้น Cloud ไม่สำเร็จ');
+      toast(`❌ ${err.message}`, 'error');
     }
   }
 
@@ -608,12 +694,16 @@
       toast(`📥 ดาวน์โหลด List "${data.list.name}" สำเร็จ (อัปเดตอัตโนมัติเมื่อผู้แชร์แก้ไข)`, 'success');
       if (openAssignAfter && data.list.id) openAssignPicker(data.list.id);
     } catch (err) {
-      alert(err.message);
+      toast(`❌ ${err.message}`, 'error');
     }
   }
 
   async function deleteCloudList(cloudListId, name) {
-    if (!confirm(`ยืนยันลบ List "${name}" ออกจากคลัง Cloud ใช่หรือไม่?\n(List ในเครื่องของคุณจะยังคงอยู่)`)) return;
+    if (!(await cmlConfirm(
+      'ยืนยันลบ List ออกจาก Cloud',
+      `ยืนยันลบ List "${name}" ออกจากคลัง Cloud ใช่หรือไม่?\n(List ในเครื่องของคุณจะยังคงอยู่)`,
+      'danger'
+    ))) return;
     try {
       const res = await fetch('/api/cloud-market-lists/delete', {
         method: 'POST',
@@ -627,7 +717,7 @@
       if (currentTab === 'cloud') await fetchCloudMarketLists(false);
       toast(`🗑️ ลบ "${name}" ออกจาก Cloud เรียบร้อย`, 'success');
     } catch (err) {
-      alert(err.message);
+      toast(`❌ ${err.message}`, 'error');
     }
   }
 
@@ -695,11 +785,11 @@
       await refreshMarketLists(true);
       toast(`📋 คัดลอกเป็น "${data.list.name}" (แก้ไขได้เต็มรูปแบบแล้ว)`, 'success');
     } catch (err) {
-      alert(err.message);
+      toast(`❌ ${err.message}`, 'error');
     }
   };
   window.__cmlDeleteLocal = async (id, name) => {
-    if (!confirm(`ยืนยันลบ "${name}" ออกจากเครื่องใช่หรือไม่?`)) return;
+    if (!(await cmlConfirm('ยืนยันลบ List ออกจากเครื่อง', `ยืนยันลบ "${name}" ออกจากเครื่องใช่หรือไม่?`, 'danger'))) return;
     try {
       const res = await fetch(`/api/market-lists/${encodeURIComponent(id)}`, { method: 'DELETE' });
       const data = await res.json();
@@ -707,7 +797,7 @@
       await refreshMarketLists(true);
       toast(`🗑️ ลบ "${name}" แล้ว`, 'success');
     } catch (err) {
-      alert(err.message);
+      toast(`❌ ${err.message}`, 'error');
     }
   };
   window.__cmlExportJson = (id) => {
@@ -810,7 +900,7 @@
         const rules = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.rules) ? parsed.rules : (Array.isArray(parsed.cmarketAutoSellConfig?.rules) ? parsed.cmarketAutoSellConfig.rules : null));
         if (!rules) throw new Error('ไฟล์ JSON ไม่มีรายการ rules ตลาดกลาง');
         const defaultName = (parsed.name || file.name.replace(/\.json$/i, '')).trim();
-        const name = prompt('ตั้งชื่อ List ตลาดกลางที่นำเข้า:', defaultName);
+        const name = await cmlPrompt('ตั้งชื่อ List ตลาดกลางที่นำเข้า', 'ระบุชื่อสำหรับ List ที่นำเข้าจากไฟล์ JSON:', defaultName);
         if (!name || !name.trim()) return;
         const res = await fetch('/api/market-lists', {
           method: 'POST',
@@ -822,7 +912,7 @@
         await refreshMarketLists(true);
         toast(`📥 นำเข้า "${name.trim()}" (${data.list?.rules?.length || 0} รายการ) สำเร็จ!`, 'success');
       } catch (err) {
-        alert(err.message);
+        toast(`❌ ${err.message}`, 'error');
       }
     });
     refreshMarketLists(true);

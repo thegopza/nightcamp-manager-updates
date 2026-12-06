@@ -147,7 +147,7 @@
       else if (isRenewing) badges.push(`<span style="font-size: 9.5px; padding: 1px 6px; border-radius: 999px; background: rgba(250,204,21,0.22); color: #fef08a;">⏳ กำลัง Renew</span>`);
       else badges.push(`<span style="font-size: 9.5px; padding: 1px 6px; border-radius: 999px; background: rgba(16,185,129,0.2); color: #6ee7b7;">ออนไลน์</span>`);
       if (isTrash) badges.push(`<span style="font-size: 9.5px; padding: 1px 6px; border-radius: 999px; background: rgba(132,204,22,0.24); color: #bef264;">🗑️ ขยะ</span>`);
-      if (isWithdrawPending) badges.push(`<span style="font-size: 9.5px; padding: 1px 6px; border-radius: 999px; background: rgba(56,189,248,0.2); color: #7dd3fc;">📦 รอดึงคลัง Lv.31</span>`);
+      if (isWithdrawPending) badges.push(`<span style="font-size: 9.5px; padding: 1px 6px; border-radius: 999px; background: rgba(56,189,248,0.2); color: #7dd3fc;">📦 รอดึงคลังอัตโนมัติ</span>`);
 
       return `
         <div class="br-profile-row" data-pid="${esc(p.id)}" data-eligible="${eligible ? '1' : '0'}" style="display: grid; grid-template-columns: 32px 1.45fr 1fr 1.15fr; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 9px; background: ${checked ? 'rgba(14, 165, 233, 0.16)' : 'rgba(15, 23, 42, 0.85)'}; border: 1px solid ${checked ? 'rgba(56, 189, 248, 0.68)' : 'rgba(148, 163, 184, 0.18)'}; cursor: ${eligible ? 'pointer' : 'not-allowed'}; opacity: ${eligible ? '1' : '0.52'}; transition: background 0.12s ease, border-color 0.12s ease;">

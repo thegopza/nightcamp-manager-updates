@@ -10,7 +10,7 @@
 
 /* ---------- crown tab ---------- */
 .pt-tab {
-  position: fixed; left: 0; top: 46%; z-index: 1190;
+  position: fixed; left: 0; top: 46%; z-index: var(--z-rail, 80);
   width: 54px; height: 54px; padding: 0 0 0 10px;
   display: flex; align-items: center; justify-content: center;
   transform: translateX(-20px);
@@ -19,14 +19,14 @@
   border-radius: 0 14px 14px 0;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 230, 160, 0.18);
   cursor: pointer; color: var(--pt-gold);
-  transition: transform 0.35s var(--pt-ease), box-shadow 0.35s var(--pt-ease), background 0.35s;
+  transition: transform var(--dur-ui, 220ms) var(--ease-spring, var(--pt-ease)), box-shadow var(--dur-ui, 220ms) var(--ease-out, ease);
 }
 .pt-tab:hover, .pt-tab:focus-visible {
   transform: translateX(0);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5), 0 0 22px rgba(245, 197, 66, 0.35), inset 0 1px 0 rgba(255, 230, 160, 0.25);
   outline: none;
 }
-.pt-tab svg { width: 28px; height: 28px; filter: drop-shadow(0 0 6px rgba(245, 197, 66, 0.45)); transition: transform 0.35s var(--pt-ease); }
+.pt-tab svg { width: 28px; height: 28px; filter: drop-shadow(0 0 6px rgba(245, 197, 66, 0.45)); transition: transform var(--dur-ui, 220ms) var(--ease-spring, var(--pt-ease)); }
 .pt-tab:hover svg { transform: rotate(-8deg) scale(1.08); }
 .pt-tab .pt-tab-badge {
   position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px;
@@ -39,17 +39,17 @@ body.pt-open .pt-tab, body.pm-open .pt-tab, body.cd-open .pt-tab { transform: tr
 
 /* ---------- drawer ---------- */
 .pt-scrim {
-  position: fixed; inset: 0; z-index: 1195; background: rgba(2, 5, 12, 0.5);
-  backdrop-filter: blur(2px); opacity: 0; pointer-events: none; transition: opacity 0.3s ease;
+  position: fixed; inset: 0; z-index: calc(var(--z-drawer, 100) + 1); background: rgba(2, 5, 12, 0.55);
+  backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity var(--dur-overlay-out, 180ms) var(--ease-out, ease);
 }
 body.pt-open .pt-scrim { opacity: 1; pointer-events: auto; }
 .pt-drawer {
-  position: fixed; top: 0; left: 0; bottom: 0; z-index: 1200;
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: calc(var(--z-drawer, 100) + 2);
   width: min(440px, 94vw); display: flex; flex-direction: column;
   background: var(--pt-panel); border-right: 1px solid var(--pt-line);
   box-shadow: 24px 0 60px rgba(0, 0, 0, 0.55);
   overflow: hidden; visibility: hidden; pointer-events: none;
-  transform: translateX(-104%); transition: transform 0.42s var(--pt-ease), visibility 0.42s;
+  transform: translateX(-104%); transition: transform var(--dur-overlay-in, 280ms) var(--ease-spring, var(--pt-ease)), visibility var(--dur-overlay-in, 280ms);
   color: var(--text-main, #eef3fc); font-family: var(--font-sans, sans-serif);
 }
 body.pt-open .pt-drawer { transform: translateX(0); visibility: visible; pointer-events: auto; }

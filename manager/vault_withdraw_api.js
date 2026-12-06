@@ -3,17 +3,22 @@
 function buildVaultWithdrawEvalExpr({
   targetLevel = 1,
   includeSharedVault = true,
-  includeCampStorage = true
+  includeCampStorage = true,
+  autoStartBotAfter = false
 } = {}) {
   const safeTargetLevel = Math.max(1, Math.min(120, Math.floor(Number(targetLevel) || 1)));
   const doShared = includeSharedVault !== false;
   const doCamp = includeCampStorage !== false;
+  const doAutoStartBotAfter = Boolean(autoStartBotAfter);
   return `(async () => {
     const TARGET_LV = ${safeTargetLevel};
     const DO_SHARED = ${doShared ? 'true' : 'false'};
     const DO_CAMP = ${doCamp ? 'true' : 'false'};
+    const AUTO_START_BOT_AFTER = ${doAutoStartBotAfter ? 'true' : 'false'};
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     let wasBotRunning = false;
+    let acquiredLock = false;
+    let withdrawCompletedRun = false;
     try {
       const NC = window.NC;
       const W = NC && NC.OnlineWorld;
@@ -33,6 +38,7 @@ function buildVaultWithdrawEvalExpr({
         return { ok: false, done: false, reason: 'busy', message: 'กำลังดึงของจากคลังอยู่' };
       }
       window.__pmVaultWithdrawBusy = true;
+      acquiredLock = true;
 
       wasBotRunning = Boolean(window.__isBotRunning);
       window.__isBotRunning = false;
@@ -296,6 +302,7 @@ function buildVaultWithdrawEvalExpr({
       try { NC.HUD && NC.HUD.log && NC.HUD.log(summary, done ? 'item' : 'sys'); } catch (_) {}
       if (typeof window.setPlanTaskStatus === 'function') window.setPlanTaskStatus(summary);
 
+      withdrawCompletedRun = true;
       return {
         ok: true,
         done,
@@ -314,8 +321,8 @@ function buildVaultWithdrawEvalExpr({
     } catch (e) {
       return { ok: false, done: false, error: String((e && e.message) || e) };
     } finally {
-      window.__pmVaultWithdrawBusy = false;
-      if (wasBotRunning) {
+      if (acquiredLock) window.__pmVaultWithdrawBusy = false;
+      if (wasBotRunning || (AUTO_START_BOT_AFTER && withdrawCompletedRun)) {
         try {
           if (typeof window.startMasterBot === 'function') window.startMasterBot('bot');
           else window.__isBotRunning = true;
@@ -385,7 +392,8 @@ function createVaultWithdrawService({
     targetLevel = 1,
     newCharName = '',
     oldCharName = '',
-    depositedSummary = ''
+    depositedSummary = '',
+    autoStartBotAfter = false
   } = {}) {
     const cleanTarget = Math.max(1, Math.min(120, Math.floor(Number(targetLevel) || 1)));
     return mutateProfile(profileId, p => {
@@ -395,6 +403,7 @@ function createVaultWithdrawService({
         newCharName: String(newCharName || '').trim(),
         oldCharName: String(oldCharName || '').trim(),
         depositedSummary: String(depositedSummary || '').trim(),
+        autoStartBotAfter: Boolean(autoStartBotAfter),
         renewedAt: Date.now(),
         attempts: 0,
         lastAttemptAt: 0,
@@ -434,6 +443,9 @@ function createVaultWithdrawService({
     const force = Boolean(opts.force);
     const includeSharedVault = opts.includeSharedVault !== false;
     const includeCampStorage = opts.includeCampStorage !== false;
+    const autoStartBotAfter = opts.autoStartBotAfter !== undefined
+      ? Boolean(opts.autoStartBotAfter)
+      : Boolean(pending.autoStartBotAfter);
 
     inFlightByProfile.add(pid);
     try {
@@ -450,7 +462,8 @@ function createVaultWithdrawService({
         buildVaultWithdrawEvalExpr({
           targetLevel: force ? 1 : targetLevel,
           includeSharedVault,
-          includeCampStorage
+          includeCampStorage,
+          autoStartBotAfter
         }),
         90000
       );
@@ -537,8 +550,14 @@ function createVaultWithdrawService({
       return false;
     }
 
+    const autoStartBotAfter = Boolean(pending.autoStartBotAfter);
     setImmediate(() => {
-      triggerVaultWithdraw(pid, { targetLevel, includeSharedVault: true, includeCampStorage: true }).catch(() => {});
+      triggerVaultWithdraw(pid, {
+        targetLevel,
+        includeSharedVault: true,
+        includeCampStorage: true,
+        autoStartBotAfter
+      }).catch(() => {});
     });
     return true;
   }

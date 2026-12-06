@@ -14,7 +14,7 @@
   position: fixed;
   left: 0;
   top: calc(46% + 66px);
-  z-index: 1190;
+  z-index: var(--z-rail, 80);
   width: 54px;
   height: 54px;
   padding: 0 0 0 10px;
@@ -29,14 +29,14 @@
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(254, 243, 199, 0.22);
   cursor: pointer;
   color: #fbbf24;
-  transition: transform 0.35s var(--cd-ease), box-shadow 0.35s var(--cd-ease);
+  transition: transform var(--dur-ui, 220ms) var(--ease-spring, var(--cd-ease));
 }
 .cd-tab:hover, .cd-tab:focus-visible {
   transform: translateX(0);
   outline: none;
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 22px rgba(245, 158, 11, 0.5);
 }
-.cd-tab svg { width: 26px; height: 26px; filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.55)); transition: transform 0.35s var(--cd-ease); }
+.cd-tab svg { width: 26px; height: 26px; filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.55)); transition: transform var(--dur-ui, 220ms) var(--ease-spring, var(--cd-ease)); }
 .cd-tab:hover svg { transform: translateY(-1px) rotate(-5deg) scale(1.08); }
 
 /* ---------- Icon #2: Rune Market Tab (🔮 Violet/Cyan, below #cd-tab) ---------- */
@@ -44,7 +44,7 @@
   position: fixed;
   left: 0;
   top: calc(46% + 132px);
-  z-index: 1190;
+  z-index: var(--z-rail, 80);
   width: 54px;
   height: 54px;
   padding: 0 0 0 10px;
@@ -59,14 +59,14 @@
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(233, 213, 255, 0.22);
   cursor: pointer;
   color: #c084fc;
-  transition: transform 0.35s var(--cd-ease), box-shadow 0.35s var(--cd-ease);
+  transition: transform var(--dur-ui, 220ms) var(--ease-spring, var(--cd-ease));
 }
 .rn-tab:hover, .rn-tab:focus-visible {
   transform: translateX(0);
   outline: none;
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 22px rgba(168, 85, 247, 0.55);
 }
-.rn-tab svg { width: 26px; height: 26px; filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.6)); transition: transform 0.35s var(--cd-ease); }
+.rn-tab svg { width: 26px; height: 26px; filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.6)); transition: transform var(--dur-ui, 220ms) var(--ease-spring, var(--cd-ease)); }
 .rn-tab:hover svg { transform: translateY(-1px) rotate(6deg) scale(1.08); }
 
 .cd-tab .cd-tab-badge,
@@ -101,12 +101,12 @@ body.pt-open .rn-tab {
 .cd-scrim {
   position: fixed;
   inset: 0;
-  z-index: 1195;
+  z-index: calc(var(--z-drawer, 100) + 1);
   background: rgba(2, 5, 14, 0.62);
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(4px);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.28s ease;
+  transition: opacity var(--dur-overlay-out, 180ms) var(--ease-out, ease);
 }
 body.cd-open .cd-scrim { opacity: 1; pointer-events: auto; }
 
@@ -115,7 +115,7 @@ body.cd-open .cd-scrim { opacity: 1; pointer-events: auto; }
   top: 0;
   left: 0;
   bottom: 0;
-  z-index: 1200;
+  z-index: calc(var(--z-drawer, 100) + 2);
   width: min(720px, 96vw);
   display: flex;
   flex-direction: column;
@@ -126,7 +126,7 @@ body.cd-open .cd-scrim { opacity: 1; pointer-events: auto; }
   font-family: var(--font-sans, 'IBM Plex Sans Thai', sans-serif);
   transform: translateX(-104%);
   visibility: hidden;
-  transition: transform 0.38s var(--cd-ease), visibility 0.38s;
+  transition: transform var(--dur-overlay-in, 280ms) var(--ease-spring, var(--cd-ease)), visibility var(--dur-overlay-in, 280ms);
 }
 body.cd-open .cd-drawer { transform: translateX(0); visibility: visible; }
 body.rn-mode .cd-drawer { border-right-color: rgba(168, 85, 247, 0.38); }

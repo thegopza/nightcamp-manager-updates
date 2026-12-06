@@ -4274,6 +4274,13 @@ const NIGHTCAMP_LIVE_STATE_EVAL = `(() => {
     if (!s.charRenew) {
       if (typeof window.__getCharRenewState === 'function') s.charRenew = window.__getCharRenewState();
       else if (window.__charRenewState && typeof window.__charRenewState === 'object') s.charRenew = Object.assign({}, window.__charRenewState);
+      else {
+        try {
+          const rawRenew = localStorage.getItem('pelican_char_renew_state_v1');
+          const parsedRenew = rawRenew ? JSON.parse(rawRenew) : null;
+          if (parsedRenew && typeof parsedRenew === 'object') s.charRenew = parsedRenew;
+        } catch (_) {}
+      }
     }
     if (window.__pmForceRegisterNow || (window.__pmForceRegisterNowUntil && Date.now() < window.__pmForceRegisterNowUntil)) {
       s.forceRegisterNow = true;
@@ -9756,6 +9763,12 @@ async function triggerProfileRenew(profileId, opts = {}) {
     const noPremMarketMinCoins = opts.noPremMarketMinCoins !== undefined
       ? Math.max(500, Math.floor(Number(opts.noPremMarketMinCoins) || 2000))
       : (arSettings.noPremMarketMinCoins ?? 2000);
+    const vaultWithdrawEnabled = opts.vaultWithdrawEnabled !== undefined
+      ? Boolean(opts.vaultWithdrawEnabled)
+      : (arSettings.vaultWithdrawAtLv31Enabled !== false);
+    const vaultWithdrawLevel = opts.vaultWithdrawLevel !== undefined
+      ? Math.max(1, Math.min(120, Math.floor(Number(opts.vaultWithdrawLevel) || 1)))
+      : Math.max(1, Math.min(120, Math.floor(Number(arSettings.vaultWithdrawLevel) || 1)));
 
     const buildEvalCode = (preMarketSummary = "") => {
       const evalPayload = JSON.stringify({
@@ -9768,6 +9781,8 @@ async function triggerProfileRenew(profileId, opts = {}) {
         vaultSaveAllCardsAndRareRunes,
         vaultSaveCoins,
         vaultProtectFreeValuables,
+        vaultWithdrawEnabled,
+        vaultWithdrawLevel,
         preMarketSummary
       });
       const scanFnExpr = buildRenewValuablesScanExpr({
@@ -9802,6 +9817,10 @@ async function triggerProfileRenew(profileId, opts = {}) {
           vaultSaveAllCardsAndRareRunes: opts.vaultSaveAllCardsAndRareRunes !== false,
           vaultSaveCoins: opts.vaultSaveCoins !== false,
           vaultProtectFreeValuables: opts.vaultProtectFreeValuables !== false,
+          vaultWithdrawEnabled: opts.vaultWithdrawEnabled !== false,
+          vaultWithdrawLevel: Math.max(1, Math.min(120, Math.floor(Number(opts.vaultWithdrawLevel) || 1))),
+          postRenewWithdrawDone: false,
+          postRenewWithdrawSummary: '',
           skipDeleteOldChar: false,
           vaultDepositSummary: '',
           deletedOldChar: false,
@@ -10129,7 +10148,8 @@ async function triggerProfileRenew(profileId, opts = {}) {
               if (window.__authConfig) { window.__authConfig.charName = createdName; window.__authConfig.charEditedAt = ac.charEditedAt; }
               localStorage.setItem('pelican_plan_script_enabled', 'true');
               localStorage.setItem('pelican_plan_user_disabled', 'false');
-              localStorage.setItem('pelican_bot_running', 'true');
+              const deferBotForWithdraw = Boolean(st.vaultWithdrawEnabled !== false && (Number(st.vaultWithdrawLevel) || 1) <= 1);
+              localStorage.setItem('pelican_bot_running', deferBotForWithdraw ? 'false' : 'true');
             } catch (_) {}
 
             saveSt({
@@ -10354,8 +10374,8 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
   }
   let rs = renewStateByProfile.get(pid) || null;
 
-  // 1. Sync Renew state from client liveState.charRenew (do not clobber pre-Renew market_transfer phase)
-  const cr = (isOnline && liveState && liveState.charRenew && typeof liveState.charRenew === "object")
+  // 1. Sync Renew state from client liveState.charRenew (skip stale _cachedFallback & do not clobber pre-Renew market_transfer/queued phase)
+  const cr = (isOnline && liveState && !liveState._cachedFallback && liveState.charRenew && typeof liveState.charRenew === "object")
     ? liveState.charRenew
     : null;
   if (cr && !(rs && rs.active && (rs.phase === "market_transfer" || rs.phase === "queued"))) {
@@ -10401,18 +10421,23 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
         rs.error = cr.error || "";
       }
       // Immediately persist the newly created hero name into profiles.json so auth_sync & browser_mode lock onto the new hero!
-      if (cr.phase === "entering_new_char" && cr.newCharName && rs.syncedNewCharName !== cr.newCharName) {
+      if ((cr.phase === "entering_new_char" || cr.phase === "post_renew_withdraw") && cr.newCharName && rs.syncedNewCharName !== cr.newCharName) {
         rs.syncedNewCharName = cr.newCharName;
         syncRenewedCharNameToProfile(pid, cr.newCharName);
       }
       // Ensure trash mark stays cleared while renewing
       tr.trashMarked = false;
       tr.timestamps = [];
-    } else if (cr.phase === "done" && Number(cr.completedAt) > 0) {
+    } else if (
+      (cr.phase === "done" && Number(cr.completedAt) > 0) ||
+      (cr.active === false && rs && rs.active && Number(cr.completedAt) > 0 && (!rs.startedAt || Number(cr.completedAt) >= Number(rs.startedAt)))
+    ) {
       const prevCompleted = Number(rs?.completedAt) || 0;
-      const isFreshDone = Number(cr.completedAt) > prevCompleted &&
+      const isFreshDone = Boolean(rs && rs.active) || (
+        Number(cr.completedAt) > prevCompleted &&
         (!rs?.startedAt || Number(cr.completedAt) >= Number(rs.startedAt)) &&
-        (now - Number(cr.completedAt) < 120000);
+        (now - Number(cr.completedAt) < 120000)
+      );
       if (isFreshDone) {
         if (!rs) {
           rs = { lastRenewAt: Number(cr.completedAt) };
@@ -10432,7 +10457,9 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
             ? `${rs.marketTransferSummary} · ${cr.vaultDepositSummary}`
             : cr.vaultDepositSummary;
         }
-        rs.statusText = cr.statusText || `✨ Renew สำเร็จ! สร้างตัว "${rs.newCharName}"`;
+        rs.statusText = (cr.phase === "done" && cr.statusText)
+          ? cr.statusText
+          : `✨ Renew สำเร็จ! สร้างตัว "${rs.newCharName}"`;
         rs.error = "";
         rs.completedAt = Number(cr.completedAt);
         rs.celebratingUntil = now + 10000;
@@ -10449,13 +10476,18 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
             syncRenewedCharNameToProfile(pid, rs.newCharName);
           }
         }
-        if (settings.vaultWithdrawAtLv31Enabled !== false) {
-          vaultWithdrawService.armPendingWithdraw(pid, {
-            targetLevel: settings.vaultWithdrawLevel || 1,
+        if (settings.vaultWithdrawAtLv31Enabled !== false && !cr.postRenewWithdrawDone) {
+          const withdrawTargetLv = Math.max(1, Math.min(120, Math.floor(Number(settings.vaultWithdrawLevel) || 1)));
+          const armedProf = vaultWithdrawService.armPendingWithdraw(pid, {
+            targetLevel: withdrawTargetLv,
             newCharName: rs.newCharName || "",
             oldCharName: rs.oldCharName || "",
-            depositedSummary: cr.vaultDepositSummary || rs.vaultDepositSummary || ""
+            depositedSummary: cr.vaultDepositSummary || rs.vaultDepositSummary || "",
+            autoStartBotAfter: withdrawTargetLv <= 1
           });
+          if (armedProf && armedProf.pendingVaultWithdrawAfterRenew) {
+            profile.pendingVaultWithdrawAfterRenew = armedProf.pendingVaultWithdrawAfterRenew;
+          }
         }
 
         // Re-push assigned Plan once the new character is in-world so Plan Script definitely starts fresh!
@@ -10476,15 +10508,51 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
       rs.error = cr.error || "Renew ไม่สำเร็จ";
       rs.statusText = cr.statusText || `⚠️ ${rs.error}`;
       setImmediate(() => drainRenewQueue().catch(() => {}));
+    } else if (cr.active === false && rs && rs.active && cr.phase === "idle" && (now - (Number(rs.startedAt) || 0) > 15000)) {
+      rs.active = false;
+      rs.phase = "idle";
+      rs.error = "";
+      rs.statusText = "";
+      setImmediate(() => drainRenewQueue().catch(() => {}));
     }
   }
 
-  // Server-side completion detector (handles tabs running older bot.js that finished reload & entered world on the brand-new hero!)
-  if (rs && rs.active && rs.phase === "entering_new_char" && rs.newCharName && isOnline && liveState && liveState.screenPhase === "in_game") {
+  // Screen-vs-phase reconciliation: never leave in-world deposit/camp text lingering at Character Select/Create
+  if (
+    rs && rs.active &&
+    rs.phase !== "market_transfer" &&
+    rs.phase !== "queued" &&
+    isOnline && liveState && !liveState._cachedFallback &&
+    (liveState.screenPhase === "char_select" || liveState.screenPhase === "char_create") &&
+    (rs.phase === "leaving_world" || /กำลังฝากของ|กำลังกลับค่าย/.test(String(rs.statusText || "")))
+  ) {
+    rs.phase = "lobby_renew";
+    rs.statusText = "🕊️ อยู่หน้าเลือกตัวละคร — กำลังสร้าง/เข้าตัวละครใหม่...";
+  }
+
+  // Server-side completion detector (handles tabs running older bot.js or stale client state that already entered world on the brand-new hero!)
+  if (
+    rs && rs.active &&
+    rs.phase !== "post_renew_withdraw" &&
+    rs.phase !== "market_transfer" &&
+    rs.phase !== "queued" &&
+    cr?.phase !== "post_renew_withdraw" &&
+    isOnline && liveState && !liveState._cachedFallback &&
+    liveState.screenPhase === "in_game"
+  ) {
     const liveChar = String(liveState.charName || "").trim();
-    if (liveChar && liveChar.toLowerCase() === String(rs.newCharName).trim().toLowerCase()) {
+    const expectedNewChar = String(rs.newCharName || cr?.newCharName || "").trim();
+    const oldChar = String(rs.oldCharName || cr?.oldCharName || "").trim();
+    const matchedNewChar = Boolean(
+      liveChar && liveChar !== "…" && (
+        (expectedNewChar && liveChar.toLowerCase() === expectedNewChar.toLowerCase()) ||
+        (oldChar && liveChar.toLowerCase() !== oldChar.toLowerCase())
+      )
+    );
+    if (matchedNewChar) {
       rs.active = false;
       rs.phase = "done";
+      rs.newCharName = liveChar;
       rs.completedAt = now;
       rs.celebratingUntil = now + 10000;
       rs.lastRenewAt = now;
@@ -10493,13 +10561,20 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
       tr.trashMarked = false;
       tr.charName = liveChar;
       syncRenewedCharNameToProfile(pid, liveChar);
-      if (settings.vaultWithdrawAtLv31Enabled !== false) {
-        vaultWithdrawService.armPendingWithdraw(pid, {
-          targetLevel: settings.vaultWithdrawLevel || 1,
+      const withdrawTargetLv = Math.max(1, Math.min(120, Math.floor(Number(settings.vaultWithdrawLevel) || 1)));
+      let armedImmediateWithdraw = false;
+      if (settings.vaultWithdrawAtLv31Enabled !== false && !cr?.postRenewWithdrawDone) {
+        armedImmediateWithdraw = withdrawTargetLv <= 1;
+        const armedProf = vaultWithdrawService.armPendingWithdraw(pid, {
+          targetLevel: withdrawTargetLv,
           newCharName: liveChar,
-          oldCharName: rs.oldCharName || "",
-          depositedSummary: rs.vaultDepositSummary || ""
+          oldCharName: oldChar,
+          depositedSummary: rs.vaultDepositSummary || cr?.vaultDepositSummary || "",
+          autoStartBotAfter: armedImmediateWithdraw
         });
+        if (armedProf && armedProf.pendingVaultWithdrawAfterRenew) {
+          profile.pendingVaultWithdrawAfterRenew = armedProf.pendingVaultWithdrawAfterRenew;
+        }
       }
       if (rs.planId && !rs.planPushedForNewChar) {
         rs.planPushedForNewChar = true;
@@ -10510,8 +10585,10 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
           });
         }
       }
-      if (profile.debugPort && !liveState.isBotRunning) {
+      if (profile.debugPort && !liveState.isBotRunning && !armedImmediateWithdraw) {
         evalProfilePort(profile.debugPort, `(() => { try { localStorage.removeItem('pelican_char_renew_state_v1'); if (typeof window.startMasterBot === 'function') window.startMasterBot('bot'); } catch (_) {} return true; })()`, 3000).catch(() => {});
+      } else if (profile.debugPort && armedImmediateWithdraw) {
+        evalProfilePort(profile.debugPort, `(() => { try { localStorage.removeItem('pelican_char_renew_state_v1'); } catch (_) {} return true; })()`, 3000).catch(() => {});
       }
       setImmediate(() => drainRenewQueue().catch(() => {}));
     }

@@ -3,23 +3,23 @@
 .gi-wrap {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-bottom: 32px;
+  gap: 9px;
+  padding-bottom: 28px;
 }
 
 .gi-toolbar {
   position: sticky;
-  top: 8px;
-  z-index: 25;
-  background: linear-gradient(155deg, rgba(11, 19, 37, 0.96), rgba(15, 23, 42, 0.95));
-  border: 1px solid rgba(56, 189, 248, 0.34);
-  border-radius: 14px;
-  padding: 12px 14px;
-  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.65);
+  top: calc(var(--nc-sticky-top, 88px) + 6px);
+  z-index: var(--z-sticky, 20);
+  background: rgba(12, 18, 30, 0.96);
+  border: 1px solid var(--border-default, rgba(148, 163, 184, 0.24));
+  border-radius: var(--r-md, 10px);
+  padding: 8px 12px;
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.52);
   backdrop-filter: blur(10px);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 
 .gi-row {
@@ -176,14 +176,15 @@
   border: 1px solid rgba(148, 163, 184, 0.24);
   color: #cbd5e1;
   border-radius: 999px;
-  padding: 5px 11px;
+  padding: 4px 10px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: all 0.14s ease;
+  max-width: 100%;
+  transition: background var(--dur-micro, 150ms) ease, border-color var(--dur-micro, 150ms) ease, color var(--dur-micro, 150ms) ease;
 }
 
 .gi-cat-btn:hover {
@@ -200,11 +201,16 @@
 
 .gi-cat-count {
   background: rgba(2, 6, 23, 0.68);
-  color: #94a3b8;
+  color: #cbd5e1;
   border-radius: 999px;
   padding: 1px 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gi-cat-btn.active .gi-cat-count {

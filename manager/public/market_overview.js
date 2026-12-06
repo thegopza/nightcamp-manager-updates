@@ -6,6 +6,9 @@
     clients: [],
     loading: false,
     lastUpdated: 0,
+    lastError: null,
+    lastErrorNotifiedAt: 0,
+    lastBodyStructSig: '',
     searchQuery: '',
     filterMode: 'all', // 'all' | 'online' | 'selling' | 'deliveries' | 'autosell' | 'full' | 'under_hours'
     viewMode: 'chars', // 'chars' | 'listings'
@@ -16,7 +19,8 @@
       cancelUnderHours: 6,
       autoCollectAfterCancel: true
     },
-    pollTimer: null
+    pollTimer: null,
+    countdownTimer: null
   };
 
   window.getGlobalMarketSettings = function () {
@@ -104,11 +108,77 @@
   }
 
   function notify(msg, type = 'info') {
+    if (window.PmToast && typeof window.PmToast.show === 'function') {
+      window.PmToast.show(msg, type);
+      return;
+    }
     if (typeof showToast === 'function') {
-      showToast(msg, type);
+      showToast(msg, type === 'warn' ? 'warning' : type);
       return;
     }
     console.log('[MarketOverview]', msg);
+  }
+
+  async function mkoConfirm(title, message, tone = 'danger') {
+    if (window.PmDialog && typeof window.PmDialog.confirm === 'function') {
+      return Boolean(await window.PmDialog.confirm({
+        title,
+        message,
+        confirmText: 'ยืนยัน',
+        cancelText: 'ยกเลิก',
+        tone
+      }));
+    }
+    return window.confirm(message);
+  }
+
+  function renderExpirySpanHtml(expiresAt, isUnder, underThLbl) {
+    const ts = Number(expiresAt) || 0;
+    const text = timeLeft(ts);
+    if (isUnder) {
+      return `<span class="mko-time-warn" data-mko-expires="${ts}" data-mko-under-lbl="${esc(underThLbl)}" title="เวลาที่เหลือต่ำกว่า ${esc(underThLbl)} ที่ตั้งไว้">⚠️ ⏳ ${text} (&lt;${esc(underThLbl)})</span>`;
+    }
+    return `<span data-mko-expires="${ts}">⏳ ${text}</span>`;
+  }
+
+  function tickCountdownSpans(rootEl) {
+    const scope = rootEl || document.getElementById('mko-body-container');
+    if (!scope) return;
+    const spans = scope.querySelectorAll('[data-mko-expires]');
+    for (let i = 0; i < spans.length; i++) {
+      const sp = spans[i];
+      const ts = Number(sp.getAttribute('data-mko-expires') || 0);
+      const underLbl = sp.getAttribute('data-mko-under-lbl');
+      const nextText = underLbl
+        ? `⚠️ ⏳ ${timeLeft(ts)} (<${underLbl})`
+        : `⏳ ${timeLeft(ts)}`;
+      if (sp.textContent !== nextText) {
+        sp.textContent = nextText;
+      }
+    }
+  }
+
+  function stripLiveCountdownText(html) {
+    return String(html || '').replace(/(<span\b[^>]*data-mko-expires="[^"]*"[^>]*>)[\s\S]*?(<\/span>)/g, '$1$2');
+  }
+
+  function renderErrorBanner() {
+    const banner = document.getElementById('mko-error-banner');
+    if (!banner) return;
+    if (!state.lastError) {
+      banner.style.display = 'none';
+      if (banner.innerHTML) banner.innerHTML = '';
+      return;
+    }
+    banner.style.display = 'flex';
+    const nextHtml = `
+      <span style="flex:1;min-width:0;">⚠️ โหลดข้อมูลตลาดกลางไม่สำเร็จ: ${esc(state.lastError)}</span>
+      <button type="button" class="mko-btn sky sm" data-mko-act="refresh">🔄 ลองใหม่</button>
+    `;
+    if (banner.dataset.lastHtml !== nextHtml) {
+      banner.innerHTML = nextHtml;
+      banner.dataset.lastHtml = nextHtml;
+    }
   }
 
   function isMarketTabVisible() {
@@ -126,11 +196,13 @@
       if (singleProfileId) qs.set('profileId', singleProfileId);
       const url = `/api/market/overview${qs.toString() ? '?' + qs.toString() : ''}`;
       const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data && data.globalSettings && typeof data.globalSettings === 'object') {
         state.globalSettings = Object.assign({}, state.globalSettings, data.globalSettings);
       }
       if (data && data.success && Array.isArray(data.clients)) {
+        state.lastError = null;
         if (singleProfileId && data.clients.length === 1) {
           const updated = data.clients[0];
           const idx = state.clients.findIndex(c => c.id === updated.id);
@@ -144,13 +216,29 @@
         if (autoCancelled > 0) {
           notify(`🚫 ระบบ Auto-Cancel ยกเลิกของเหลือเวลาต่ำกว่า ${state.globalSettings.cancelUnderHours} ชม. ให้แล้ว ${autoCancelled} รายการ (ดึงกลับเข้ากระเป๋าเรียบร้อย)`, 'success');
         }
+      } else if (data && data.error) {
+        throw new Error(data.error);
       }
     } catch (e) {
+      const errMsg = (e && e.message) ? String(e.message) : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้';
+      state.lastError = errMsg;
       console.warn('[MarketOverview] fetchOverview error:', e);
+      const now = Date.now();
+      if (isMarketTabVisible() && (forceRefresh || now - state.lastErrorNotifiedAt > 30000)) {
+        state.lastErrorNotifiedAt = now;
+        if (window.PmToast && typeof window.PmToast.show === 'function') {
+          window.PmToast.show(`⚠️ โหลดข้อมูลตลาดกลางไม่สำเร็จ: ${errMsg}`, 'warn');
+        } else {
+          notify(`⚠️ โหลดข้อมูลตลาดกลางไม่สำเร็จ: ${errMsg}`, 'warn');
+        }
+      }
     } finally {
       state.loading = false;
       updateMainTabBadges();
-      if (isMarketTabVisible()) renderAll(Boolean(forceRefresh || singleProfileId));
+      if (isMarketTabVisible()) {
+        renderErrorBanner();
+        renderAll(Boolean(forceRefresh || singleProfileId));
+      }
     }
   }
 
@@ -301,6 +389,9 @@
             </div>
           </div>
         </div>
+
+        <!-- INLINE ERROR BANNER -->
+        <div id="mko-error-banner" class="mko-error-banner" style="display:none;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:10px;border-radius:8px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.38);color:#fde68a;font-size:12.5px;"></div>
 
         <!-- MAIN CONTENT BODY -->
         <div id="mko-body-container"></div>
@@ -680,9 +771,7 @@
                   ${esc(itemDisplayName(it))} ${qty > 1 ? `<span style="color:#38bdf8;">x${qty.toLocaleString()}</span>` : ''}
                 </div>
                 <div class="mko-item-sub">
-                  ${isUnder
-                    ? `<span class="mko-time-warn" title="เวลาที่เหลือต่ำกว่า ${underThLbl} ที่ตั้งไว้">⚠️ ⏳ ${timeLeft(l.expiresAt)} (&lt;${underThLbl})</span>`
-                    : `<span>⏳ ${timeLeft(l.expiresAt)}</span>`}
+                  ${renderExpirySpanHtml(l.expiresAt, isUnder, underThLbl)}
                   ${affixCount > 0 ? `<span style="color:#a78bfa;">✨ ${affixCount} ออฟ</span>` : ''}
                 </div>
               </div>
@@ -877,7 +966,7 @@
                   <td><b>x${r.qty.toLocaleString()}</b></td>
                   <td style="font-family:'JetBrains Mono',monospace;">${fmtZ(r.unit)}</td>
                   <td style="font-family:'JetBrains Mono',monospace; color:#fde047; font-weight:700;">${fmtZ(r.total)}</td>
-                  <td>${isUnder ? `<span class="mko-time-warn">⚠️ ⏳ ${timeLeft(r.expiresAt)} (&lt;${underThLbl})</span>` : `⏳ ${timeLeft(r.expiresAt)}`}</td>
+                  <td>${renderExpirySpanHtml(r.expiresAt, isUnder, underThLbl)}</td>
                   <td style="text-align:right;">
                     <div style="display:inline-flex; gap:6px;">
                       <button type="button" class="mko-btn sky sm" data-mko-open-bag-sell="${esc(r.client.id)}" ${r.client.online ? '' : 'disabled'}>🎒 กระเป๋า</button>
@@ -910,12 +999,25 @@
     } else {
       bodyHtml = bannerHtml + `<div class="mko-char-list">${filtered.map(renderCharacterCardHtml).join('')}</div>`;
     }
-    if (window.PmUiGuard) window.PmUiGuard.setHtmlIfChanged(bodyEl, bodyHtml);
-    else bodyEl.innerHTML = bodyHtml;
+
+    const structSig = stripLiveCountdownText(bodyHtml);
+    if (structSig === state.lastBodyStructSig && bodyEl.children.length > 0) {
+      tickCountdownSpans(bodyEl);
+      return;
+    }
+
+    const prevWinY = window.scrollY || document.documentElement?.scrollTop || 0;
+    state.lastBodyStructSig = structSig;
+    bodyEl.innerHTML = bodyHtml;
+    tickCountdownSpans(bodyEl);
+    if (prevWinY > 0 && Math.abs((window.scrollY || 0) - prevWinY) > 4) {
+      try { window.scrollTo(0, prevWinY); } catch (_) {}
+    }
   }
 
   function renderAll(force = true) {
     if (!ensureSkeleton()) return;
+    renderErrorBanner();
     renderHeaderOnly(force);
     renderBodyOnly(force);
   }
@@ -950,7 +1052,11 @@
       if (!q) return;
       const cl = state.clients.find(c => c.id === profileId);
       const matched = cl ? (Array.isArray(cl.active) ? cl.active.filter(l => doesListingMatchQuery(cl, l, q)) : []) : [];
-      if (!confirm(`ยืนยันยกเลิกรายการขายที่ตรงกับ "${q}" ของตัวละคร "${(cl && (cl.charName || cl.name)) || profileId}" จำนวน ${matched.length} รายการ และรับของคืนเข้ากระเป๋าทันที?`)) {
+      if (!(await mkoConfirm(
+        'ยืนยันยกเลิกรายการขายที่ค้นหา',
+        `ยืนยันยกเลิกรายการขายที่ตรงกับ "${q}" ของตัวละคร "${(cl && (cl.charName || cl.name)) || profileId}" จำนวน ${matched.length} รายการ และรับของคืนเข้ากระเป๋าทันที?`,
+        'danger'
+      ))) {
         return;
       }
       cancelMatchedProfBtn.disabled = true;
@@ -1027,7 +1133,11 @@
       const listingId = cancelBtn.dataset.mkoCancel;
       const profileId = cancelBtn.dataset.profileId;
       const itemName = cancelBtn.dataset.itemName || 'รายการนี้';
-      if (!confirm(`ยืนยันยกเลิกการวางขาย "${itemName}" ?\n(เมื่อยกเลิกแล้ว ไอเทมจะอยู่ในช่องรอรับคืน กดปุ่ม "📥 กดรับ" เพื่อรับเข้ากระเป๋าได้เลย)`)) return;
+      if (!(await mkoConfirm(
+        'ยืนยันยกเลิกการวางขาย',
+        `ยืนยันยกเลิกการวางขาย "${itemName}" ?\n(เมื่อยกเลิกแล้ว ไอเทมจะอยู่ในช่องรอรับคืน กดปุ่ม "📥 กดรับ" เพื่อรับเข้ากระเป๋าได้เลย)`,
+        'danger'
+      ))) return;
       cancelBtn.disabled = true;
       cancelBtn.textContent = '⏳...';
       try {
@@ -1247,7 +1357,7 @@
       const confirmMsg = removeFromAutoSell
         ? `ยืนยันยกเลิกการวางขายที่ตรงกับ "${q}" ทั้งหมด ${matchedRows.length} รายการ (${charCount} จอ) รับของคืนเข้ากระเป๋า และลบ "${q}" ออกจาก List Auto-Sell ทุกจอทันที?`
         : `ยืนยันยกเลิกการวางขายที่ตรงกับ "${q}" ทั้งหมด ${matchedRows.length} รายการ (${charCount} จอ) และดึงของกลับเข้ากระเป๋าทันที?`;
-      if (!confirm(confirmMsg)) return;
+      if (!(await mkoConfirm('ยืนยันยกเลิกรายการขาย', confirmMsg, 'danger'))) return;
 
       actBtn.disabled = true;
       const orig = actBtn.textContent;
@@ -1291,7 +1401,11 @@
     }
 
     if (act === 'cancel-unconfigured') {
-      if (!confirm('ยืนยันตรวจสอบทุกจอและยกเลิกรายการขายที่ "ไม่อยู่ใน List Auto-Sell" และ "ไม่ใช่ของทำกำไรจาก Sniper" ทั้งหมด พร้อมดึงของกลับเข้ากระเป๋าทันที?')) {
+      if (!(await mkoConfirm(
+        'ยกเลิกรายการนอก Auto-Sell',
+        'ยืนยันตรวจสอบทุกจอและยกเลิกรายการขายที่ "ไม่อยู่ใน List Auto-Sell" และ "ไม่ใช่ของทำกำไรจาก Sniper" ทั้งหมด พร้อมดึงของกลับเข้ากระเป๋าทันที?',
+        'danger'
+      ))) {
         return;
       }
       actBtn.disabled = true;
@@ -1367,7 +1481,11 @@
       state.globalSettings.cancelUnderHours = underH;
       const s = computeSummary();
       if (s.underHoursCount > 0) {
-        if (!confirm(`ยืนยันยกเลิกรายการขายที่เหลือเวลาต่ำกว่า ${underH} ชั่วโมง ทั้งหมด ${s.underHoursCount} รายการ (${s.underHoursCharsCount} ตัวละคร) และดึงของกลับเข้ากระเป๋าทันที?`)) {
+        if (!(await mkoConfirm(
+          'ยืนยันยกเลิกของใกล้หมดเวลา',
+          `ยืนยันยกเลิกรายการขายที่เหลือเวลาต่ำกว่า ${underH} ชั่วโมง ทั้งหมด ${s.underHoursCount} รายการ (${s.underHoursCharsCount} ตัวละคร) และดึงของกลับเข้ากระเป๋าทันที?`,
+          'danger'
+        ))) {
           return;
         }
       }
@@ -1562,6 +1680,12 @@
       if (document.hidden) return;
       if (isMarketTabVisible()) {
         fetchOverview(false);
+      }
+    }, 10000);
+    state.countdownTimer = setInterval(() => {
+      if (document.hidden) return;
+      if (isMarketTabVisible()) {
+        tickCountdownSpans();
       }
     }, 10000);
   }

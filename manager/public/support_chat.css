@@ -4,20 +4,20 @@
   right: 22px;
   left: auto;
   bottom: 0;
-  z-index: 1192;
+  z-index: var(--z-rail, 80);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   font-family: inherit;
-  transition: opacity 0.22s ease, transform 0.22s ease;
+  transition: opacity var(--dur-ui, 220ms) var(--ease-out, ease), transform var(--dur-ui, 220ms) var(--ease-out, ease);
 }
 
 body.pm-support-open #pm-support-root {
-  z-index: 1205;
+  z-index: calc(var(--z-drawer, 100) + 5);
 }
 
 #pm-support-root.over-lock-overlay {
-  z-index: 10000005;
+  z-index: calc(var(--z-splash, 500) + 10);
 }
 
 body.pt-open #pm-support-root,
@@ -123,10 +123,12 @@ body.pm-support-visible #im-toast-host {
 
 @keyframes pmSupportPulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65);
+    transform: scale(1);
+    opacity: 1;
   }
   50% {
-    box-shadow: 0 0 0 6px rgba(239, 68, 68, 0);
+    transform: scale(1.08);
+    opacity: 0.78;
   }
 }
 
@@ -458,7 +460,7 @@ body.pm-support-visible #im-toast-host {
 .pm-support-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 10000020;
+  z-index: var(--z-popover, 300);
   background: rgba(2, 6, 23, 0.86);
   display: flex;
   flex-direction: column;
