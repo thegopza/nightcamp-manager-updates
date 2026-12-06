@@ -230,11 +230,44 @@ const READ_JS = `(() => {
   if (!c || typeof window.executeAutoLogin !== 'function') return null;
   ${buildDetectLiveServerSnippet()}
   const liveServerName = detectLiveServerName();
+  let rn = null;
+  try {
+    const rawRn = localStorage.getItem('pelican_char_renew_state_v1');
+    const parsedRn = rawRn ? JSON.parse(rawRn) : null;
+    const winRn = (window.__charRenewState && typeof window.__charRenewState === 'object') ? window.__charRenewState : null;
+    if (parsedRn && winRn) {
+      rn = (Number(winRn.updatedAt) || 0) >= (Number(parsedRn.updatedAt) || 0) ? winRn : parsedRn;
+    } else {
+      rn = winRn || parsedRn || null;
+    }
+  } catch (_) {
+    rn = (window.__charRenewState && typeof window.__charRenewState === 'object') ? window.__charRenewState : null;
+  }
+  const charRenewPhase = String(rn?.phase || '').trim();
+  const charRenewActive = Boolean(
+    rn && (
+      rn.active ||
+      charRenewPhase === 'entering_new_char' ||
+      charRenewPhase === 'post_renew_withdraw' ||
+      (charRenewPhase === 'error' && rn.errorCode === 'slots_full_undeletable')
+    )
+  );
+  const charRenewNewChar = String(rn?.newCharName || '').trim();
+  const charRenewOldChar = String(rn?.oldCharName || '').trim();
+  let charLock = null;
+  try {
+    const rawLock = localStorage.getItem('pelican_autologin_char_lock');
+    if (rawLock) charLock = JSON.parse(rawLock);
+  } catch (_) {}
+  const charLockName = String(charLock?.charName || '').trim();
+  const charLockAt = Number(charLock?.updatedAt || charLock?.ts || 0) || 0;
+  const charLockCleared = Boolean(charLock && charLock.cleared && charLockAt >= (Number(c.charEditedAt) || 0));
   const isBusyForServerSwitch = Boolean(
     window.__isConsolidating ||
     window.__isPartyGearTrading ||
     window.__stealthMarketBusy ||
     window.__charRenewState?.active ||
+    charRenewActive ||
     window.__gemRushState?.enabled ||
     window.__ncAccountBannedReason ||
     document.querySelector('#sq .win[data-sq="humancheck"]:not([hidden]), .hc-root:not([hidden])')
@@ -257,7 +290,8 @@ const READ_JS = `(() => {
     c.register = false;
     try { localStorage.setItem('pelican_auth_cfg', JSON.stringify(c)); } catch (_) {}
   }
-  if (domChar && !c.charName && Number(c.charEditedAt) > 0) {
+  const cfgCharCleared = Number(c.charClearedAt) > 0 && Number(c.charClearedAt) >= (Number(c.charEditedAt) || 0);
+  if (domChar && !c.charName && Number(c.charEditedAt) > 0 && !charRenewActive && !cfgCharCleared && !charLockCleared) {
     c.charName = domChar;
     try { localStorage.setItem('pelican_auth_cfg', JSON.stringify(c)); } catch (_) {}
   }
@@ -589,6 +623,13 @@ const READ_JS = `(() => {
     userEditedAt: Number(c.userEditedAt) || 0,
     serverEditedAt: Number(c.serverEditedAt) || 0,
     charEditedAt: Number(c.charEditedAt) || 0,
+    charClearedAt: Number(c.charClearedAt) || 0,
+    charRenewActive,
+    charRenewPhase,
+    charRenewNewChar,
+    charRenewOldChar,
+    charLockName,
+    charLockAt,
     verifiedLoginAt: Number(c.verifiedLoginAt) || 0,
     userToggledAt: Number(c.userToggledAt) || 0,
     inGame,
@@ -856,6 +897,7 @@ const pushJs = cfg => `(() => {
   } else if (patch.enabled === false) {
     window.__ncUserDisabledAutoLogin = true;
   }
+  let charLockPayload = null;
   try {
     if (patch.clearAutoClearedStaleCharName) {
       delete patch.clearAutoClearedStaleCharName;
@@ -1095,6 +1137,27 @@ const pushJs = cfg => `(() => {
       window.__pmRegisterPausedByManager = patch.registerPausedByManager;
       delete patch.registerPausedByManager;
     }
+    const shouldPushCharName = Boolean(patch.shouldPushCharName);
+    delete patch.shouldPushCharName;
+    const prevCharNameBeforePush = String(c.charName || '').trim();
+    if (shouldPushCharName && Object.prototype.hasOwnProperty.call(patch, 'charName')) {
+      const nextCharName = String(patch.charName || '').trim();
+      const pushCharTs = Math.max(Number(patch.charEditedAt) || 0, Date.now());
+      patch.charName = nextCharName;
+      patch.charEditedAt = pushCharTs;
+      patch.charClearedAt = nextCharName ? 0 : pushCharTs;
+      charLockPayload = {
+        charName: nextCharName,
+        oldCharName: prevCharNameBeforePush,
+        cleared: !nextCharName,
+        updatedAt: pushCharTs
+      };
+    } else {
+      // NEVER overwrite c.charName or zero c.charEditedAt when pushing unrelated fields (serverName, enabled, autoResumeBot)!
+      delete patch.charName;
+      delete patch.charEditedAt;
+      delete patch.charClearedAt;
+    }
     Object.assign(c, patch);
     if (patch.enabled === false) c.userDisabledAutoLogin = true;
     else if (patch.enabled === true) c.userDisabledAutoLogin = false;
@@ -1104,6 +1167,9 @@ const pushJs = cfg => `(() => {
   c.lastManagerPushAt = Date.now();
   try {
     localStorage.setItem('pelican_auth_cfg', JSON.stringify(c));
+    if (charLockPayload) {
+      localStorage.setItem('pelican_autologin_char_lock', JSON.stringify(charLockPayload));
+    }
     if (typeof patch.enabled === 'boolean') {
       localStorage.setItem('pelican_autologin_user_lock', JSON.stringify({ enabled: patch.enabled, ts: c.lastManagerPushAt }));
     }
@@ -1113,7 +1179,7 @@ const pushJs = cfg => `(() => {
   set('p-auth-user', c.username || '');
   set('p-auth-pass', c.password || '');
   if (c.serverName !== undefined) set('p-auth-server', c.serverName || '');
-  if (c.charName !== undefined) set('p-auth-char', c.charName || '');
+  if (charLockPayload) set('p-auth-char', c.charName || '');
   if (c.autoResumeBot !== undefined) set('p-auth-resume', !!c.autoResumeBot);
   if (window.__pmOutlookFlowStatusMsg) {
     try {
@@ -1125,7 +1191,19 @@ const pushJs = cfg => `(() => {
     } catch (_) {}
   }
   window.__ncLastFailedAuthKey = '';
-  if (!isActivelyInGameOrQueue && !window.__pmRegisterPausedByManager && c.enabled && c.username && c.password && typeof window.executeAutoLogin === 'function') {
+  let isRenewActiveInTab = false;
+  try {
+    const rnRaw = localStorage.getItem('pelican_char_renew_state_v1');
+    const parsedRn = rnRaw ? JSON.parse(rnRaw) : null;
+    const winRn = (window.__charRenewState && typeof window.__charRenewState === 'object') ? window.__charRenewState : null;
+    const rnSt = (parsedRn && winRn)
+      ? ((Number(winRn.updatedAt) || 0) >= (Number(parsedRn.updatedAt) || 0) ? winRn : parsedRn)
+      : (winRn || parsedRn || null);
+    if (rnSt && (rnSt.active || rnSt.phase === 'entering_new_char' || rnSt.phase === 'post_renew_withdraw' || (rnSt.phase === 'error' && rnSt.errorCode === 'slots_full_undeletable'))) {
+      isRenewActiveInTab = true;
+    }
+  } catch (_) {}
+  if (!isActivelyInGameOrQueue && !isRenewActiveInTab && !window.__pmRegisterPausedByManager && c.enabled && c.username && c.password && typeof window.executeAutoLogin === 'function') {
     const forceKick = Boolean(patch.register);
     setTimeout(() => {
       Promise.resolve(pendingLogoutPromise).catch(() => {}).finally(() => {
@@ -1149,6 +1227,7 @@ function createAuthSync({
   ensureScreenProxyForRegister,
   releaseSignupProxyForProfile = null,
   isProfileOpen = null,
+  onRenewCharCommitted = null,
   requireOnlineWindowForQueue = false,
   waveOptions = {}
 }) {
@@ -1965,12 +2044,17 @@ function createAuthSync({
   }
 
   async function syncOneInner(profile) {
+    const latestEntry = (typeof loadProfiles === 'function' ? loadProfiles() : []).find(x => x && x.id === profile.id);
+    if (latestEntry) profile = latestEntry;
     if (!profile.debugPort && !profile.autoRegister) return;
     if (!profile.debugPort && !profile.autoRegister && !(profile.account && pw(profile))) return;
 
     const proxyAvailable = false;
 
     const r = profile.debugPort ? await evalProfilePort(profile.debugPort, READ_JS, 4500) : null;
+    // Re-read fresh profile snapshot immediately after async eval so a 5-40s tick across 30 screens NEVER uses stale charName!
+    const freshAfterRead = (typeof loadProfiles === 'function' ? loadProfiles() : []).find(x => x && x.id === profile.id);
+    if (freshAfterRead) profile = freshAfterRead;
     const cur = r && r.success ? r.result : null;
     if (!cur) {
       // If user explicitly clicked "⚡ สมัครเลย" while client eval was momentarily busy/loading, retry quickly!
@@ -2105,8 +2189,13 @@ function createAuthSync({
         cur.serverName &&
         (!profile.serverName || (Number(cur.serverEditedAt) > lastManagerPushAt))
       );
-      const userEditedCharNewer = Boolean(Number(cur.charEditedAt) > lastManagerPushAt);
-      const shouldAdoptChar = Boolean(userEditedCharNewer && cur.charNameCfg !== (profile.charName || ''));
+      const adoptClientCharTs = Math.max(Number(cur.charEditedAt) || 0, Number(cur.charLockAt) || 0);
+      const adoptMgrCharTs = Math.max(Number(profile.charEditedAt) || 0, Number(profile.charClearedAt) || 0);
+      const adoptEffectiveClientChar = (Number(cur.charLockAt) > Number(cur.charEditedAt || 0))
+        ? String(cur.charLockName || '').trim()
+        : String(cur.charNameCfg || '').trim();
+      const userEditedCharNewer = Boolean(!cur.charRenewActive && !profile.renewInProgress && adoptClientCharTs > 0 && adoptClientCharTs > adoptMgrCharTs);
+      const shouldAdoptChar = Boolean(userEditedCharNewer && adoptEffectiveClientChar !== (profile.charName || ''));
       const clientToggledNewer = Boolean(Number(cur.userToggledAt) > lastManagerPushAt);
       const toggleChanged = Boolean(
         clientToggledNewer && (
@@ -2116,11 +2205,12 @@ function createAuthSync({
       );
       if (!isSameAccountId(cur.username, profile.account) || cur.username !== profile.account || cur.password !== pw(profile) || (shouldAdoptServer && cur.serverName !== (profile.serverName || '')) || shouldAdoptChar || toggleChanged || profile.autoRegister || (profile.generatedAccount && !cur.generatedUser)) {
         credentials.setPassword(profile.id, cur.password);
-        const nextCharVal = (!cur.charNameCfg || !isPlaceholderCharName(cur.charNameCfg)) ? cur.charNameCfg : '';
+        const nextCharVal = (!adoptEffectiveClientChar || !isPlaceholderCharName(adoptEffectiveClientChar)) ? adoptEffectiveClientChar : '';
+        const adoptCharNow = Math.max(adoptClientCharTs, Date.now());
         updateProfile(profile.id, {
           account: cur.username,
           ...(shouldAdoptServer ? { serverName: cur.serverName } : {}),
-          ...(shouldAdoptChar ? { charName: nextCharVal, charNameManuallySet: Boolean(nextCharVal) } : {}),
+          ...(shouldAdoptChar ? { charName: nextCharVal, charEditedAt: adoptCharNow, charClearedAt: nextCharVal ? 0 : adoptCharNow, charNameManuallySet: Boolean(nextCharVal) } : {}),
           ...(clientToggledNewer ? { autoLoginEnabled: Boolean(cur.enabled), autoResumeBot: Boolean(cur.autoResumeBot) } : {}),
           autoRegister: false,
           generatedAccount: !!cur.generatedUser,
@@ -2828,7 +2918,7 @@ function createAuthSync({
               password: cred.password,
               inviteCode: assignedInviteCode,
               serverName: profile.serverName || '',
-              charName: profile.charName || '',
+              ...(profile.charName ? { shouldPushCharName: true, charName: profile.charName } : {}),
               suggestedCharName: profile.charName ? '' : (cred.charName || ''),
               register: true,
               registerDone: false,
@@ -2858,7 +2948,7 @@ function createAuthSync({
       const pushRes = await evalProfilePort(profile.debugPort, pushJs({
         enabled: true, autoResumeBot: Boolean(profile.autoResumeBot), emailVerifySystemEnabled: isEmailSysEnabled,
         username: cred.username, email: cred.username, password: cred.password, inviteCode: assignedInviteCode,
-        serverName: profile.serverName || '', charName: profile.charName || '', suggestedCharName: profile.charName ? '' : (cred.charName || ''),
+        serverName: profile.serverName || '', ...(profile.charName ? { shouldPushCharName: true, charName: profile.charName } : {}), suggestedCharName: profile.charName ? '' : (cred.charName || ''),
         register: true, registerDone: false, registerPausedByManager: false, outlookReady: true, outlookStatusMsg: '', autoCreateChar: true, generatedUser: !!cred.generatedUser,
         ...(cur.signupStep2CodeSent ? { resetSignupStep2: true } : {}),
         ...(identityChangedAt > 0 ? { forceResetAuth: true } : {})
@@ -2952,17 +3042,19 @@ function createAuthSync({
     } else {
       profile.__outlookTabClosedOnDisable = false;
     }
-    if (cur.emailVerifySystemEnabled !== shouldRunVerifyAutomation) {
-      await evalProfilePort(profile.debugPort, pushJs({
-        emailVerifySystemEnabled: shouldRunVerifyAutomation,
-        ...(wantsVerifyAutomation && !smailproSessionLive.ok && smailproSessionLive.error ? { outlookStatusMsg: smailproSessionLive.error, triggerEmailChangeNow: false } : {})
-      }), 2000).catch(() => {});
-    } else if (wantsVerifyAutomation && !smailproSessionLive.ok && smailproSessionLive.error) {
-      await evalProfilePort(profile.debugPort, pushJs({
-        emailVerifySystemEnabled: false,
-        triggerEmailChangeNow: false,
-        outlookStatusMsg: smailproSessionLive.error
-      }), 2000).catch(() => {});
+    if (!cur.charRenewActive && !profile.renewInProgress) {
+      if (cur.emailVerifySystemEnabled !== shouldRunVerifyAutomation) {
+        await evalProfilePort(profile.debugPort, pushJs({
+          emailVerifySystemEnabled: shouldRunVerifyAutomation,
+          ...(wantsVerifyAutomation && !smailproSessionLive.ok && smailproSessionLive.error ? { outlookStatusMsg: smailproSessionLive.error, triggerEmailChangeNow: false } : {})
+        }), 2000).catch(() => {});
+      } else if (wantsVerifyAutomation && !smailproSessionLive.ok && smailproSessionLive.error) {
+        await evalProfilePort(profile.debugPort, pushJs({
+          emailVerifySystemEnabled: false,
+          triggerEmailChangeNow: false,
+          outlookStatusMsg: smailproSessionLive.error
+        }), 2000).catch(() => {});
+      }
     }
 
     const serverEmailNow = String(cur.serverAccountEmail || '').trim().toLowerCase();
@@ -3574,96 +3666,180 @@ function createAuthSync({
       return;
     }
 
-    // If the user explicitly edited the target character name inside the in-game Bot HUD, adopt it into profile.charName!
-    // NEVER overwrite profile.charName with the currently logged-in character or Slot #1 (multi-char accounts must keep user's chosen charName!).
-    const clientCharEditedNewer = Number(cur.charEditedAt) > (Number(profile.lastAuthSyncPushAt) || 0);
-    if (profile.account && isSameAccountId(cur.username, profile.account)) {
-      if (clientCharEditedNewer && cur.charNameCfg !== (profile.charName || '')) {
-        const cleanCfgChar = (!cur.charNameCfg || !isPlaceholderCharName(cur.charNameCfg)) ? cur.charNameCfg : '';
-        updateProfile(profile.id, { charName: cleanCfgChar, charNameManuallySet: Boolean(cleanCfgChar), lastAuthSyncPushAt: Date.now() });
-        profile.charName = cleanCfgChar;
-        profile.charNameManuallySet = Boolean(cleanCfgChar);
-        profile.lastAuthSyncPushAt = Date.now();
-      } else if (profile.charName && !clientCharEditedNewer) {
-        const oldStaleChar = String(profile.charName).trim();
+    // Re-read fresh profile right before charName PULL/PUSH decisions (after any async OTP/Outlook awaits above).
+    const freshSnapNow = (typeof loadProfiles === 'function' ? loadProfiles() : []).find(x => x && x.id === profile.id);
+    const freshProfile = freshSnapNow || profile;
+    if (freshSnapNow) profile = freshSnapNow;
+
+    // Renew-Active Freeze Guard:
+    // While Renew is active (or halted on slots_full_undeletable), NEVER pull cur.charNameCfg ("OldHero") back into
+    // profiles.json, NEVER push freshProfile.charName down to Character Select, and NEVER invoke executeAutoLogin()!
+    if (cur.charRenewActive || freshProfile.renewInProgress) {
+      const renewNewChar = String(cur.charRenewNewChar || '').trim();
+      const renewOldChar = String(cur.charRenewOldChar || '').trim();
+      const curProfileChar = String(freshProfile.charName || '').trim();
+      if (
+        renewNewChar &&
+        !isPlaceholderCharName(renewNewChar) &&
+        (!renewOldChar || renewNewChar.toLowerCase() !== renewOldChar.toLowerCase()) &&
+        renewNewChar !== curProfileChar
+      ) {
+        const nowCommit = Date.now();
+        updateProfile(freshProfile.id, {
+          charName: renewNewChar,
+          lastCharName: renewNewChar,
+          charEditedAt: nowCommit,
+          charClearedAt: 0,
+          lastAuthSyncPushAt: nowCommit,
+          charNameManuallySet: false
+        });
+        freshProfile.charName = renewNewChar;
+        freshProfile.lastCharName = renewNewChar;
+        freshProfile.charEditedAt = nowCommit;
+        freshProfile.charClearedAt = 0;
+        freshProfile.lastAuthSyncPushAt = nowCommit;
+        freshProfile.charNameManuallySet = false;
+        if (typeof onRenewCharCommitted === 'function') {
+          try {
+            await Promise.resolve(onRenewCharCommitted(freshProfile.id, renewNewChar, renewOldChar)).catch(() => {});
+          } catch (_) {}
+        }
+      }
+      return;
+    }
+
+    // If the user explicitly edited the target character name inside the in-game Bot HUD, adopt it into freshProfile.charName!
+    // NEVER overwrite freshProfile.charName with the currently logged-in character or Slot #1 (multi-char accounts must keep user's chosen charName!).
+    // Compare charEditedAt / charLockAt against freshProfile.charEditedAt / charClearedAt (NOT only lastAuthSyncPushAt,
+    // which gets bumped by unrelated Central Menu / toggle / server updates!).
+    const clientCharTs = Math.max(Number(cur.charEditedAt) || 0, Number(cur.charLockAt) || 0);
+    const mgrCharTs = Math.max(Number(freshProfile.charEditedAt) || 0, Number(freshProfile.charClearedAt) || 0);
+    const effectiveClientCharName = (Number(cur.charLockAt) > Number(cur.charEditedAt || 0))
+      ? String(cur.charLockName || '').trim()
+      : String(cur.charNameCfg || '').trim();
+    const clientCharEditedNewer = clientCharTs > 0 && clientCharTs > mgrCharTs;
+    if (freshProfile.account && isSameAccountId(cur.username, freshProfile.account)) {
+      if (clientCharEditedNewer && effectiveClientCharName !== (freshProfile.charName || '')) {
+        const cleanCfgChar = (!effectiveClientCharName || !isPlaceholderCharName(effectiveClientCharName)) ? effectiveClientCharName : '';
+        const adoptTs = Math.max(clientCharTs, Date.now());
+        updateProfile(freshProfile.id, {
+          charName: cleanCfgChar,
+          charEditedAt: adoptTs,
+          charClearedAt: cleanCfgChar ? 0 : adoptTs,
+          charNameManuallySet: Boolean(cleanCfgChar),
+          lastAuthSyncPushAt: adoptTs
+        });
+        freshProfile.charName = cleanCfgChar;
+        freshProfile.charEditedAt = adoptTs;
+        freshProfile.charClearedAt = cleanCfgChar ? 0 : adoptTs;
+        freshProfile.charNameManuallySet = Boolean(cleanCfgChar);
+        freshProfile.lastAuthSyncPushAt = adoptTs;
+      } else if (freshProfile.charName && !clientCharEditedNewer) {
+        const oldStaleChar = String(freshProfile.charName).trim();
         const shouldHealSingleChar = Boolean(
           (cur.autoClearedStaleCharName && cur.autoClearedStaleCharName.toLowerCase() === oldStaleChar.toLowerCase()) ||
-          (cur.filledSlotCount === 1 && cur.charName && !isPlaceholderCharName(cur.charName) && cur.charName.toLowerCase() !== oldStaleChar.toLowerCase() && profile.charNameManuallySet !== true)
+          (cur.filledSlotCount === 1 && cur.charName && !isPlaceholderCharName(cur.charName) && cur.charName.toLowerCase() !== oldStaleChar.toLowerCase() && freshProfile.charNameManuallySet !== true)
         );
         if (shouldHealSingleChar) {
           const tsClear = Date.now();
-          updateProfile(profile.id, { charName: '', charNameManuallySet: false, lastAuthSyncPushAt: tsClear });
-          profile.charName = '';
-          profile.charNameManuallySet = false;
-          profile.lastAuthSyncPushAt = tsClear;
-          await evalProfilePort(profile.debugPort, pushJs({ charName: '', charEditedAt: 0, clearAutoClearedStaleCharName: true }), 2000).catch(() => {});
-          console.log(`[AuthSync] 🔧 ${profile.name}: ล้างชื่อตัวละครค้าง "${oldStaleChar}" (บัญชีมีตัวละครเดียว "${cur.charName || profile.lastCharName || ''}") -> เข้าตัวละครอัตโนมัติ`);
+          updateProfile(freshProfile.id, {
+            charName: '',
+            charEditedAt: tsClear,
+            charClearedAt: tsClear,
+            charNameManuallySet: false,
+            lastAuthSyncPushAt: tsClear
+          });
+          freshProfile.charName = '';
+          freshProfile.charEditedAt = tsClear;
+          freshProfile.charClearedAt = tsClear;
+          freshProfile.charNameManuallySet = false;
+          freshProfile.lastAuthSyncPushAt = tsClear;
+          await evalProfilePort(freshProfile.debugPort, pushJs({
+            shouldPushCharName: true,
+            charName: '',
+            charEditedAt: tsClear,
+            clearAutoClearedStaleCharName: true
+          }), 2000).catch(() => {});
+          console.log(`[AuthSync] 🔧 ${freshProfile.name}: ล้างชื่อตัวละครค้าง "${oldStaleChar}" (บัญชีมีตัวละครเดียว "${cur.charName || freshProfile.lastCharName || ''}") -> เข้าตัวละครอัตโนมัติ`);
         }
       }
-      if (cur.inWorld && cur.charName && !isPlaceholderCharName(cur.charName) && profile.lastCharName !== cur.charName) {
-        updateProfile(profile.id, { lastCharName: cur.charName });
-        profile.lastCharName = cur.charName;
+      if (cur.inWorld && cur.charName && !isPlaceholderCharName(cur.charName) && freshProfile.lastCharName !== cur.charName) {
+        updateProfile(freshProfile.id, { lastCharName: cur.charName });
+        freshProfile.lastCharName = cur.charName;
       }
     }
 
     // If user toggled Auto-Login / Auto-Resume checkbox inside the in-game Bot HUD, adopt their toggle into the Manager profile
     const toggleTs = Number(cur.userToggledAt) || 0;
-    const isClientToggleNewer = toggleTs > (Number(profile.lastAuthSyncPushAt) || 0);
-    if (isClientToggleNewer && (cur.enabled !== (profile.autoLoginEnabled !== false) || Boolean(cur.autoResumeBot) !== Boolean(profile.autoResumeBot))) {
-      updateProfile(profile.id, {
+    const isClientToggleNewer = toggleTs > (Number(freshProfile.lastAuthSyncPushAt) || 0);
+    if (isClientToggleNewer && (cur.enabled !== (freshProfile.autoLoginEnabled !== false) || Boolean(cur.autoResumeBot) !== Boolean(freshProfile.autoResumeBot))) {
+      updateProfile(freshProfile.id, {
         autoLoginEnabled: Boolean(cur.enabled),
         autoResumeBot: Boolean(cur.autoResumeBot),
         lastAuthSyncPushAt: toggleTs
       });
-      profile.autoLoginEnabled = Boolean(cur.enabled);
-      profile.autoResumeBot = Boolean(cur.autoResumeBot);
-      profile.lastAuthSyncPushAt = toggleTs;
+      freshProfile.autoLoginEnabled = Boolean(cur.enabled);
+      freshProfile.autoResumeBot = Boolean(cur.autoResumeBot);
+      freshProfile.lastAuthSyncPushAt = toggleTs;
     }
 
     // CRITICAL: If the client is already actively inside the game world (`cur.inWorld === true`) and Manager does NOT have an explicit user-triggered `loginSyncPending`,
     // NEVER push credential overwrites that could disrupt or log out an active in-game session!
     // (When on the Character Select screen, `!cur.inWorld` lets Manager push a newly chosen target `charName` without logging out.)
     const isActuallyInWorld = cur.inWorld !== undefined ? Boolean(cur.inWorld) : Boolean(cur.inGame);
-    if (isActuallyInWorld && !profile.loginSyncPending && isSameAccountId(cur.username, profile.account)) {
-      releaseSignupProxySafe(profile.id);
+    if (isActuallyInWorld && !freshProfile.loginSyncPending && isSameAccountId(cur.username, freshProfile.account)) {
+      releaseSignupProxySafe(freshProfile.id);
       return;
     }
 
+    const shouldPushCharName = Boolean(
+      !clientCharEditedNewer &&
+      freshProfile.charName !== undefined &&
+      Boolean(freshProfile.charName) &&
+      cur.charNameCfg !== freshProfile.charName
+    );
+
     // Only push Manager credentials to the client when Manager actually has both account and password
-    if (profile.account && pw(profile) && (
-      profile.loginSyncPending ||
-      !isSameAccountId(cur.username, profile.account) ||
-      cur.password !== pw(profile) ||
-      (profile.serverName !== undefined && cur.serverName !== (profile.serverName || '')) ||
-      (!clientCharEditedNewer && profile.charName !== undefined && Boolean(profile.charName) && cur.charNameCfg !== profile.charName) ||
-      (!cur.userToggledAt && cur.enabled !== false && profile.autoLoginEnabled !== undefined && cur.enabled !== (profile.autoLoginEnabled !== false)) ||
-      (profile.autoResumeBot !== undefined && cur.autoResumeBot !== Boolean(profile.autoResumeBot))
+    if (freshProfile.account && pw(freshProfile) && (
+      freshProfile.loginSyncPending ||
+      !isSameAccountId(cur.username, freshProfile.account) ||
+      cur.password !== pw(freshProfile) ||
+      (freshProfile.serverName !== undefined && cur.serverName !== (freshProfile.serverName || '')) ||
+      shouldPushCharName ||
+      (!cur.userToggledAt && cur.enabled !== false && freshProfile.autoLoginEnabled !== undefined && cur.enabled !== (freshProfile.autoLoginEnabled !== false)) ||
+      (freshProfile.autoResumeBot !== undefined && cur.autoResumeBot !== Boolean(freshProfile.autoResumeBot))
     )) {
       // If per-screen proxy is enabled and we are pushing new credentials (which may auto-switch to signup if account is new),
       // ensure the screen is running in its isolated proxy BrowserContext first so signup/login never leaks Home IP.
-      if (profile.loginSyncPending && typeof isScreenProxyEnabled === 'function' && isScreenProxyEnabled() && typeof ensureScreenProxyForRegister === 'function') {
-        const pxReady = await ensureScreenProxyForRegister(profile);
+      if (freshProfile.loginSyncPending && typeof isScreenProxyEnabled === 'function' && isScreenProxyEnabled() && typeof ensureScreenProxyForRegister === 'function') {
+        const pxReady = await ensureScreenProxyForRegister(freshProfile);
         if (!pxReady || !pxReady.ok || pxReady.migrated) {
           return;
         }
       }
-      const delivered = await evalProfilePort(profile.debugPort, pushJs({
-        enabled: profile.autoLoginEnabled !== false,
-        preserveUserToggle: !profile.loginSyncPending,
-        username: profile.account,
-        email: profile.email || (String(profile.account || '').includes('@') ? profile.account : ''),
-        password: pw(profile),
-        serverName: profile.serverName || '',
-        ...(!clientCharEditedNewer && profile.charName ? { charName: profile.charName, charEditedAt: 0 } : {}),
-        autoResumeBot: Boolean(profile.autoResumeBot),
+      const pushCharTs = shouldPushCharName ? Math.max(Number(freshProfile.charEditedAt) || 0, Date.now()) : 0;
+      const delivered = await evalProfilePort(freshProfile.debugPort, pushJs({
+        enabled: freshProfile.autoLoginEnabled !== false,
+        preserveUserToggle: !freshProfile.loginSyncPending,
+        username: freshProfile.account,
+        email: freshProfile.email || (String(freshProfile.account || '').includes('@') ? freshProfile.account : ''),
+        password: pw(freshProfile),
+        serverName: freshProfile.serverName || '',
+        ...(shouldPushCharName ? { shouldPushCharName: true, charName: freshProfile.charName, charEditedAt: pushCharTs } : {}),
+        autoResumeBot: Boolean(freshProfile.autoResumeBot),
         register: false,
         registerDone: true,
         registerPausedByManager: false,
-        generatedUser: !!profile.generatedAccount,
-        ...(profile.loginSyncPending ? { autoCreateChar: true } : {})
+        generatedUser: !!freshProfile.generatedAccount,
+        ...(freshProfile.loginSyncPending ? { autoCreateChar: true } : {})
       }), 3000);
       if (delivered?.success && delivered.result?.success === true) {
-        updateProfile(profile.id, { loginSyncPending: false, registerError: '', lastAuthSyncPushAt: Date.now() });
+        updateProfile(freshProfile.id, {
+          loginSyncPending: false,
+          registerError: '',
+          lastAuthSyncPushAt: Date.now(),
+          ...(shouldPushCharName ? { charEditedAt: pushCharTs, charClearedAt: 0 } : {})
+        });
       }
     }
   }

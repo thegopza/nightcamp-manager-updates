@@ -7812,6 +7812,10 @@ let __skillRuneCatalogPromise = null;
 
 function ensureSkillRuneCatalogLoaded() {
   if (__skillRuneCatalog) return Promise.resolve(__skillRuneCatalog);
+  if (typeof fetch !== 'function') {
+    __skillRuneCatalog = { runes: [], skills: [], atlas: {} };
+    return Promise.resolve(__skillRuneCatalog);
+  }
   if (!__skillRuneCatalogPromise) {
     __skillRuneCatalogPromise = fetch('nightcamp_gear_catalog.json?v=nc2.3.52', { cache: 'no-cache' })
       .then(r => r.ok ? r.json() : null)
@@ -7937,7 +7941,7 @@ function openSkillBuilderModal() {
   skillMetaCache = null;
   ensureSkillRuneCatalogLoaded().then(() => {
     const modalEl = document.getElementById("skill-builder-modal");
-    if (modalEl && modalEl.style.display !== 'none') {
+    if (modalEl && modalEl.style.display !== 'none' && activeEditingPlan) {
       renderSkillBuilderUI();
     }
   });
@@ -7952,16 +7956,18 @@ function openSkillBuilderModal() {
   const sc = tree?.secondClasses?.find(s => s.id === c2) || tree?.secondClasses?.[0];
   const c3 = getPlanClass3Id(activeEditingPlan);
 
-  if (c1NameEl) c1NameEl.innerText = (tree?.name || c1).replace(/\s*\([^)]*\)\s*$/, '').trim();
-  if (c2NameEl) c2NameEl.innerText = (sc?.name || c2).replace(/\s*\([^)]*\)\s*$/, '').trim();
-  if (c3NameEl) c3NameEl.innerText = (sc?.class3Name || c3).replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (c1NameEl) c1NameEl.innerText = String(tree?.name || c1 || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (c2NameEl) c2NameEl.innerText = String(sc?.name || c2 || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (c3NameEl) c3NameEl.innerText = String(sc?.class3Name || c3 || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
 
   skillBuilderSnapshot = JSON.stringify(activeEditingPlan.skillBuild);
   const resetRounds = syncPlanSkillResetRounds(activeEditingPlan);
   if (currentSkillResetRound > resetRounds.length) currentSkillResetRound = 0;
 
   // Repair Round 0 and all Reset Rounds so prerequisites & 156 pool are always valid
-  const before = activeEditingPlan.skillBuild.skillPointQueue;
+  const before = Array.isArray(activeEditingPlan.skillBuild.skillPointQueue)
+    ? activeEditingPlan.skillBuild.skillPointQueue.slice()
+    : [];
   const fixed = repairSkillQueue(before, true);
   activeEditingPlan.skillBuild.skillPointQueue = fixed.queue;
   activeEditingPlan.skillBuild.plannedLevels = fixed.levels;
@@ -7982,7 +7988,11 @@ function openSkillBuilderModal() {
   renderSkillBuilderUI();
 
   const modal = document.getElementById("skill-builder-modal");
-  if (modal) modal.style.display = 'flex';
+  if (modal) {
+    modal.classList.remove('is-closing');
+    modal.style.display = 'flex';
+    modal.classList.add('active');
+  }
 }
 
 const TOTAL_SKILL_POINTS_MAX = 156; // 9 (Traveler Job 10) + 49 (Class 1 Job 50) + 49 (Class 2 Job 50) + 49 (Class 3 Job 50)
@@ -8120,7 +8130,7 @@ function renderSkillBuilderUI() {
       notice = document.createElement('div');
       notice.id = 'skill-builder-notice';
       notice.className = 'skill-notice';
-      grid.parentNode.insertBefore(notice, grid);
+      if (grid.parentNode) grid.parentNode.insertBefore(notice, grid);
     }
     notice.textContent = skillBuilderNotice;
     notice.style.display = skillBuilderNotice ? '' : 'none';
@@ -8168,8 +8178,8 @@ function renderSkillBuilderUI() {
       const kindClass = skill.ult ? 'ult' : (skill.kind || 'active');
       const kindLabel = skill.ult ? 'Ultimate' : skill.kind === 'passive' ? 'Passive' : skill.kind === 'buff' ? 'Buff' : skill.kind === 'toggle' ? 'Toggle' : 'Active';
 
-      const curFacets = (activeEditingPlan.skillBuild.facets && Array.isArray(activeEditingPlan.skillBuild.facets[skill.id]))
-        ? activeEditingPlan.skillBuild.facets[skill.id]
+      const curFacets = (activeRoundSb.facets && Array.isArray(activeRoundSb.facets[skill.id]))
+        ? activeRoundSb.facets[skill.id]
         : [-1, -1, -1];
       let facetsHtml = '';
       if (Array.isArray(skill.facets) && skill.facets.length > 0) {
@@ -8480,7 +8490,9 @@ async function openSkillRunePicker(skillId, slotIdx = 0) {
     </div>
   `;
 
+  overlay.classList.remove('is-closing');
   overlay.style.display = 'flex';
+  overlay.classList.add('active');
 
   const updateCalcPreview = () => {
     const prevEl = overlay.querySelector('#srp-calc-preview');
@@ -8578,6 +8590,7 @@ async function openSkillRunePicker(skillId, slotIdx = 0) {
           }
         }
 
+        overlay.classList.remove('active', 'is-closing');
         overlay.style.display = 'none';
         renderSkillBuilderUI();
       };
@@ -8604,13 +8617,17 @@ async function openSkillRunePicker(skillId, slotIdx = 0) {
     searchQ = e.target.value || '';
     renderRunesList();
   };
-  overlay.querySelector('#srp-close-btn').onclick = () => { overlay.style.display = 'none'; };
-  overlay.querySelector('#srp-cancel-btn').onclick = () => { overlay.style.display = 'none'; };
+  const closeSkillRunePicker = () => {
+    overlay.classList.remove('active', 'is-closing');
+    overlay.style.display = 'none';
+  };
+  overlay.querySelector('#srp-close-btn').onclick = closeSkillRunePicker;
+  overlay.querySelector('#srp-cancel-btn').onclick = closeSkillRunePicker;
   const remBtn = overlay.querySelector('#srp-remove-btn');
   if (remBtn) {
     remBtn.onclick = () => {
       removeSkillRuneSlot(skillId, slotNo);
-      overlay.style.display = 'none';
+      closeSkillRunePicker();
     };
   }
 
@@ -8991,8 +9008,22 @@ function applySkillPreset() {
 function saveSkillBuild() {
   skillBuilderSnapshot = null;
   const modal = document.getElementById("skill-builder-modal");
-  if (modal) modal.style.display = 'none';
+  if (modal) {
+    modal.classList.remove('active', 'is-closing');
+    modal.style.display = 'none';
+  }
   if (typeof markPlanDirty === 'function') markPlanDirty();
+  updatePlanEditorBadges();
+}
+
+function cancelSkillBuilder() {
+  if (skillBuilderSnapshot && activeEditingPlan) activeEditingPlan.skillBuild = JSON.parse(skillBuilderSnapshot);
+  skillBuilderSnapshot = null;
+  const modal = document.getElementById("skill-builder-modal");
+  if (modal) {
+    modal.classList.remove('active', 'is-closing');
+    modal.style.display = 'none';
+  }
   updatePlanEditorBadges();
 }
 
@@ -9188,7 +9219,11 @@ function openStatBuilderModal() {
   statWork = statWorkMain;
   renderStatBuilderUI();
   const modal = document.getElementById("stat-builder-modal");
-  if (modal) modal.style.display = 'flex';
+  if (modal) {
+    modal.classList.remove('is-closing');
+    modal.style.display = 'flex';
+    modal.classList.add('active');
+  }
 }
 
 function renderStatBuilderUI() {
@@ -9356,14 +9391,23 @@ function saveStatBuild() {
   if (typeof markPlanDirty === 'function') markPlanDirty();
   updatePlanEditorBadges();
   const modal = document.getElementById("stat-builder-modal");
-  if (modal) modal.style.display = 'none';
+  if (modal) {
+    modal.classList.remove('active', 'is-closing');
+    modal.style.display = 'none';
+  }
 }
 function closeStatBuilder() {
   statWork = null;
   statWorkMain = null;
   statResetRoundsWork = [];
   const modal = document.getElementById("stat-builder-modal");
-  if (modal) modal.style.display = 'none';
+  if (modal) {
+    modal.classList.remove('active', 'is-closing');
+    modal.style.display = 'none';
+  }
+}
+function cancelStatBuilder() {
+  return closeStatBuilder();
 }
 
 // 7. Setup Event Listeners for Plan Builder Modals
@@ -9396,12 +9440,6 @@ function setupPlanBuilderEventListeners() {
 
   // Skill Builder Controls
   const btnSkillClose = document.getElementById("skill-builder-close-btn");
-  const cancelSkillBuilder = () => {
-    if (skillBuilderSnapshot && activeEditingPlan) activeEditingPlan.skillBuild = JSON.parse(skillBuilderSnapshot);
-    skillBuilderSnapshot = null;
-    document.getElementById("skill-builder-modal").style.display = 'none';
-    updatePlanEditorBadges();
-  };
   if (btnSkillClose) btnSkillClose.onclick = cancelSkillBuilder;
   const btnSkillCancel = document.getElementById("skill-builder-cancel-btn");
   if (btnSkillCancel) btnSkillCancel.onclick = cancelSkillBuilder;
@@ -9414,9 +9452,9 @@ function setupPlanBuilderEventListeners() {
 
   // Stat Builder Controls
   const btnStatClose = document.getElementById("stat-builder-close-btn");
-  if (btnStatClose) btnStatClose.onclick = closeStatBuilder;
+  if (btnStatClose) btnStatClose.onclick = cancelStatBuilder;
   const btnStatCancel = document.getElementById("stat-builder-cancel-btn");
-  if (btnStatCancel) btnStatCancel.onclick = closeStatBuilder;
+  if (btnStatCancel) btnStatCancel.onclick = cancelStatBuilder;
   const btnStatReset = document.getElementById("btn-stat-reset");
   if (btnStatReset) btnStatReset.onclick = resetStatQueue;
   const btnStatSave = document.getElementById("stat-builder-save-btn");

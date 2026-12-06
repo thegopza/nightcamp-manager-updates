@@ -8713,6 +8713,7 @@ const authSync = createAuthSync({
   proxyRegister,
   smailproService,
   inviteCodeService,
+  onRenewCharCommitted: (pid, newChar, oldChar) => syncRenewedCharNameToProfile(pid, newChar, oldChar),
   isScreenProxyEnabled: () => Boolean(typeof screenProxy !== "undefined" && screenProxy && screenProxy.isEnabled()),
   isSignupProxyEnabled: () => Boolean(
     (typeof screenProxy !== "undefined" && screenProxy && screenProxy.isEnabled()) ||
@@ -9312,6 +9313,7 @@ function getRenewStateSnapshot(profileId) {
       deleteNote: "",
       statusText: "",
       error: "",
+      errorCode: "",
       startedAt: 0,
       completedAt: 0
     };
@@ -9340,6 +9342,7 @@ function getRenewStateSnapshot(profileId) {
     deleteNote: rs.deleteNote || "",
     statusText: rs.statusText || "",
     error: rs.error || "",
+    errorCode: rs.errorCode || "",
     startedAt: rs.startedAt || 0,
     completedAt: rs.completedAt || 0
   };
@@ -9427,6 +9430,24 @@ async function drainRenewQueue() {
   }
 }
 
+function resolveCleanRenewOldCharName(profile, opts = {}, liveStateOverride = null) {
+  const pid = String(profile?.id || "");
+  const tr = pid ? deathTrackerByProfile.get(pid) : null;
+  const cachedLs = liveStateOverride || (profile?.debugPort ? clientStateCacheByPort.get(profile.debugPort)?.state : null);
+  const candidates = [
+    opts?.oldCharName,
+    (cachedLs && cachedLs.screenPhase === "in_game") ? cachedLs.charName : "",
+    profile?.lastCharName,
+    profile?.charName,
+    tr?.charName
+  ];
+  for (const cand of candidates) {
+    const s = String(cand || "").trim();
+    if (s && !isPlaceholderCharName(s)) return s;
+  }
+  return "";
+}
+
 async function enqueueProfileRenew(profileId, opts = {}) {
   const pid = String(profileId || "");
   if (!pid) return { success: false, error: "ไม่พบรหัสโปรไฟล์" };
@@ -9451,17 +9472,19 @@ async function enqueueProfileRenew(profileId, opts = {}) {
       renewState: getRenewStateSnapshot(pid)
     };
   }
+  const cleanOldCharName = resolveCleanRenewOldCharName(profile, opts);
+  const normalizedOpts = { ...opts, oldCharName: cleanOldCharName };
   const maxConc = loadAutoRenewSettings().maxConcurrentRenews || 2;
   const runningCount = getActiveRunningRenewCount();
   if (runningCount < maxConc && renewPendingQueue.length === 0) {
-    return await triggerProfileRenew(pid, opts);
+    return await triggerProfileRenew(pid, normalizedOpts);
   }
   const plansData = loadPlans();
-  const rawPlanId = String(opts.planId || "").trim();
+  const rawPlanId = String(normalizedOpts.planId || "").trim();
   const resolvedPid = (rawPlanId && rawPlanId !== "__keep__") ? rawPlanId : (plansData.assignments?.[pid] || "");
   const resolvedPlan = resolvedPid ? (plansData.profiles || []).find(pl => pl && String(pl.id) === resolvedPid) : null;
   const planName = resolvedPlan ? (resolvedPlan.name || resolvedPlan.id) : "คง Plan เดิม";
-  const source = opts.source === "auto_renew" ? "auto_renew" : (opts.source === "bulk_manual" ? "bulk_manual" : "manual");
+  const source = normalizedOpts.source === "auto_renew" ? "auto_renew" : (normalizedOpts.source === "bulk_manual" ? "bulk_manual" : "manual");
   const prevRs = renewStateByProfile.get(pid) || {};
   renewStateByProfile.set(pid, {
     ...prevRs,
@@ -9470,7 +9493,7 @@ async function enqueueProfileRenew(profileId, opts = {}) {
     source,
     planId: resolvedPlan ? resolvedPlan.id : "",
     planName,
-    oldCharName: String(opts.oldCharName || profile.lastCharName || "").trim(),
+    oldCharName: cleanOldCharName,
     newCharName: "",
     deletedOldChar: false,
     deleteNote: "",
@@ -9478,11 +9501,12 @@ async function enqueueProfileRenew(profileId, opts = {}) {
     vaultDepositSummary: "",
     statusText: "⏳ รอคิว Renew...",
     error: "",
+    errorCode: "",
     startedAt: Date.now(),
     completedAt: 0,
     celebratingUntil: 0
   });
-  renewPendingQueue.push({ pid, opts: { ...opts }, queuedAt: Date.now() });
+  renewPendingQueue.push({ pid, opts: normalizedOpts, queuedAt: Date.now() });
   refreshQueuedRenewStatuses();
   return {
     success: true,
@@ -9533,27 +9557,57 @@ function pickNextAutoRenewPlan() {
   return { planId: chosen.planId, planName: chosen.plan.name || chosen.planId };
 }
 
-function syncRenewedCharNameToProfile(profileId, newCharName, oldCharNameToClear = "") {
+function syncRenewedCharNameToProfile(profileId, newCharName, oldCharNameToClear = "", opts = {}) {
   try {
     const pid = String(profileId || "");
-    const nextName = String(newCharName || "").trim();
-    const clearOld = String(oldCharNameToClear || "").trim().toLowerCase();
+    if (!pid) return false;
+    const rawNew = String(newCharName || "").trim();
+    if (rawNew && isPlaceholderCharName(rawNew)) return false;
+    const cleanNew = rawNew || "";
+    const rawOld = String(oldCharNameToClear || "").trim();
+    const clearOld = (rawOld && !isPlaceholderCharName(rawOld)) ? rawOld.toLowerCase() : "";
     const list = loadProfiles();
     const idx = list.findIndex(x => x && String(x.id) === pid);
     if (idx < 0) return false;
     const p = list[idx];
-    let dirty = false;
-    if (nextName) {
-      if (String(p.charName || "").trim() !== nextName) { p.charName = nextName; dirty = true; }
-      if (String(p.lastCharName || "").trim() !== nextName) { p.lastCharName = nextName; dirty = true; }
-      p.charEditedAt = Date.now();
-    } else if (clearOld) {
-      if (String(p.charName || "").trim().toLowerCase() === clearOld) { p.charName = ""; dirty = true; }
-    }
-    if (dirty) {
+    const nowMs = Date.now();
+    if (cleanNew) {
+      p.charName = cleanNew;
+      p.lastCharName = cleanNew;
+      p.charEditedAt = nowMs;
+      p.lastAuthSyncPushAt = nowMs;
+      p.charNameManuallySet = false;
+      p.charClearedAt = 0;
       saveProfiles(list);
+      syncProfileAuthToBrowserStorage(pid, p, {
+        allowEmptyCharName: false,
+        forceCharName: true,
+        charEditedAt: nowMs,
+        charClearedAt: 0
+      });
+      Promise.resolve(typeof browserMode !== "undefined" ? browserMode?.refreshProfileInitScript?.(pid) : undefined).catch(() => {});
+      return true;
     }
-    return dirty;
+    const forceClear = Boolean(opts && opts.forceClear === true);
+    const curCharLow = String(p.charName || "").trim().toLowerCase();
+    const shouldClear = forceClear || !clearOld || (curCharLow === clearOld);
+    if (shouldClear) {
+      p.charName = "";
+      p.charEditedAt = nowMs;
+      p.charClearedAt = nowMs;
+      p.lastAuthSyncPushAt = nowMs;
+      p.charNameManuallySet = false;
+      saveProfiles(list);
+      syncProfileAuthToBrowserStorage(pid, p, {
+        allowEmptyCharName: true,
+        forceCharName: true,
+        charEditedAt: nowMs,
+        charClearedAt: nowMs
+      });
+      Promise.resolve(typeof browserMode !== "undefined" ? browserMode?.refreshProfileInitScript?.(pid) : undefined).catch(() => {});
+      return true;
+    }
+    return false;
   } catch (_) {
     return false;
   }
@@ -9719,11 +9773,10 @@ async function triggerProfileRenew(profileId, opts = {}) {
     const runToken = (renewRunTokenByProfile.get(pid) || 0) + 1;
     renewRunTokenByProfile.set(pid, runToken);
     const prevRs = renewStateByProfile.get(pid) || {};
-    const oldCharName = String(opts.oldCharName || profile.lastCharName || tr.charName || "").trim();
-    // Clear old pinned charName in profiles.json right away so auth_sync & browser_mode NEVER revert back to the old hero during reload!
-    if (oldCharName) {
-      syncRenewedCharNameToProfile(pid, "", oldCharName);
-    }
+    const oldCharName = resolveCleanRenewOldCharName(profile, opts);
+    // Unconditionally clear pinned charName in profiles.json + _browser_storage + CDP initScript right away
+    // so auth_sync & browser_mode NEVER revert back to the old hero during reload!
+    syncRenewedCharNameToProfile(pid, "", oldCharName, { forceClear: true });
     renewStateByProfile.set(pid, {
       ...prevRs,
       active: true,
@@ -9743,6 +9796,7 @@ async function triggerProfileRenew(profileId, opts = {}) {
             ? `🪽 Bulk Renew เริ่มทำงาน (Plan: ${planName || "เดิม"})...`
             : `🕊️ กำลัง Renew ตัวละครใหม่ (Plan: ${planName || "เดิม"})...`),
       error: "",
+      errorCode: "",
       startedAt: now,
       completedAt: 0,
       celebratingUntil: 0,
@@ -9776,6 +9830,7 @@ async function triggerProfileRenew(profileId, opts = {}) {
         targetPlanId: planId,
         targetPlanName: planName,
         customName,
+        oldCharName,
         vaultSaveEnabled,
         vaultMinPrice,
         vaultSaveAllCardsAndRareRunes,
@@ -9792,14 +9847,62 @@ async function triggerProfileRenew(profileId, opts = {}) {
       });
       return `(() => {
       const opts = ${evalPayload};
+      const isPlaceholderNm = (nm) => {
+        const s = String(nm || '').trim();
+        if (!s) return true;
+        const low = s.toLowerCase();
+        if (low === 'traveler' || low === 'guest' || low === 'player' || low === 'unnamed' || low === 'loading' || s === 'ผู้มาเยือน' || s === 'กำลังโหลด' || s === 'ไม่ทราบ') return true;
+        return /^[\\s.\\u2026\\-—–_•·?]+$/.test(s);
+      };
+      const pickCleanNm = (...cands) => {
+        for (const c of cands) {
+          const s = String(c || '').trim();
+          if (s && !isPlaceholderNm(s)) return s;
+        }
+        return '';
+      };
+      const clearBrowserAuthForRenew = (oldNm) => {
+        try {
+          const ts = Date.now();
+          const rawAuthStart = localStorage.getItem('pelican_auth_cfg');
+          const acStart = rawAuthStart ? (JSON.parse(rawAuthStart) || {}) : {};
+          acStart.charName = '';
+          acStart.charEditedAt = ts;
+          acStart.charClearedAt = ts;
+          localStorage.setItem('pelican_auth_cfg', JSON.stringify(acStart));
+          if (window.__authConfig && typeof window.__authConfig === 'object') {
+            window.__authConfig.charName = '';
+            window.__authConfig.charEditedAt = ts;
+            window.__authConfig.charClearedAt = ts;
+          }
+          localStorage.setItem('pelican_autologin_char_lock', JSON.stringify({
+            charName: '',
+            oldCharName: String(oldNm || '').trim(),
+            cleared: true,
+            updatedAt: ts
+          }));
+          const charInp = document.getElementById('p-auth-char');
+          if (charInp && document.activeElement !== charInp) charInp.value = '';
+        } catch (_) {}
+      };
+      const resolvedOldName = pickCleanNm(
+        opts.oldCharName,
+        window.NC?.OnlineLobby?.entered ? window.NC?.game?.player?.name : '',
+        window.__authConfig?.charName
+      );
+      if (resolvedOldName && !opts.oldCharName) opts.oldCharName = resolvedOldName;
       if (Number(window.__charRenewEngineVer) >= 3 && typeof window.__startCharRenew === 'function') {
-        return window.__startCharRenew(opts);
+        const startRes = window.__startCharRenew(opts);
+        if (!startRes || startRes.success !== false) {
+          clearBrowserAuthForRenew(pickCleanNm(startRes?.state?.oldCharName, resolvedOldName));
+        }
+        return startRes;
       }
       // Self-contained v3 atomic Renew runner (with Pre-Renew Valuable Scan & Shared Vault Deposit!) for tabs still running older bot.js:
       try {
         const KEY = 'pelican_char_renew_state_v1';
-        const liveName = String(window.NC?.game?.player?.name || window.__authConfig?.charName || '').trim();
-        const oldName = (liveName && liveName !== '…') ? liveName : '';
+        const oldName = pickCleanNm(resolvedOldName, window.NC?.game?.player?.name, window.__authConfig?.charName);
+        clearBrowserAuthForRenew(oldName);
         let oldSlot = Number.isInteger(window.NC?.Online?.activeSlot) ? window.NC.Online.activeSlot : -1;
         const st = {
           active: true,
@@ -10109,8 +10212,8 @@ async function triggerProfileRenew(profileId, opts = {}) {
                   try { slotsData = await O.characters(); empty = (slotsData?.slots || []).filter(s => s && s.empty); } catch (_) {}
                 }
                 if (empty.length === 0) {
-                  saveSt({ active: false, phase: 'error', error: 'ช่องตัวละครเต็ม (3/3) ลบตัวเก่าไม่ได้', statusText: '⚠️ ช่องตัวละครเต็ม (3/3) ลบตัวเก่าไม่ได้' });
-                  setTimeout(() => { window.location.reload(); }, 400);
+                  const fullMsg = '⚠️ ช่องตัวละครเต็ม 3/3 และติดลิมิตลบ 1 ตัว/วัน — หยุดรอที่หน้าเลือกตัวละคร';
+                  saveSt({ active: false, phase: 'error', errorCode: 'slots_full_undeletable', error: fullMsg, statusText: fullMsg });
                   return;
                 }
               }
@@ -10166,12 +10269,26 @@ async function triggerProfileRenew(profileId, opts = {}) {
             }
 
             try {
+              const lockTs0 = Date.now();
               const rawAuth0 = localStorage.getItem('pelican_auth_cfg');
               const ac0 = rawAuth0 ? (JSON.parse(rawAuth0) || {}) : {};
               ac0.charName = createdName;
-              ac0.charEditedAt = Date.now();
+              ac0.charEditedAt = lockTs0;
+              ac0.charClearedAt = 0;
               localStorage.setItem('pelican_auth_cfg', JSON.stringify(ac0));
-              if (window.__authConfig) { window.__authConfig.charName = createdName; window.__authConfig.charEditedAt = ac0.charEditedAt; }
+              if (window.__authConfig) {
+                window.__authConfig.charName = createdName;
+                window.__authConfig.charEditedAt = lockTs0;
+                window.__authConfig.charClearedAt = 0;
+              }
+              localStorage.setItem('pelican_autologin_char_lock', JSON.stringify({
+                charName: createdName,
+                oldCharName: oldName,
+                cleared: false,
+                updatedAt: lockTs0
+              }));
+              const charInp0 = document.getElementById('p-auth-char');
+              if (charInp0 && document.activeElement !== charInp0) charInp0.value = createdName;
             } catch (_) {}
 
             let deletedOld = delEarly;
@@ -10209,12 +10326,26 @@ async function triggerProfileRenew(profileId, opts = {}) {
             }
 
             try {
+              const lockTs = Date.now();
               const rawAuth = localStorage.getItem('pelican_auth_cfg');
               const ac = rawAuth ? (JSON.parse(rawAuth) || {}) : {};
               ac.charName = createdName;
-              ac.charEditedAt = Date.now();
+              ac.charEditedAt = lockTs;
+              ac.charClearedAt = 0;
               localStorage.setItem('pelican_auth_cfg', JSON.stringify(ac));
-              if (window.__authConfig) { window.__authConfig.charName = createdName; window.__authConfig.charEditedAt = ac.charEditedAt; }
+              if (window.__authConfig) {
+                window.__authConfig.charName = createdName;
+                window.__authConfig.charEditedAt = lockTs;
+                window.__authConfig.charClearedAt = 0;
+              }
+              localStorage.setItem('pelican_autologin_char_lock', JSON.stringify({
+                charName: createdName,
+                oldCharName: oldName,
+                cleared: false,
+                updatedAt: lockTs
+              }));
+              const charInp = document.getElementById('p-auth-char');
+              if (charInp && document.activeElement !== charInp) charInp.value = createdName;
               localStorage.setItem('pelican_plan_script_enabled', 'true');
               localStorage.setItem('pelican_plan_user_disabled', 'false');
               const deferBotForWithdraw = Boolean(st.vaultWithdrawEnabled !== false && (Number(st.vaultWithdrawLevel) || 1) <= 1);
@@ -10232,11 +10363,14 @@ async function triggerProfileRenew(profileId, opts = {}) {
               deletedOldChar: deletedOld,
               deleteNote: delNote,
               error: '',
+              errorCode: '',
               statusText: reusedLv1
                 ? ('✨ พบตัวละคร Lv.1 อยู่ในไอดีแล้ว (' + createdName + ') — สลับเข้าตัวนี้แทนทันที!')
                 : ('🚀 สร้างตัว "' + createdName + '" สำเร็จ' + (st.vaultDepositSummary ? ' (' + st.vaultDepositSummary + (deletedOld ? ' · ลบตัวเก่าแล้ว' : '') + ')' : (deletedOld ? ' (ลบตัวเก่าแล้ว)' : '')) + ' — กำลังเข้าเกม...')
             });
             await sleep(400);
+            try { sessionStorage.removeItem('nightcamp.online.resume'); } catch (_) {}
+            try { localStorage.removeItem('nightcamp.online.lastPlayed'); } catch (_) {}
             try {
               const U = window.NC?.OnlineUpdate;
               if (U && typeof U.leave === 'function') U.leave();
@@ -10407,6 +10541,7 @@ async function cancelProfileRenew(profileId) {
     rs.phase = "idle";
     rs.celebratingUntil = 0;
     rs.error = "";
+    rs.errorCode = "";
     rs.statusText = "⏹️ ยกเลิกการ Renew แล้ว";
   }
   refreshQueuedRenewStatuses();
@@ -10421,6 +10556,20 @@ async function cancelProfileRenew(profileId) {
 }
 
 function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride = null) {
+  const _isPlaceholderName = (typeof isPlaceholderCharName === "function")
+    ? isPlaceholderCharName
+    : ((n) => {
+        const s = String(n || "").trim();
+        if (!s) return true;
+        const low = s.toLowerCase();
+        if (
+          low === "traveler" || low === "guest" || low === "player" || low === "unknown" ||
+          low === "char" || low === "character" || low === "unnamed" || low === "loading" ||
+          low === "null" || low === "undefined" ||
+          s === "ผู้มาเยือน" || s === "กำลังโหลด" || s === "ไม่ทราบ"
+        ) return true;
+        return /^[\s.\u2026\-—–_•·?]+$/.test(s);
+      });
   const pid = String(profile.id || "");
   const settings = loadAutoRenewSettings();
   const threshold = settings.deathCountThreshold;
@@ -10494,11 +10643,19 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
         }
         if (cr.statusText) rs.statusText = cr.statusText;
         rs.error = cr.error || "";
+        rs.errorCode = "";
       }
-      // Immediately persist the newly created hero name into profiles.json so auth_sync & browser_mode lock onto the new hero!
-      if ((cr.phase === "entering_new_char" || cr.phase === "post_renew_withdraw") && cr.newCharName && rs.syncedNewCharName !== cr.newCharName) {
-        rs.syncedNewCharName = cr.newCharName;
-        syncRenewedCharNameToProfile(pid, cr.newCharName);
+      // Immediately persist the newly created hero name into profiles.json + _browser_storage + CDP initScript
+      // across ANY Renew phase (lobby_renew / entering_new_char / post_renew_withdraw) so auth_sync & browser_mode lock onto the new hero!
+      const validCrNewChar = (cr.newCharName && !_isPlaceholderName(cr.newCharName)) ? String(cr.newCharName).trim() : "";
+      const validCrOldChar = (cr.oldCharName && !_isPlaceholderName(cr.oldCharName)) ? String(cr.oldCharName).trim() : String(rs.oldCharName || "").trim();
+      if (
+        validCrNewChar &&
+        (cr.phase === "lobby_renew" || cr.phase === "entering_new_char" || cr.phase === "post_renew_withdraw") &&
+        rs.syncedNewCharName !== validCrNewChar
+      ) {
+        rs.syncedNewCharName = validCrNewChar;
+        syncRenewedCharNameToProfile(pid, validCrNewChar, validCrOldChar);
       }
       // Ensure trash mark stays cleared while renewing
       tr.trashMarked = false;
@@ -10536,6 +10693,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
           ? cr.statusText
           : `✨ Renew สำเร็จ! สร้างตัว "${rs.newCharName}"`;
         rs.error = "";
+        rs.errorCode = "";
         rs.completedAt = Number(cr.completedAt);
         rs.celebratingUntil = now + 10000;
         rs.lastRenewAt = now;
@@ -10544,11 +10702,12 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
         tr.trashMarkedAt = 0;
         tr.trashReason = "";
         tr.dismissedAt = now;
-        if (rs.newCharName) {
-          tr.charName = rs.newCharName;
-          if (rs.syncedNewCharName !== rs.newCharName) {
-            rs.syncedNewCharName = rs.newCharName;
-            syncRenewedCharNameToProfile(pid, rs.newCharName);
+        const validDoneNewChar = (rs.newCharName && !_isPlaceholderName(rs.newCharName)) ? String(rs.newCharName).trim() : "";
+        if (validDoneNewChar) {
+          tr.charName = validDoneNewChar;
+          if (rs.syncedNewCharName !== validDoneNewChar) {
+            rs.syncedNewCharName = validDoneNewChar;
+            syncRenewedCharNameToProfile(pid, validDoneNewChar, rs.oldCharName || cr.oldCharName || "");
           }
         }
         if (settings.vaultWithdrawAtLv31Enabled !== false && !cr.postRenewWithdrawDone) {
@@ -10576,17 +10735,63 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
           }
         }
         setImmediate(() => drainRenewQueue().catch(() => {}));
+      } else {
+        const validLateDoneChar = (cr.newCharName && !_isPlaceholderName(cr.newCharName)) ? String(cr.newCharName).trim() : "";
+        const doneTs = Number(cr.completedAt || cr.updatedAt || 0);
+        if (
+          validLateDoneChar &&
+          doneTs > Number(profile.charEditedAt || 0) &&
+          (now - doneTs < 300000) &&
+          String(profile.charName || "").trim() !== validLateDoneChar
+        ) {
+          syncRenewedCharNameToProfile(pid, validLateDoneChar, cr.oldCharName || "");
+        }
       }
-    } else if (cr.phase === "error" && rs && rs.active) {
+    } else if (cr.phase === "error" && ((rs && rs.active) || cr.errorCode === "slots_full_undeletable")) {
+      const wasActive = Boolean(rs && rs.active);
+      if (!rs) {
+        rs = {
+          active: false,
+          phase: "error",
+          source: cr.source || "manual",
+          planId: cr.targetPlanId || "",
+          planName: cr.targetPlanName || "",
+          oldCharName: cr.oldCharName || "",
+          newCharName: cr.newCharName || "",
+          deletedOldChar: Boolean(cr.deletedOldChar),
+          deleteNote: cr.deleteNote || "",
+          startedAt: cr.startedAt || now,
+          completedAt: 0,
+          celebratingUntil: 0,
+          lastRenewAt: cr.startedAt || now
+        };
+        renewStateByProfile.set(pid, rs);
+      }
+      const isSlotsFullUndeletable = cr.errorCode === "slots_full_undeletable";
+      const slotsFullDefaultMsg = "⚠️ ช่องตัวละครเต็ม 3/3 และติดลิมิตลบ 1 ตัว/วัน — หยุดรอที่หน้าเลือกตัวละคร";
       rs.active = false;
       rs.phase = "error";
-      rs.error = cr.error || "Renew ไม่สำเร็จ";
-      rs.statusText = cr.statusText || `⚠️ ${rs.error}`;
-      setImmediate(() => drainRenewQueue().catch(() => {}));
+      rs.errorCode = String(cr.errorCode || "");
+      rs.error = isSlotsFullUndeletable
+        ? (cr.error || cr.message || slotsFullDefaultMsg)
+        : (cr.error || cr.message || "Renew ไม่สำเร็จ");
+      rs.statusText = isSlotsFullUndeletable
+        ? (cr.statusText || cr.message || slotsFullDefaultMsg)
+        : (cr.statusText || cr.message || `⚠️ ${rs.error}`);
+      if (isSlotsFullUndeletable && liveState && typeof liveState === "object") {
+        liveState.renewStatus = rs.statusText;
+        if (!liveState.charRenew || typeof liveState.charRenew !== "object") liveState.charRenew = {};
+        liveState.charRenew.errorCode = "slots_full_undeletable";
+        liveState.charRenew.statusText = rs.statusText;
+      }
+      if (wasActive) {
+        setImmediate(() => drainRenewQueue().catch(() => {}));
+      }
     } else if (cr.active === false && rs && rs.active && cr.phase === "idle" && (now - (Number(rs.startedAt) || 0) > 15000)) {
       rs.active = false;
       rs.phase = "idle";
       rs.error = "";
+      rs.errorCode = "";
       rs.statusText = "";
       setImmediate(() => drainRenewQueue().catch(() => {}));
     }
@@ -10628,6 +10833,7 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
     if (matchedNewChar) {
       rs.active = false;
       rs.phase = "done";
+      rs.errorCode = "";
       rs.newCharName = liveChar;
       rs.completedAt = now;
       rs.celebratingUntil = now + 10000;
@@ -10636,7 +10842,10 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
       tr.timestamps = [];
       tr.trashMarked = false;
       tr.charName = liveChar;
-      syncRenewedCharNameToProfile(pid, liveChar);
+      if (!_isPlaceholderName(liveChar)) {
+        rs.syncedNewCharName = liveChar;
+        syncRenewedCharNameToProfile(pid, liveChar, oldChar);
+      }
       const withdrawTargetLv = Math.max(1, Math.min(120, Math.floor(Number(settings.vaultWithdrawLevel) || 1)));
       let armedImmediateWithdraw = false;
       if (settings.vaultWithdrawAtLv31Enabled !== false && !cr?.postRenewWithdrawDone) {
@@ -10839,12 +11048,13 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
       const triggerReason = (levelTriggerHit && deathTriggerHit)
         ? `ขยะ + Lv.${curLevel} > ${settings.levelTriggerMinLevel}`
         : (levelTriggerHit ? `Lv.${curLevel} > ${settings.levelTriggerMinLevel}` : 'ขยะ');
+      const cleanOldChar = resolveCleanRenewOldCharName(profile, { oldCharName: curChar }, liveState);
       setImmediate(() => {
         enqueueProfileRenew(pid, {
           planId: nextPlan.planId,
           source: "auto_renew",
           triggerReason,
-          oldCharName: curChar || profile.lastCharName || ""
+          oldCharName: cleanOldChar
         }).catch(() => {});
       });
     }
@@ -12488,8 +12698,30 @@ function extractExportableBrowserStorage(profileId) {
   return { botStorage, bsAuthCfg };
 }
 
-function syncProfileAuthToBrowserStorage(profileId, profile, password, { clearSession = false, clearServerSession = false } = {}) {
+function syncProfileAuthToBrowserStorage(profileId, profile, passwordOrOpts, maybeOpts) {
   if (!profileId || !profile) return;
+  let password = "";
+  let opts = {};
+  let explicitPassword = false;
+  if (passwordOrOpts && typeof passwordOrOpts === "object") {
+    opts = passwordOrOpts;
+    if (opts.password !== undefined) {
+      password = String(opts.password || "");
+      explicitPassword = true;
+    } else {
+      password = String(credentials.getPassword(profileId) || "");
+    }
+  } else {
+    password = String(passwordOrOpts || "");
+    explicitPassword = (passwordOrOpts !== undefined);
+    opts = (maybeOpts && typeof maybeOpts === "object") ? maybeOpts : {};
+  }
+  const {
+    clearSession = false,
+    clearServerSession = false,
+    allowEmptyCharName = false,
+    forceCharName = false
+  } = opts;
   try {
     const bsDir = path.join(SESSIONS_DIR, "_browser_storage");
     if (!fs.existsSync(bsDir)) fs.mkdirSync(bsDir, { recursive: true });
@@ -12516,21 +12748,55 @@ function syncProfileAuthToBrowserStorage(profileId, profile, password, { clearSe
       delete bsData[`pelican_${profileId}__nc__nightcamp.online.server`];
       delete bsData[`pelican_${profileId}__nc__nightcamp.online.lastPlayed`];
     }
+    if (forceCharName) {
+      delete bsData[`pelican_${profileId}__nc__nightcamp.online.lastPlayed`];
+    }
     const authKey = `pelican_${profileId}__auth_cfg`;
     let prevCfg = {};
     try { prevCfg = JSON.parse(bsData[authKey] || "{}") || {}; } catch (_) { prevCfg = {}; }
+    const acctStr = String(profile.account || "").trim();
+    if (!explicitPassword && !password && !clearSession && prevCfg.password && String(prevCfg.username || "").trim().toLowerCase() === acctStr.toLowerCase()) {
+      password = String(prevCfg.password || "");
+    }
     const enabledVal = profile.autoLoginEnabled !== false;
     const emailVerifyOn = Boolean(smailproService && typeof smailproService.loadSettings === "function" && smailproService.loadSettings()?.enabled);
-    const hasSavedCreds = Boolean(String(profile.account || "").trim() && String(password || ""));
-    bsData[authKey] = JSON.stringify({
+    const hasSavedCreds = Boolean(acctStr && String(password || ""));
+    const profChar = String(profile.charName || "").trim();
+    const prevChar = String(prevCfg.charName || "").trim();
+    const charEditedAtVal = opts.charEditedAt !== undefined
+      ? Number(opts.charEditedAt || 0)
+      : Number(profile.charEditedAt || 0);
+    const charClearedAtVal = opts.charClearedAt !== undefined
+      ? Number(opts.charClearedAt || 0)
+      : Number(profile.charClearedAt || 0);
+    const prevCharTs = Math.max(Number(prevCfg.charEditedAt || 0), Number(prevCfg.charClearedAt || 0));
+    let finalCharName;
+    if (forceCharName) {
+      finalCharName = profChar;
+    } else if (profChar) {
+      finalCharName = profChar;
+    } else if (allowEmptyCharName === true || charClearedAtVal > prevCharTs) {
+      finalCharName = "";
+    } else {
+      finalCharName = prevChar;
+    }
+    const finalCharEditedAt = (forceCharName || allowEmptyCharName || opts.charEditedAt !== undefined || Number(profile.charEditedAt || 0) > 0)
+      ? charEditedAtVal
+      : (finalCharName && finalCharName === prevChar ? Number(prevCfg.charEditedAt || 0) : charEditedAtVal);
+    const finalCharClearedAt = (forceCharName || allowEmptyCharName || opts.charClearedAt !== undefined || Number(profile.charClearedAt || 0) > 0)
+      ? charClearedAtVal
+      : Number(prevCfg.charClearedAt || 0);
+    const nextCfg = {
       ...prevCfg,
       enabled: enabledVal,
       userDisabledAutoLogin: !enabledVal,
       emailVerifySystemEnabled: emailVerifyOn,
-      username: String(profile.account || "").trim(),
+      username: acctStr,
       password: String(password || ""),
       serverName: normalizeNightcampServerName(profile.serverName || ""),
-      charName: String(profile.charName || "").trim(),
+      charName: finalCharName,
+      charEditedAt: finalCharEditedAt,
+      charClearedAt: finalCharClearedAt,
       autoResumeBot: Boolean(profile.autoResumeBot),
       register: Boolean(profile.autoRegister && hasSavedCreds),
       registerDone: !profile.autoRegister && hasSavedCreds,
@@ -12540,7 +12806,9 @@ function syncProfileAuthToBrowserStorage(profileId, profile, password, { clearSe
       generatedUser: Boolean(profile.generatedAccount),
       serverEditedAt: 0,
       lastManagerPushAt: Date.now()
-    });
+    };
+    delete nextCfg.forceCharName;
+    bsData[authKey] = JSON.stringify(nextCfg);
     writeJsonAtomic(bsFile, bsData);
   } catch (_) {}
 }
@@ -16061,26 +16329,41 @@ const server = http.createServer(async (req, res) => {
               const hasToggleEdit = clientToggledAt > 0 && clientToggledAt > lastMgrAuthPush;
               const hasServerEdit = clientServerEditedAt > 0 && clientServerEditedAt > lastMgrAuthPush;
               if (hasToggleEdit || hasServerEdit) {
-                const nextEn = hasToggleEdit && ca.enabled !== undefined ? Boolean(ca.enabled) : undefined;
-                const nextRes = hasToggleEdit && ca.autoResumeBot !== undefined ? Boolean(ca.autoResumeBot) : undefined;
-                const nextSrv = hasServerEdit && ca.serverName !== undefined ? normalizeNightcampServerName(ca.serverName) : undefined;
+                const freshProfNow = (loadProfiles() || []).find(fp => fp && String(fp.id) === String(p.id));
+                const effectiveMgrPush = Math.max(lastMgrAuthPush, Number(freshProfNow?.lastAuthSyncPushAt || 0));
+                const nextEn = (clientToggledAt > 0 && clientToggledAt > effectiveMgrPush) && ca.enabled !== undefined ? Boolean(ca.enabled) : undefined;
+                const nextRes = (clientToggledAt > 0 && clientToggledAt > effectiveMgrPush) && ca.autoResumeBot !== undefined ? Boolean(ca.autoResumeBot) : undefined;
+                const nextSrv = (clientServerEditedAt > 0 && clientServerEditedAt > effectiveMgrPush) && ca.serverName !== undefined ? normalizeNightcampServerName(ca.serverName) : undefined;
+                const baseProf = freshProfNow || p;
                 const toggleDiff =
-                  (nextEn !== undefined && nextEn !== (p.autoLoginEnabled !== false)) ||
-                  (nextRes !== undefined && nextRes !== Boolean(p.autoResumeBot)) ||
-                  (nextSrv !== undefined && nextSrv !== normalizeNightcampServerName(p.serverName || ""));
+                  (nextEn !== undefined && nextEn !== (baseProf.autoLoginEnabled !== false)) ||
+                  (nextRes !== undefined && nextRes !== Boolean(baseProf.autoResumeBot)) ||
+                  (nextSrv !== undefined && nextSrv !== normalizeNightcampServerName(baseProf.serverName || ""));
                 if (toggleDiff) {
                   const nextStamp = Math.max(clientToggledAt, clientServerEditedAt);
-                  if (nextEn !== undefined) p.autoLoginEnabled = nextEn;
-                  if (nextRes !== undefined) p.autoResumeBot = nextRes;
-                  if (nextSrv !== undefined) p.serverName = nextSrv;
-                  p.lastAuthSyncPushAt = nextStamp;
+                  const mergedForStorage = { ...baseProf };
+                  if (nextEn !== undefined) { p.autoLoginEnabled = nextEn; mergedForStorage.autoLoginEnabled = nextEn; }
+                  if (nextRes !== undefined) { p.autoResumeBot = nextRes; mergedForStorage.autoResumeBot = nextRes; }
+                  if (nextSrv !== undefined) { p.serverName = nextSrv; mergedForStorage.serverName = nextSrv; }
+                  const syncedPushAt = Math.max(Number(mergedForStorage.lastAuthSyncPushAt || 0), nextStamp);
+                  p.lastAuthSyncPushAt = syncedPushAt;
+                  mergedForStorage.lastAuthSyncPushAt = syncedPushAt;
+                  if (freshProfNow) {
+                    if (freshProfNow.charName !== undefined) p.charName = freshProfNow.charName;
+                    if (freshProfNow.lastCharName !== undefined) p.lastCharName = freshProfNow.lastCharName;
+                    if (freshProfNow.charEditedAt !== undefined) p.charEditedAt = freshProfNow.charEditedAt;
+                    if (freshProfNow.charClearedAt !== undefined) p.charClearedAt = freshProfNow.charClearedAt;
+                  }
                   adoptedAuthFromClient = Object.assign({}, adoptedAuthFromClient || {}, {
                     ...(nextEn !== undefined ? { autoLoginEnabled: nextEn } : {}),
                     ...(nextRes !== undefined ? { autoResumeBot: nextRes } : {}),
                     ...(nextSrv !== undefined ? { serverName: nextSrv } : {}),
-                    lastAuthSyncPushAt: nextStamp
+                    lastAuthSyncPushAt: syncedPushAt
                   });
-                  syncProfileAuthToBrowserStorage(p.id, p, credentials.getPassword(p.id) || "", { clearSession: false });
+                  syncProfileAuthToBrowserStorage(p.id, mergedForStorage, credentials.getPassword(p.id) || "", {
+                    clearSession: false,
+                    allowEmptyCharName: Boolean(!mergedForStorage.charName && Number(mergedForStorage.charClearedAt || 0) >= Number(mergedForStorage.charEditedAt || 0) && Number(mergedForStorage.charClearedAt || 0) > 0)
+                  });
                 }
               }
             }
@@ -16372,8 +16655,9 @@ const server = http.createServer(async (req, res) => {
       }
       const s = p.liveState;
       if (!s || s.error || s._syntheticLoading || s._cachedFallback) return false;
-      const inGamePhase = !s.screenPhase || s.screenPhase === 'in_game';
-      const hasChar = Boolean(s.charName && !isPlaceholderCharName(s.charName) && (inGamePhase || Boolean(p.account)));
+      const inGamePhase = s.screenPhase === 'in_game';
+      const renewActive = Boolean(s.charRenew?.active || p.renewState?.active);
+      const hasChar = Boolean(inGamePhase && !renewActive && s.charName && !isPlaceholderCharName(s.charName));
       const portrait = hasChar && s.portrait && portraitPathFromSrc(s.portrait);
       const prevPremUntil = Number(p.lastPremiumUntil || 0);
       const livePremUntil = Number(s.premiumUntil || 0);
@@ -16405,8 +16689,9 @@ const server = http.createServer(async (req, res) => {
           Object.assign(target, p._adoptedAuthFromClient);
         }
         if (p.liveState && !p.liveState.error) {
-          const inGamePhase = !p.liveState.screenPhase || p.liveState.screenPhase === 'in_game';
-          const hasChar = Boolean(p.liveState.charName && !isPlaceholderCharName(p.liveState.charName) && (inGamePhase || Boolean(target.account)));
+          const inGamePhase = p.liveState.screenPhase === 'in_game';
+          const renewActive = Boolean(p.liveState?.charRenew?.active || p.renewState?.active);
+          const hasChar = Boolean(inGamePhase && !renewActive && p.liveState.charName && !isPlaceholderCharName(p.liveState.charName));
           const liveCharLower = hasChar ? String(p.liveState.charName).trim().toLowerCase() : '';
           const liveAuthLower = (p.liveState.authConfig && p.liveState.authConfig.username) ? String(p.liveState.authConfig.username).trim().toLowerCase() : '';
           const charOrAuthOwnedByOther = fresh.some(o => {
@@ -16696,9 +16981,11 @@ const server = http.createServer(async (req, res) => {
           } else if (planMode === "specific" && specificPlanId) {
             targetPid = specificPlanId;
           }
+          const cleanOldChar = resolveCleanRenewOldCharName(prof, { oldCharName: payload.oldCharName });
           const r = await enqueueProfileRenew(pid, {
             planId: targetPid,
             source: "bulk_manual",
+            oldCharName: cleanOldChar,
             ...vaultOpts
           });
           if (r && r.success) {
@@ -16899,9 +17186,11 @@ const server = http.createServer(async (req, res) => {
     req.on("end", async () => {
       try {
         const payload = body ? JSON.parse(body) : {};
+        const prof = (loadProfiles() || []).find(p => p && String(p.id) === String(id));
         const renewOpts = {
           planId: payload.planId || "",
           customName: payload.customName || "",
+          oldCharName: resolveCleanRenewOldCharName(prof, { oldCharName: payload.oldCharName }),
           source: payload.source === "auto_renew" ? "auto_renew" : "manual"
         };
         if (payload.vaultSaveEnabled !== undefined) renewOpts.vaultSaveEnabled = Boolean(payload.vaultSaveEnabled);
@@ -17894,7 +18183,11 @@ const server = http.createServer(async (req, res) => {
                 : {})),
           serverName: nextServerName,
           charName: data.charName !== undefined ? String(data.charName || "").trim() : (profiles[idx].charName || ""),
-          ...(charChanged ? { charNameManuallySet: Boolean(String(data.charName || "").trim()) } : {}),
+          ...(charChanged ? {
+            charNameManuallySet: Boolean(String(data.charName || "").trim()),
+            charEditedAt: Date.now(),
+            charClearedAt: String(data.charName || "").trim() ? 0 : Date.now()
+          } : {}),
           autoLoginEnabled: data.autoLoginEnabled !== undefined ? Boolean(data.autoLoginEnabled) : (profiles[idx].autoLoginEnabled !== false),
           autoResumeBot: data.autoResumeBot !== undefined ? Boolean(data.autoResumeBot) : Boolean(profiles[idx].autoResumeBot),
           autoRegister: nextAutoRegister,
@@ -17916,7 +18209,9 @@ const server = http.createServer(async (req, res) => {
           }
           syncProfileAuthToBrowserStorage(id, profiles[idx], nextPassword, {
             clearSession: Boolean(accountChanged || passwordChanged),
-            clearServerSession: Boolean(serverChanged)
+            clearServerSession: Boolean(serverChanged),
+            allowEmptyCharName: Boolean(charChanged),
+            forceCharName: Boolean(charChanged)
           });
         }
         if (authFlagsChanged && profiles[idx].debugPort) {
@@ -19905,7 +20200,12 @@ function invalidateClientStateCachePort(port) {
             if (target) {
               if (nextUser !== undefined) target.account = nextUser;
               if (nextServer !== undefined) target.serverName = nextServer;
-              if (nextChar !== undefined) target.charName = nextChar;
+              if (nextChar !== undefined) {
+                const nowCharTs = Date.now();
+                target.charName = nextChar;
+                target.charEditedAt = nowCharTs;
+                target.charClearedAt = nextChar ? 0 : nowCharTs;
+              }
               if (nextEnabled !== undefined) target.autoLoginEnabled = nextEnabled;
               if (nextResume !== undefined) target.autoResumeBot = nextResume;
               if (nextUser || nextPass) {
@@ -19920,7 +20220,11 @@ function invalidateClientStateCachePort(port) {
               if (nextChar && !target.lastCharName) target.lastCharName = nextChar;
               saveProfiles(fresh);
               if (nextServer !== undefined || nextChar !== undefined || nextEnabled !== undefined || nextResume !== undefined) {
-                syncProfileAuthToBrowserStorage(profile.id, target, credentials.getPassword(profile.id) || "", { clearSession: false });
+                syncProfileAuthToBrowserStorage(profile.id, target, credentials.getPassword(profile.id) || "", {
+                  clearSession: false,
+                  allowEmptyCharName: nextChar !== undefined,
+                  forceCharName: nextChar !== undefined
+                });
               }
             }
           }
