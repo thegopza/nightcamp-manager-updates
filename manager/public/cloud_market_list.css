@@ -284,3 +284,14 @@
   border-color: rgba(45, 212, 191, 0.72);
   background: rgba(13, 148, 136, 0.22);
 }
+
+.cml-merge-hint {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #99f6e4;
+  background: rgba(13, 148, 136, 0.14);
+  border: 1px solid rgba(45, 212, 191, 0.28);
+  border-radius: 6px;
+  padding: 4px 8px;
+}

@@ -9,6 +9,61 @@ const crypto = require('crypto');
 const { extractSlipAmountFromDataUrl } = require('./slip_ocr');
 const { computeMarketTransferPlan, createMarketClientHelpers } = require('./nc_market_fallback_transfer');
 
+const PULL_STEP_ZENY = 100000; // ดึงได้เฉพาะหลักแสน / หลักล้าน (ทีละ 100,000 Z · ไม่ดึงเศษหลักหมื่น)
+
+function floorToPullStep(amount, step = PULL_STEP_ZENY) {
+  const n = Math.max(0, Math.floor(Number(amount) || 0));
+  const s = Math.max(1, Math.floor(Number(step) || 1));
+  return Math.floor(n / s) * s;
+}
+
+function computeLocalSafePull({
+  freeGold,
+  vaultCoins,
+  totalCoins,
+  keepZeny = 0,
+  requestedCoins = 0,
+  stepZeny = PULL_STEP_ZENY,
+  budgetCap = null
+} = {}) {
+  const hasFree = freeGold !== undefined && freeGold !== null && Number.isFinite(Number(freeGold));
+  const hasVault = vaultCoins !== undefined && vaultCoins !== null && Number.isFinite(Number(vaultCoins));
+  const hasTotal = totalCoins !== undefined && totalCoins !== null && Number.isFinite(Number(totalCoins));
+  const liveFree = hasFree ? Math.max(0, Math.floor(Number(freeGold))) : 0;
+  const liveVault = hasVault ? Math.max(0, Math.floor(Number(vaultCoins))) : 0;
+  let liveTotal = 0;
+  if (hasFree && hasVault && hasTotal) {
+    liveTotal = Math.min(liveFree + liveVault, Math.max(0, Math.floor(Number(totalCoins))));
+  } else if (hasFree && hasVault) {
+    liveTotal = liveFree + liveVault;
+  } else if (hasTotal) {
+    liveTotal = Math.max(0, Math.floor(Number(totalCoins)));
+  } else {
+    liveTotal = liveFree + liveVault;
+  }
+  const safeKeep = Math.max(0, Math.floor(Number(keepZeny) || 0));
+  const rawMaxSafe = Math.max(0, liveTotal - safeKeep);
+  const step = Math.max(1, Math.floor(Number(stepZeny) || 1));
+  let maxSafe = floorToPullStep(rawMaxSafe, step);
+  if (budgetCap !== null && budgetCap !== undefined && Number.isFinite(Number(budgetCap))) {
+    maxSafe = Math.min(maxSafe, floorToPullStep(Math.max(0, Math.floor(Number(budgetCap))), step));
+  }
+  const req = Math.max(0, Math.floor(Number(requestedCoins) || 0));
+  const safeAmount = req > 0
+    ? floorToPullStep(Math.min(req, maxSafe), step)
+    : maxSafe;
+  return {
+    liveFree,
+    liveVault,
+    liveTotal,
+    keepZeny: safeKeep,
+    rawMaxSafe,
+    maxSafe,
+    safeAmount,
+    stepZeny: step
+  };
+}
+
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -81,7 +136,97 @@ function createStockMoneyClient(deps = {}) {
 
   const activeJobs = new Map(); // jobId -> { jobId, tradeId, action, profileId, status, result, error, startedAt, finishedAt, cancelled }
   const lockedProfiles = new Map(); // profileId -> { tradeId, role, lockedAt }
+  const senderTradeBudgets = new Map(); // `${tradeId}::${profileId}` -> { keepZeny, pullStepZeny, maxAllowedSpend, spentSoFar, createdAt }
   const marketHelpers = createMarketClientHelpers({ evalProfilePort, unpackEvalResult });
+  const keepZenyFile = deps.keepZenyFile || path.join(__dirname, 'data', 'stock_money_keep_zeny.json');
+  const localKeepZenyByProfile = (() => {
+    const m = new Map();
+    try {
+      if (keepZenyFile && fs.existsSync(keepZenyFile)) {
+        const parsed = JSON.parse(fs.readFileSync(keepZenyFile, 'utf8'));
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, v] of Object.entries(parsed)) {
+            const pid = String(k || '').trim();
+            const val = Math.max(0, Math.floor(Number(v || 0) || 0));
+            if (pid) m.set(pid, val);
+          }
+        }
+      }
+    } catch (_) {}
+    return m;
+  })();
+
+  function persistLocalKeepZeny() {
+    if (!keepZenyFile) return;
+    try {
+      const obj = {};
+      for (const [k, v] of localKeepZenyByProfile.entries()) {
+        if (v > 0) obj[k] = v;
+      }
+      fs.mkdirSync(path.dirname(keepZenyFile), { recursive: true });
+      const tmp = keepZenyFile + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(obj), 'utf8');
+      fs.renameSync(tmp, keepZenyFile);
+    } catch (_) {}
+  }
+
+  function getLocalKeepZeny(profileId) {
+    const pid = String(profileId || '').trim();
+    if (!pid) return 0;
+    return Math.max(0, Math.floor(Number(localKeepZenyByProfile.get(pid) || 0)));
+  }
+
+  function setLocalKeepZeny(profileId, keepZeny) {
+    const pid = String(profileId || '').trim();
+    if (!pid) return;
+    const val = Math.max(0, Math.floor(Number(keepZeny || 0) || 0));
+    const prev = localKeepZenyByProfile.get(pid);
+    if (prev === val) return;
+    if (val > 0) localKeepZenyByProfile.set(pid, val);
+    else localKeepZenyByProfile.delete(pid);
+    persistLocalKeepZeny();
+  }
+
+  function syncLocalKeepZenyFromListings(listings, curMachineKey) {
+    if (!Array.isArray(listings) || listings.length === 0) return;
+    let changed = false;
+    for (const l of listings) {
+      if (!l || typeof l !== 'object') continue;
+      if (l.status && l.status !== 'active') continue;
+      const lmKey = String(l.machineKey || '').trim();
+      if (curMachineKey && lmKey && lmKey !== curMachineKey) continue;
+      const pid = String(l.profileId || '').trim();
+      if (!pid) continue;
+      const val = Math.max(0, Math.floor(Number(l.keepZeny || 0) || 0));
+      const prev = localKeepZenyByProfile.get(pid) || 0;
+      if (prev !== val) {
+        if (val > 0) localKeepZenyByProfile.set(pid, val);
+        else localKeepZenyByProfile.delete(pid);
+        changed = true;
+      }
+    }
+    if (changed) persistLocalKeepZeny();
+  }
+
+  function resolveEffectiveKeepZeny(profileId, cmdKeepZeny = 0, budgetKeepZeny = 0) {
+    return Math.max(
+      Math.max(0, Math.floor(Number(cmdKeepZeny || 0) || 0)),
+      Math.max(0, Math.floor(Number(budgetKeepZeny || 0) || 0)),
+      getLocalKeepZeny(profileId)
+    );
+  }
+
+  function resolveEffectivePullStep(cmdPullStep, budgetPullStep) {
+    const c = Number(cmdPullStep);
+    if (Number.isFinite(c) && c >= 1) return Math.floor(c);
+    const b = Number(budgetPullStep);
+    if (Number.isFinite(b) && b >= 1) return Math.floor(b);
+    return PULL_STEP_ZENY;
+  }
+
+  function getSenderBudgetKey(tradeId, profileId) {
+    return `${String(tradeId || '').trim()}::${String(profileId || '').trim()}`;
+  }
   const inFlightGetCache = new Map();
   function dedupStockMoneyGet(key, fn) {
     const k = String(key || '');
@@ -194,6 +339,11 @@ function createStockMoneyClient(deps = {}) {
     for (const [jid, j] of activeJobs.entries()) {
       if (j.status !== 'running' && (now - (j.finishedAt || j.startedAt) > 10 * 60 * 1000)) {
         activeJobs.delete(jid);
+      }
+    }
+    for (const [bk, b] of senderTradeBudgets.entries()) {
+      if (now - Number(b?.createdAt || 0) > 20 * 60 * 1000) {
+        senderTradeBudgets.delete(bk);
       }
     }
     // Stale-lock watchdog: if a lock has NO running local job and is older than 4 minutes, auto-release & clear client consolidating flag
@@ -1364,29 +1514,58 @@ function createStockMoneyClient(deps = {}) {
       const prep = unpackEvalResult(raw);
       if (!prep || !prep.ok) throw new Error(prep?.error || 'prepare-sender-failed');
 
-      const totalAvail = Math.max(0, Number(prep.totalCoins ?? ((prep.freeGold || 0) + (prep.vaultCoins || 0))));
-      const keepZeny = Math.max(0, Math.floor(Number(params?.keepZeny || 0)));
-      const maxAllow = Math.max(0, totalAvail - keepZeny);
+      const effectiveKeepZeny = resolveEffectiveKeepZeny(pid, params?.keepZeny, 0);
+      const effectiveStep = resolveEffectivePullStep(params?.pullStepZeny, null);
+      const minRequired = effectiveStep >= PULL_STEP_ZENY ? PULL_STEP_ZENY : 1;
       const reqZeny = Math.max(0, Math.floor(Number(params?.requestedZeny || 0)));
-      const wantTransfer = reqZeny > 0 ? Math.min(reqZeny, maxAllow) : maxAllow;
-      if (wantTransfer <= 0) {
-        throw new Error(`ยอดพร้อมโอนเป็น 0 g (มีรวม ${totalAvail.toLocaleString()} g / เก็บติดตัว ${keepZeny.toLocaleString()} g)`);
+
+      const prePlan = computeLocalSafePull({
+        freeGold: prep.freeGold,
+        vaultCoins: prep.vaultCoins,
+        totalCoins: prep.totalCoins,
+        keepZeny: effectiveKeepZeny,
+        requestedCoins: reqZeny,
+        stepZeny: effectiveStep
+      });
+      const wantTransfer = prePlan.safeAmount;
+      if (wantTransfer < minRequired) {
+        throw new Error(
+          effectiveStep >= PULL_STEP_ZENY
+            ? `ยอดพร้อมดึงหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่ถึง 100,000 Z (มีรวม ${prePlan.liveTotal.toLocaleString()} Z · ขายได้ ${prePlan.rawMaxSafe.toLocaleString()} Z)`
+            : `ยอดพร้อมโอนเป็น 0 g (มีรวม ${prePlan.liveTotal.toLocaleString()} g / เก็บติดตัว ${effectiveKeepZeny.toLocaleString()} g)`
+        );
       }
 
-      // Withdraw shortfall from Shared Vault if needed
+      // Withdraw shortfall from Shared Vault if needed (NEVER draining below effectiveKeepZeny!)
       checkCancelled();
       job.subStep = 'withdraw_vault';
       job.progressText = 'ตรวจสอบ & เบิกเงินจากคลังร่วม...';
       const rawW = await evalProfilePort(
         prof.debugPort,
-        `window.__ncConsolidationWithdrawForTrade ? window.__ncConsolidationWithdrawForTrade(${wantTransfer}, ${keepZeny}, []) : { ok: false, error: 'no-withdraw-helper' }`,
+        `window.__ncConsolidationWithdrawForTrade ? window.__ncConsolidationWithdrawForTrade(${wantTransfer}, ${effectiveKeepZeny}, []) : { ok: false, error: 'no-withdraw-helper' }`,
         24000
       );
       const wRes = unpackEvalResult(rawW);
       if (!wRes || !wRes.ok) throw new Error(`เบิกเงินจากคลังร่วมไม่สำเร็จ: ${wRes?.error || 'unknown'}`);
-      const finalTransferCoins = Math.min(wantTransfer, Math.max(0, Number(wRes.freeGold || 0)));
-      if (finalTransferCoins <= 0) {
-        throw new Error('เงินไม่ผูกตัวพร้อมโอนเป็น 0 g');
+
+      // CRITICAL POST-WITHDRAW RE-CLAMP: re-verify using live post-vault freeGold + vaultCoins so stale vault cache can NEVER drain Keep Gold!
+      const postWFree = Math.max(0, Math.floor(Number(wRes.freeGold ?? prep.freeGold ?? 0)));
+      const postWVault = Math.max(0, Math.floor(Number(wRes.vaultCoins ?? 0)));
+      const postWPlan = computeLocalSafePull({
+        freeGold: postWFree,
+        vaultCoins: postWVault,
+        totalCoins: wRes.totalCoins !== undefined ? wRes.totalCoins : (postWFree + postWVault),
+        keepZeny: effectiveKeepZeny,
+        requestedCoins: wantTransfer,
+        stepZeny: effectiveStep
+      });
+      let finalTransferCoins = floorToPullStep(Math.min(wantTransfer, postWFree, postWPlan.maxSafe), effectiveStep);
+      if (finalTransferCoins < minRequired) {
+        throw new Error(
+          effectiveStep >= PULL_STEP_ZENY
+            ? `ยอดเงินหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่พอหรือไม่ถึง 100,000 Z (มีรวม ${postWPlan.liveTotal.toLocaleString()} Z)`
+            : `ยอดเงินหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่พอ`
+        );
       }
 
       // Move to Receiver's CH (do NOT retry on cooldown / full — fail fast so server can swap Receiver's CH!)
@@ -1414,6 +1593,13 @@ function createStockMoneyClient(deps = {}) {
         }
         if (!mv || !mv.ok) {
           const mvErrStr = String(mv?.error || 'unknown');
+          senderTradeBudgets.set(getSenderBudgetKey(job.tradeId, pid), {
+            keepZeny: effectiveKeepZeny,
+            pullStepZeny: effectiveStep,
+            maxAllowedSpend: finalTransferCoins,
+            spentSoFar: 0,
+            createdAt: Date.now()
+          });
           return {
             ok: false,
             channelMoveFailed: true,
@@ -1424,9 +1610,10 @@ function createStockMoneyClient(deps = {}) {
             senderChannel: Number(mv?.channel || curCh) || curCh,
             charName: prep.name || prof.lastCharName || prof.name,
             transferCoins: finalTransferCoins,
-            freeGold: Number(wRes.freeGold || 0),
-            vaultCoins: Number(prep.vaultCoins || 0),
-            totalCoins: totalAvail,
+            keepZeny: effectiveKeepZeny,
+            freeGold: postWFree,
+            vaultCoins: postWVault,
+            totalCoins: postWPlan.liveTotal,
             error: `ย้ายผู้ฝากขายมา CH ${targetCh} ไม่สำเร็จ: ${mvErrStr}`
           };
         }
@@ -1438,15 +1625,41 @@ function createStockMoneyClient(deps = {}) {
       job.subStep = 'verify_balance';
       job.progressText = 'ตรวจสอบยอดพร้อมโอนล่าสุด...';
       const bal = await evalVerifyBalance(prof).catch(() => null);
+      const liveFree = bal?.ok ? Math.max(0, Math.floor(Number(bal.freeGold || 0))) : postWFree;
+      const liveVault = bal?.ok ? Math.max(0, Math.floor(Number(bal.vaultCoins || 0))) : postWVault;
+      const finalPlan = computeLocalSafePull({
+        freeGold: liveFree,
+        vaultCoins: liveVault,
+        totalCoins: bal?.ok ? bal.totalCoins : (liveFree + liveVault),
+        keepZeny: effectiveKeepZeny,
+        requestedCoins: finalTransferCoins,
+        stepZeny: effectiveStep
+      });
+      finalTransferCoins = floorToPullStep(Math.min(finalTransferCoins, liveFree, finalPlan.maxSafe), effectiveStep);
+      if (finalTransferCoins < minRequired) {
+        throw new Error(
+          effectiveStep >= PULL_STEP_ZENY
+            ? `ยอดเงินหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่ถึง 100,000 Z`
+            : `ยอดเงินหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่พอ`
+        );
+      }
+      senderTradeBudgets.set(getSenderBudgetKey(job.tradeId, pid), {
+        keepZeny: effectiveKeepZeny,
+        pullStepZeny: effectiveStep,
+        maxAllowedSpend: finalTransferCoins,
+        spentSoFar: 0,
+        createdAt: Date.now()
+      });
       return {
         ok: true,
         charName: prep.name || bal?.charName || prof.lastCharName || prof.name,
         channel: curCh,
         movedChannel,
         transferCoins: finalTransferCoins,
-        freeGold: bal?.ok ? bal.freeGold : Number(wRes.freeGold || 0),
-        vaultCoins: bal?.ok ? bal.vaultCoins : Number(prep.vaultCoins || 0),
-        totalCoins: bal?.ok ? bal.totalCoins : totalAvail
+        keepZeny: effectiveKeepZeny,
+        freeGold: liveFree,
+        vaultCoins: liveVault,
+        totalCoins: finalPlan.liveTotal
       };
     }
 
@@ -1469,13 +1682,42 @@ function createStockMoneyClient(deps = {}) {
       checkCancelled();
       lockedProfiles.set(pid, { tradeId: job.tradeId, role: lockedProfiles.get(pid)?.role || 'sender', lockedAt: Date.now() });
       job.subStep = 'trade_send';
-      job.progressText = 'กำลังเดินไปหาและส่งคำขอเทรด P2P...';
+      job.progressText = 'กำลังตรวจสอบยอดเก็บติดตัวและส่งคำขอเทรด P2P...';
       const receiverCharName = String(params?.receiverCharName || '').trim();
-      const transferCoins = Math.max(0, Math.floor(Number(params?.transferCoins || 0)));
+      const requestedCoins = Math.max(0, Math.floor(Number(params?.transferCoins || 0)));
       const timeoutMs = Math.min(48000, Math.max(15000, Number(params?.timeoutMs) || 42000));
+      const budget = senderTradeBudgets.get(getSenderBudgetKey(job.tradeId, pid)) || null;
+      const effectiveKeepZeny = resolveEffectiveKeepZeny(pid, params?.keepZeny, budget?.keepZeny || 0);
+      const effectiveStep = resolveEffectivePullStep(params?.pullStepZeny, budget?.pullStepZeny);
+      const minRequired = effectiveStep >= PULL_STEP_ZENY ? PULL_STEP_ZENY : 1;
+
+      const bal = await evalVerifyBalance(prof).catch(() => null);
+      let safeTransferCoins = floorToPullStep(requestedCoins, effectiveStep);
+      if (bal && bal.ok) {
+        const sendPlan = computeLocalSafePull({
+          freeGold: bal.freeGold,
+          vaultCoins: bal.vaultCoins,
+          totalCoins: bal.totalCoins,
+          keepZeny: effectiveKeepZeny,
+          requestedCoins: requestedCoins,
+          stepZeny: effectiveStep,
+          budgetCap: budget ? Math.max(0, budget.maxAllowedSpend - budget.spentSoFar) : null
+        });
+        safeTransferCoins = floorToPullStep(Math.min(sendPlan.safeAmount, bal.freeGold), effectiveStep);
+      } else if (budget) {
+        safeTransferCoins = floorToPullStep(Math.min(safeTransferCoins, Math.max(0, budget.maxAllowedSpend - budget.spentSoFar)), effectiveStep);
+      }
+      if (safeTransferCoins < minRequired) {
+        return {
+          ok: false,
+          error: effectiveStep >= PULL_STEP_ZENY
+            ? `ยอดเงินหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่พอหรือไม่ถึงขั้นต่ำ 100,000 Z`
+            : `ยอดเงินหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่พอ`
+        };
+      }
       const raw = await evalProfilePort(
         prof.debugPort,
-        `window.__ncConsolidationTradeSend ? window.__ncConsolidationTradeSend(${JSON.stringify(receiverCharName)}, ${transferCoins}, []) : { ok: false, error: 'no-send-helper' }`,
+        `window.__ncConsolidationTradeSend ? window.__ncConsolidationTradeSend(${JSON.stringify(receiverCharName)}, ${safeTransferCoins}, [], ${effectiveKeepZeny}) : { ok: false, error: 'no-send-helper' }`,
         timeoutMs + 8000
       );
       return unpackEvalResult(raw);
@@ -1485,11 +1727,33 @@ function createStockMoneyClient(deps = {}) {
       checkCancelled();
       lockedProfiles.set(pid, { tradeId: job.tradeId, role: 'sender', lockedAt: Date.now() });
       job.subStep = 'direct_confirm_xtrade';
-      job.progressText = 'กำลังกดยืนยันเทรดตรงให้ลูกค้า...';
+      job.progressText = 'กำลังตรวจสอบยอดเก็บติดตัวและกดยืนยันเทรดตรงให้ลูกค้า...';
+      const budget = senderTradeBudgets.get(getSenderBudgetKey(job.tradeId, pid)) || null;
+      const effectiveKeepZeny = resolveEffectiveKeepZeny(pid, params?.keepZeny, budget?.keepZeny || 0);
+      const effectiveStep = resolveEffectivePullStep(params?.pullStepZeny, budget?.pullStepZeny);
+      const expectedCoins = Math.max(0, Math.floor(Number(params?.expectedCoins || 0)));
+      const bal = await evalVerifyBalance(prof).catch(() => null);
+      if (bal && bal.ok) {
+        const confirmPlan = computeLocalSafePull({
+          freeGold: bal.freeGold,
+          vaultCoins: bal.vaultCoins,
+          totalCoins: bal.totalCoins,
+          keepZeny: effectiveKeepZeny,
+          requestedCoins: 0,
+          stepZeny: effectiveStep,
+          budgetCap: budget ? budget.maxAllowedSpend : null
+        });
+        if (expectedCoins <= 0 || expectedCoins > confirmPlan.maxSafe || (effectiveStep >= PULL_STEP_ZENY && expectedCoins % effectiveStep !== 0)) {
+          return {
+            ok: false,
+            error: `บล็อกยืนยันเทรดตรง: ยอด ${expectedCoins.toLocaleString()} Z เกินยอดปลอดภัยหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z · สูงสุด ${confirmPlan.maxSafe.toLocaleString()} Z)`
+          };
+        }
+      }
       return await evalDirectConfirmXTrade(prof, {
         xtradeId: String(params?.xtradeId || ''),
         expectedPartnerName: String(params?.expectedPartnerName || ''),
-        expectedCoins: Math.max(0, Math.floor(Number(params?.expectedCoins || 0))),
+        expectedCoins,
         timeoutMs: Number(params?.timeoutMs || 45000)
       });
     }
@@ -1568,27 +1832,55 @@ function createStockMoneyClient(deps = {}) {
       if (!bal0 || !bal0.ok) {
         throw new Error(bal0?.error || 'ตรวจสอบยอดเงินผู้ส่งไม่สำเร็จ');
       }
-      const totalAvail = Math.max(0, Number(bal0.totalCoins || 0));
-      const keepZeny = Math.max(0, Math.floor(Number(params?.keepZeny || 0)));
-      const maxAllow = Math.max(0, totalAvail - keepZeny);
+      const effectiveKeepZeny = resolveEffectiveKeepZeny(pid, params?.keepZeny, 0);
+      const effectiveStep = resolveEffectivePullStep(params?.pullStepZeny, null);
+      const minRequired = effectiveStep >= PULL_STEP_ZENY ? PULL_STEP_ZENY : 500;
       const reqZeny = Math.max(0, Math.floor(Number(params?.requestedZeny || 0)));
-      const wantTransfer = reqZeny > 0 ? Math.min(reqZeny, maxAllow) : maxAllow;
-      if (wantTransfer <= 0) {
-        throw new Error(`ยอดพร้อมโอนเป็น 0 g (มีรวม ${totalAvail.toLocaleString()} g / เก็บติดตัว ${keepZeny.toLocaleString()} g)`);
+
+      const prePlan = computeLocalSafePull({
+        freeGold: bal0.freeGold,
+        vaultCoins: bal0.vaultCoins,
+        totalCoins: bal0.totalCoins,
+        keepZeny: effectiveKeepZeny,
+        requestedCoins: reqZeny,
+        stepZeny: effectiveStep
+      });
+      const wantTransfer = prePlan.safeAmount;
+      if (wantTransfer < minRequired) {
+        throw new Error(
+          effectiveStep >= PULL_STEP_ZENY
+            ? `ยอดพร้อมดึงผ่านตลาดกลางหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่ถึง 100,000 Z (มีรวม ${prePlan.liveTotal.toLocaleString()} Z)`
+            : `ยอดพร้อมโอนเป็น 0 g (มีรวม ${prePlan.liveTotal.toLocaleString()} g / เก็บติดตัว ${effectiveKeepZeny.toLocaleString()} g)`
+        );
       }
 
       checkCancelled();
       job.progressText = 'เบิกเงินจากคลังร่วมเพื่อซื้อผ่านตลาดกลาง...';
       const rawW = await evalProfilePort(
         prof.debugPort,
-        `window.__ncConsolidationWithdrawForTrade ? window.__ncConsolidationWithdrawForTrade(${wantTransfer}, ${keepZeny}, []) : null`,
+        `window.__ncConsolidationWithdrawForTrade ? window.__ncConsolidationWithdrawForTrade(${wantTransfer}, ${effectiveKeepZeny}, []) : null`,
         24000
       ).catch(() => null);
       const wRes = rawW ? unpackEvalResult(rawW) : null;
-      if (wRes && wRes.ok === false && !(Number(bal0.freeGold || 0) >= wantTransfer)) {
-        await marketHelpers.withdrawSenderVaultAll(prof).catch(() => {});
-      } else if (!wRes) {
-        await marketHelpers.withdrawSenderVaultAll(prof).catch(() => {});
+      const needVaultAmt = Math.max(0, wantTransfer + Math.min(effectiveKeepZeny, 10000) - Number(bal0.freeGold || 0));
+      if (needVaultAmt > 0 && (!wRes || wRes.ok === false)) {
+        const safeWithdrawAmt = Math.min(Math.max(0, Number(bal0.vaultCoins || 0)), needVaultAmt);
+        if (safeWithdrawAmt > 0) {
+          await evalProfilePort(
+            prof.debugPort,
+            `(async () => {
+              const W = window.NC?.OnlineWorld;
+              if (!W || !W.ready) return false;
+              W.send({ action: 'vault', kind: 'open' });
+              await new Promise(r => setTimeout(r, 650));
+              W.send({ action: 'vault', kind: 'coinsOut', coins: ${safeWithdrawAmt} });
+              await new Promise(r => setTimeout(r, 750));
+              W.send({ action: 'vault', kind: 'close' });
+              return true;
+            })()`,
+            9000
+          ).catch(() => {});
+        }
       }
 
       const info = await marketHelpers.inspectClientMarketReady(prof);
@@ -1596,17 +1888,37 @@ function createStockMoneyClient(deps = {}) {
         throw new Error(info?.error || 'ผู้ส่งไม่พร้อมใช้งานตลาดกลาง');
       }
       const bal = await evalVerifyBalance(prof).catch(() => null);
-      const freeGold = Number(bal?.ok ? bal.freeGold : info.freeGold || 0);
-      const vaultCoins = Number(bal?.ok ? bal.vaultCoins : info.vaultCoins || 0);
-      const finalTransferCoins = Math.min(wantTransfer, Math.max(0, freeGold));
-      if (finalTransferCoins < 500) {
-        throw new Error(`ยอดพร้อมส่งผ่านตลาดกลางต่ำกว่า 500 g (${finalTransferCoins.toLocaleString()} g)`);
+      const freeGold = Math.max(0, Math.floor(Number(bal?.ok ? bal.freeGold : info.freeGold || 0)));
+      const vaultCoins = Math.max(0, Math.floor(Number(bal?.ok ? bal.vaultCoins : info.vaultCoins || 0)));
+      const postPlan = computeLocalSafePull({
+        freeGold,
+        vaultCoins,
+        totalCoins: freeGold + vaultCoins,
+        keepZeny: effectiveKeepZeny,
+        requestedCoins: wantTransfer,
+        stepZeny: effectiveStep
+      });
+      const finalTransferCoins = floorToPullStep(Math.min(wantTransfer, freeGold, postPlan.maxSafe), effectiveStep);
+      if (finalTransferCoins < minRequired) {
+        throw new Error(
+          effectiveStep >= PULL_STEP_ZENY
+            ? `ยอดพร้อมส่งผ่านตลาดกลางหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่ถึง 100,000 Z (${finalTransferCoins.toLocaleString()} g)`
+            : `ยอดพร้อมส่งผ่านตลาดกลางต่ำกว่า 500 g (${finalTransferCoins.toLocaleString()} g)`
+        );
       }
+      senderTradeBudgets.set(getSenderBudgetKey(job.tradeId, pid), {
+        keepZeny: effectiveKeepZeny,
+        pullStepZeny: effectiveStep,
+        maxAllowedSpend: finalTransferCoins,
+        spentSoFar: 0,
+        createdAt: Date.now()
+      });
       return {
         ok: true,
         charName: info.charName || bal?.charName || prof.lastCharName || prof.name,
         channel: Number(bal?.channel || bal0.channel || 1),
         transferCoins: finalTransferCoins,
+        keepZeny: effectiveKeepZeny,
         freeGold,
         vaultCoins,
         totalCoins: freeGold + vaultCoins,
@@ -1718,7 +2030,8 @@ function createStockMoneyClient(deps = {}) {
         receiverInfo: recInfo,
         senderInfo: params?.senderInfo || {},
         weapon,
-        maxTranches: Math.max(1, Math.min(10, Number(params?.maxTranchesRemaining || 8)))
+        maxTranches: Math.max(1, Math.min(10, Number(params?.maxTranchesRemaining || 8))),
+        stepZeny: Math.max(0, Math.floor(Number(params?.stepZeny || 0)))
       });
       if (!plan.ok || !plan.listPrice) {
         return { ok: false, error: plan.reason || 'คำนวณราคาตลาดกลางไม่สำเร็จ' };
@@ -1752,9 +2065,12 @@ function createStockMoneyClient(deps = {}) {
       job.subStep = 'cmarket_sender_buy';
       const listingId = String(params?.listingId || '').trim();
       const itemId = String(params?.itemId || '').trim();
-      job.progressText = `กำลังค้นหา & ซื้อรายการตลาด (${Number(params?.expectedPrice || 0).toLocaleString()} g)...`;
+      const expectedPrice = Math.max(0, Math.floor(Number(params?.expectedPrice || 0)));
+      job.progressText = `กำลังตรวจสอบเก็บติดตัว & ซื้อรายการตลาด (${expectedPrice.toLocaleString()} g)...`;
       await sleep(450);
       checkCancelled();
+
+      let matchedPrice = 0;
       if (itemId) {
         const browseRes = await marketHelpers.searchClientMarket(prof, { k: 'item', ids: [itemId], sort: 'price', page: 0 });
         await sleep(350);
@@ -1762,8 +2078,70 @@ function createStockMoneyClient(deps = {}) {
         if (matched && matched.buyOk === false) {
           return { ok: false, error: 'ระบบเกมบล็อกการซื้อรายการตลาดนี้' };
         }
+        if (matched && Number(matched.price || 0) > 0) {
+          matchedPrice = Math.floor(Number(matched.price));
+        }
       }
+
+      // LOCAL HOLDER DEFENSE-IN-DEPTH: Verify live balance & Keep Gold & 100k step cap BEFORE clicking Buy!
+      const budgetKey = getSenderBudgetKey(job.tradeId, pid);
+      const budget = senderTradeBudgets.get(budgetKey) || null;
+      const effectiveKeepZeny = resolveEffectiveKeepZeny(pid, params?.keepZeny, budget?.keepZeny || 0);
+      const effectiveStep = resolveEffectivePullStep(params?.pullStepZeny, budget?.pullStepZeny);
+      const buyPrice = Math.max(expectedPrice, matchedPrice);
+      const bal = await evalVerifyBalance(prof).catch(() => null);
+      if (bal && bal.ok) {
+        const liveFree = Math.max(0, Math.floor(Number(bal.freeGold || 0)));
+        const liveVault = Math.max(0, Math.floor(Number(bal.vaultCoins || 0)));
+        const liveTotal = liveFree + liveVault;
+        const liveMaxSafeByKeep = Math.max(0, liveTotal - effectiveKeepZeny);
+        const spentSoFar = Math.max(0, Math.floor(Number(budget?.spentSoFar || params?.spentSoFar || 0)));
+        let remainingTradeCap = budget
+          ? Math.max(0, budget.maxAllowedSpend - spentSoFar)
+          : floorToPullStep(liveMaxSafeByKeep, effectiveStep);
+        if (Number(params?.maxAllowedSpend || 0) > 0) {
+          const cmdCap = floorToPullStep(Number(params.maxAllowedSpend), effectiveStep);
+          remainingTradeCap = Math.min(remainingTradeCap, Math.max(0, cmdCap - spentSoFar));
+        }
+        if (buyPrice <= 0) {
+          return { ok: false, error: 'บล็อกการซื้อตลาดกลาง: ไม่ทราบราคาสินค้าที่ชัดเจน' };
+        }
+        if (buyPrice > liveMaxSafeByKeep) {
+          return {
+            ok: false,
+            error: `ยอดเงินหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่พอซื้อรายการ ${buyPrice.toLocaleString()} Z (สูงสุด ${liveMaxSafeByKeep.toLocaleString()} Z)`
+          };
+        }
+        if (buyPrice > remainingTradeCap) {
+          return {
+            ok: false,
+            error: `บล็อกการซื้อตลาดกลาง: ราคา ${buyPrice.toLocaleString()} Z เกินเพดานที่อนุญาต (${remainingTradeCap.toLocaleString()} Z · เฉพาะหลักแสน/หลักล้าน)`
+          };
+        }
+        if (buyPrice > liveFree) {
+          return {
+            ok: false,
+            error: `เงินติดตัว (${liveFree.toLocaleString()} Z) ไม่พอซื้อรายการ ${buyPrice.toLocaleString()} Z`
+          };
+        }
+        if (
+          effectiveStep >= PULL_STEP_ZENY &&
+          spentSoFar === 0 &&
+          buyPrice < 9999999 &&
+          remainingTradeCap <= 9999999 &&
+          (buyPrice % effectiveStep !== 0)
+        ) {
+          return {
+            ok: false,
+            error: `บล็อกการซื้อตลาดกลาง: ราคา ${buyPrice.toLocaleString()} Z ไม่ใช่หลักแสน/หลักล้าน (ทีละ 100,000 Z)`
+          };
+        }
+      }
+
       const buyRes = await marketHelpers.buyClientMarketListing(prof, listingId, 1, true);
+      if (buyRes.ok && buyRes.spent > 0 && budget) {
+        budget.spentSoFar = Math.max(0, Number(budget.spentSoFar || 0)) + Math.floor(Number(buyRes.spent || 0));
+      }
       return {
         ok: Boolean(buyRes.ok && buyRes.spent > 0),
         spent: Number(buyRes.spent || 0),
@@ -1881,10 +2259,39 @@ function createStockMoneyClient(deps = {}) {
     if (action === 'direct_scan_and_offer') {
       const found = findOnlineProfile(payload?.profileId);
       if (!found.ok) return { ok: false, fatal: true, error: found.error };
-      lockedProfiles.set(String(found.profile.id), { tradeId, role: 'sender', lockedAt: Date.now() });
+      const dPid = String(found.profile.id);
+      lockedProfiles.set(dPid, { tradeId, role: 'sender', lockedAt: Date.now() });
+      const budget = senderTradeBudgets.get(getSenderBudgetKey(tradeId, dPid)) || null;
+      const effectiveKeepZeny = resolveEffectiveKeepZeny(dPid, payload?.keepZeny, budget?.keepZeny || 0);
+      const effectiveStep = resolveEffectivePullStep(payload?.pullStepZeny, budget?.pullStepZeny);
+      const minRequired = effectiveStep >= PULL_STEP_ZENY ? PULL_STEP_ZENY : 1;
+      const reqCoins = Math.max(0, Math.floor(Number(payload?.transferCoins || 0)));
+      let safeCoins = floorToPullStep(reqCoins, effectiveStep);
+      const bal = await evalVerifyBalance(found.profile).catch(() => null);
+      if (bal && bal.ok) {
+        const plan = computeLocalSafePull({
+          freeGold: bal.freeGold,
+          vaultCoins: bal.vaultCoins,
+          totalCoins: bal.totalCoins,
+          keepZeny: effectiveKeepZeny,
+          requestedCoins: reqCoins,
+          stepZeny: effectiveStep,
+          budgetCap: budget ? budget.maxAllowedSpend : null
+        });
+        safeCoins = floorToPullStep(Math.min(plan.safeAmount, bal.freeGold), effectiveStep);
+      } else if (budget) {
+        safeCoins = floorToPullStep(Math.min(safeCoins, budget.maxAllowedSpend), effectiveStep);
+      }
+      if (safeCoins < minRequired) {
+        return {
+          ok: false,
+          fatal: true,
+          error: `ยอดเงินหลังหักเก็บติดตัว (Keep ${effectiveKeepZeny.toLocaleString()} Z) ไม่พอหรือไม่ถึงขั้นต่ำ 100,000 Z`
+        };
+      }
       return await evalDirectScanAndOffer(found.profile, {
         customerCharName: String(payload?.customerCharName || '').trim(),
-        transferCoins: Math.max(0, Math.floor(Number(payload?.transferCoins || 0))),
+        transferCoins: safeCoins,
         targetChannel: Number(payload?.targetChannel || 0)
       });
     }
@@ -1933,6 +2340,9 @@ function createStockMoneyClient(deps = {}) {
 
     if (action === 'finish') {
       const pid = String(payload?.profileId || '').trim();
+      if (pid) {
+        senderTradeBudgets.delete(getSenderBudgetKey(tradeId, pid));
+      }
       // Cancel any running local actor jobs for this trade/profile immediately so CDP lock drains fast
       for (const j of activeJobs.values()) {
         if (j && j.status === 'running' && ((tradeId && j.tradeId === tradeId) || (pid && j.profileId === pid))) {
@@ -2128,6 +2538,7 @@ function createStockMoneyClient(deps = {}) {
         );
         const localProfiles = buildLocalProfilesSnapshot();
         const curMachineKey = getMachineKey();
+        syncLocalKeepZenyFromListings(data?.myListings, curMachineKey);
         const overlaid = overlayLocalTelemetryOnResponse(data, localProfiles, curMachineKey);
         sendJSON({
           ...overlaid,
@@ -2213,6 +2624,9 @@ function createStockMoneyClient(deps = {}) {
           machineName: String(body?.machineName || getMachineName())
         };
         const data = await humanCheckSolver.stockMoneyRequest('/v1/aetheria/pmheenc/machine/stock-money/listing/upsert', payload, { timeoutMs: 15000 });
+        if (payload.profileId && body?.keepZeny !== undefined && body?.keepZeny !== null && body?.keepZeny !== '') {
+          setLocalKeepZeny(payload.profileId, body.keepZeny);
+        }
         sendJSON(data);
         return true;
       }
@@ -2257,6 +2671,7 @@ function createStockMoneyClient(deps = {}) {
         );
         const localProfiles = buildLocalProfilesSnapshot();
         const curMachineKey = getMachineKey();
+        syncLocalKeepZenyFromListings(data?.myListings, curMachineKey);
         const overlaid = overlayLocalTelemetryOnResponse(data, localProfiles, curMachineKey);
         sendJSON({
           ...overlaid,
@@ -2456,9 +2871,18 @@ function createStockMoneyClient(deps = {}) {
     pruneOldJobs,
     releaseLocalLocksForCancel,
     handleRoute,
+    handleTradeActor,
+    getLocalKeepZeny,
+    setLocalKeepZeny,
     _lockedProfiles: lockedProfiles,
-    _activeJobs: activeJobs
+    _activeJobs: activeJobs,
+    _senderTradeBudgets: senderTradeBudgets
   };
 }
 
-module.exports = { createStockMoneyClient };
+module.exports = {
+  createStockMoneyClient,
+  PULL_STEP_ZENY,
+  floorToPullStep,
+  computeLocalSafePull
+};

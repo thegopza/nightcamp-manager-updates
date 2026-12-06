@@ -87,6 +87,7 @@
   let localMarketLists = [];
   let hasLoadedLocalLists = false;
   let marketListAssignments = {};
+  let marketListAssignmentMeta = {};
   let cloudMarketLists = [];
   let currentUsername = '';
   let currentTab = 'local'; // 'local' | 'cloud'
@@ -159,6 +160,7 @@
       localMarketLists = Array.isArray(data.lists) ? data.lists : [];
       hasLoadedLocalLists = true;
       marketListAssignments = data.assignments || {};
+      marketListAssignmentMeta = (data.assignmentMeta && typeof data.assignmentMeta === 'object') ? data.assignmentMeta : {};
       currentUsername = String(data.username || '').trim();
       updateToolbarBadge();
       if (data.lastAutoSyncEvent && Number(data.lastAutoSyncEvent.at) > lastSeenSyncAt) {
@@ -256,6 +258,7 @@
       const isRO = Boolean(l.readOnly);
       const isAuthorShared = Boolean(l.cloudListId && !isRO);
       const assignedIds = Object.keys(marketListAssignments || {}).filter(pid => marketListAssignments[pid] === l.id);
+      const totalAddedKeys = assignedIds.reduce((acc, pid) => acc + (Number(marketListAssignmentMeta?.[pid]?.addedCount) || 0), 0);
       const cardCls = isRO ? 'cml-card is-cloud-ro' : (isAuthorShared ? 'cml-card is-shared-author' : 'cml-card');
       const originBadge = isRO
         ? `<span class="cml-badge sky">☁️ จาก Cloud · อ่านอย่างเดียว</span>`
@@ -268,8 +271,8 @@
           <div style="display:flex;flex-direction:column;gap:6px;">
             <div class="cml-card-head">
               <div class="cml-card-title">${esc(l.name)}</div>
-              <span class="cml-badge ${assignedIds.length > 0 ? 'teal' : ''}">
-                🖥️ ใช้ ${assignedIds.length} จอ
+              <span class="cml-badge ${assignedIds.length > 0 ? 'teal' : ''}" title="เติมเฉพาะรายการที่ยังไม่มี (ไม่ทับของเดิม) และเมื่อยกเลิก/เปลี่ยน List จะลบเฉพาะส่วนที่ Cloud เติมให้">
+                🖥️ ใช้ ${assignedIds.length} จอ${assignedIds.length > 0 ? ` · +${totalAddedKeys} เติมเพิ่ม` : ''}
               </span>
             </div>
             <div class="cml-badges-row">
@@ -571,6 +574,18 @@
   }
 
   // ---------------- Assign Screens Sub-view ----------------
+  const CML_ADDITIVE_MERGE_HELPER_TEXT = 'เติมเฉพาะรายการที่ยังไม่มี (ไม่ทับของเดิม) และเมื่อยกเลิก/เปลี่ยน List จะลบเฉพาะส่วนที่ Cloud เติมให้';
+
+  function updateAssignMergeHelperCopy() {
+    const titleEl = document.getElementById('cml-assign-title');
+    const titleRow = titleEl ? titleEl.parentElement : null;
+    const subEl = titleRow ? titleRow.nextElementSibling : null;
+    if (subEl) {
+      subEl.className = 'cml-merge-hint';
+      subEl.textContent = `✨ ${CML_ADDITIVE_MERGE_HELPER_TEXT}`;
+    }
+  }
+
   function openAssignPicker(listId) {
     const list = localMarketLists.find(l => l && l.id === listId);
     if (!list) return;
@@ -583,6 +598,7 @@
     document.getElementById('cml-subview-editor').style.display = 'none';
     document.getElementById('cml-subview-assign').style.display = 'flex';
     document.getElementById('cml-assign-title').textContent = list.name || 'List ตลาดกลาง';
+    updateAssignMergeHelperCopy();
     renderAssignScreenGrid();
   }
 
@@ -601,9 +617,13 @@
       const char = p.liveState?.charName || p.lastCharName || p.account || 'No char';
       const curListId = marketListAssignments[p.id] || '';
       const curList = curListId ? listById.get(curListId) : null;
+      const meta = marketListAssignmentMeta?.[p.id] || null;
+      const addedCount = Number(meta?.addedCount) || 0;
       const curBadge = curList && curList.id !== assigningListId
-        ? `<div style="font-size:10px;color:#fbbf24;">กำลังใช้: ${esc(curList.name)}</div>`
-        : (curList && curList.id === assigningListId ? `<div style="font-size:10px;color:#5eead4;">ใช้ List นี้อยู่แล้ว</div>` : '');
+        ? `<div style="font-size:10px;color:#fbbf24;">กำลังใช้: ${esc(curList.name)} (+${addedCount} จาก Cloud · เปลี่ยนแล้วถอดเฉพาะส่วนนั้น)</div>`
+        : (curList && curList.id === assigningListId
+            ? `<div style="font-size:10px;color:#5eead4;">ใช้ List นี้อยู่แล้ว (${addedCount > 0 ? `Cloud เติม +${addedCount} รายการ` : 'มีครบตามรายการเดิมแล้ว'})</div>`
+            : '');
       return `
         <label class="cml-screen-item ${checked ? 'is-checked' : ''}">
           <input type="checkbox" ${checked ? 'checked' : ''} onchange="window.__cmlToggleAssignProfile('${esc(p.id)}',this.checked)">
@@ -631,7 +651,11 @@
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'กำหนดจอใช้งานไม่สำเร็จ');
       await refreshMarketLists(true);
-      toast(`⚡ ใช้ List กับ ${data.assignedCount || 0} จอเรียบร้อย (ซิงก์สด ${data.syncedLiveCount || 0} จอ)`, 'success');
+      const addedTotal = Object.values(data.addedCountsByProfile || {}).reduce((s, n) => s + (Number(n) || 0), 0);
+      const unassignNote = Number(data.unassignedCount) > 0
+        ? ` · ยกเลิก ${data.unassignedCount} จอ (ลบเฉพาะส่วนที่ Cloud เติมให้)`
+        : '';
+      toast(`⚡ ผสาน List กับ ${data.assignedCount || 0} จอ (เติมเพิ่ม +${addedTotal} รายการ ไม่ทับของเดิม · ซิงก์สด ${data.syncedLiveCount || 0} จอ)${unassignNote}`, 'success');
       document.getElementById('cml-subview-assign').style.display = 'none';
       switchTab(currentTab);
     } catch (err) {
@@ -789,13 +813,13 @@
     }
   };
   window.__cmlDeleteLocal = async (id, name) => {
-    if (!(await cmlConfirm('ยืนยันลบ List ออกจากเครื่อง', `ยืนยันลบ "${name}" ออกจากเครื่องใช่หรือไม่?`, 'danger'))) return;
+    if (!(await cmlConfirm('ยืนยันลบ List ออกจากเครื่อง', `ยืนยันลบ "${name}" ออกจากเครื่องใช่หรือไม่?\n(จอที่กำลังใช้ List นี้จะถอดเฉพาะรายการที่ Cloud เติมให้ โดยไม่ลบรายการเดิมของจอ)`, 'danger'))) return;
     try {
       const res = await fetch(`/api/market-lists/${encodeURIComponent(id)}`, { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'ลบไม่สำเร็จ');
       await refreshMarketLists(true);
-      toast(`🗑️ ลบ "${name}" แล้ว`, 'success');
+      toast(`🗑️ ลบ "${name}" แล้ว${Number(data.unassignedCount) > 0 ? ` (ถอดส่วนที่ Cloud เติมจาก ${data.unassignedCount} จอเรียบร้อย)` : ''}`, 'success');
     } catch (err) {
       toast(`❌ ${err.message}`, 'error');
     }
@@ -915,6 +939,7 @@
         toast(`❌ ${err.message}`, 'error');
       }
     });
+    updateAssignMergeHelperCopy();
     refreshMarketLists(true);
     setInterval(() => refreshMarketLists(true), 60000);
   });

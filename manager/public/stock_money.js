@@ -158,12 +158,30 @@
     return String(Math.floor(v));
   }
 
-  function roundCleanPullAmount(raw) {
+  const PULL_STEP_ZENY = 100000; // ดึงได้เฉพาะหลักแสน / หลักล้าน (ทีละ 100,000 Z · ไม่ดึงเศษหลักหมื่น)
+
+  function floorToPullStep(raw, step = PULL_STEP_ZENY) {
     const n = Math.max(0, Math.floor(Number(raw) || 0));
-    if (n >= 1000000) return Math.floor(n / 100000) * 100000; // 4,716,330 -> 4,700,000
-    if (n >= 100000) return Math.floor(n / 10000) * 10000;   // 476,330 -> 470,000
-    if (n >= 10000) return Math.floor(n / 1000) * 1000;      // 47,630 -> 47,000
-    return n;
+    const s = Math.max(1, Math.floor(Number(step) || 1));
+    return Math.floor(n / s) * s;
+  }
+
+  function computeListingPullableZeny(listing) {
+    if (!listing || typeof listing !== 'object') return 0;
+    const keepZ = Math.max(0, Math.floor(Number(listing.keepZeny || 0) || 0));
+    const hasTotal = listing.totalCoins !== undefined && listing.totalCoins !== null && Number.isFinite(Number(listing.totalCoins));
+    const rawSellable = hasTotal
+      ? Math.max(0, Math.floor(Number(listing.totalCoins)) - keepZ)
+      : Math.max(0, Math.floor(Number(listing.availableZeny || 0) || 0));
+    const stepped = floorToPullStep(rawSellable, PULL_STEP_ZENY);
+    if (listing.pullableZeny !== undefined && listing.pullableZeny !== null && Number.isFinite(Number(listing.pullableZeny))) {
+      return Math.min(stepped, floorToPullStep(listing.pullableZeny, PULL_STEP_ZENY));
+    }
+    return stepped;
+  }
+
+  function roundCleanPullAmount(raw) {
+    return floorToPullStep(raw, PULL_STEP_ZENY);
   }
 
   function renderTransferMethodPickerHtml(prefix, selected = 'p2p') {
@@ -2333,15 +2351,20 @@
                 </tr>
               </thead>
               <tbody>
-                ${u.listings.map(l => `
+                ${u.listings.map(l => {
+                  const pullableZ = computeListingPullableZeny(l);
+                  const canPullRow = Boolean(l.canPullNow && pullableZ >= PULL_STEP_ZENY);
+                  return `
                   <tr>
                     <td>
                       ${l.inTrade ? '<span class="sm-pill warn">🔄 กำลังเทรด</span>'
-                        : (l.canPullNow ? '<span class="sm-pill online">🟢 พร้อมดึง</span>'
+                        : (canPullRow ? '<span class="sm-pill online">🟢 พร้อมดึง</span>'
                         : (!l.machineOnline ? '<span class="sm-pill offline">⚫ เครื่องออฟไลน์</span>'
                         : (!l.isOnline ? '<span class="sm-pill offline">⚫ จอปิด/ล็อบบี้</span>'
                         : (!l.canTrade ? `<span class="sm-pill danger">🔒 ${esc(l.tradeLockMsg || 'ติดเงื่อนไขเทรด')}</span>`
-                        : '<span class="sm-pill offline">ยอดไม่พอ</span>'))))}
+                        : (Number(l.availableZeny || 0) > 0 && pullableZ < PULL_STEP_ZENY
+                          ? '<span class="sm-pill offline" title="ยอดหลังหักเก็บติดตัวยังไม่ถึงขั้นต่ำ 100,000 Z">ไม่ถึง 100K</span>'
+                          : '<span class="sm-pill offline">ยอดไม่พอ</span>')))))}
                     </td>
                     <td>
                       <b>${esc(l.charName)}</b> <span class="sm-muted">Lv.${l.baseLv}</span>
@@ -2352,7 +2375,7 @@
                       <div class="sm-muted" style="font-size:11px;">${renderListingChannelCell(l)}</div>
                     </td>
                     <td>
-                      <div class="sm-zeny">${fmtNum(l.availableZeny)} Z</div>
+                      <div class="sm-zeny" title="ดึงได้เฉพาะหลักแสน/หลักล้าน (ยอดขายได้ดิบ ${fmtNum(l.availableZeny)} Z)">${fmtNum(pullableZ)} Z</div>
                       <div class="sm-muted" style="font-size:11px;">ตัว ${fmtShortZ(l.freeGold)} · คลัง ${fmtShortZ(l.vaultCoins)}${l.keepZeny > 0 ? ' · เก็บ ' + fmtShortZ(l.keepZeny) : ''}</div>
                     </td>
                     <td class="sm-detail-cell">${renderListingDetailCell(l)}</td>
@@ -2362,7 +2385,7 @@
                           ${l.activeTrade?.tradeId ? `<button type="button" class="sm-btn sky sm" data-sm-watch-trade="${esc(l.activeTrade.tradeId)}" title="เปิดหน้าต่างดูสถานะการเทรดสด">👁️ ดูสด</button>` : ''}
                           <button type="button" class="sm-btn danger sm" data-sm-force-unlock="${esc(l.listingId)}" data-sm-unlock-trade="${esc(l.activeTrade?.tradeId || '')}" data-sm-unlock-char="${esc(l.charName || '')}" title="ยกเลิกคิวเทรดที่ค้างและปลดล็อกสถานะกำลังเทรดทันที">🛑 ปลดล็อก</button>
                         ` : `
-                          <button type="button" class="sm-btn gold sm" data-sm-open-pull="${esc(l.listingId)}" ${l.canPullNow ? '' : 'disabled'}>
+                          <button type="button" class="sm-btn gold sm" data-sm-open-pull="${esc(l.listingId)}" ${canPullRow ? '' : 'disabled'}>
                             🤝 ดึงเงินข้ามเครื่อง
                           </button>
                           <button type="button" class="sm-btn danger sm" data-sm-kick-listing="${esc(l.listingId)}" title="เตะจอ ${esc(l.charName)} ออกจาก List ฝากขาย">
@@ -2372,7 +2395,8 @@
                       </div>
                     </td>
                   </tr>
-                `).join('')}
+                `;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -2693,19 +2717,21 @@
     const readyListings = [];
     for (const u of users) {
       for (const l of (u.listings || [])) {
-        if (l.canPullNow && !l.inTrade && Number(l.availableZeny || 0) > 0) {
+        const pullableZ = computeListingPullableZeny(l);
+        if (l.canPullNow && !l.inTrade && pullableZ >= PULL_STEP_ZENY) {
           readyListings.push({
             ...l,
+            pullableZeny: pullableZ,
             username: u.username,
             usernameNorm: u.usernameNorm || u.username
           });
         }
       }
     }
-    readyListings.sort((a, b) => Number(b.availableZeny || 0) - Number(a.availableZeny || 0));
+    readyListings.sort((a, b) => Number(b.pullableZeny || 0) - Number(a.pullableZeny || 0));
 
     if (readyListings.length === 0) {
-      notifyToast('⚠️ ยังไม่มีตัวละครออนไลน์ที่พร้อมดึงในเซิร์ฟเวอร์นี้');
+      notifyToast('⚠️ ยังไม่มีตัวละครออนไลน์ที่มียอดพร้อมดึงตั้งแต่ 100,000 Z ขึ้นไปในเซิร์ฟเวอร์นี้');
       return;
     }
 
@@ -2721,7 +2747,7 @@
 
     const selectedSet = new Set(readyListings.map(l => l.listingId));
     const readyConsignorCount = new Set(readyListings.map(l => l.usernameNorm)).size;
-    const readyTotalZeny = readyListings.reduce((s, l) => s + Number(l.availableZeny || 0), 0);
+    const readyTotalZeny = readyListings.reduce((s, l) => s + Number(l.pullableZeny || 0), 0);
 
     openSubModal(`
       <div class="sm-header" style="padding:13px 16px;">
@@ -2805,12 +2831,12 @@
 
     const getVisibleListings = () => {
       const recPid = String(recSel?.value || '');
-      const minZ = Math.max(0, Math.floor(Number(minInp?.value || 0) || 0));
+      const minZ = Math.max(PULL_STEP_ZENY, Math.floor(Number(minInp?.value || 0) || 0));
       return readyListings.filter(l => {
         if (recPid && String(l.profileId) === recPid && (!curMachineKey || String(l.machineKey || '') === curMachineKey)) {
           return false;
         }
-        return Number(l.availableZeny || 0) >= minZ;
+        return Number(l.pullableZeny || 0) >= minZ;
       });
     };
 
@@ -2834,7 +2860,7 @@
                 <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>👤 ${esc(l.username)}</b></div>
                 <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(l.charName)} <span class="sm-muted">Lv.${l.baseLv}</span></div>
                 <span class="sm-pill sky" style="font-size:10.5px;">${l.channel ? 'CH ' + l.channel : '-'}</span>
-                <div class="sm-zeny" style="font-size:12px;">${fmtNum(l.availableZeny)} Z</div>
+                <div class="sm-zeny" style="font-size:12px;">${fmtNum(l.pullableZeny)} Z</div>
               </div>
             `;
           }).join('');
@@ -2851,7 +2877,7 @@
 
       const chosen = visible.filter(l => selectedSet.has(l.listingId));
       const chosenConsignors = new Set(chosen.map(l => l.usernameNorm)).size;
-      const estTotal = chosen.reduce((s, l) => s + Number(l.availableZeny || 0), 0);
+      const estTotal = chosen.reduce((s, l) => s + Number(l.pullableZeny || 0), 0);
       const estTaxPct = recIsPrem ? 10 : 15;
       const estTaxAmt = Math.round((estTotal * estTaxPct) / 100);
       const estNetAmt = Math.max(0, estTotal - estTaxAmt);
@@ -3162,7 +3188,9 @@
 
     let activeMode = initialMode === 'direct_customer' ? 'direct_customer' : 'merchant_pull';
     let selectedTransferMethod = initialTransferMethod === 'cmarket' ? 'cmarket' : 'p2p';
-    const defaultPullAmt = roundCleanPullAmount(listing.availableZeny);
+    const keepZeny = Math.max(0, Math.floor(Number(listing.keepZeny || 0) || 0));
+    const maxPullable = computeListingPullableZeny(listing);
+    const defaultPullAmt = maxPullable;
 
     openSubModal(`
       <div class="sm-header" style="padding:13px 16px;">
@@ -3182,7 +3210,8 @@
       <div style="padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px;">
         <div class="sm-banner info" style="display:block;">
           <div><b>ตัวถือเงิน (ผู้ฝากขาย):</b> 👤 ${esc(consignorUser.username)} · ตัวละคร <b>${esc(listing.charName)}</b> (Lv.${listing.baseLv})</div>
-          <div style="margin-top:4px;"><b>เซิร์ฟเวอร์:</b> ${esc(listing.serverName)} · <b>เอมพร้อมดึง:</b> <span style="color:#fde68a;font-weight:900;">${fmtNum(listing.availableZeny)} Z</span> ${listing.channel ? '· <span style="color:#7dd3fc;font-weight:800;">CH ' + listing.channel + '</span>' : ''}</div>
+          <div style="margin-top:4px;"><b>เซิร์ฟเวอร์:</b> ${esc(listing.serverName)} · <b>เก็บติดตัว (Keep):</b> <span style="color:#a7f3d0;font-weight:800;">${fmtNum(keepZeny)} Z</span> · <b>ดึงได้สูงสุด:</b> <span style="color:#fde68a;font-weight:900;">${fmtNum(maxPullable)} Z</span> ${listing.channel ? '· <span style="color:#7dd3fc;font-weight:800;">CH ' + listing.channel + '</span>' : ''}</div>
+          <div class="sm-muted" style="font-size:11px;margin-top:3px;">🔒 ระบบล็อกยอดเก็บติดตัว (Keep) และดึงได้เฉพาะ <b>หลักแสน / หลักล้าน (ทีละ 100,000 Z · ไม่ดึงเศษหลักหมื่น)</b></div>
         </div>
 
         <!-- MODE 1: MERCHANT CROSS-MACHINE PULL -->
@@ -3226,15 +3255,17 @@
         </div>
 
         <div>
-          <label class="sm-muted" style="display:block;margin-bottom:4px;">จำนวนเอมที่ต้องการเทรด (กรอกให้อัตโนมัติแบบตัดเศษ · กด Max เพื่อดึงเต็มยอด หรือใส่ 0)</label>
+          <label class="sm-muted" style="display:block;margin-bottom:4px;">ดึงได้เฉพาะหลักแสน / หลักล้าน (ทีละ 100,000 Z · ไม่ดึงเศษหลักหมื่น) · เก็บติดตัว (Keep): ${fmtNum(keepZeny)} Z</label>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <input type="number" class="sm-input" id="sm-pull-amount" min="0" max="${listing.availableZeny}" value="${defaultPullAmt}" style="flex:1;min-width:150px;font-weight:800;color:#fde68a;">
-            ${(defaultPullAmt > 0 && defaultPullAmt !== Number(listing.availableZeny || 0)) ? `<button type="button" class="sm-btn ghost sm" data-sm-amt="${defaultPullAmt}" title="ยอดตัดเศษหลักแสน/หลักหมื่น">✂️ ตัดเศษ (${fmtShortZ(defaultPullAmt)})</button>` : ''}
-            <button type="button" class="sm-btn ghost sm" data-sm-amt="${listing.availableZeny}">Max (${fmtShortZ(listing.availableZeny)})</button>
+            <input type="number" class="sm-input" id="sm-pull-amount" min="100000" max="${maxPullable}" step="100000" value="${defaultPullAmt}" style="flex:1;min-width:150px;font-weight:800;color:#fde68a;">
+            <button type="button" class="sm-btn ghost sm" data-sm-amt="${maxPullable}" title="ดึงเต็มยอดหลักแสน/หลักล้านหลังหักเก็บติดตัว">Max (${fmtShortZ(maxPullable)})</button>
+            <button type="button" class="sm-btn ghost sm" data-sm-amt="100000">100K</button>
+            <button type="button" class="sm-btn ghost sm" data-sm-amt="500000">500K</button>
             <button type="button" class="sm-btn ghost sm" data-sm-amt="1000000">1M</button>
             <button type="button" class="sm-btn ghost sm" data-sm-amt="5000000">5M</button>
             <button type="button" class="sm-btn ghost sm" data-sm-amt="10000000">10M</button>
           </div>
+          <div id="sm-pull-step-hint" class="sm-muted" style="font-size:11px;margin-top:4px;min-height:15px;"></div>
         </div>
 
         <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;">
@@ -3278,13 +3309,35 @@
     sub.querySelector('#sm-pull-cancel').onclick = closeSubModal;
     const recSelPull = sub.querySelector('#sm-pull-receiver');
     const amtInpPull = sub.querySelector('#sm-pull-amount');
+    const stepHintEl = sub.querySelector('#sm-pull-step-hint');
     const cmarketPreviewEl = sub.querySelector('#sm-pull-cmarket-preview');
     const mNoteEl = sub.querySelector('#sm-mode-note-merchant');
     const startBtn = sub.querySelector('#sm-pull-start');
 
+    const resolveSteppedPullInput = () => {
+      const rawVal = Math.max(0, Math.floor(Number(amtInpPull?.value || 0) || 0));
+      const clampedRaw = rawVal > 0 ? Math.min(rawVal, maxPullable) : maxPullable;
+      const stepped = floorToPullStep(clampedRaw, PULL_STEP_ZENY);
+      return { rawVal, clampedRaw, stepped };
+    };
+
     const updatePullMethodPreview = () => {
       const isMerchantMode = activeMode === 'merchant_pull';
       const isCmarket = isMerchantMode && selectedTransferMethod === 'cmarket';
+      const { rawVal, stepped } = resolveSteppedPullInput();
+      if (stepHintEl) {
+        if (maxPullable < PULL_STEP_ZENY) {
+          stepHintEl.innerHTML = `<span style="color:#fca5a5;">⚠️ ยอดพร้อมดึงหลังหักเก็บติดตัว (${fmtNum(keepZeny)} Z) ยังไม่ถึงขั้นต่ำ 100,000 Z</span>`;
+        } else if (rawVal > 0 && rawVal < PULL_STEP_ZENY) {
+          stepHintEl.innerHTML = `<span style="color:#fca5a5;">⚠️ ยอดดึงขั้นต่ำคือ 100,000 Z (ดึงได้เฉพาะหลักแสน / หลักล้าน)</span>`;
+        } else if (rawVal > maxPullable) {
+          stepHintEl.innerHTML = `<span style="color:#fde68a;">⚠️ เกินยอดดึงสูงสุด — ระบบจะจำกัดไว้ที่ <b>${fmtNum(maxPullable)} Z</b> เพื่อเหลือเก็บติดตัว ${fmtNum(keepZeny)} Z</span>`;
+        } else if (rawVal > 0 && rawVal % PULL_STEP_ZENY !== 0) {
+          stepHintEl.innerHTML = `<span style="color:#fde68a;">✂️ ไม่ดึงเศษหลักหมื่น — ระบบจะปัดลงเป็น <b>${fmtNum(stepped)} Z</b> อัตโนมัติ</span>`;
+        } else {
+          stepHintEl.innerHTML = `<span style="color:#86efac;">✅ ยอดดึงสุทธิ <b>${fmtNum(stepped)} Z</b> (เว้นยอดเก็บติดตัว ${fmtNum(keepZeny)} Z + เศษไว้ให้ตัวละคร)</span>`;
+        }
+      }
       if (cmarketPreviewEl) {
         if (!isCmarket) {
           cmarketPreviewEl.style.display = 'none';
@@ -3292,8 +3345,7 @@
           const selOpt = recSelPull?.selectedOptions?.[0];
           const recChar = selOpt?.getAttribute('data-char') || 'ตัวรับ';
           const recIsPrem = selOpt?.getAttribute('data-prem') === '1';
-          const rawAmt = Math.max(0, Math.floor(Number(amtInpPull?.value || 0) || 0));
-          const gross = rawAmt > 0 ? rawAmt : Math.max(0, Math.floor(Number(listing.availableZeny || 0)));
+          const gross = stepped;
           const taxPct = recIsPrem ? 10 : 15;
           const estTax = Math.round((gross * taxPct) / 100);
           const estNet = Math.max(0, gross - estTax);
@@ -3301,7 +3353,7 @@
           cmarketPreviewEl.innerHTML = `
             <div>🛒 <b>ตัวอย่างดึงผ่านตลาดกลาง:</b> ${esc(recChar)} <span class="sm-pill ok" style="font-size:10.5px;">${recIsPrem ? '⭐ Premium ภาษี 10%' : 'ธรรมดา ภาษี 15%'}</span></div>
             <div style="margin-top:3px;">ผู้ฝากขายจ่าย <b style="color:#fde68a;">${fmtNum(gross)} Z</b> · ภาษีตลาด <b style="color:#fca5a5;">-${fmtNum(estTax)} Z</b> ➔ พ่อค้ารับสุทธิ <b style="color:#6ee7b7;">+${fmtNum(estNet)} Z</b></div>
-            <div class="sm-muted" style="font-size:11px;margin-top:2px;">* รองรับยอดใหญ่เกิน 10M อัตโนมัติ (ทยอยแบ่งตั้งขายให้อัตโนมัติ) · ไม่ต้องย้าย CH</div>
+            <div class="sm-muted" style="font-size:11px;margin-top:2px;">* รองรับยอดใหญ่เกิน 10M อัตโนมัติ (ทยอยแบ่งตั้งขายทีละหลักแสน) · ไม่ต้องย้าย CH</div>
           `;
         }
       }
@@ -3311,6 +3363,7 @@
           : `🛡️ <b>ระบบเทรดอัตโนมัติโดยเซิร์ฟเวอร์กลาง:</b> จัดการ CH และคูลดาวน์ย้าย CH ให้อัตโนมัติ, ยืนยันยอดจากส่วนต่างเงินจริงทั้ง 2 ฝั่ง (ป้องกันยอดเบิ้ล/จอแลค), และบันทึกบัญชีค้างเคลียร์ให้ผู้ฝากขายทราบทันที`;
       }
       if (startBtn) {
+        startBtn.disabled = maxPullable < PULL_STEP_ZENY;
         startBtn.classList.toggle('gold', activeMode === 'merchant_pull' && !isCmarket);
         startBtn.classList.toggle('green', activeMode === 'direct_customer' || isCmarket);
         startBtn.textContent = activeMode === 'direct_customer'
@@ -3321,7 +3374,7 @@
 
     sub.querySelectorAll('[data-sm-amt]').forEach(b => {
       b.onclick = () => {
-        const v = Math.min(Number(listing.availableZeny || 0), Number(b.getAttribute('data-sm-amt') || 0));
+        const v = floorToPullStep(Math.min(maxPullable, Number(b.getAttribute('data-sm-amt') || 0)), PULL_STEP_ZENY);
         if (amtInpPull) amtInpPull.value = String(v);
         updatePullMethodPreview();
       };
@@ -3370,7 +3423,25 @@
     updatePullMethodPreview();
 
     startBtn.onclick = async () => {
-      const requestedZeny = Math.max(0, Math.floor(Number(sub.querySelector('#sm-pull-amount')?.value || 0) || 0));
+      if (maxPullable < PULL_STEP_ZENY) {
+        notifyToast(`⚠️ ยอดพร้อมดึงหลังหักเก็บติดตัว (${fmtNum(keepZeny)} Z) ยังไม่ถึง 100,000 Z (ดึงได้เฉพาะหลักแสน/หลักล้าน)`);
+        return;
+      }
+      const { rawVal, stepped } = resolveSteppedPullInput();
+      if (rawVal > 0 && rawVal < PULL_STEP_ZENY) {
+        notifyToast('⚠️ ยอดดึงขั้นต่ำคือ 100,000 Z (ดึงได้เฉพาะหลักแสน / หลักล้าน · ไม่ดึงเศษหลักหมื่น)');
+        amtInpPull?.focus();
+        return;
+      }
+      const requestedZeny = stepped;
+      if (requestedZeny < PULL_STEP_ZENY) {
+        notifyToast('⚠️ ยอดดึงหลังตัดเศษหลักหมื่นต้องไม่ต่ำกว่า 100,000 Z');
+        return;
+      }
+      if (amtInpPull && rawVal !== requestedZeny) {
+        amtInpPull.value = String(requestedZeny);
+        updatePullMethodPreview();
+      }
       const buyerName = String(sub.querySelector('#sm-pull-buyer')?.value || '').trim();
       const saleThb = Math.max(0, Number(sub.querySelector('#sm-pull-sale-thb')?.value || 0) || 0);
       const note = String(sub.querySelector('#sm-pull-note')?.value || '').trim();

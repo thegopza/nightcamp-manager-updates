@@ -18279,6 +18279,9 @@ const server = http.createServer(async (req, res) => {
             profile.sellConfig.whitelist = liveWL;
             profile.sellConfig.forceSellList = liveFS;
             profile.cmarketAutoSellConfig = Object.assign({}, profile.cmarketAutoSellConfig || {}, { rules: liveCM });
+            if (typeof marketListSync.syncManualEditsFromRules === "function") {
+              marketListSync.syncManualEditsFromRules(profile.id, liveCM, profile);
+            }
             saveProfiles(profiles);
             replyPayload(liveWL, liveFS, liveCM, true);
           } catch(e) {
@@ -18341,12 +18344,14 @@ const server = http.createServer(async (req, res) => {
               __userClearedRules: nextRules.length === 0,
               __marketListId: '',
               __marketListName: '',
-              __marketListUpdatedAt: 0
+              __marketListUpdatedAt: 0,
+              __cloudAddedKeys: []
             });
             if (p.liveState && p.liveState.cmarketAutoSellConfig && typeof p.liveState.cmarketAutoSellConfig === "object") {
               p.liveState.cmarketAutoSellConfig.__marketListId = '';
               p.liveState.cmarketAutoSellConfig.__marketListName = '';
               p.liveState.cmarketAutoSellConfig.__marketListUpdatedAt = 0;
+              p.liveState.cmarketAutoSellConfig.__cloudAddedKeys = [];
             }
           }
         };
@@ -18379,6 +18384,10 @@ const server = http.createServer(async (req, res) => {
                 const shouldMerge = ${Boolean(mergeCM)};
                 if (typeof window.__setCMarketAutoSellConfig === 'function') {
                   window.__setCMarketAutoSellConfig({ rules, __marketListId: '', __marketListName: '', __marketListUpdatedAt: 0 }, shouldMerge);
+                  if (window.__cmarketAutoSellConfig && typeof window.__cmarketAutoSellConfig === 'object') {
+                    window.__cmarketAutoSellConfig.__cloudAddedKeys = [];
+                    try { localStorage.setItem('pelican_nc_cmarket_autosell', JSON.stringify(window.__cmarketAutoSellConfig)); } catch (_) {}
+                  }
                 } else {
                   if (!window.__cmarketAutoSellConfig) window.__cmarketAutoSellConfig = { enabled: true, rules: [] };
                   if (shouldMerge) {
@@ -18414,6 +18423,7 @@ const server = http.createServer(async (req, res) => {
                   window.__cmarketAutoSellConfig.__marketListId = '';
                   window.__cmarketAutoSellConfig.__marketListName = '';
                   window.__cmarketAutoSellConfig.__marketListUpdatedAt = 0;
+                  window.__cmarketAutoSellConfig.__cloudAddedKeys = [];
                   try { localStorage.setItem('pelican_nc_cmarket_autosell', JSON.stringify(window.__cmarketAutoSellConfig)); } catch (_) {}
                 }
               }

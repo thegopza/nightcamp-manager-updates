@@ -26,9 +26,12 @@ function computeMarketTransferPlan({
   receiverInfo,
   senderInfo,
   weapon,
-  maxTranches = 5
+  maxTranches = 5,
+  stepZeny = 0
 }) {
-  const budget = Math.max(0, Math.floor(Number(targetTransferCoins) || 0));
+  const step = Math.max(0, Math.floor(Number(stepZeny) || 0));
+  const rawBudget = Math.max(0, Math.floor(Number(targetTransferCoins) || 0));
+  const budget = step >= 1000 ? (Math.floor(rawBudget / step) * step) : rawBudget;
   const isPrem = Boolean(receiverInfo?.isPrem);
   const taxPct = Number.isFinite(Number(receiverInfo?.taxPct))
     ? Number(receiverInfo.taxPct)
@@ -54,7 +57,7 @@ function computeMarketTransferPlan({
   }
 
   const maxCapFirst = Math.min(bandMax, budget, recMaxByDeposit, overCap);
-  const minCap = bandMin;
+  const minCap = step >= 1000 ? Math.max(bandMin, step) : bandMin;
 
   if (budget < minCap) {
     return {
@@ -103,14 +106,21 @@ function computeMarketTransferPlan({
     if (remainingBudget < minCap) break;
     const simMaxDep = Math.max(0, Math.floor((simRecDepositBudget * 100) / Math.max(1, depositPct + 0.08)));
     const simOverCap = simOverLeft === null ? Number.MAX_SAFE_INTEGER : Math.max(0, Math.floor(refPrice + simOverLeft - 50));
-    const cap = Math.min(bandMax, remainingBudget, simMaxDep, simOverCap);
+    let cap = Math.min(bandMax, remainingBudget, simMaxDep, simOverCap);
+    if (step >= 1000) {
+      cap = Math.floor(cap / step) * step;
+    }
     if (cap < minCap) break;
 
     let listPrice = cap;
     // Leave at least minCap if splitting into a subsequent tranche avoids stranding tiny change when cap < remainingBudget
     if (remainingBudget > cap && remainingBudget - cap < minCap && (cap - minCap) >= minCap) {
       listPrice = Math.max(minCap, Math.min(cap, remainingBudget - minCap));
+      if (step >= 1000) {
+        listPrice = Math.floor(listPrice / step) * step;
+      }
     }
+    if (listPrice < minCap) break;
 
     const estDeposit = Math.max(1, Math.floor((listPrice * depositPct) / 100));
     const estTax = Math.round((listPrice * taxPct) / 100);
@@ -950,16 +960,20 @@ async function executeMarketFallbackTransfer({
       senderCharName = senderInfo.charName || senderCharName;
       taxPctUsed = Number(recInfo.taxPct) || (recInfo.isPrem ? 10 : 15);
 
-      const liveAvailSpend = Math.max(0, Number(senderInfo.freeGold || 0) - Math.max(0, Number(keepZeny) || 0));
+      const safeKeep = Math.max(0, Math.floor(Number(keepZeny) || 0));
+      const senderFree = Math.max(0, Math.floor(Number(senderInfo.freeGold || 0)));
+      const senderVault = Math.max(0, Math.floor(Number(senderInfo.vaultCoins || 0)));
+      const liveAvailSpend = Math.min(senderFree, Math.max(0, (senderFree + senderVault) - safeKeep));
       let remainingTarget = trancheIdx === 0 && initialBudget > 0
         ? Math.min(initialBudget, liveAvailSpend)
         : (initialBudget > 0 ? Math.min(Math.max(0, initialBudget - totalGross), liveAvailSpend) : liveAvailSpend);
 
-      if (roundHundredK && trancheIdx === 0 && remainingTarget >= 100000) {
+      if (roundHundredK) {
         remainingTarget = Math.floor(remainingTarget / 100000) * 100000;
       }
-      if (remainingTarget < 500) {
-        if (trancheIdx === 0) lastError = `ผู้โอนมียอดพร้อมส่งผ่านตลาดไม่พอ (${remainingTarget.toLocaleString()}g < 500g)`;
+      const minStepGate = roundHundredK ? 100000 : 500;
+      if (remainingTarget < minStepGate) {
+        if (trancheIdx === 0) lastError = `ผู้โอนมียอดพร้อมส่งผ่านตลาดไม่พอ (${remainingTarget.toLocaleString()}g < ${minStepGate.toLocaleString()}g)`;
         break;
       }
 
@@ -1037,7 +1051,8 @@ async function executeMarketFallbackTransfer({
         receiverInfo: recInfo,
         senderInfo,
         weapon,
-        maxTranches: Math.max(1, maxTranches - trancheIdx)
+        maxTranches: Math.max(1, maxTranches - trancheIdx),
+        stepZeny: roundHundredK ? 100000 : 0
       });
 
       if (!plan.ok || !plan.listPrice) {

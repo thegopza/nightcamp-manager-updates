@@ -91,6 +91,305 @@ function computeRuleStats(rules) {
   return { t: arr.length, e, c, r, i, m };
 }
 
+function normalizeRuneGradeValue(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'normal' || s === 'non_gold' || s === 'nogold') return 'no_gold';
+  return ['inherit', 'no_gold', 'grey', 'plain', 'gold', 'all'].includes(s) ? s : 'inherit';
+}
+
+function normalizeSingleCMarketRule(r, idx = 0) {
+  if (!r || typeof r !== 'object') return null;
+  let itemId = String(r.itemId || '').trim();
+  const itemName = String(r.itemName || r.name || itemId).trim();
+  if (!itemId && !itemName) return null;
+  const baseIdLow = itemId.toLowerCase();
+  const isRuneBox = baseIdLow === 'bl_runebox' || (!baseIdLow && itemName === 'กล่องรูน');
+  if (isRuneBox && !itemId) itemId = 'bl_runebox';
+  const inferredKind = isRuneBox
+    ? 'mat'
+    : (r.kind
+        ? String(r.kind).trim().toLowerCase()
+        : ((/^bl_rune_/i.test(baseIdLow) || /^รูน/.test(itemName)) ? 'rune'
+          : ((/^card_/i.test(baseIdLow) || /^การ์ด/.test(itemName)) ? 'card' : 'mat')));
+  const sellMode = ['all', 'min', 'single'].includes(r.sellMode) ? r.sellMode : 'all';
+  return {
+    id: String(r.id || `cmrule_${idx}_${Date.now().toString(36)}`).trim(),
+    itemId,
+    itemName,
+    kind: inferredKind,
+    runeGrade: isRuneBox ? 'inherit' : (inferredKind === 'rune' ? normalizeRuneGradeValue(r.runeGrade) : (r.runeGrade ? normalizeRuneGradeValue(r.runeGrade) : 'inherit')),
+    minQty: Math.max(1, Math.min(9999, Math.floor(Number(r.minQty) || 1))),
+    sellMode,
+    customPrice: Math.max(0, Math.floor(Number(r.customPrice) || 0)),
+    reserveQty: Math.max(0, Math.min(9999, Math.floor(Number(r.reserveQty) || 0))),
+    enabled: r.enabled !== false
+  };
+}
+
+function getRuleKeyInfo(r) {
+  if (!r || typeof r !== 'object') return { key: '', idKey: '', nmKey: '', isRuneBox: false, isRune: false };
+  const baseId = String(r.itemId || '').trim().toLowerCase();
+  const baseNm = String(r.itemName || r.name || '').trim().toLowerCase();
+  if (!baseId && !baseNm) return { key: '', idKey: '', nmKey: '', isRuneBox: false, isRune: false };
+  const isRuneBox = baseId === 'bl_runebox' || (!baseId && baseNm === 'กล่องรูน');
+  const kindLow = String(r.kind || '').trim().toLowerCase();
+  const isRune = !isRuneBox && (kindLow === 'rune' || /^bl_rune_/i.test(baseId) || /^รูน/i.test(baseNm));
+  const rgSuffix = isRune ? `::${normalizeRuneGradeValue(r.runeGrade)}` : '';
+  const idKey = (isRuneBox && !baseId) ? 'bl_runebox' : (baseId ? (baseId + rgSuffix) : '');
+  const nmKey = baseNm ? (baseNm + rgSuffix) : '';
+  return { key: idKey || nmKey, idKey, nmKey, isRuneBox, isRune };
+}
+
+function getRuleCanonicalKey(r) {
+  return getRuleKeyInfo(r).key;
+}
+
+function ruleFingerprint(r) {
+  const norm = normalizeSingleCMarketRule(r, 0);
+  if (!norm) return null;
+  return {
+    kind: norm.kind,
+    runeGrade: norm.runeGrade,
+    minQty: norm.minQty,
+    sellMode: norm.sellMode,
+    customPrice: norm.customPrice,
+    reserveQty: norm.reserveQty,
+    enabled: norm.enabled !== false
+  };
+}
+
+function isRuleSameAsSnapshot(rule, snap) {
+  if (!rule || !snap || typeof snap !== 'object') return false;
+  const fp = ruleFingerprint(rule);
+  if (!fp) return false;
+  return (
+    fp.kind === snap.kind &&
+    fp.runeGrade === snap.runeGrade &&
+    fp.minQty === snap.minQty &&
+    fp.sellMode === snap.sellMode &&
+    fp.customPrice === snap.customPrice &&
+    fp.reserveQty === snap.reserveQty &&
+    fp.enabled === snap.enabled
+  );
+}
+
+function dedupNormalizedRules(rules) {
+  const out = [];
+  const seenIds = new Set();
+  const seenNames = new Set();
+  for (const r of (Array.isArray(rules) ? rules : [])) {
+    const info = getRuleKeyInfo(r);
+    if (!info.key) continue;
+    if ((info.idKey && seenIds.has(info.idKey)) || (info.nmKey && seenNames.has(info.nmKey))) continue;
+    if (info.idKey) seenIds.add(info.idKey);
+    if (info.nmKey) seenNames.add(info.nmKey);
+    out.push(r);
+  }
+  return out;
+}
+
+function ruleMatchesKey(rule, targetKey) {
+  const k = String(targetKey || '').trim().toLowerCase();
+  if (!k) return false;
+  const info = getRuleKeyInfo(rule);
+  if (!info.key) return false;
+  return info.key === k || (info.idKey && info.idKey === k) || (info.nmKey && info.nmKey === k);
+}
+
+function findMatchingRuleIndex(rules, keyOrRule) {
+  if (!Array.isArray(rules)) return -1;
+  if (typeof keyOrRule === 'string') {
+    const targetKey = keyOrRule.trim().toLowerCase();
+    if (!targetKey) return -1;
+    return rules.findIndex(r => ruleMatchesKey(r, targetKey));
+  }
+  const target = getRuleKeyInfo(keyOrRule);
+  if (!target.key) return -1;
+  return rules.findIndex(r => {
+    const info = getRuleKeyInfo(r);
+    if (!info.key) return false;
+    return (target.idKey && info.idKey && target.idKey === info.idKey)
+      || (target.nmKey && info.nmKey && target.nmKey === info.nmKey)
+      || target.key === info.key;
+  });
+}
+
+function extractCloudOwnedKeys(currentRules, prevMeta) {
+  const cur = Array.isArray(currentRules) ? currentRules : [];
+  const prevKeys = Array.isArray(prevMeta?.cloudAddedKeys)
+    ? Array.from(new Set(prevMeta.cloudAddedKeys.map(k => String(k || '').trim().toLowerCase()).filter(Boolean)))
+    : [];
+  const prevSnaps = (prevMeta?.appliedSnapshots && typeof prevMeta.appliedSnapshots === 'object')
+    ? prevMeta.appliedSnapshots
+    : {};
+  const stillOwnedKeys = [];
+  const stillOwnedSet = new Set();
+  const promotedKeys = [];
+
+  for (const k of prevKeys) {
+    const idx = findMatchingRuleIndex(cur, k);
+    if (idx < 0) continue;
+    const rule = cur[idx];
+    const snap = prevSnaps[k] || null;
+    if (snap && !isRuleSameAsSnapshot(rule, snap)) {
+      promotedKeys.push(k);
+    } else {
+      stillOwnedKeys.push(k);
+      stillOwnedSet.add(k);
+    }
+  }
+  return { stillOwnedKeys, stillOwnedSet, promotedKeys };
+}
+
+function matchKeyFromSet(rule, keySet) {
+  if (!keySet || keySet.size === 0) return '';
+  const info = getRuleKeyInfo(rule);
+  if (!info.key) return '';
+  if (keySet.has(info.key)) return info.key;
+  if (info.idKey && keySet.has(info.idKey)) return info.idKey;
+  if (info.nmKey && keySet.has(info.nmKey)) return info.nmKey;
+  return '';
+}
+
+function surgicallyRemoveCloudRules(currentRules, prevMeta, normalizeListFn) {
+  const cur = typeof normalizeListFn === 'function'
+    ? normalizeListFn(currentRules)
+    : dedupNormalizedRules((Array.isArray(currentRules) ? currentRules : []).map((r, i) => normalizeSingleCMarketRule(r, i)).filter(Boolean));
+  const { stillOwnedSet, promotedKeys } = extractCloudOwnedKeys(cur, prevMeta);
+  const kept = [];
+  const removedKeys = [];
+  for (const r of cur) {
+    const matched = matchKeyFromSet(r, stillOwnedSet);
+    if (matched) {
+      removedKeys.push(matched);
+    } else {
+      kept.push({ ...r });
+    }
+  }
+  return { rules: kept, removedKeys, promotedKeys };
+}
+
+function applyAdditiveMergeToRules(currentRules, prevMeta, targetList, normalizeListFn) {
+  const normFn = typeof normalizeListFn === 'function'
+    ? normalizeListFn
+    : (arr) => dedupNormalizedRules((Array.isArray(arr) ? arr : []).map((r, i) => normalizeSingleCMarketRule(r, i)).filter(Boolean));
+
+  const cur = normFn(currentRules);
+  const incoming = normFn(targetList?.rules || []);
+  const targetListId = String(targetList?.id || '').trim();
+  const prevListId = String(prevMeta?.listId || '').trim();
+  const isSameList = Boolean(prevListId && targetListId && prevListId === targetListId);
+  const isSwitchList = Boolean(prevListId && targetListId && prevListId !== targetListId);
+
+  if (isSameList) {
+    const { stillOwnedSet, promotedKeys } = extractCloudOwnedKeys(cur, prevMeta);
+    const nextRules = [];
+    const nextCloudAddedKeys = [];
+    const nextSnapshots = {};
+    const updatedKeys = [];
+    const removedKeys = [];
+    const addedKeys = [];
+
+    for (const r of cur) {
+      const matchedKey = matchKeyFromSet(r, stillOwnedSet);
+      if (!matchedKey) {
+        // Original local rule OR manually edited rule promoted to local -> NEVER touch!
+        nextRules.push({ ...r });
+        continue;
+      }
+      const inIdx = findMatchingRuleIndex(incoming, r);
+      if (inIdx >= 0) {
+        const updatedRule = { ...incoming[inIdx] };
+        const newKey = getRuleCanonicalKey(updatedRule) || matchedKey;
+        const newSnap = ruleFingerprint(updatedRule);
+        nextRules.push(updatedRule);
+        nextCloudAddedKeys.push(newKey);
+        if (newSnap) nextSnapshots[newKey] = newSnap;
+        if (newSnap && !isRuleSameAsSnapshot(r, newSnap)) {
+          updatedKeys.push(newKey);
+        }
+      } else {
+        // Key was removed from Cloud list -> surgically remove!
+        removedKeys.push(matchedKey);
+      }
+    }
+
+    const existingIds = new Set();
+    const existingNames = new Set();
+    for (const r of nextRules) {
+      const info = getRuleKeyInfo(r);
+      if (info.idKey) existingIds.add(info.idKey);
+      if (info.nmKey) existingNames.add(info.nmKey);
+    }
+
+    for (const inRule of incoming) {
+      const info = getRuleKeyInfo(inRule);
+      if (!info.key) continue;
+      if ((info.idKey && existingIds.has(info.idKey)) || (info.nmKey && existingNames.has(info.nmKey))) continue;
+      nextRules.push({ ...inRule });
+      if (info.idKey) existingIds.add(info.idKey);
+      if (info.nmKey) existingNames.add(info.nmKey);
+      nextCloudAddedKeys.push(info.key);
+      addedKeys.push(info.key);
+      const snap = ruleFingerprint(inRule);
+      if (snap) nextSnapshots[info.key] = snap;
+    }
+
+    return {
+      rules: nextRules,
+      cloudAddedKeys: nextCloudAddedKeys,
+      appliedSnapshots: nextSnapshots,
+      addedKeys,
+      updatedKeys,
+      removedKeys,
+      promotedKeys
+    };
+  }
+
+  let baseRules = cur;
+  let removedKeys = [];
+  let promotedKeys = [];
+  if (isSwitchList) {
+    const removedRes = surgicallyRemoveCloudRules(cur, prevMeta, normFn);
+    baseRules = removedRes.rules;
+    removedKeys = removedRes.removedKeys;
+    promotedKeys = removedRes.promotedKeys;
+  }
+
+  const nextRules = baseRules.map(r => ({ ...r }));
+  const existingIds = new Set();
+  const existingNames = new Set();
+  for (const r of nextRules) {
+    const info = getRuleKeyInfo(r);
+    if (info.idKey) existingIds.add(info.idKey);
+    if (info.nmKey) existingNames.add(info.nmKey);
+  }
+
+  const nextCloudAddedKeys = [];
+  const nextSnapshots = {};
+  for (const inRule of incoming) {
+    const info = getRuleKeyInfo(inRule);
+    if (!info.key) continue;
+    if ((info.idKey && existingIds.has(info.idKey)) || (info.nmKey && existingNames.has(info.nmKey))) continue;
+    nextRules.push({ ...inRule });
+    if (info.idKey) existingIds.add(info.idKey);
+    if (info.nmKey) existingNames.add(info.nmKey);
+    nextCloudAddedKeys.push(info.key);
+    const snap = ruleFingerprint(inRule);
+    if (snap) nextSnapshots[info.key] = snap;
+  }
+
+  return {
+    rules: nextRules,
+    cloudAddedKeys: nextCloudAddedKeys,
+    appliedSnapshots: nextSnapshots,
+    addedKeys: [...nextCloudAddedKeys],
+    updatedKeys: [],
+    removedKeys,
+    promotedKeys
+  };
+}
+
 function isReadOnlyCloudList(list, currentUsernameNorm = '') {
   if (!list || typeof list !== 'object') return false;
   const cloudListId = String(list.cloudListId || '').trim();
@@ -115,45 +414,12 @@ function createMarketListSync({
   let syncInFlight = false;
   let lastAutoSyncEvent = null;
 
-  function normalizeRuneGrade(val) {
-    const s = String(val || '').trim().toLowerCase();
-    if (s === 'normal' || s === 'non_gold' || s === 'nogold') return 'no_gold';
-    return ['inherit', 'no_gold', 'grey', 'plain', 'gold', 'all'].includes(s) ? s : 'inherit';
-  }
-
   function normalizeRules(rawRules) {
     const arr = Array.isArray(rawRules) ? rawRules : [];
-    const normalized = arr.map((r, idx) => {
-      if (!r || typeof r !== 'object') return null;
-      let itemId = String(r.itemId || '').trim();
-      const itemName = String(r.itemName || r.name || itemId).trim();
-      if (!itemId && !itemName) return null;
-      const baseIdLow = itemId.toLowerCase();
-      const isRuneBox = baseIdLow === 'bl_runebox' || (!baseIdLow && itemName === 'กล่องรูน');
-      if (isRuneBox && !itemId) itemId = 'bl_runebox';
-      const inferredKind = isRuneBox
-        ? 'mat'
-        : (r.kind
-            ? String(r.kind).trim().toLowerCase()
-            : ((/^bl_rune_/i.test(baseIdLow) || /^รูน/.test(itemName)) ? 'rune'
-              : ((/^card_/i.test(baseIdLow) || /^การ์ด/.test(itemName)) ? 'card' : 'mat')));
-      const sellMode = ['all', 'min', 'single'].includes(r.sellMode) ? r.sellMode : 'all';
-      return {
-        id: String(r.id || `cmrule_${idx}_${Date.now().toString(36)}`).trim(),
-        itemId,
-        itemName,
-        kind: inferredKind,
-        runeGrade: isRuneBox ? 'inherit' : (inferredKind === 'rune' ? normalizeRuneGrade(r.runeGrade) : (r.runeGrade ? normalizeRuneGrade(r.runeGrade) : 'inherit')),
-        minQty: Math.max(1, Math.min(9999, Math.floor(Number(r.minQty) || 1))),
-        sellMode,
-        customPrice: Math.max(0, Math.floor(Number(r.customPrice) || 0)),
-        reserveQty: Math.max(0, Math.min(9999, Math.floor(Number(r.reserveQty) || 0))),
-        enabled: r.enabled !== false
-      };
-    }).filter(Boolean);
+    const normalized = arr.map((r, idx) => normalizeSingleCMarketRule(r, idx)).filter(Boolean);
     return typeof mergeCMarketRulesDedup === 'function'
       ? mergeCMarketRulesDedup([], normalized)
-      : normalized;
+      : dedupNormalizedRules(normalized);
   }
 
   function loadMarketLists() {
@@ -163,18 +429,20 @@ function createMarketListSync({
         if (parsed && typeof parsed === 'object') {
           return {
             lists: Array.isArray(parsed.lists) ? parsed.lists : [],
-            assignments: (parsed.assignments && typeof parsed.assignments === 'object') ? parsed.assignments : {}
+            assignments: (parsed.assignments && typeof parsed.assignments === 'object') ? parsed.assignments : {},
+            assignmentMeta: (parsed.assignmentMeta && typeof parsed.assignmentMeta === 'object') ? parsed.assignmentMeta : {}
           };
         }
       }
     } catch (_) {}
-    return { lists: [], assignments: {} };
+    return { lists: [], assignments: {}, assignmentMeta: {} };
   }
 
   function saveMarketLists(data) {
     const out = {
       lists: Array.isArray(data?.lists) ? data.lists : [],
-      assignments: (data?.assignments && typeof data.assignments === 'object') ? data.assignments : {}
+      assignments: (data?.assignments && typeof data.assignments === 'object') ? data.assignments : {},
+      assignmentMeta: (data?.assignmentMeta && typeof data.assignmentMeta === 'object') ? data.assignmentMeta : {}
     };
     if (typeof writeJsonAtomic === 'function') {
       writeJsonAtomic(MARKET_LISTS_FILE, out);
@@ -182,6 +450,24 @@ function createMarketListSync({
       const tmp = `${MARKET_LISTS_FILE}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(out, null, 2), 'utf8');
       fs.renameSync(tmp, MARKET_LISTS_FILE);
+    }
+    return out;
+  }
+
+  function buildPublicAssignmentMeta(data) {
+    const rawMeta = (data?.assignmentMeta && typeof data.assignmentMeta === 'object') ? data.assignmentMeta : {};
+    const assignments = (data?.assignments && typeof data.assignments === 'object') ? data.assignments : {};
+    const out = {};
+    for (const [pid, listId] of Object.entries(assignments)) {
+      if (!listId) continue;
+      const m = rawMeta[pid];
+      const keys = Array.isArray(m?.cloudAddedKeys) ? [...m.cloudAddedKeys] : [];
+      out[pid] = {
+        listId: String(m?.listId || listId || ''),
+        cloudAddedKeys: keys,
+        addedCount: keys.length,
+        updatedAt: Number(m?.updatedAt) || 0
+      };
     }
     return out;
   }
@@ -199,21 +485,27 @@ function createMarketListSync({
     };
   }
 
-  function buildPushJs(list) {
-    const rules = normalizeRules(list?.rules || []);
-    const listId = String(list?.id || '');
-    const listName = String(list?.name || '');
-    const updatedAt = Number(list?.updatedAt) || Date.now();
+  function buildPushJs(payload) {
+    const rules = normalizeRules(payload?.rules || []);
+    const listId = String(payload?.id || '');
+    const listName = String(payload?.name || '');
+    const updatedAt = Number(payload?.updatedAt) || 0;
+    const cloudAddedKeys = Array.isArray(payload?.cloudAddedKeys) ? payload.cloudAddedKeys : [];
     return `(() => {
       const patch = {
         rules: ${JSON.stringify(rules)},
         __marketListId: ${JSON.stringify(listId)},
         __marketListName: ${JSON.stringify(listName)},
-        __marketListUpdatedAt: ${updatedAt}
+        __marketListUpdatedAt: ${updatedAt},
+        __cloudAddedKeys: ${JSON.stringify(cloudAddedKeys)}
       };
       try {
         if (typeof window.__setCMarketAutoSellConfig === 'function') {
           window.__setCMarketAutoSellConfig(patch, false);
+          if (window.__cmarketAutoSellConfig && typeof window.__cmarketAutoSellConfig === 'object') {
+            window.__cmarketAutoSellConfig.__cloudAddedKeys = patch.__cloudAddedKeys;
+            try { localStorage.setItem('pelican_nc_cmarket_autosell', JSON.stringify(window.__cmarketAutoSellConfig)); } catch (_) {}
+          }
         } else {
           if (!window.__cmarketAutoSellConfig || typeof window.__cmarketAutoSellConfig !== 'object') {
             window.__cmarketAutoSellConfig = { enabled: true, rules: [] };
@@ -223,6 +515,7 @@ function createMarketListSync({
           window.__cmarketAutoSellConfig.__marketListId = patch.__marketListId;
           window.__cmarketAutoSellConfig.__marketListName = patch.__marketListName;
           window.__cmarketAutoSellConfig.__marketListUpdatedAt = patch.__marketListUpdatedAt;
+          window.__cmarketAutoSellConfig.__cloudAddedKeys = patch.__cloudAddedKeys;
           try { localStorage.setItem('pelican_nc_cmarket_autosell', JSON.stringify(window.__cmarketAutoSellConfig)); } catch (_) {}
         }
         if (typeof window.syncAllHudInputsFromConfig === 'function') window.syncAllHudInputsFromConfig();
@@ -233,49 +526,268 @@ function createMarketListSync({
     })()`;
   }
 
-  async function pushToProfile(profile, list) {
-    if (!profile || !profile.debugPort || !list) return false;
+  async function probeLiveState(profile) {
+    if (!profile || !profile.debugPort) return null;
     try {
-      const r = await evalProfilePort(profile.debugPort, buildPushJs(list), 5000);
+      const r = await evalProfilePort(
+        profile.debugPort,
+        `(() => {
+          const c = window.__cmarketAutoSellConfig;
+          if (!c || !Array.isArray(c.rules)) return null;
+          return {
+            ready: typeof window.__setCMarketAutoSellConfig === 'function',
+            id: String(c.__marketListId || ''),
+            u: Number(c.__marketListUpdatedAt) || 0,
+            rc: c.rules.length,
+            rules: c.rules
+          };
+        })()`,
+        4000
+      );
+      return (r && r.success && r.result) ? r.result : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function resolveEffectivePrevMeta(data, profile) {
+    const pid = profile?.id;
+    const storedMeta = (pid && data?.assignmentMeta && data.assignmentMeta[pid] && typeof data.assignmentMeta[pid] === 'object')
+      ? data.assignmentMeta[pid]
+      : null;
+    if (storedMeta) {
+      return {
+        listId: String(storedMeta.listId || data?.assignments?.[pid] || ''),
+        cloudAddedKeys: Array.isArray(storedMeta.cloudAddedKeys) ? [...storedMeta.cloudAddedKeys] : [],
+        appliedSnapshots: (storedMeta.appliedSnapshots && typeof storedMeta.appliedSnapshots === 'object') ? { ...storedMeta.appliedSnapshots } : {}
+      };
+    }
+    const assignedId = pid ? String(data?.assignments?.[pid] || '') : '';
+    const profileAdded = Array.isArray(profile?.cmarketAutoSellConfig?.__cloudAddedKeys)
+      ? [...profile.cmarketAutoSellConfig.__cloudAddedKeys]
+      : [];
+    const profileListId = String(profile?.cmarketAutoSellConfig?.__marketListId || '');
+    const effListId = assignedId || profileListId;
+    if (!effListId && profileAdded.length === 0) return null;
+    return {
+      listId: effListId,
+      cloudAddedKeys: profileAdded,
+      appliedSnapshots: {}
+    };
+  }
+
+  function resolveProfileBaseRules(profile, liveProbe, prevMeta) {
+    const savedRules = normalizeRules(Array.isArray(profile?.cmarketAutoSellConfig?.rules) ? profile.cmarketAutoSellConfig.rules : []);
+    if (!liveProbe || !Array.isArray(liveProbe.rules) || liveProbe.rules.length === 0) {
+      return savedRules;
+    }
+    const liveRules = normalizeRules(liveProbe.rules);
+    let base = liveRules.map(r => ({ ...r }));
+
+    // If live window has never been tagged with a market list yet, preserve any saved local rules not present in live
+    if (!liveProbe.id && savedRules.length > 0) {
+      base = normalizeRules([...savedRules, ...base]);
+    }
+
+    // If a cloud-added rule was manually edited in saved profile while live still matches snapshot, preserve that edit
+    if (prevMeta && Array.isArray(prevMeta.cloudAddedKeys) && prevMeta.appliedSnapshots) {
+      for (const k of prevMeta.cloudAddedKeys) {
+        const snap = prevMeta.appliedSnapshots[k];
+        if (!snap) continue;
+        const sIdx = findMatchingRuleIndex(savedRules, k);
+        const lIdx = findMatchingRuleIndex(base, k);
+        if (sIdx >= 0 && lIdx >= 0 && !isRuleSameAsSnapshot(savedRules[sIdx], snap) && isRuleSameAsSnapshot(base[lIdx], snap)) {
+          base[lIdx] = { ...savedRules[sIdx] };
+        }
+      }
+    }
+    return base;
+  }
+
+  async function pushToProfile(profile, payload) {
+    if (!profile || !profile.debugPort || !payload) return false;
+    try {
+      const r = await evalProfilePort(profile.debugPort, buildPushJs(payload), 5000);
       return Boolean(r && r.success && r.result && r.result.success);
     } catch (_) {
       return false;
     }
   }
 
-  async function applyListToProfiles(list, targetProfileIds) {
+  function writeProfileMarketConfig(profile, { rules, listId, listName, updatedAt, cloudAddedKeys }) {
+    const clonedRules = JSON.parse(JSON.stringify(rules));
+    const keysCopy = Array.isArray(cloudAddedKeys) ? [...cloudAddedKeys] : [];
+    profile.cmarketAutoSellConfig = Object.assign({}, profile.cmarketAutoSellConfig || {}, {
+      rules: clonedRules,
+      __userClearedRules: clonedRules.length === 0,
+      __marketListId: String(listId || ''),
+      __marketListName: String(listName || ''),
+      __marketListUpdatedAt: Number(updatedAt) || 0,
+      __cloudAddedKeys: keysCopy
+    });
+    if (profile.liveState && profile.liveState.cmarketAutoSellConfig && typeof profile.liveState.cmarketAutoSellConfig === 'object') {
+      profile.liveState.cmarketAutoSellConfig.rules = JSON.parse(JSON.stringify(rules));
+      profile.liveState.cmarketAutoSellConfig.__marketListId = String(listId || '');
+      profile.liveState.cmarketAutoSellConfig.__marketListName = String(listName || '');
+      profile.liveState.cmarketAutoSellConfig.__marketListUpdatedAt = Number(updatedAt) || 0;
+      profile.liveState.cmarketAutoSellConfig.__cloudAddedKeys = [...keysCopy];
+    }
+  }
+
+  async function applyListToProfiles(list, targetProfileIds, opts = {}) {
     const ids = Array.isArray(targetProfileIds) ? targetProfileIds.map(x => String(x || '').trim()).filter(Boolean) : [];
-    if (!list || ids.length === 0) return { savedCount: 0, syncedLiveCount: 0 };
+    if (!list || ids.length === 0) {
+      return { savedCount: 0, syncedLiveCount: 0, addedCountsByProfile: {}, removedCountsByProfile: {} };
+    }
     const idSet = new Set(ids);
-    const rulesCopy = normalizeRules(list.rules || []);
     const updatedAt = Number(list.updatedAt) || Date.now();
+    const listForMerge = { ...list, rules: normalizeRules(list.rules || []), updatedAt };
+    const preProbedById = (opts && opts.preProbedById && typeof opts.preProbedById === 'object') ? opts.preProbedById : {};
+
+    const data = loadMarketLists();
+    if (!data.assignments) data.assignments = {};
+    if (!data.assignmentMeta) data.assignmentMeta = {};
+
     const profiles = loadProfiles();
+    const matchedProfiles = profiles.filter(p => p && idSet.has(p.id));
+
+    // Probe live rules for online profiles (unless already probed by reconcile) so in-game local rules & edits are preserved!
+    const liveProbeMap = {};
+    await Promise.all(matchedProfiles.map(async (p) => {
+      if (Object.prototype.hasOwnProperty.call(preProbedById, p.id)) {
+        liveProbeMap[p.id] = preProbedById[p.id];
+      } else if (p.debugPort) {
+        liveProbeMap[p.id] = await probeLiveState(p);
+      }
+    }));
+
     const liveTargets = [];
+    const addedCountsByProfile = {};
+    const removedCountsByProfile = {};
     let savedCount = 0;
 
-    for (const p of profiles) {
-      if (!p || !idSet.has(p.id)) continue;
-      p.cmarketAutoSellConfig = Object.assign({}, p.cmarketAutoSellConfig || {}, {
-        rules: JSON.parse(JSON.stringify(rulesCopy)),
-        __userClearedRules: rulesCopy.length === 0,
-        __marketListId: String(list.id || ''),
-        __marketListName: String(list.name || ''),
-        __marketListUpdatedAt: updatedAt
+    for (const p of matchedProfiles) {
+      const prevMeta = resolveEffectivePrevMeta(data, p);
+      const baseRules = resolveProfileBaseRules(p, liveProbeMap[p.id], prevMeta);
+      const merged = applyAdditiveMergeToRules(baseRules, prevMeta, listForMerge, normalizeRules);
+
+      writeProfileMarketConfig(p, {
+        rules: merged.rules,
+        listId: String(listForMerge.id || ''),
+        listName: String(listForMerge.name || ''),
+        updatedAt,
+        cloudAddedKeys: merged.cloudAddedKeys
       });
-      if (p.liveState && p.liveState.cmarketAutoSellConfig && typeof p.liveState.cmarketAutoSellConfig === 'object') {
-        p.liveState.cmarketAutoSellConfig.rules = JSON.parse(JSON.stringify(rulesCopy));
-        p.liveState.cmarketAutoSellConfig.__marketListId = String(list.id || '');
-        p.liveState.cmarketAutoSellConfig.__marketListName = String(list.name || '');
-        p.liveState.cmarketAutoSellConfig.__marketListUpdatedAt = updatedAt;
-      }
+
+      data.assignments[p.id] = String(listForMerge.id || '');
+      data.assignmentMeta[p.id] = {
+        listId: String(listForMerge.id || ''),
+        cloudAddedKeys: merged.cloudAddedKeys,
+        appliedSnapshots: merged.appliedSnapshots,
+        updatedAt
+      };
+      addedCountsByProfile[p.id] = merged.cloudAddedKeys.length;
+      if (merged.removedKeys.length > 0) removedCountsByProfile[p.id] = merged.removedKeys.length;
+
       savedCount++;
-      if (p.debugPort) liveTargets.push(p);
+      if (p.debugPort) {
+        liveTargets.push({
+          profile: p,
+          payload: {
+            id: String(listForMerge.id || ''),
+            name: String(listForMerge.name || ''),
+            updatedAt,
+            rules: merged.rules,
+            cloudAddedKeys: merged.cloudAddedKeys
+          }
+        });
+      }
     }
 
-    if (savedCount > 0) saveProfiles(profiles);
-    const pushResults = await Promise.all(liveTargets.map(p => pushToProfile(p, { ...list, rules: rulesCopy, updatedAt })));
+    if (savedCount > 0) {
+      saveMarketLists(data);
+      saveProfiles(profiles);
+    }
+
+    const pushResults = await Promise.all(liveTargets.map(t => pushToProfile(t.profile, t.payload)));
     const syncedLiveCount = pushResults.filter(Boolean).length;
-    return { savedCount, syncedLiveCount };
+    return { savedCount, syncedLiveCount, addedCountsByProfile, removedCountsByProfile };
+  }
+
+  async function unassignAndRemoveCloudRules(profileIds, opts = {}) {
+    const ids = Array.isArray(profileIds) ? Array.from(new Set(profileIds.map(x => String(x || '').trim()).filter(Boolean))) : [];
+    if (ids.length === 0) {
+      return { unassignedCount: 0, savedCount: 0, syncedLiveCount: 0, removedCountsByProfile: {} };
+    }
+    const expectedListId = opts && opts.expectedListId ? String(opts.expectedListId).trim() : '';
+    const data = loadMarketLists();
+    if (!data.assignments) data.assignments = {};
+    if (!data.assignmentMeta) data.assignmentMeta = {};
+
+    const profiles = loadProfiles();
+    const profileById = new Map(profiles.filter(Boolean).map(p => [p.id, p]));
+    const activeIds = ids.filter(pid => {
+      const assigned = String(data.assignments[pid] || data.assignmentMeta[pid]?.listId || '');
+      if (expectedListId && assigned && assigned !== expectedListId) return false;
+      return Boolean(assigned || data.assignmentMeta[pid] || profileById.get(pid)?.cmarketAutoSellConfig?.__marketListId);
+    });
+    if (activeIds.length === 0) {
+      return { unassignedCount: 0, savedCount: 0, syncedLiveCount: 0, removedCountsByProfile: {} };
+    }
+
+    const liveProbeMap = {};
+    await Promise.all(activeIds.map(async (pid) => {
+      const p = profileById.get(pid);
+      if (p && p.debugPort) {
+        liveProbeMap[pid] = await probeLiveState(p);
+      }
+    }));
+
+    const liveTargets = [];
+    const removedCountsByProfile = {};
+    let unassignedCount = 0;
+    let savedCount = 0;
+
+    for (const pid of activeIds) {
+      const p = profileById.get(pid);
+      const prevMeta = resolveEffectivePrevMeta(data, p || { id: pid });
+      delete data.assignments[pid];
+      delete data.assignmentMeta[pid];
+      unassignedCount++;
+
+      if (!p) continue;
+      const baseRules = resolveProfileBaseRules(p, liveProbeMap[pid], prevMeta);
+      const stripped = surgicallyRemoveCloudRules(baseRules, prevMeta, normalizeRules);
+      writeProfileMarketConfig(p, {
+        rules: stripped.rules,
+        listId: '',
+        listName: '',
+        updatedAt: 0,
+        cloudAddedKeys: []
+      });
+      removedCountsByProfile[pid] = stripped.removedKeys.length;
+      savedCount++;
+
+      if (p.debugPort) {
+        liveTargets.push({
+          profile: p,
+          payload: {
+            id: '',
+            name: '',
+            updatedAt: 0,
+            rules: stripped.rules,
+            cloudAddedKeys: []
+          }
+        });
+      }
+    }
+
+    saveMarketLists(data);
+    if (savedCount > 0) saveProfiles(profiles);
+
+    const pushResults = await Promise.all(liveTargets.map(t => pushToProfile(t.profile, t.payload)));
+    const syncedLiveCount = pushResults.filter(Boolean).length;
+    return { unassignedCount, savedCount, syncedLiveCount, removedCountsByProfile };
   }
 
   function getAssignedProfileIds(data, listId) {
@@ -283,20 +795,113 @@ function createMarketListSync({
     return Object.keys(assignments).filter(pid => assignments[pid] === listId);
   }
 
+  // Synchronous detach without deleting rules (used when user takes manual ownership in /api/profiles/:id/whitelist)
   function unassignProfiles(profileIds) {
     const ids = Array.isArray(profileIds) ? profileIds.map(x => String(x || '').trim()).filter(Boolean) : [];
     if (ids.length === 0) return 0;
     const data = loadMarketLists();
     if (!data.assignments || typeof data.assignments !== 'object') return 0;
+    if (!data.assignmentMeta || typeof data.assignmentMeta !== 'object') data.assignmentMeta = {};
     let removed = 0;
     for (const pid of ids) {
+      let hit = false;
       if (Object.prototype.hasOwnProperty.call(data.assignments, pid)) {
         delete data.assignments[pid];
-        removed++;
+        hit = true;
       }
+      if (Object.prototype.hasOwnProperty.call(data.assignmentMeta, pid)) {
+        delete data.assignmentMeta[pid];
+        hit = true;
+      }
+      if (hit) removed++;
     }
     if (removed > 0) saveMarketLists(data);
     return removed;
+  }
+
+  function markRuleManuallyEdited(profileId, ruleOrKey) {
+    const pid = String(profileId || '').trim();
+    if (!pid) return false;
+    const targetKey = typeof ruleOrKey === 'string'
+      ? ruleOrKey.trim().toLowerCase()
+      : getRuleCanonicalKey(ruleOrKey);
+    if (!targetKey) return false;
+
+    const data = loadMarketLists();
+    const meta = data.assignmentMeta?.[pid];
+    let changed = false;
+    if (meta && Array.isArray(meta.cloudAddedKeys)) {
+      const beforeLen = meta.cloudAddedKeys.length;
+      meta.cloudAddedKeys = meta.cloudAddedKeys.filter(k => String(k || '').trim().toLowerCase() !== targetKey);
+      if (meta.appliedSnapshots && Object.prototype.hasOwnProperty.call(meta.appliedSnapshots, targetKey)) {
+        delete meta.appliedSnapshots[targetKey];
+      }
+      if (meta.cloudAddedKeys.length !== beforeLen) {
+        saveMarketLists(data);
+        changed = true;
+      }
+    }
+
+    const profiles = loadProfiles();
+    const p = profiles.find(x => x && x.id === pid);
+    if (p && p.cmarketAutoSellConfig && Array.isArray(p.cmarketAutoSellConfig.__cloudAddedKeys)) {
+      const nextKeys = p.cmarketAutoSellConfig.__cloudAddedKeys.filter(k => String(k || '').trim().toLowerCase() !== targetKey);
+      if (nextKeys.length !== p.cmarketAutoSellConfig.__cloudAddedKeys.length) {
+        p.cmarketAutoSellConfig.__cloudAddedKeys = nextKeys;
+        if (p.liveState?.cmarketAutoSellConfig) {
+          p.liveState.cmarketAutoSellConfig.__cloudAddedKeys = [...nextKeys];
+        }
+        saveProfiles(profiles);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  function syncManualEditsFromRules(profileId, currentRules, profileObj = null, opts = {}) {
+    const pid = String(profileId || '').trim();
+    if (!pid || !Array.isArray(currentRules) || currentRules.length === 0) return { promotedKeys: [] };
+    const data = loadMarketLists();
+    const meta = data.assignmentMeta?.[pid];
+    if (!meta || !Array.isArray(meta.cloudAddedKeys) || meta.cloudAddedKeys.length === 0) {
+      return { promotedKeys: [] };
+    }
+    const normRules = normalizeRules(currentRules);
+    const { stillOwnedKeys, promotedKeys } = extractCloudOwnedKeys(normRules, meta);
+    if (promotedKeys.length === 0) {
+      return { promotedKeys: [] };
+    }
+
+    meta.cloudAddedKeys = stillOwnedKeys;
+    if (meta.appliedSnapshots && typeof meta.appliedSnapshots === 'object') {
+      for (const pk of promotedKeys) {
+        delete meta.appliedSnapshots[pk];
+      }
+    }
+    saveMarketLists(data);
+
+    if (profileObj && profileObj.cmarketAutoSellConfig && typeof profileObj.cmarketAutoSellConfig === 'object') {
+      profileObj.cmarketAutoSellConfig.__cloudAddedKeys = [...stillOwnedKeys];
+      if (profileObj.liveState?.cmarketAutoSellConfig) {
+        profileObj.liveState.cmarketAutoSellConfig.__cloudAddedKeys = [...stillOwnedKeys];
+      }
+    }
+    if (opts.persistProfile) {
+      const profiles = loadProfiles();
+      const target = profiles.find(x => x && x.id === pid);
+      if (target) {
+        target.cmarketAutoSellConfig = Object.assign({}, target.cmarketAutoSellConfig || {}, {
+          rules: JSON.parse(JSON.stringify(normRules)),
+          __cloudAddedKeys: [...stillOwnedKeys]
+        });
+        if (target.liveState?.cmarketAutoSellConfig) {
+          target.liveState.cmarketAutoSellConfig.rules = JSON.parse(JSON.stringify(normRules));
+          target.liveState.cmarketAutoSellConfig.__cloudAddedKeys = [...stillOwnedKeys];
+        }
+        saveProfiles(profiles);
+      }
+    }
+    return { promotedKeys };
   }
 
   async function pushAssignedForProfile(profile) {
@@ -306,7 +911,8 @@ function createMarketListSync({
     if (!listId) return false;
     const list = (data.lists || []).find(x => x && x.id === listId);
     if (!list) return false;
-    return pushToProfile(profile, list);
+    const res = await applyListToProfiles(list, [profile.id]);
+    return res.syncedLiveCount > 0;
   }
 
   async function reconcile() {
@@ -321,26 +927,14 @@ function createMarketListSync({
       const list = (data.lists || []).find(x => x && x.id === listId);
       if (!list) continue;
       try {
-        const r = await evalProfilePort(
-          p.debugPort,
-          `(() => {
-            const c = window.__cmarketAutoSellConfig;
-            if (!c || !Array.isArray(c.rules)) return null;
-            return {
-              ready: typeof window.__setCMarketAutoSellConfig === 'function',
-              id: String(c.__marketListId || ''),
-              u: Number(c.__marketListUpdatedAt) || 0,
-              rc: c.rules.length
-            };
-          })()`,
-          4000
-        );
-        const cur = r && r.success ? r.result : null;
+        const cur = await probeLiveState(p);
         if (!cur || !cur.ready) continue;
         const wantUpdatedAt = Number(list.updatedAt) || 0;
         const wantCount = Array.isArray(list.rules) ? list.rules.length : 0;
         if (cur.id !== String(list.id) || cur.u !== wantUpdatedAt || (cur.rc === 0 && wantCount > 0)) {
-          await pushToProfile(p, list);
+          await applyListToProfiles(list, [p.id], { preProbedById: { [p.id]: cur } });
+        } else if (Array.isArray(cur.rules) && cur.rules.length > 0) {
+          syncManualEditsFromRules(p.id, cur.rules, p, { persistProfile: true });
         }
       } catch (_) {}
     }
@@ -654,6 +1248,7 @@ function createMarketListSync({
         username,
         lists,
         assignments: data.assignments || {},
+        assignmentMeta: buildPublicAssignmentMeta(data),
         lastAutoSyncEvent
       });
       return true;
@@ -739,6 +1334,52 @@ function createMarketListSync({
       return true;
     }
 
+    if (pathname === '/api/market-lists/unassign' && req.method === 'POST') {
+      const payload = await readJsonBody(req, sendJSON);
+      if (!payload) return true;
+      const validIds = new Set(loadProfiles().map(p => p.id));
+      const targetIds = Array.isArray(payload.profileIds)
+        ? Array.from(new Set(payload.profileIds.map(x => String(x || '').trim()).filter(pid => validIds.has(pid))))
+        : [];
+      const resUn = await unassignAndRemoveCloudRules(targetIds);
+      const fresh = loadMarketLists();
+      sendJSON({
+        success: true,
+        unassignedCount: resUn.unassignedCount,
+        savedCount: resUn.savedCount,
+        syncedLiveCount: resUn.syncedLiveCount,
+        removedCountsByProfile: resUn.removedCountsByProfile,
+        assignments: fresh.assignments || {},
+        assignmentMeta: buildPublicAssignmentMeta(fresh)
+      });
+      return true;
+    }
+
+    const unassignMatch = pathname.match(/^\/api\/market-lists\/([^/]+)\/unassign$/);
+    if (unassignMatch && req.method === 'POST') {
+      const id = decodeURIComponent(unassignMatch[1]);
+      const payload = await readJsonBody(req, sendJSON);
+      if (!payload) return true;
+      const data = loadMarketLists();
+      const validIds = new Set(loadProfiles().map(p => p.id));
+      const requestedIds = Array.isArray(payload.profileIds) && payload.profileIds.length > 0
+        ? Array.from(new Set(payload.profileIds.map(x => String(x || '').trim()).filter(pid => validIds.has(pid))))
+        : getAssignedProfileIds(data, id);
+      const resUn = await unassignAndRemoveCloudRules(requestedIds, { expectedListId: id });
+      const fresh = loadMarketLists();
+      sendJSON({
+        success: true,
+        listId: id,
+        unassignedCount: resUn.unassignedCount,
+        savedCount: resUn.savedCount,
+        syncedLiveCount: resUn.syncedLiveCount,
+        removedCountsByProfile: resUn.removedCountsByProfile,
+        assignments: fresh.assignments || {},
+        assignmentMeta: buildPublicAssignmentMeta(fresh)
+      });
+      return true;
+    }
+
     const assignMatch = pathname.match(/^\/api\/market-lists\/([^/]+)\/assign$/);
     if (assignMatch && req.method === 'POST') {
       const id = decodeURIComponent(assignMatch[1]);
@@ -755,26 +1396,31 @@ function createMarketListSync({
         ? Array.from(new Set(payload.profileIds.map(x => String(x || '').trim()).filter(pid => validIds.has(pid))))
         : [];
       const mode = payload.mode === 'add' ? 'add' : 'set';
-      if (!data.assignments) data.assignments = {};
+      const unassignedIds = [];
       if (mode === 'set') {
-        for (const [pid, assignedId] of Object.entries(data.assignments)) {
+        for (const [pid, assignedId] of Object.entries(data.assignments || {})) {
           if (assignedId === id && !targetIds.includes(pid)) {
-            delete data.assignments[pid];
+            unassignedIds.push(pid);
           }
         }
       }
-      for (const pid of targetIds) {
-        data.assignments[pid] = id;
+      let unassignRes = { unassignedCount: 0, savedCount: 0, syncedLiveCount: 0, removedCountsByProfile: {} };
+      if (unassignedIds.length > 0) {
+        unassignRes = await unassignAndRemoveCloudRules(unassignedIds, { expectedListId: id });
       }
-      saveMarketLists(data);
-      const { savedCount, syncedLiveCount } = await applyListToProfiles(list, targetIds);
+      const applyRes = await applyListToProfiles(list, targetIds);
+      const fresh = loadMarketLists();
       sendJSON({
         success: true,
         listId: id,
         assignedCount: targetIds.length,
-        savedCount,
-        syncedLiveCount,
-        assignments: data.assignments
+        unassignedCount: unassignRes.unassignedCount,
+        savedCount: applyRes.savedCount + unassignRes.savedCount,
+        syncedLiveCount: applyRes.syncedLiveCount + unassignRes.syncedLiveCount,
+        addedCountsByProfile: applyRes.addedCountsByProfile,
+        removedCountsByProfile: { ...unassignRes.removedCountsByProfile, ...applyRes.removedCountsByProfile },
+        assignments: fresh.assignments || {},
+        assignmentMeta: buildPublicAssignmentMeta(fresh)
       });
       return true;
     }
@@ -840,14 +1486,17 @@ function createMarketListSync({
         }
       }
 
-      const fresh = loadMarketLists().lists.find(l => l && l.id === id) || cur;
+      const freshData = loadMarketLists();
+      const fresh = freshData.lists.find(l => l && l.id === id) || cur;
       sendJSON({
         success: true,
         list: fresh,
         assignedCount: assignedIds.length,
         syncedLiveCount: pushedInfo.syncedLiveCount,
         cloudSynced,
-        cloudSyncError
+        cloudSyncError,
+        assignments: freshData.assignments || {},
+        assignmentMeta: buildPublicAssignmentMeta(freshData)
       });
       return true;
     }
@@ -855,17 +1504,33 @@ function createMarketListSync({
     if (itemMatch && req.method === 'DELETE') {
       const id = decodeURIComponent(itemMatch[1]);
       const data = loadMarketLists();
-      const before = data.lists.length;
-      data.lists = (data.lists || []).filter(l => l && l.id !== id);
-      if (data.lists.length === before) {
+      const exists = (data.lists || []).some(l => l && l.id === id);
+      if (!exists) {
         sendJSON({ success: false, error: 'ไม่พบ List ตลาดกลางนี้' }, 404);
         return true;
       }
-      for (const [pid, assignedId] of Object.entries(data.assignments || {})) {
-        if (assignedId === id) delete data.assignments[pid];
+      const assignedIds = getAssignedProfileIds(data, id);
+      let unassignRes = { unassignedCount: 0, syncedLiveCount: 0, removedCountsByProfile: {} };
+      if (assignedIds.length > 0) {
+        unassignRes = await unassignAndRemoveCloudRules(assignedIds, { expectedListId: id });
       }
-      saveMarketLists(data);
-      sendJSON({ success: true, deletedId: id, assignments: data.assignments });
+      const nextData = loadMarketLists();
+      nextData.lists = (nextData.lists || []).filter(l => l && l.id !== id);
+      for (const [pid, assignedId] of Object.entries(nextData.assignments || {})) {
+        if (assignedId === id) {
+          delete nextData.assignments[pid];
+          if (nextData.assignmentMeta) delete nextData.assignmentMeta[pid];
+        }
+      }
+      saveMarketLists(nextData);
+      sendJSON({
+        success: true,
+        deletedId: id,
+        unassignedCount: unassignRes.unassignedCount,
+        syncedLiveCount: unassignRes.syncedLiveCount,
+        assignments: nextData.assignments || {},
+        assignmentMeta: buildPublicAssignmentMeta(nextData)
+      });
       return true;
     }
 
@@ -904,6 +1569,7 @@ function createMarketListSync({
           updatedCount: resSync.updatedCount || 0,
           lists: (data.lists || []).map(l => ({ ...l, readOnly: isReadOnlyCloudList(l, usernameNorm) })),
           assignments: data.assignments || {},
+          assignmentMeta: buildPublicAssignmentMeta(data),
           lastAutoSyncEvent
         });
         return true;
@@ -996,26 +1662,26 @@ function createMarketListSync({
           const extraAssign = Array.isArray(payload.assignProfileIds)
             ? Array.from(new Set(payload.assignProfileIds.map(x => String(x || '').trim()).filter(pid => validIds.has(pid))))
             : [];
-          if (!data.assignments) data.assignments = {};
-          for (const pid of extraAssign) {
-            data.assignments[pid] = existing.id;
-          }
+          const existingAssignedIds = getAssignedProfileIds(data, existing.id);
+          const allAssignedIds = Array.from(new Set([...existingAssignedIds, ...extraAssign]));
+          // Persist list changes before applyListToProfiles (keeping prior assignments intact so list switches surgically remove old cloudAddedKeys first!)
           saveMarketLists(data);
 
-          // Push to newly requested screens AND any screens already subscribed to this list
-          const allAssignedIds = getAssignedProfileIds(data, existing.id);
-          let pushed = { savedCount: 0, syncedLiveCount: 0 };
+          let pushed = { savedCount: 0, syncedLiveCount: 0, addedCountsByProfile: {} };
           if (allAssignedIds.length > 0) {
             pushed = await applyListToProfiles(existing, allAssignedIds);
           }
 
+          const freshAfterDl = loadMarketLists();
           sendJSON({
             success: true,
             list: { ...existing, readOnly: isReadOnlyCloudList(existing, usernameNorm) },
             cloudList: formatRemoteMarketListRow(cp, usernameNorm),
             assignedCount: allAssignedIds.length,
             syncedLiveCount: pushed.syncedLiveCount,
-            assignments: data.assignments
+            addedCountsByProfile: pushed.addedCountsByProfile || {},
+            assignments: freshAfterDl.assignments || {},
+            assignmentMeta: buildPublicAssignmentMeta(freshAfterDl)
           });
           return true;
         }
@@ -1069,8 +1735,11 @@ function createMarketListSync({
     loadMarketLists,
     saveMarketLists,
     applyListToProfiles,
+    unassignAndRemoveCloudRules,
     pushAssignedForProfile,
     unassignProfiles,
+    markRuleManuallyEdited,
+    syncManualEditsFromRules,
     reconcile,
     syncCloudUpdatesNow,
     start,
@@ -1085,5 +1754,11 @@ module.exports = {
   encodeMarketListCloudDesc,
   formatCloudListLocalName,
   computeRuleStats,
-  isReadOnlyCloudList
+  isReadOnlyCloudList,
+  getRuleKeyInfo,
+  getRuleCanonicalKey,
+  ruleFingerprint,
+  isRuleSameAsSnapshot,
+  applyAdditiveMergeToRules,
+  surgicallyRemoveCloudRules
 };

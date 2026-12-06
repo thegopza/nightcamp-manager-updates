@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "a0dffe415ebc8aa816adb23170c6f0f8fbde6a86",
+  "sourceCommit": "bb7ac94b077622cc9bed073a8ab80f03852ff9ba",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -139,8 +139,8 @@
     },
     {
       "path": "manager/market_list_sync.js",
-      "sha": "dffd74a56565af0931596dc06765725e019ca3f2",
-      "sha256": "ccc4829104a7b74b09588780ca155c2893f3e7151462e975e3a40b0ad82cedb0"
+      "sha": "ea27e0cebb34360ce36b04fe6225f9d92cbed0ec",
+      "sha256": "6456aad6a66169aaf912b5b85b5d52c854c9ed49ba633d750dffa9a5ccfb20c1"
     },
     {
       "path": "manager/market_sniper_api.js",
@@ -159,8 +159,8 @@
     },
     {
       "path": "manager/nc_market_fallback_transfer.js",
-      "sha": "34f52c3f98e868303a12f3a7af40aaa14d305ed7",
-      "sha256": "eb5e98f602ce9f64e27e0ee1d2ac4f818f60fe55da8b37dd4611c5ac8cfb18a4"
+      "sha": "3bd288c7e7baf2dfe34b13a255489dd634f963aa",
+      "sha256": "de134446fc4209ba9e1fa1b31d86368efe3a637f2e7667982b3997987ae4edfd"
     },
     {
       "path": "manager/offline_coordinator.js",
@@ -618,6 +618,16 @@
       "sha256": "b3c744e692124581ad72558aaf634ea6ca7de990de02cb8940453413f389d491"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23129_stock_money_keep_and_100k_step.svg",
+      "sha": "7c9d70df3ef8dd8dd396b1a0288d8fa32014c69e",
+      "sha256": "a4506e6dae96c94c9ab4ce78f1659c758abd1f8735c08a4aa4008673f20d7475"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23129_cloud_market_additive_merge.svg",
+      "sha": "611db31cb9fced08a0b78cbacf765c30d2fabc84",
+      "sha256": "5ae00f03194619a8dad14621cb858cae512aa327f55b90d76ec5e3560a0fe331"
+    },
+    {
       "path": "manager/public/bot_update.css",
       "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
       "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
@@ -669,13 +679,13 @@
     },
     {
       "path": "manager/public/cloud_market_list.css",
-      "sha": "47e10b28b7b92c79438e3d9831dfc52cc817ffb4",
-      "sha256": "5872f2b6cf3c6298ce55f0a372cbb9b57275e86de0fcdedb96d827739b47df21"
+      "sha": "4873dfa0c026f14b4dcb79f514c48cb2bad0d55d",
+      "sha256": "f5861569519274c0741e3b18b6aaabce90084c5e414d381ac43c64db152041c2"
     },
     {
       "path": "manager/public/cloud_market_list.js",
-      "sha": "216bc467232ae2731ff79ed2aa1036eff6974b8f",
-      "sha256": "e59a626f9b2442b2241d9ba310a3a475b58a50bf069a7c0254508a572bdd814a"
+      "sha": "eb6c7d408bd8a0cf080d36ba7ee9cee49f1dfc33",
+      "sha256": "783d7909258aa68464ffaa0717c8d71cbc9106648ba45d50b574a560d26757e4"
     },
     {
       "path": "manager/public/config_copy.js",
@@ -749,8 +759,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "12711c4fb86235b8df5c867b9a7f148cf6f3d92a",
-      "sha256": "c3750a4e14c6f796a4fab87907eb07d3ec127d2f1fa4316bf94cf3ff36216743"
+      "sha": "8ec61c2046a54b61bcdeb886c4a62d33b97ea7e7",
+      "sha256": "d88668082636596afa346e279d6f04b688b9de4c49e4af8dd28e59ca0757660c"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -884,8 +894,8 @@
     },
     {
       "path": "manager/public/stock_money.js",
-      "sha": "81227ff750d2c1494a49398c24a8d06ed65811e7",
-      "sha256": "c3cc4969cd569de355d2d0fb79c8d33567bae7aa67c689f64216d7376e46199c"
+      "sha": "90f1a30022744671dca8258be021a6cf1738db4c",
+      "sha256": "0eca19afaadc03cb75f259d786df69ea8a289556641063ea326fec79ac390cf1"
     },
     {
       "path": "manager/public/support_chat.css",
@@ -924,8 +934,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "6696e659fef9f14dda3a9729615db405b7096031",
-      "sha256": "e5593a68d9ba644bd5f7bbd3d5694f2eb88cda531423194bd370dd5c7fddfb75"
+      "sha": "15b714279093d21132e69a54ef90b77c5abae2b3",
+      "sha256": "983fa134a77af242aeaf68fc44ecacb20bef90c8597446f59fd710c46f836664"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -1014,8 +1024,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "811987cffe57f13e7ccf9a555fba6da7f06eb75e",
-      "sha256": "1667091116aa126d214e8116cbbf7e33589801a410a7db494c48509cb3ef0a13"
+      "sha": "f14383383f33e1c63b7f854fa7adee325eceff1f",
+      "sha256": "300b874b384fca00dbbead46e61d94914ed362b6a94e7b0f5914f01407ea8619"
     },
     {
       "path": "manager/sim_api.js",
@@ -1039,8 +1049,8 @@
     },
     {
       "path": "manager/stock_money_client.js",
-      "sha": "b3a0682cd95aa130f895ca5efb183e15c48b3694",
-      "sha256": "33d34bb1039f45030fe2bbea5a40ce88bc823eb20c84b94278ff26b28f698519"
+      "sha": "fcc2096312948c346508be7b35ed850c2fce12e9",
+      "sha256": "d1b56a3f906340c110f938df4881449c4efa3a4a049a9529e2196861c16b3399"
     },
     {
       "path": "manager/test_isolation.js",
