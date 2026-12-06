@@ -2623,45 +2623,85 @@ function getDomReconcileKey(el) {
   return el.getAttribute('data-profile-id') || el.getAttribute('data-group-id') || '';
 }
 
+function findDirectChildByClass(parentEl, className) {
+  if (!parentEl || !parentEl.children) return null;
+  for (const ch of Array.from(parentEl.children)) {
+    if (ch && ch.classList && ch.classList.contains(className)) return ch;
+  }
+  return null;
+}
+
+function syncElementAttributes(oldEl, newEl) {
+  Array.from(oldEl.attributes).forEach(a => {
+    if (!newEl.hasAttribute(a.name)) oldEl.removeAttribute(a.name);
+  });
+  Array.from(newEl.attributes).forEach(a => {
+    if (oldEl.getAttribute(a.name) !== a.value) oldEl.setAttribute(a.name, a.value);
+  });
+}
+
 function reconcileKeyedChildren(parentEl, newChildren) {
   if (!parentEl) return;
+  const incoming = Array.isArray(newChildren)
+    ? newChildren.filter(n => n && n.nodeType === Node.ELEMENT_NODE)
+    : [];
+
+  // Snapshot live HTMLCollection BEFORE mutating DOM
+  const existingSnapshot = Array.from(parentEl.children);
   const existingByKey = new Map();
-  const unkeyedOld = [];
-  for (const child of Array.from(parentEl.children)) {
+  const staleNodes = [];
+  for (const child of existingSnapshot) {
     const k = getDomReconcileKey(child);
-    if (k) existingByKey.set(k, child);
-    else unkeyedOld.push(child);
+    if (k && !existingByKey.has(k)) {
+      existingByKey.set(k, child);
+    } else {
+      // Unkeyed child OR duplicate keyed child already present -> must be removed
+      staleNodes.push(child);
+    }
   }
 
-  const usedKeys = new Set();
+  const seenIncomingKeys = new Set();
   const orderedNodes = [];
-  for (const nc of newChildren) {
+  for (const nc of incoming) {
     const k = getDomReconcileKey(nc);
+    if (k) {
+      if (seenIncomingKeys.has(k)) continue;
+      seenIncomingKeys.add(k);
+    }
     if (k && existingByKey.has(k)) {
       const existing = existingByKey.get(k);
-      usedKeys.add(k);
+      let liveNode = existing;
       if (!(window.PmUiGuard && window.PmUiGuard.isInteracting(existing))) {
-        morphNode(existing, nc);
+        const morphed = morphNode(existing, nc);
+        if (morphed && morphed.nodeType === Node.ELEMENT_NODE) {
+          liveNode = morphed;
+        }
       }
-      orderedNodes.push(existing);
+      // If morphNode replaced `existing` with a new element, never re-insert the detached stale node
+      if (liveNode !== existing && existing.parentNode === parentEl) {
+        existing.remove();
+      }
+      orderedNodes.push(liveNode);
     } else {
       orderedNodes.push(nc);
     }
   }
 
-  // Remove stale children no longer present
-  for (const [k, el] of existingByKey.entries()) {
-    if (!usedKeys.has(k) && el.parentNode === parentEl) {
+  const keepSet = new Set(orderedNodes);
+
+  // Strictly remove all stale/unkeyed/duplicate children not in the new ordered set
+  for (const el of staleNodes) {
+    if (el && el.parentNode === parentEl && !keepSet.has(el)) {
       el.remove();
     }
   }
-  for (const el of unkeyedOld) {
-    if (el.parentNode === parentEl && !orderedNodes.includes(el)) {
-      el.remove();
+  for (const child of Array.from(parentEl.children)) {
+    if (!keepSet.has(child)) {
+      child.remove();
     }
   }
 
-  // Reorder/insert only when DOM position actually differs
+  // Reorder/insert in exact 1:1 order (only moving nodes whose position actually differs)
   for (let i = 0; i < orderedNodes.length; i++) {
     const target = orderedNodes[i];
     const currentAtPos = parentEl.children[i];
@@ -2669,19 +2709,29 @@ function reconcileKeyedChildren(parentEl, newChildren) {
       parentEl.insertBefore(target, currentAtPos || null);
     }
   }
+
+  // Final invariant guarantee: parentEl.children.length === orderedNodes.length
+  while (parentEl.children.length > orderedNodes.length) {
+    const extra = parentEl.children[parentEl.children.length - 1];
+    if (!extra) break;
+    extra.remove();
+  }
 }
 
 // Minimal DOM morph: update only changed attributes/text so images don't reload
 // and HP/SP bars animate instead of the whole grid being rebuilt every poll.
+// Always returns the resulting live DOM node (oldNode if morphed in-place, newNode if replaced).
 function morphNode(oldNode, newNode) {
-  if (oldNode.isEqualNode(newNode)) return;
+  if (!oldNode) return newNode || null;
+  if (!newNode) return oldNode;
+  if (oldNode.isEqualNode(newNode)) return oldNode;
   if (oldNode.nodeType !== newNode.nodeType || oldNode.nodeName !== newNode.nodeName) {
-    oldNode.replaceWith(newNode);
-    return;
+    if (typeof oldNode.replaceWith === 'function') oldNode.replaceWith(newNode);
+    return newNode;
   }
   if (oldNode.nodeType !== Node.ELEMENT_NODE) {
     oldNode.nodeValue = newNode.nodeValue;
-    return;
+    return oldNode;
   }
 
   // Keyed container fast-path (e.g. .profile-group-grid or table tbody)
@@ -2689,24 +2739,53 @@ function morphNode(oldNode, newNode) {
     oldNode.classList.contains('profile-group-grid') ||
     oldNode.classList.contains('nc-profiles-tbody');
   if (isKeyedContainer) {
-    Array.from(oldNode.attributes).forEach(a => { if (!newNode.hasAttribute(a.name)) oldNode.removeAttribute(a.name); });
-    Array.from(newNode.attributes).forEach(a => { if (oldNode.getAttribute(a.name) !== a.value) oldNode.setAttribute(a.name, a.value); });
+    syncElementAttributes(oldNode, newNode);
     reconcileKeyedChildren(oldNode, Array.from(newNode.children));
-    return;
+    return oldNode;
+  }
+
+  // Group section fast-path: keep <section> & <header> in-place across collapse/expand toggles
+  if (
+    oldNode.classList.contains('profile-group-section') &&
+    newNode.classList.contains('profile-group-section')
+  ) {
+    const oldHeader = findDirectChildByClass(oldNode, 'profile-group-header');
+    const newHeader = findDirectChildByClass(newNode, 'profile-group-header');
+    if (oldHeader && newHeader) {
+      syncElementAttributes(oldNode, newNode);
+      const liveHeader = morphNode(oldHeader, newHeader) || oldHeader;
+      const oldGrid = findDirectChildByClass(oldNode, 'profile-group-grid');
+      const newGrid = findDirectChildByClass(newNode, 'profile-group-grid');
+      let liveGrid = null;
+      if (oldGrid && newGrid) {
+        liveGrid = morphNode(oldGrid, newGrid) || oldGrid;
+      } else if (oldGrid && !newGrid) {
+        oldGrid.remove();
+      } else if (!oldGrid && newGrid) {
+        oldNode.appendChild(newGrid);
+        liveGrid = newGrid;
+      }
+      for (const ch of Array.from(oldNode.children)) {
+        if (ch !== liveHeader && ch !== liveGrid) {
+          ch.remove();
+        }
+      }
+      return oldNode;
+    }
   }
 
   if (oldNode.childNodes.length !== newNode.childNodes.length) {
-    oldNode.replaceWith(newNode);
-    return;
+    if (typeof oldNode.replaceWith === 'function') oldNode.replaceWith(newNode);
+    return newNode;
   }
-  Array.from(oldNode.attributes).forEach(a => { if (!newNode.hasAttribute(a.name)) oldNode.removeAttribute(a.name); });
-  Array.from(newNode.attributes).forEach(a => { if (oldNode.getAttribute(a.name) !== a.value) oldNode.setAttribute(a.name, a.value); });
+  syncElementAttributes(oldNode, newNode);
   if (oldNode.tagName === 'INPUT' && oldNode.type === 'checkbox') {
     const shouldCheck = newNode.hasAttribute('checked');
     if (oldNode.checked !== shouldCheck) oldNode.checked = shouldCheck;
   }
   const newKids = Array.from(newNode.childNodes);
   Array.from(oldNode.childNodes).forEach((child, i) => morphNode(child, newKids[i]));
+  return oldNode;
 }
 
 // ==========================================
@@ -3913,14 +3992,20 @@ function renderProfiles() {
 
   const newChildren = Array.from(tpl.content.children);
   if (window.PmUiGuard && window.PmUiGuard.deferIfInteracting('profiles-grid', gridEl, renderProfiles)) {
-    // Still patch non-interacting keyed nodes in-place without reordering
+    // Still patch non-interacting keyed nodes in-place without reordering, and prune any duplicate keys
     const newByKey = new Map();
     newChildren.forEach(nc => {
       const k = getDomReconcileKey(nc);
-      if (k) newByKey.set(k, nc);
+      if (k && !newByKey.has(k)) newByKey.set(k, nc);
     });
+    const patchedKeys = new Set();
     Array.from(gridEl.children).forEach(oc => {
       const k = getDomReconcileKey(oc);
+      if (k && patchedKeys.has(k)) {
+        if (!(window.PmUiGuard && window.PmUiGuard.isInteracting(oc))) oc.remove();
+        return;
+      }
+      if (k) patchedKeys.add(k);
       const nc = k ? newByKey.get(k) : null;
       if (nc && !(window.PmUiGuard && window.PmUiGuard.isInteracting(oc))) {
         morphNode(oc, nc);
