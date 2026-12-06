@@ -10542,7 +10542,7 @@ async function cancelProfileRenew(profileId) {
     rs.celebratingUntil = 0;
     rs.error = "";
     rs.errorCode = "";
-    rs.statusText = "⏹️ ยกเลิกการ Renew แล้ว";
+    rs.statusText = "";
   }
   refreshQueuedRenewStatuses();
   setImmediate(() => drainRenewQueue().catch(() => {}));
@@ -10787,6 +10787,12 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
       if (wasActive) {
         setImmediate(() => drainRenewQueue().catch(() => {}));
       }
+    } else if (cr.phase === "idle" && rs && rs.phase === "error" && rs.errorCode === "slots_full_undeletable") {
+      rs.active = false;
+      rs.phase = "idle";
+      rs.error = "";
+      rs.errorCode = "";
+      rs.statusText = "";
     } else if (cr.active === false && rs && rs.active && cr.phase === "idle" && (now - (Number(rs.startedAt) || 0) > 15000)) {
       rs.active = false;
       rs.phase = "idle";
@@ -10828,6 +10834,19 @@ function processProfileDeathAndRenew(profile, liveState, isOnline, nowOverride =
       "(() => { try { if (typeof window.__kickCharRenewWorldTick === 'function') return window.__kickCharRenewWorldTick(); if (typeof window.executeAutoLogin === 'function') { window.executeAutoLogin(false).catch(() => {}); return true; } } catch (_) {} return false; })()",
       3000
     ).catch(() => {});
+  }
+
+  // Clear stale slots_full_undeletable error once the user enters in_game
+  if (
+    rs && rs.phase === "error" && rs.errorCode === "slots_full_undeletable" &&
+    isOnline && liveState && !liveState._cachedFallback &&
+    liveState.screenPhase === "in_game"
+  ) {
+    rs.active = false;
+    rs.phase = "idle";
+    rs.error = "";
+    rs.errorCode = "";
+    rs.statusText = "";
   }
 
   // Server-side completion detector (handles tabs running older bot.js or stale client state that already entered world on the brand-new hero!)
@@ -19289,6 +19308,10 @@ const server = http.createServer(async (req, res) => {
     const id = pathname.split("/")[3];
     userManualStopAtByProfile.set(id, Date.now());
     delayLaunchProfileTracker.delete(id);
+    const rsStop = renewStateByProfile.get(String(id));
+    if (rsStop && rsStop.phase === "error" && rsStop.errorCode === "slots_full_undeletable") {
+      rsStop.active = false; rsStop.phase = "idle"; rsStop.error = ""; rsStop.errorCode = ""; rsStop.statusText = "";
+    }
     await stopSingleProfile(id).catch(() => {});
     return sendJSON({ success: true });
   }
@@ -19849,6 +19872,10 @@ public class PmFocus {
       const r = await evalProfilePort(profile.debugPort, code, 6000);
       const ok = !!(r && r.success && r.result && r.result.success);
       if (ok) {
+        const rsBot = renewStateByProfile.get(String(id));
+        if (rsBot && rsBot.phase === "error" && rsBot.errorCode === "slots_full_undeletable") {
+          rsBot.active = false; rsBot.phase = "idle"; rsBot.error = ""; rsBot.errorCode = ""; rsBot.statusText = "";
+        }
         try {
           const bsDir = path.join(SESSIONS_DIR, "_browser_storage");
           if (!fs.existsSync(bsDir)) fs.mkdirSync(bsDir, { recursive: true });
