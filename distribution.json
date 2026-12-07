@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "245871d35d0be61ef597ea0e874f64ccddabda69",
+  "sourceCommit": "f784cb1c9662dcabc141e5052ba1046f4864c0a2",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -194,8 +194,8 @@
     },
     {
       "path": "manager/pmhee_browser_manager.js",
-      "sha": "f08b57898a67cc5a22c6da35c7e370b59c43b679",
-      "sha256": "65f5736e3b82340619042ee76ab068a8c93f38efb2709a1312f93bf8a8bd14a1"
+      "sha": "16a916ecd23299f2b17710a59589f9b0349cf882",
+      "sha256": "0ac881bbcbb8eb61521c607652b58c492078cf7bda316b5f8f815bc3d382df25"
     },
     {
       "path": "manager/premium_api.js",
@@ -784,8 +784,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "3dba18b9993bdf353af43c278f9473be8d34d080",
-      "sha256": "3f611482f87906e0bb987712b733255e2742ad3126836d622454007e3ec0c545"
+      "sha": "c97174ec6d4392be6df143f77a1756eb3abad2fb",
+      "sha256": "c93c8a60ae97102cf9f5f3d2cfcdfb0e341b836dcef9457b031971287ce1198c"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -959,8 +959,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "a0ccfede94c40af791753856f0c0f305c69f93dc",
-      "sha256": "6d1d023848e826f92e47bd7e1653305e981c92cfe1a3432c51400bdbdd638260"
+      "sha": "f615b411ea646a59ff6e0d3f9c9f11372ebc90cd",
+      "sha256": "b61332af09a452900a88ab882a07cda69dcd73fa6c47985db7726ef11cbc7ef6"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

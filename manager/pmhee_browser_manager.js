@@ -12,7 +12,7 @@ const PMHEE_BROWSER_DOWNLOAD_URL =
   process.env.PMHEE_BROWSER_DOWNLOAD_URL ||
   'https://github.com/CloakHQ/CloakBrowser/releases/download/chromium-v146.0.7680.177.5/cloakbrowser-windows-x64.zip';
 
-const PMHEE_BROWSER_ICON_VERSION = 'v1';
+const PMHEE_BROWSER_ICON_VERSION = 'v2';
 
 function getBaseLocalDir() {
   return path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'PmheeNightcamp');
@@ -114,7 +114,7 @@ function patchExecutableIcon(exePath, icoPath = getDefaultIconPath()) {
   } catch (_) {}
 
   const psScript = `
-param([string]$ExePath, [string]$IcoPath)
+param([string]$TargetPath, [string]$IcoPath, [string]$Mode)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @"
 using System;
@@ -137,7 +137,7 @@ public static class PmheeIconPatcher {
   [DllImport("shell32.dll")]
   static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
 
-  public static void Patch(string exePath, string icoPath) {
+  public static void Patch(string targetPath, string icoPath, string mode) {
     byte[] ico = File.ReadAllBytes(icoPath);
     if (ico.Length < 22) throw new Exception("Invalid ICO");
     ushort count = BitConverter.ToUInt16(ico, 4);
@@ -148,7 +148,7 @@ public static class PmheeIconPatcher {
     grp[2] = 1; grp[3] = 0;
     Buffer.BlockCopy(BitConverter.GetBytes(count), 0, grp, 4, 2);
 
-    IntPtr hUpd = BeginUpdateResourceW(exePath, false);
+    IntPtr hUpd = BeginUpdateResourceW(targetPath, false);
     if (hUpd == IntPtr.Zero) throw new Exception("BeginUpdateResource failed: " + Marshal.GetLastWin32Error());
 
     bool committed = false;
@@ -173,10 +173,19 @@ public static class PmheeIconPatcher {
         Buffer.BlockCopy(BitConverter.GetBytes(resId), 0, grp, dstOff + 12, 2);
       }
 
-      string[] groupNames = new string[] { "IDR_MAINFRAME", "IDR_X001_APP_LIST", "IDR_X003_INCOGNITO" };
-      foreach (string gName in groupNames) {
-        if (!UpdateResourceW(hUpd, (IntPtr)14, gName, langId, grp, (uint)grp.Length)) {
-          throw new Exception("UpdateResource RT_GROUP_ICON failed for " + gName + ": " + Marshal.GetLastWin32Error());
+      if (mode == "dll") {
+        int[] intGroupIds = new int[] { 101, 102, 103, 104, 105, 106 };
+        foreach (int gId in intGroupIds) {
+          if (!UpdateResourceW(hUpd, (IntPtr)14, (IntPtr)gId, langId, grp, (uint)grp.Length)) {
+            throw new Exception("UpdateResource RT_GROUP_ICON failed for #" + gId + ": " + Marshal.GetLastWin32Error());
+          }
+        }
+      } else {
+        string[] groupNames = new string[] { "IDR_MAINFRAME", "IDR_X001_APP_LIST", "IDR_X003_INCOGNITO" };
+        foreach (string gName in groupNames) {
+          if (!UpdateResourceW(hUpd, (IntPtr)14, gName, langId, grp, (uint)grp.Length)) {
+            throw new Exception("UpdateResource RT_GROUP_ICON failed for " + gName + ": " + Marshal.GetLastWin32Error());
+          }
         }
       }
 
@@ -193,35 +202,66 @@ public static class PmheeIconPatcher {
   }
 }
 "@
-[PmheeIconPatcher]::Patch($ExePath, $IcoPath)
+[PmheeIconPatcher]::Patch($TargetPath, $IcoPath, $Mode)
 Write-Output "PATCHED_OK"
 `;
 
   const tmpPs = path.join(os.tmpdir(), `pmhee_icon_patch_${process.pid}_${Date.now()}.ps1`);
   const tmpExe = `${exePath}.iconpatch_${process.pid}.tmp`;
+  const dllPath = path.join(path.dirname(exePath), 'chrome.dll');
   try {
     fs.writeFileSync(tmpPs, psScript, 'utf8');
+    let exeOk = false;
     let lastErr = '';
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         fs.copyFileSync(exePath, tmpExe);
         const out = execFileSync(
           'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpPs, '-ExePath', tmpExe, '-IcoPath', icoPath],
-          { timeout: 20000, windowsHide: true, encoding: 'utf8' }
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpPs, '-TargetPath', tmpExe, '-IcoPath', icoPath, '-Mode', 'exe'],
+          { timeout: 25000, windowsHide: true, encoding: 'utf8' }
         );
         if (String(out || '').includes('PATCHED_OK')) {
           fs.renameSync(tmpExe, exePath);
-          try { fs.writeFileSync(markerPath, expectedSig, 'utf8'); } catch (_) {}
-          return { ok: true, patched: true };
+          exeOk = true;
+          break;
         }
-        lastErr = 'unexpected_output';
+        lastErr = 'unexpected_exe_output';
       } catch (e) {
-        lastErr = String(e?.message || 'patch_failed');
+        lastErr = String(e?.message || 'patch_exe_failed');
         try { if (fs.existsSync(tmpExe)) fs.unlinkSync(tmpExe); } catch (_) {}
       }
     }
-    return { ok: false, reason: lastErr || 'patch_failed' };
+    if (!exeOk) {
+      return { ok: false, reason: lastErr || 'patch_exe_failed' };
+    }
+
+    // Chromium loads runtime window & taskbar icons from chrome.dll (#101..#106)!
+    let dllOk = !fs.existsSync(dllPath);
+    if (!dllOk) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const outDll = execFileSync(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpPs, '-TargetPath', dllPath, '-IcoPath', icoPath, '-Mode', 'dll'],
+            { timeout: 45000, windowsHide: true, encoding: 'utf8' }
+          );
+          if (String(outDll || '').includes('PATCHED_OK')) {
+            dllOk = true;
+            break;
+          }
+          lastErr = 'unexpected_dll_output';
+        } catch (e) {
+          lastErr = String(e?.message || 'patch_dll_failed');
+        }
+      }
+    }
+
+    if (exeOk && dllOk) {
+      try { fs.writeFileSync(markerPath, expectedSig, 'utf8'); } catch (_) {}
+      return { ok: true, patched: true, dllPatched: fs.existsSync(dllPath) };
+    }
+    return { ok: false, reason: lastErr || 'patch_dll_failed', exePatched: exeOk, dllPatched: dllOk };
   } finally {
     try { if (fs.existsSync(tmpPs)) fs.unlinkSync(tmpPs); } catch (_) {}
     try { if (fs.existsSync(tmpExe)) fs.unlinkSync(tmpExe); } catch (_) {}

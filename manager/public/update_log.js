@@ -9,6 +9,17 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.142',
+      date: '2026-12-07 09:11',
+      type: 'fix',
+      title: 'แก้ปัญหาไอคอน Pmhee Browser บนแถบ Taskbar ของ Windows ยังแสดงเป็นไอคอนกลมสีฟ้าเดิม ให้แสดงเป็นโลโก้ PM ครบทุกหน้าต่าง',
+      badge: 'PMHEE BROWSER · WINDOWS TASKBAR PM ICON FIX',
+      features: [],
+      fixes: [
+        'อัปเกรดระบบตั้งค่าไอคอนของ Pmhee Browser ให้เปลี่ยนชุดไอคอนภายในตัวโปรแกรมที่ใช้แสดงบนแถบ Taskbar และ Alt+Tab ของ Windows ครบทั้งหมด ทำให้ทุกหน้าต่างที่เปิดด้วย Pmhee Browser แสดงเป็นไอคอนโลโก้ PM ทันที'
+      ]
+    },
+    {
       version: 'v2.3.141',
       date: '2026-12-07 09:05',
       type: 'fix',
