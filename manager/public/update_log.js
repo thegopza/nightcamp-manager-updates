@@ -9,6 +9,42 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.140',
+      date: '2026-12-07 08:55',
+      type: 'feature',
+      title: 'เพิ่มตัวเลือก "Pmhee Browser" พร้อมปุ่มดาวน์โหลดและติดตั้งอัตโนมัติในคลิกเดียว เปลี่ยนไอคอนเป็นโลโก้ PM และแก้บั๊กสลับเบราว์เซอร์แล้วเปิดเป็น Edge ค้าง',
+      badge: 'PMHEE BROWSER · ONE-CLICK INSTALL · PM ICON · SWITCH FIX',
+      features: [
+        'เพิ่มตัวเลือกที่ 3 "Pmhee Browser" ในหน้าต่างเลือกเบราว์เซอร์ (แยกจาก Google Chrome และ Microsoft Edge ชัดเจน) พร้อมไอคอนประจำแอปแบบโลโก้ PM แทนไอคอนเดิม',
+        'หากเครื่องยังไม่ได้ติดตั้ง Pmhee Browser ระบบจะแสดงปุ่ม "ดาวน์โหลด Pmhee Browser" พร้อมแถบความคืบหน้าให้กดติดตั้งได้ทันที โดยระบบเลือกโฟลเดอร์ติดตั้งให้เองทั้งหมดและซ่อนตำแหน่งไฟล์ไม่แสดงบนหน้าจอ',
+        'แยกพื้นที่เก็บโปรไฟล์และแคชของ Pmhee Browser อิสระจาก Chrome และ Edge ลดปัญหาชนกันเมื่อสลับเบราว์เซอร์ใช้งาน'
+      ],
+      fixes: [
+        'แก้ปัญหาเปลี่ยนเบราว์เซอร์แล้วเปิดจอเกมยังเปิดเป็น Microsoft Edge ตัวเดิมค้างอยู่ โดยระบบจะตรวจจับชนิดเบราว์เซอร์จริงทั้ง 3 แบบและเคลียร์ตัวเดิมที่ค้างอยู่ในพื้นหลังให้อัตโนมัติเมื่อปิดจอครบหรือสลับตัวเลือก',
+        'ปรับช่องสถานะในหน้าต่างเลือกเบราว์เซอร์ให้แสดงเฉพาะสถานะความพร้อมใช้งาน ไม่แสดงตำแหน่งโฟลเดอร์ในเครื่อง'
+      ],
+      uiPreviews: [
+        {
+          title: 'หน้าต่างเลือก Browser ใหม่ (3 ตัวเลือก + ดาวน์โหลด Pmhee Browser อัตโนมัติ)',
+          img: 'assets/updates/ui_v23140_pmhee_browser_selector.svg',
+          mockupHtml: '<div style="background:#0f172a;border:1px solid rgba(56,189,248,.35);border-radius:10px;padding:12px;color:#e2e8f0;font-size:12px;"><div style="font-weight:800;color:#38bdf8;margin-bottom:8px;">🌐 เลือกเบราว์เซอร์ที่ใช้เปิดจอเกม</div><div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;"><span style="font-weight:700;">เบราว์เซอร์:</span><span style="background:#111c33;border:1px solid #6366f1;border-radius:6px;padding:4px 10px;font-weight:700;color:#f8fafc;">🛡️ Pmhee Browser ▾</span></div><div style="background:#020617;border:1px solid rgba(52,211,153,.35);border-radius:7px;padding:7px 10px;color:#34d399;font-weight:600;margin-bottom:8px;">✅ พร้อมใช้งาน — Pmhee Browser ติดตั้งเรียบร้อยแล้ว</div><div style="background:linear-gradient(145deg,#131c2e,#1e1b4b);border:1px solid rgba(99,102,241,.45);border-radius:8px;padding:9px 10px;display:flex;align-items:center;gap:10px;"><div style="width:32px;height:32px;border-radius:8px;background:#131c2e;border:1px solid rgba(148,163,184,.4);display:flex;align-items:center;justify-content:center;font-weight:900;color:#7dd3fc;">PM</div><div style="flex:1;"><div style="font-weight:800;color:#f8fafc;">ติดตั้ง Pmhee Browser ในคลิกเดียว</div><div style="font-size:11px;color:#94a3b8;">ดาวน์โหลดและติดตั้งอัตโนมัติพร้อมไอคอน PM ไม่แสดงตำแหน่งโฟลเดอร์</div></div><span style="background:#0284c7;color:#fff;border-radius:6px;padding:5px 10px;font-weight:700;font-size:11px;">⬇️ ดาวน์โหลด</span></div></div>'
+        }
+      ]
+    },
+    {
+      version: 'v2.3.139',
+      date: '2026-12-07 08:45',
+      type: 'fix',
+      title: 'แก้ปัญหากล่อง "ยืนยันว่าคุณไม่ใช่บอท" (Cloudflare) ขึ้นมาขวางหน้าเลือกตัวละคร ทำให้บอทเข้าเกมไม่ได้',
+      badge: 'HUMAN VERIFY · AUTO-TICK · ENTER WORLD · RESUME',
+      features: [],
+      fixes: [
+        'เพิ่มระบบดักกล่อง "ยืนยันว่าคุณไม่ใช่บอท" ของ Cloudflare ที่ขึ้นมาขวางตอนกดเข้าเล่นที่หน้าเลือกตัวละคร: บอทจะรอให้ Cloudflare ตรวจผ่านเองก่อน (ไม่รบกวนการตรวจอัตโนมัติ) และหากรอแล้วยังไม่ผ่าน ระบบจะพยายามติ๊กช่องยืนยันให้อัตโนมัติ เพื่อให้บอทเข้าเล่นต่อได้ทันทีโดยไม่ต้องกลับมานั่งเฝ้าหน้าจอ',
+        'เพิ่มการแจ้งเตือนที่แถบสถานะล็อกอินให้ชัดเจนว่าตอนนี้ระบบกำลังเคลียร์กล่องยืนยันอัตโนมัติ (🛡️ กำลังเคลียร์กล่องยืนยันไม่ใช่บอท) และกรณีที่ Cloudflare ขอให้ผู้เล่นยืนยันด้วยตัวเองเพียงครั้งเดียว ระบบจะบอกชัดว่าให้คลิกช่องในกล่องนี้ครั้งเดียวแล้วรอบถัดไปจะไม่ต้องยืนยันซ้ำ',
+        'ระบบดักกล่องยืนยันทำงานตลอดเวลาตั้งแต่เปิดหน้าเกม ไม่ว่าจะพบกล่องนี้ตอนล็อกอิน หน้าเลือกเซิร์ฟเวอร์ หน้าเลือกตัวละคร หรือระหว่างสลับเซิร์ฟ บอทก็สามารถเคลียร์กล่องให้และเดินทางกลับเข้าโลกเกมต่อได้เอง'
+      ]
+    },
+    {
       version: 'v2.3.138',
       date: '2026-12-07 00:58',
       type: 'fix',

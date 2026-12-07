@@ -14,6 +14,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { normalizeServerName } = require('./server_switch_helper');
+const pmheeBrowserManager = require('./pmhee_browser_manager');
 
 const GAME_URL = 'https://play.nightcamp.app/';
 const BOT_URL = 'https://raw.githubusercontent.com/thegopza/nightcamp-bot/main/bot.js';
@@ -194,31 +195,15 @@ const HEALTH_JS = `(() => {
   };
 })()`;
 
-function findBrowser(kind) {
+function findBrowser(kind, opts = null) {
+  const strict = Boolean(opts && opts.strict === true);
+  if (kind === 'pmhee') {
+    return pmheeBrowserManager.findPmheeBrowserExe() || null;
+  }
   const pf = process.env.ProgramFiles || 'C:\\Program Files';
   const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
   const local = process.env.LOCALAPPDATA || '';
-  const cloakCandidates = [
-    path.join(local, 'PmheeNightcamp\\cloakbrowser\\chrome.exe'),
-    path.join(local, 'PmheeNightcamp\\cloakbrowser\\chrome-win\\chrome.exe'),
-    path.join(local, 'PmheeNightcamp\\cloakbrowser\\chrome-win64\\chrome.exe'),
-    path.join(local, 'PmheeNightcamp\\cloakbrowser\\cloakbrowser-windows-x64\\chrome.exe'),
-    path.join(__dirname, '..\\bin\\cloakbrowser\\chrome.exe'),
-    path.join(local, 'cloakbrowser\\chrome.exe')
-  ];
-  // Also scan one level deep inside %LOCALAPPDATA%\PmheeNightcamp\cloakbrowser if extracted into a versioned subfolder
-  try {
-    const cloakRoot = path.join(local, 'PmheeNightcamp\\cloakbrowser');
-    if (fs.existsSync(cloakRoot)) {
-      for (const entry of fs.readdirSync(cloakRoot, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
-          cloakCandidates.push(path.join(cloakRoot, entry.name, 'chrome.exe'));
-        }
-      }
-    }
-  } catch (_) {}
   const chrome = [
-    ...cloakCandidates,
     path.join(pf, 'Google\\Chrome\\Application\\chrome.exe'),
     path.join(pf86, 'Google\\Chrome\\Application\\chrome.exe'),
     path.join(local, 'Google\\Chrome\\Application\\chrome.exe')
@@ -228,7 +213,9 @@ function findBrowser(kind) {
     path.join(pf, 'Microsoft\\Edge\\Application\\msedge.exe'),
     path.join(local, 'Microsoft\\Edge\\Application\\msedge.exe')
   ];
-  const list = kind === 'edge' ? edge.concat(chrome) : chrome.concat(edge);
+  const list = strict
+    ? (kind === 'edge' ? edge : chrome)
+    : (kind === 'edge' ? edge.concat(chrome) : chrome.concat(edge));
   return list.find(p => { try { return fs.existsSync(p); } catch (e) { return false; } }) || null;
 }
 
@@ -2688,7 +2675,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         }
       `;
       execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], { timeout: 6000, windowsHide: true }, () => {
-        for (const dirCand of [userDataDir, `${userDataDir}_edge`]) {
+        for (const dirCand of [userDataDir, `${userDataDir}_edge`, `${userDataDir}_pmhee`]) {
           for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'lockfile']) {
             try {
               const lp = path.join(dirCand, lockName);
@@ -2702,6 +2689,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
   }
 
   let ensureBrowserPromise = null;
+  let lastLaunchedBrowserKind = null;
   function ensureBrowser(forceClean = false) {
     if (!ensureBrowserPromise) {
       ensureBrowserPromise = ensureBrowserOnce(forceClean).finally(() => {
@@ -2711,19 +2699,75 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     return ensureBrowserPromise;
   }
 
+  function detectRunningBrowserKindByProcess() {
+    return new Promise((resolve) => {
+      if (process.platform !== 'win32') return resolve(null);
+      const portFlag = `--remote-debugging-port=${CDP_PORT}`;
+      const psCmd = `
+        $p = Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe' OR Name = 'msedge.exe'" -ErrorAction SilentlyContinue | Where-Object {
+          $_.CommandLine -and $_.CommandLine.IndexOf('${portFlag}', [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -notmatch '--type='
+        } | Select-Object -First 1
+        if ($p) { Write-Output ($p.ExecutablePath + '|' + $p.CommandLine) }
+      `;
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], { timeout: 4000, windowsHide: true }, (err, stdout) => {
+        if (err || !stdout) return resolve(null);
+        const line = String(stdout).trim();
+        if (!line) return resolve(null);
+        if (/msedge\.exe|_browser_edge/i.test(line)) return resolve('edge');
+        if (/pmheebrowser|cloakbrowser|_browser_pmhee/i.test(line)) return resolve('pmhee');
+        if (/chrome\.exe/i.test(line)) return resolve('chrome');
+        resolve(null);
+      });
+    });
+  }
+
   async function detectRunningBrowserKind() {
+    const byProc = await detectRunningBrowserKindByProcess().catch(() => null);
+    if (byProc) return byProc;
     try {
       const info = JSON.parse(await getText(`http://127.0.0.1:${CDP_PORT}/json/version`, 3000));
       const str = `${info?.Browser || ''} ${info?.['User-Agent'] || ''}`;
       if (/\bEdg\b|\bEdg\//i.test(str)) return 'edge';
-      if (/\bChrome\//i.test(str)) return 'chrome';
+      if (/\bChrome\//i.test(str)) return lastLaunchedBrowserKind === 'pmhee' ? 'pmhee' : 'chrome';
     } catch (_) {}
     return null;
   }
 
+  async function resetIdleBrowserIfKindChanged(nextKind) {
+    if (!isRealSession || clients.size > 0) return false;
+    if (!(await browserAlive())) return false;
+    const desired = nextKind === 'edge' ? 'edge' : (nextKind === 'pmhee' ? 'pmhee' : 'chrome');
+    const runningKind = await detectRunningBrowserKind();
+    if (!runningKind || runningKind === desired) return false;
+    try {
+      await connect();
+      const tRes = await send('Target.getTargets', {}, undefined, 4000).catch(() => null);
+      const hasActivePage = (tRes?.targetInfos || []).some(t =>
+        t.type === 'page' &&
+        typeof t.url === 'string' &&
+        (
+          t.url.includes('nightcamp.app') ||
+          t.url.includes('smailpro.com') ||
+          t.url.includes('sonjj.com') ||
+          t.url.includes('google.com') ||
+          t.url.includes('live.com') ||
+          t.url.includes('microsoft.com')
+        )
+      );
+      if (hasActivePage) return false;
+    } catch (_) {}
+    if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+    await killStuckBrowserProcesses();
+    lastLaunchedBrowserKind = null;
+    return true;
+  }
+
   async function ensureBrowserOnce(forceClean = false) {
     const settings = getSettings() || {};
-    const desiredKind = settings.browserKind === 'edge' ? 'edge' : 'chrome';
+    const desiredKind = settings.browserKind === 'edge' ? 'edge' : (settings.browserKind === 'pmhee' ? 'pmhee' : 'chrome');
+    if (desiredKind === 'pmhee' && !findBrowser('pmhee', { strict: true })) {
+      throw new Error('ยังไม่ได้ติดตั้ง Pmhee Browser กรุณาเปิดเมนู "เลือก Browser" แล้วกดดาวน์โหลดก่อนใช้งาน');
+    }
     if (!forceClean && await browserAlive()) {
       try {
         await connect();
@@ -2744,9 +2788,11 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
           if (!hasActivePage) {
             const runningKind = await detectRunningBrowserKind();
             const resolvedExe = findBrowser(desiredKind) || '';
-            const resolvedDesiredKind = /msedge\.exe$/i.test(resolvedExe)
-              ? 'edge'
-              : (/chrome\.exe$/i.test(resolvedExe) ? 'chrome' : desiredKind);
+            const resolvedDesiredKind = desiredKind === 'pmhee'
+              ? 'pmhee'
+              : (/msedge\.exe$/i.test(resolvedExe)
+                ? 'edge'
+                : (/pmheebrowser|cloakbrowser/i.test(resolvedExe) ? 'pmhee' : (/chrome\.exe$/i.test(resolvedExe) ? 'chrome' : desiredKind)));
             if (runningKind && runningKind !== resolvedDesiredKind && resolvedExe) {
               if (ws) { try { ws.close(); } catch (_) {} ws = null; }
               forceClean = true;
@@ -2777,9 +2823,20 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
       await killStuckBrowserProcesses();
     }
     const exe = findBrowser(desiredKind);
-    if (!exe) throw new Error('ไม่พบ Google Chrome หรือ Microsoft Edge ในเครื่อง');
+    if (!exe) {
+      if (desiredKind === 'pmhee') {
+        throw new Error('ยังไม่ได้ติดตั้ง Pmhee Browser กรุณาเปิดเมนู "เลือก Browser" แล้วกดดาวน์โหลดก่อนใช้งาน');
+      }
+      throw new Error('ไม่พบ Google Chrome หรือ Microsoft Edge ในเครื่อง');
+    }
     const isEdgeExe = /msedge\.exe$/i.test(exe);
-    const activeUserDataDir = (isRealSession && isEdgeExe) ? `${userDataDir}_edge` : userDataDir;
+    const isPmheeBrowser = desiredKind === 'pmhee' || /pmheebrowser|cloakbrowser/i.test(exe);
+    if (isPmheeBrowser) {
+      try { pmheeBrowserManager.ensurePmheeIconPatched(exe); } catch (_) {}
+    }
+    const activeUserDataDir = isRealSession
+      ? (isPmheeBrowser ? `${userDataDir}_pmhee` : (isEdgeExe ? `${userDataDir}_edge` : userDataDir))
+      : userDataDir;
     fs.mkdirSync(activeUserDataDir, { recursive: true });
     if (isRealSession) {
       for (const bloatDir of ['component_crx_cache', 'optimization_guide_model_store', 'CertificateRevocation', 'WasmTtsEngine', 'Safe Browsing', 'Crashpad', 'segmentation_platform', 'OnDeviceHeadSuggestModel', 'GrShaderCache', 'ShaderCache']) {
@@ -2793,17 +2850,17 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     if (isRealSession && process.env.PELICAN_TEST_INSTANCE !== '1') {
       try {
         const os = require('os');
-        const cCacheDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'PmheeNightcamp', isEdgeExe ? 'browser_cache_edge' : 'browser_cache');
+        const cacheSub = isPmheeBrowser ? 'browser_cache_pmhee' : (isEdgeExe ? 'browser_cache_edge' : 'browser_cache');
+        const cCacheDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'PmheeNightcamp', cacheSub);
         fs.mkdirSync(cCacheDir, { recursive: true });
         extraCacheArgs.push(`--disk-cache-dir=${cCacheDir}`, '--disk-cache-size=104857600');
       } catch (_) {}
     }
-    const isCloakBrowser = /cloakbrowser/i.test(exe);
     const args = [
       `--remote-debugging-port=${CDP_PORT}`, '--remote-allow-origins=*',
       `--user-data-dir=${activeUserDataDir}`,
       ...extraCacheArgs,
-      ...(isCloakBrowser ? ['--fingerprint-platform=windows'] : []),
+      ...(isPmheeBrowser ? ['--fingerprint-platform=windows'] : []),
       '--disable-component-update',
       '--disable-domain-reliability',
       '--disable-breakpad',
@@ -2818,6 +2875,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     ];
     browserProc = spawn(exe, args, { detached: true, stdio: 'ignore', windowsHide: false });
     browserProc.unref();
+    lastLaunchedBrowserKind = isPmheeBrowser ? 'pmhee' : (isEdgeExe ? 'edge' : 'chrome');
     let cleanedMidWait = forceClean;
     for (let i = 0; i < 40; i++) {
       await new Promise(r => setTimeout(r, 300));
@@ -6359,6 +6417,10 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
         }
       }
     }).catch(() => {});
+    if (isRealSession && clients.size === 0) {
+      const desired = (getSettings() || {}).browserKind || 'chrome';
+      await resetIdleBrowserIfKindChanged(desired).catch(() => {});
+    }
     return true;
   }
   const isOpen = profileId => clients.has(profileId);
@@ -9695,7 +9757,7 @@ function createBrowserMode({ rootDir, sessionsDir, getSettings, loadProfiles, pr
     return { ok: false, version: h?.version || null };
   }
 
-  return { launch, stop, stopAll, isOpen, hasProxyContext, ensureProxyListening, evalByPort, reloadProfilePage, rediscover, start, dispose, findBrowser, rebalanceDeviceGroups, ensureProfileDeviceId, ensureProfileMachineId, ensureProfileDeviceGroupIndex, ensureProfileDeviceSpec, resolveDeviceSpec, getDeviceGroupsSnapshot, rotateDeviceGroup, rotateSingleProfileDeviceId, rotateProfileDeviceId, rotateAllDeviceIds, getCustomIpDeviceConfig, getProfileIpIsolationMeta, mutateCustomIpDevices, pruneDeletedProfilesFromCustomGroups, applyProxyModeToOpenWindows, syncAssetCacheToOpenWindows, harvestAllFromBrowserLevelDb, flushAllClientStorage, ensureProfileInjected, refreshProfileInitScript, launchUnbanSession, stopUnbanSession, stopAllUnbanSessions, getUnbanStatus, setUnbanCallback, addProfilesToUnbanPool, removeProfileFromUnbanPool, rotateUnbanDevice, setUnbanProxyMode, loadUnbanConfig, saveUnbanConfig, setSmailProSessionCallback, smailproWebAction, status:()=>Object.fromEntries(diagnostics) };
+  return { launch, stop, stopAll, isOpen, hasProxyContext, ensureProxyListening, evalByPort, reloadProfilePage, rediscover, start, dispose, findBrowser, resetIdleBrowserIfKindChanged, getActiveClientCount: () => clients.size, rebalanceDeviceGroups, ensureProfileDeviceId, ensureProfileMachineId, ensureProfileDeviceGroupIndex, ensureProfileDeviceSpec, resolveDeviceSpec, getDeviceGroupsSnapshot, rotateDeviceGroup, rotateSingleProfileDeviceId, rotateProfileDeviceId, rotateAllDeviceIds, getCustomIpDeviceConfig, getProfileIpIsolationMeta, mutateCustomIpDevices, pruneDeletedProfilesFromCustomGroups, applyProxyModeToOpenWindows, syncAssetCacheToOpenWindows, harvestAllFromBrowserLevelDb, flushAllClientStorage, ensureProfileInjected, refreshProfileInitScript, launchUnbanSession, stopUnbanSession, stopAllUnbanSessions, getUnbanStatus, setUnbanCallback, addProfilesToUnbanPool, removeProfileFromUnbanPool, rotateUnbanDevice, setUnbanProxyMode, loadUnbanConfig, saveUnbanConfig, setSmailProSessionCallback, smailproWebAction, status:()=>Object.fromEntries(diagnostics) };
 }
 
 module.exports = { createBrowserMode, findBrowser, HEALTH_JS, MAX_SCREENS_PER_DEVICE, resolveDeviceSpec, extractPelicanStorageFromLevelDb, mergeAuthConfigString, mergeSellConfigString };

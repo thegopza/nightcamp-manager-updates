@@ -114,6 +114,8 @@ const { buildSwitchServerAndLogoutJs } = require("./server_switch_helper");
 const { createSmailProService } = require("./smailpro_service");
 const credentials = require("./credentials");
 const { createBrowserMode, extractPelicanStorageFromLevelDb, mergeAuthConfigString, mergeSellConfigString } = require("./browser_mode");
+const { createPmheeBrowserManager } = require("./pmhee_browser_manager");
+const pmheeBrowserMgr = createPmheeBrowserManager();
 const { createDiscordBotService } = require("./discord_bot");
 const { allowLocalRequest } = require("./local_request_security");
 const { createHumanCheckSolver } = require("./human_check_solver");
@@ -21263,22 +21265,33 @@ function invalidateClientStateCachePort(port) {
     return sendJSON({ success: true, ...status });
   }
 
-  // GET/POST /api/launch-mode ({ launchMode: 'electron' | 'browser', browserKind: 'chrome' | 'edge' })
+  // GET/POST /api/launch-mode ({ launchMode: 'electron' | 'browser', browserKind: 'chrome' | 'edge' | 'pmhee' })
   if (pathname === "/api/launch-mode") {
-    if (req.method === "GET") {
-      const raw = typeof installer.loadRawSettings === "function" ? (installer.loadRawSettings() || {}) : {};
-      const st = installer.loadSettings() || {};
-      const launchMode = st.launchMode || "browser";
-      const browserKind = st.browserKind || "chrome";
-      return sendJSON({
+    const validBrowserKinds = ["chrome", "edge", "pmhee"];
+    const buildLaunchModePayload = (stObj, configured) => {
+      const launchMode = stObj.launchMode || "browser";
+      const browserKind = validBrowserKinds.includes(stObj.browserKind) ? stObj.browserKind : "chrome";
+      const hasChrome = !!browserMode.findBrowser("chrome", { strict: true });
+      const hasEdge = !!browserMode.findBrowser("edge", { strict: true });
+      const hasPmhee = pmheeBrowserMgr.isPmheeBrowserInstalled();
+      const selectedInstalled = browserKind === "pmhee" ? hasPmhee : (browserKind === "edge" ? hasEdge : hasChrome);
+      return {
         success: true,
         launchMode,
         browserKind,
-        browserKindConfigured: Boolean(raw.browserKind && ["chrome", "edge"].includes(raw.browserKind)),
-        chrome: !!browserMode.findBrowser("chrome"),
-        edge: !!browserMode.findBrowser("edge"),
-        browserPath: browserMode.findBrowser(browserKind)
-      });
+        browserKindConfigured: Boolean(configured),
+        chrome: hasChrome,
+        edge: hasEdge,
+        pmhee: hasPmhee,
+        selectedInstalled,
+        pmheeStatus: pmheeBrowserMgr.getPublicStatus()
+      };
+    };
+    if (req.method === "GET") {
+      const raw = typeof installer.loadRawSettings === "function" ? (installer.loadRawSettings() || {}) : {};
+      const st = installer.loadSettings() || {};
+      const configured = Boolean(raw.browserKind && validBrowserKinds.includes(raw.browserKind));
+      return sendJSON(buildLaunchModePayload(st, configured));
     }
     if (req.method === "POST") {
       let body = "";
@@ -21288,19 +21301,29 @@ function invalidateClientStateCachePort(port) {
           const data = JSON.parse(body || "{}");
           const st = installer.loadSettings() || {};
           if (["electron", "browser"].includes(data.launchMode)) st.launchMode = data.launchMode;
-          if (["chrome", "edge"].includes(data.browserKind)) st.browserKind = data.browserKind;
+          if (validBrowserKinds.includes(data.browserKind)) st.browserKind = data.browserKind;
           installer.saveSettings(st);
-          sendJSON({
-            success: true,
-            launchMode: st.launchMode,
-            browserKind: st.browserKind,
-            browserKindConfigured: true,
-            browserPath: browserMode.findBrowser(st.browserKind)
-          });
+          if (validBrowserKinds.includes(st.browserKind) && typeof browserMode.resetIdleBrowserIfKindChanged === "function") {
+            browserMode.resetIdleBrowserIfKindChanged(st.browserKind).catch(() => {});
+          }
+          sendJSON(buildLaunchModePayload(st, true));
         } catch (e) { sendJSON({ success: false, error: e.message }, 400); }
       });
       return;
     }
+  }
+
+  // GET /api/pmhee-browser/status, POST /api/pmhee-browser/download, POST /api/pmhee-browser/cancel
+  if (pathname === "/api/pmhee-browser/status" && req.method === "GET") {
+    return sendJSON({ success: true, ...pmheeBrowserMgr.getPublicStatus() });
+  }
+  if (pathname === "/api/pmhee-browser/download" && req.method === "POST") {
+    const status = pmheeBrowserMgr.startDownload();
+    return sendJSON({ success: true, ...status });
+  }
+  if (pathname === "/api/pmhee-browser/cancel" && req.method === "POST") {
+    const status = pmheeBrowserMgr.cancelDownload();
+    return sendJSON({ success: true, ...status });
   }
 
   // GET/POST /api/device-nickname ({ nickname: '...' })

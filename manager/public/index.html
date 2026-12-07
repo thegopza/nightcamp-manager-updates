@@ -2942,7 +2942,7 @@
   <script src="build_sim.js?v=nc2.3.28b"></script>
   <script src="builder_module.js?v=nc2.3.130"></script>
   <script src="gear_builder.js?v=nc2.3.38"></script>
-  <script src="patcher_module.js?v=nc1.9.4"></script>
+  <script src="patcher_module.js?v=nc2.3.140"></script>
   <script src="bot_update.js?v=nc2.3.42"></script>
   <script src="config_copy.js?v=nc2.3.37"></script>
   <script src="party_manager.js?v=nc2.3.108"></script>
@@ -2953,7 +2953,7 @@
   <script src="fleet_dashboard.js?v=nc2.3.125"></script>
   <script src="support_chat.js?v=nc1.9.4"></script>
   <script src="announcements.js?v=nc1.9.4"></script>
-  <script src="update_log.js?v=nc2.3.138"></script>
+  <script src="update_log.js?v=nc2.3.140"></script>
   <!-- FLOATING IN-GAME BOT HUDS CONTAINER -->
   <div id="web-huds-container"></div>
 
@@ -2978,16 +2978,48 @@
           <input type="radio" name="launch-mode" value="browser" checked style="display:none;">
           <div class="lm-row" id="lm-browser-row" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
             <span style="font-size: 12.5px; font-weight: 700; color: #e2e8f0;">เบราว์เซอร์:</span>
-            <select id="lm-browser-kind" class="form-select" style="width: auto; min-width: 190px; padding: 6px 12px; font-size: 13px; font-weight: 700;">
+            <select id="lm-browser-kind" class="form-select" style="width: auto; min-width: 210px; padding: 6px 12px; font-size: 13px; font-weight: 700;">
               <option value="chrome">🌐 Google Chrome</option>
               <option value="edge">🧭 Microsoft Edge</option>
+              <option value="pmhee">🛡️ Pmhee Browser</option>
             </select>
           </div>
-          <div style="background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 8px; padding: 8px 12px; font-size: 11.5px; color: #34d399; word-break: break-all;">
-            <small id="lm-browser-path" style="font-size: 11.5px;">กำลังตรวจสอบตำแหน่งเบราว์เซอร์...</small>
+          <div id="lm-browser-status-box" style="background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 8px; padding: 9px 12px; font-size: 12px; color: #34d399; display: flex; align-items: center; gap: 8px;">
+            <small id="lm-browser-path" style="font-size: 12px; font-weight: 600;">กำลังตรวจสอบสถานะเบราว์เซอร์...</small>
+          </div>
+          <div id="lm-pmhee-download-box" style="display: none; margin-top: 10px; background: linear-gradient(145deg, rgba(19, 28, 46, 0.95), rgba(30, 27, 75, 0.72)); border: 1px solid rgba(99, 102, 241, 0.4); border-radius: 10px; padding: 12px 14px;">
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
+              <div style="width: 34px; height: 34px; border-radius: 9px; background: #131c2e; border: 1px solid rgba(148, 163, 184, 0.35); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                <svg viewBox="22 20 140 76" width="22" height="14" fill="none" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="pmBrowserCardGrad" x1="26" y1="24" x2="156" y2="92" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stop-color="#ffffff" />
+                      <stop offset="52%" stop-color="#7dd3fc" />
+                      <stop offset="100%" stop-color="#c4b5fd" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M 34 84 L 34 32 H 59 C 71.5 32 78.5 38.5 78.5 47.5 C 78.5 56.5 71.5 63 59 63 H 34" stroke="url(#pmBrowserCardGrad)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M 98 84 L 98 32 L 124 62 L 150 32 L 150 84" stroke="url(#pmBrowserCardGrad)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+              <div style="flex: 1; min-width: 0;">
+                <div style="font-size: 13px; font-weight: 800; color: #f8fafc;">ติดตั้ง Pmhee Browser</div>
+                <div style="font-size: 11px; color: #94a3b8;">เบราว์เซอร์เฉพาะทางของ Pmhee · ดาวน์โหลดและติดตั้งให้อัตโนมัติพร้อมใช้งานทันที</div>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="btn-pmhee-browser-download" class="btn btn-primary" style="font-size: 12.5px; padding: 7px 16px; font-weight: 700;">⬇️ ดาวน์โหลด Pmhee Browser</button>
+              <button type="button" id="btn-pmhee-browser-cancel" class="btn btn-secondary" style="display: none; font-size: 12px; padding: 6px 12px;">ยกเลิก</button>
+            </div>
+            <div id="lm-pmhee-progress-wrap" style="display: none; margin-top: 10px;">
+              <div style="height: 8px; background: rgba(15, 23, 42, 0.9); border-radius: 999px; overflow: hidden; border: 1px solid rgba(56, 189, 248, 0.25);">
+                <div id="lm-pmhee-progress-bar" style="height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #818cf8, #c4b5fd); transition: width 0.25s ease;"></div>
+              </div>
+              <div id="lm-pmhee-progress-text" style="margin-top: 6px; font-size: 11.5px; color: #bae6fd; font-weight: 600;">กำลังเตรียมดาวน์โหลด...</div>
+            </div>
           </div>
           <div class="lm-hint" style="margin-top: 10px; font-size: 11.5px; color: #94a3b8; line-height: 1.45;">
-            💡 เปลี่ยนเบราว์เซอร์แล้ว ให้ปิดจอเกมเดิมที่เปิดอยู่แล้วกดเปิดใหม่ · ทุกจอจะรันบนเบราว์เซอร์ที่เลือกโดยแชร์การ์ดจอร่วมกันและแยกโปรไฟล์อิสระแต่ละจอ
+            💡 เปลี่ยนเบราว์เซอร์แล้ว ให้ปิดจอเกมเดิมที่เปิดอยู่ทั้งหมดแล้วกดเปิดใหม่ · ทุกจอจะรันบนเบราว์เซอร์ที่เลือกโดยแชร์การ์ดจอร่วมกันและแยกโปรไฟล์อิสระแต่ละจอ
           </div>
         </div>
 

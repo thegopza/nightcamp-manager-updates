@@ -132,7 +132,115 @@
       }
     }
 
-    // Launch mode (Electron app / browser windows)
+    // Launch mode (Browser selector: Chrome / Edge / Pmhee Browser)
+    const VALID_BROWSER_KINDS = ['chrome', 'edge', 'pmhee'];
+    let lastLaunchModeInfo = null;
+    let pmheePollTimer = null;
+
+    function stopPmheeDownloadPoll() {
+      if (pmheePollTimer) {
+        clearInterval(pmheePollTimer);
+        pmheePollTimer = null;
+      }
+    }
+
+    function renderBrowserStatusUi(selectedKind, info, pmheeStatusOverride = null) {
+      const p = document.getElementById('lm-browser-path');
+      const statusBox = document.getElementById('lm-browser-status-box');
+      const dlBox = document.getElementById('lm-pmhee-download-box');
+      const dlBtn = document.getElementById('btn-pmhee-browser-download');
+      const cancelBtn = document.getElementById('btn-pmhee-browser-cancel');
+      const progWrap = document.getElementById('lm-pmhee-progress-wrap');
+      const progBar = document.getElementById('lm-pmhee-progress-bar');
+      const progText = document.getElementById('lm-pmhee-progress-text');
+
+      const st = info || {};
+      const pmSt = pmheeStatusOverride || st.pmheeStatus || {};
+      const pmInstalled = Boolean(pmSt.installed || st.pmhee);
+      const pmBusy = ['downloading', 'extracting', 'patching_icon'].includes(pmSt.phase);
+
+      let statusText = '';
+      let isReady = false;
+      if (selectedKind === 'pmhee') {
+        if (pmInstalled && !pmBusy) {
+          statusText = '✅ พร้อมใช้งาน — Pmhee Browser ติดตั้งเรียบร้อยแล้ว';
+          isReady = true;
+        } else if (pmBusy) {
+          statusText = '⏳ กำลังดาวน์โหลดและติดตั้ง Pmhee Browser...';
+          isReady = false;
+        } else {
+          statusText = '⚠️ ยังไม่ได้ติดตั้ง Pmhee Browser ในเครื่อง — กรุณากดดาวน์โหลดด้านล่างก่อนใช้งาน';
+          isReady = false;
+        }
+      } else if (selectedKind === 'edge') {
+        isReady = Boolean(st.edge);
+        statusText = isReady ? '✅ พร้อมใช้งาน — Microsoft Edge' : '⚠️ ไม่พบ Microsoft Edge ในเครื่อง';
+      } else {
+        isReady = Boolean(st.chrome);
+        statusText = isReady ? '✅ พร้อมใช้งาน — Google Chrome' : '⚠️ ไม่พบ Google Chrome ในเครื่อง';
+      }
+
+      if (p) {
+        p.textContent = statusText;
+        p.style.color = isReady ? '#34d399' : '#fbbf24';
+      }
+      if (statusBox) {
+        statusBox.style.borderColor = isReady ? 'rgba(52, 211, 153, 0.32)' : 'rgba(251, 191, 36, 0.35)';
+      }
+
+      const showDownloadBox = selectedKind === 'pmhee' && (!pmInstalled || pmBusy || pmSt.phase === 'error');
+      if (dlBox) dlBox.style.display = showDownloadBox ? 'block' : 'none';
+      if (dlBtn) {
+        dlBtn.disabled = pmBusy;
+        dlBtn.textContent = pmBusy
+          ? '⏳ กำลังติดตั้ง Pmhee Browser...'
+          : (pmSt.phase === 'error' ? '🔄 ลองดาวน์โหลด Pmhee Browser อีกครั้ง' : '⬇️ ดาวน์โหลด Pmhee Browser');
+      }
+      if (cancelBtn) {
+        cancelBtn.style.display = pmSt.phase === 'downloading' ? '' : 'none';
+      }
+      if (progWrap) {
+        progWrap.style.display = (pmBusy || pmSt.phase === 'error') ? 'block' : 'none';
+      }
+      if (progBar) {
+        const pct = Math.max(0, Math.min(100, Number(pmSt.percent) || 0));
+        progBar.style.width = pct + '%';
+        progBar.style.background = pmSt.phase === 'error'
+          ? '#ef4444'
+          : 'linear-gradient(90deg, #38bdf8, #818cf8, #c4b5fd)';
+      }
+      if (progText) {
+        progText.style.color = pmSt.phase === 'error' ? '#fca5a5' : '#bae6fd';
+        progText.textContent = pmSt.error || pmSt.message || 'กำลังเตรียมดาวน์โหลด...';
+      }
+    }
+
+    async function pollPmheeDownloadOnce() {
+      try {
+        const st = await fetch('/api/pmhee-browser/status').then(x => x.json());
+        if (!st || !st.success) return;
+        const kind = document.getElementById('lm-browser-kind');
+        const curKind = (kind && VALID_BROWSER_KINDS.includes(kind.value)) ? kind.value : 'pmhee';
+        if (lastLaunchModeInfo) {
+          lastLaunchModeInfo.pmhee = Boolean(st.installed);
+          lastLaunchModeInfo.pmheeStatus = st;
+        }
+        renderBrowserStatusUi(curKind, lastLaunchModeInfo, st);
+        if (st.installed && st.phase === 'ready') {
+          stopPmheeDownloadPoll();
+          await saveLaunchMode({ browserKind: 'pmhee' });
+        } else if (st.phase === 'error' || st.phase === 'idle') {
+          stopPmheeDownloadPoll();
+          if (st.error) showMsg(st.error, true);
+        }
+      } catch (_) {}
+    }
+
+    function ensurePmheeDownloadPoll() {
+      if (pmheePollTimer) return;
+      pmheePollTimer = setInterval(pollPmheeDownloadOnce, 700);
+    }
+
     async function loadLaunchMode() {
       try {
         let r = await fetch('/api/launch-mode').then(x => x.json());
@@ -143,18 +251,20 @@
           cachedKind = localStorage.getItem('pelican_mgr_browser_kind');
           cachedMode = localStorage.getItem('pelican_mgr_launch_mode');
         } catch (_) {}
-        if (r.browserKindConfigured === false && (cachedKind === 'edge' || cachedKind === 'chrome')) {
-          const restorePayload = { browserKind: cachedKind };
-          if (cachedMode === 'browser' || cachedMode === 'electron') restorePayload.launchMode = cachedMode;
-          const restored = await fetch('/api/launch-mode', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(restorePayload)
-          }).then(x => x.json()).catch(() => null);
-          if (restored && restored.success) {
-            r = { ...r, ...restored };
+        if (r.browserKindConfigured === false && VALID_BROWSER_KINDS.includes(cachedKind)) {
+          if (cachedKind !== 'pmhee' || r.pmhee) {
+            const restorePayload = { browserKind: cachedKind };
+            if (cachedMode === 'browser' || cachedMode === 'electron') restorePayload.launchMode = cachedMode;
+            const restored = await fetch('/api/launch-mode', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(restorePayload)
+            }).then(x => x.json()).catch(() => null);
+            if (restored && restored.success) {
+              r = { ...r, ...restored };
+            }
           }
-        } else if (r.browserKindConfigured && (r.browserKind === 'edge' || r.browserKind === 'chrome')) {
+        } else if (r.browserKindConfigured && VALID_BROWSER_KINDS.includes(r.browserKind)) {
           try {
             localStorage.setItem('pelican_mgr_browser_kind', r.browserKind);
             if (r.launchMode === 'browser' || r.launchMode === 'electron') {
@@ -162,18 +272,23 @@
             }
           } catch (_) {}
         }
+        lastLaunchModeInfo = r;
         document.querySelectorAll('input[name="launch-mode"]').forEach(el => { el.checked = el.value === 'browser'; });
         const kind = document.getElementById('lm-browser-kind');
-        const activeKind = r.browserKind === 'edge' ? 'edge' : 'chrome';
+        const activeKind = VALID_BROWSER_KINDS.includes(r.browserKind) ? r.browserKind : 'chrome';
         if (kind) kind.value = activeKind;
-        const p = document.getElementById('lm-browser-path');
-        if (p) p.textContent = r.browserPath ? '✅ ' + r.browserPath : '⚠️ ไม่พบเบราว์เซอร์ในเครื่อง';
+        renderBrowserStatusUi(activeKind, r);
+        if (r.pmheeStatus && ['downloading', 'extracting', 'patching_icon'].includes(r.pmheeStatus.phase)) {
+          ensurePmheeDownloadPoll();
+        }
         const row = document.getElementById('lm-browser-row');
         if (row) row.style.display = '';
         if (badge) {
           badge.dataset.browserBadge = '1';
-          badge.innerText = activeKind === 'edge' ? 'Edge' : 'Chrome';
-          badge.style.background = r.browserPath ? '#10b981' : '#f59e0b';
+          badge.innerText = activeKind === 'pmhee' ? 'Pmhee' : (activeKind === 'edge' ? 'Edge' : 'Chrome');
+          badge.style.background = r.selectedInstalled
+            ? (activeKind === 'pmhee' ? '#6366f1' : '#10b981')
+            : '#f59e0b';
         }
         if (r.launchMode !== 'browser') {
           fetch('/api/launch-mode', {
@@ -184,9 +299,10 @@
         }
       } catch (e) {}
     }
+
     async function saveLaunchMode(patch) {
       try {
-        if (patch && (patch.browserKind === 'edge' || patch.browserKind === 'chrome')) {
+        if (patch && VALID_BROWSER_KINDS.includes(patch.browserKind)) {
           localStorage.setItem('pelican_mgr_browser_kind', patch.browserKind);
         }
         if (patch && (patch.launchMode === 'browser' || patch.launchMode === 'electron')) {
@@ -194,12 +310,84 @@
         }
       } catch (_) {}
       await fetch('/api/launch-mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).catch(() => {});
-      loadLaunchMode();
-      showMsg(patch.launchMode === 'browser' ? 'ตั้งเป็นโหมดเบราว์เซอร์แล้ว — ปิดจอเดิมแล้วกดเปิดใหม่' : patch.launchMode === 'electron' ? 'ตั้งเป็นโหมดแอปเกม (Electron) แล้ว' : patch.browserKind === 'edge' ? 'ตั้งเป็น Microsoft Edge แล้ว — ปิดจอเดิมทั้งหมดแล้วกดเปิดใหม่เพื่อใช้ Edge' : patch.browserKind === 'chrome' ? 'ตั้งเป็น Google Chrome แล้ว — ปิดจอเดิมทั้งหมดแล้วกดเปิดใหม่เพื่อใช้ Chrome' : 'บันทึกแล้ว');
+      await loadLaunchMode();
+      showMsg(
+        patch.launchMode === 'browser'
+          ? 'ตั้งเป็นโหมดเบราว์เซอร์แล้ว — ปิดจอเดิมแล้วกดเปิดใหม่'
+          : patch.launchMode === 'electron'
+            ? 'ตั้งเป็นโหมดแอปเกม (Electron) แล้ว'
+            : patch.browserKind === 'pmhee'
+              ? 'ตั้งเป็น Pmhee Browser แล้ว — ปิดจอเดิมทั้งหมดแล้วกดเปิดใหม่เพื่อใช้ Pmhee Browser'
+              : patch.browserKind === 'edge'
+                ? 'ตั้งเป็น Microsoft Edge แล้ว — ปิดจอเดิมทั้งหมดแล้วกดเปิดใหม่เพื่อใช้ Edge'
+                : patch.browserKind === 'chrome'
+                  ? 'ตั้งเป็น Google Chrome แล้ว — ปิดจอเดิมทั้งหมดแล้วกดเปิดใหม่เพื่อใช้ Chrome'
+                  : 'บันทึกแล้ว'
+      );
     }
+
     document.querySelectorAll('input[name="launch-mode"]').forEach(el => el.addEventListener('change', () => { if (el.checked) saveLaunchMode({ launchMode: el.value }); }));
     const lmKind = document.getElementById('lm-browser-kind');
-    if (lmKind) lmKind.addEventListener('change', () => saveLaunchMode({ browserKind: lmKind.value }));
+    if (lmKind) {
+      lmKind.addEventListener('change', async () => {
+        const nextKind = lmKind.value;
+        if (nextKind === 'pmhee') {
+          const st = await fetch('/api/pmhee-browser/status').then(x => x.json()).catch(() => null);
+          if (st && st.success && lastLaunchModeInfo) {
+            lastLaunchModeInfo.pmhee = Boolean(st.installed);
+            lastLaunchModeInfo.pmheeStatus = st;
+          }
+          const pmReady = Boolean((st && st.installed) || lastLaunchModeInfo?.pmhee);
+          renderBrowserStatusUi('pmhee', lastLaunchModeInfo, st);
+          if (!pmReady) {
+            showMsg('ยังไม่ได้ติดตั้ง Pmhee Browser ในเครื่อง — กดปุ่ม "ดาวน์โหลด Pmhee Browser" ด้านบนเพื่อติดตั้งอัตโนมัติ', false);
+            return;
+          }
+        }
+        saveLaunchMode({ browserKind: nextKind });
+      });
+    }
+
+    const btnPmheeDl = document.getElementById('btn-pmhee-browser-download');
+    if (btnPmheeDl) {
+      btnPmheeDl.addEventListener('click', async () => {
+        try {
+          btnPmheeDl.disabled = true;
+          const st = await fetch('/api/pmhee-browser/download', { method: 'POST' }).then(x => x.json());
+          if (!st || !st.success) {
+            showMsg('ไม่สามารถเริ่มดาวน์โหลด Pmhee Browser ได้ กรุณาลองใหม่', true);
+            btnPmheeDl.disabled = false;
+            return;
+          }
+          if (lastLaunchModeInfo) {
+            lastLaunchModeInfo.pmhee = Boolean(st.installed);
+            lastLaunchModeInfo.pmheeStatus = st;
+          }
+          renderBrowserStatusUi('pmhee', lastLaunchModeInfo, st);
+          if (st.installed && st.phase === 'ready') {
+            await saveLaunchMode({ browserKind: 'pmhee' });
+          } else {
+            showMsg('กำลังดาวน์โหลดและติดตั้ง Pmhee Browser อัตโนมัติ กรุณารอสักครู่...');
+            ensurePmheeDownloadPoll();
+          }
+        } catch (_) {
+          showMsg('ไม่สามารถเริ่มดาวน์โหลด Pmhee Browser ได้ กรุณาลองใหม่', true);
+          btnPmheeDl.disabled = false;
+        }
+      });
+    }
+
+    const btnPmheeCancel = document.getElementById('btn-pmhee-browser-cancel');
+    if (btnPmheeCancel) {
+      btnPmheeCancel.addEventListener('click', async () => {
+        stopPmheeDownloadPoll();
+        const st = await fetch('/api/pmhee-browser/cancel', { method: 'POST' }).then(x => x.json()).catch(() => null);
+        if (st && lastLaunchModeInfo) lastLaunchModeInfo.pmheeStatus = st;
+        renderBrowserStatusUi('pmhee', lastLaunchModeInfo, st);
+        showMsg('ยกเลิกการดาวน์โหลด Pmhee Browser แล้ว');
+      });
+    }
+
     loadLaunchMode();
 
     // Event Listeners

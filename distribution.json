@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "260e7150bb8c9d00db4c21b5b9482f3bfc3e9802",
+  "sourceCommit": "4a33cd04c06fef8ac676f021e11bb8a19ebb04ec",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "ca1040afa771560facc2be023c48af54a291c99d",
-      "sha256": "29649458cc83ad58f431b3f02113511069b659ef38933303f314c1c190c078e9"
+      "sha": "70ba03b2dd76091f0674814b7498c64b030c5330",
+      "sha256": "3e5bda4092a7192cc7e8d0bc25d407cd2c2301aeb7b79586f7094d26fe026828"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -193,6 +193,11 @@
       "sha256": "80ac933d6f1b868c71bd71233877b4512b2ab6c143aa4658f90b61f79dd01371"
     },
     {
+      "path": "manager/pmhee_browser_manager.js",
+      "sha": "f08b57898a67cc5a22c6da35c7e370b59c43b679",
+      "sha256": "65f5736e3b82340619042ee76ab068a8c93f38efb2709a1312f93bf8a8bd14a1"
+    },
+    {
       "path": "manager/premium_api.js",
       "sha": "17b8ae019f322a4a245ea264f88391ec384f3283",
       "sha256": "a3bfcb4300df6dd8532de2026a4927b7eee4e19a3455e15ffc6539036cb79137"
@@ -231,6 +236,11 @@
       "path": "manager/public/app.js",
       "sha": "ef59a10eadbf2f6b558aadfd42ce6b318875e1ab",
       "sha256": "ad448092999c4a2065dc8b5968c3072dca526dc90dd1397bf78328a456da2634"
+    },
+    {
+      "path": "manager/public/assets/pmhee_browser.ico",
+      "sha": "faec7a86e3141314ea13f1109fed9a64e0538014",
+      "sha256": "6dfd62e5e81cb3db2153521a56aaef079173fea0ae12ed9ef5dc8f2f282795d1"
     },
     {
       "path": "manager/public/assets/camp/camp_campfire_lounge.webp",
@@ -578,6 +588,11 @@
       "sha256": "650b31e63855972de65312d4e6a790e9ce47005b7ad35f01e19d714041a98d18"
     },
     {
+      "path": "manager/public/assets/updates/ui_v23140_pmhee_browser_selector.svg",
+      "sha": "45a0263e16537e5c48185a7f5bc59098bc58cce5",
+      "sha256": "2167ae61014ea89d38421dbdb43770ece85b511b5e9b55fa329930baa231bb0b"
+    },
+    {
       "path": "manager/public/assets/updates/ui_v23119_cloud_plan_readonly_copy.svg",
       "sha": "cb869d564efb487dd4efa83f803f6d8638ad3665",
       "sha256": "31d838bd3864c054f8cb92056e39d292e1d168f03eef644dcda7951938f37824"
@@ -769,8 +784,8 @@
     },
     {
       "path": "manager/public/index.html",
-      "sha": "6cd04484585e40681e422bdc5ac88ceb2de49c7a",
-      "sha256": "de0c2b333c8022dfc7270a58726b10b90e369a6583c0136c5dfdf83c1aa9f6dd"
+      "sha": "74f3839d4c924382007b3f70ed48045b7f6e7083",
+      "sha256": "b4db5a89e8443f71c7f8a519b94ca42185c6e6b75aeea47141ea6e9b67479549"
     },
     {
       "path": "manager/public/inventory_market.css",
@@ -844,8 +859,8 @@
     },
     {
       "path": "manager/public/patcher_module.js",
-      "sha": "1320498d350ed0ef96af8ef37f7adec22c6a3697",
-      "sha256": "ed49a1dd329cf4f9a2b34443d8f3b8155df703b26626ad618419f4250821a376"
+      "sha": "ea541664559a12b939db48edc85d82b7e58f98af",
+      "sha256": "edd2b11aeee4b483d94f252141970f261c9dd9905d44f4da4a6c970aa1ebca04"
     },
     {
       "path": "manager/public/plan_editor.css",
@@ -944,8 +959,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "81759d669dfd56b56bc4a1f9d5d64b3c5853c706",
-      "sha256": "ca06562e618c904beac19cb0fb6572119108d13623a071140ac69176358234e6"
+      "sha": "2e1bf5e029e8d3715ed1bad363285f85cd3714ef",
+      "sha256": "fb5bb83f64752c6865b673176949565fb765c9c6a2c3176bd9f96b115738ac84"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -1034,8 +1049,8 @@
     },
     {
       "path": "manager/server.js",
-      "sha": "464a1a39a47e8adc454a0cac8dfb43737a241994",
-      "sha256": "2bdbf9a922419196bb56b48601d749c4f1c46a84e04b91ac2f249dd968fe3b54"
+      "sha": "b39b4f9e3765de83b38b8b0cc05d67199f8c59fd",
+      "sha256": "40c71a5ac0d9c245e981350d4dca414674d0e6787fe37a516498e6d489fe064a"
     },
     {
       "path": "manager/sim_api.js",
