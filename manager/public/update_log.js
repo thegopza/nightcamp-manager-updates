@@ -9,6 +9,17 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.141',
+      date: '2026-12-07 09:05',
+      type: 'fix',
+      title: 'แก้ปัญหากดเลือก Pmhee Browser แล้วค่าเด้งกลับเป็น Google Chrome อัตโนมัติ',
+      badge: 'PMHEE BROWSER · PERSISTENT SELECTION FIX',
+      features: [],
+      fixes: [
+        'แก้ปัญหาระบบบันทึกการตั้งค่าเบราว์เซอร์ไม่ยอมเก็บตัวเลือก "Pmhee Browser" ทำให้พอกดเลือกแล้วตัวเลือกในหน้าต่างเด้งกลับเป็น Google Chrome ทันที ตอนนี้บันทึกและจำค่า Pmhee Browser ถาวรแม้ปิดเปิด Manager ใหม่'
+      ]
+    },
+    {
       version: 'v2.3.140',
       date: '2026-12-07 08:55',
       type: 'feature',

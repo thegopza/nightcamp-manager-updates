@@ -48,7 +48,7 @@ function loadSettings() {
     return {
         ...s,
         launchMode: ['electron', 'browser'].includes(s.launchMode) ? s.launchMode : 'browser',
-        browserKind: ['chrome', 'edge'].includes(s.browserKind) ? s.browserKind : 'chrome'
+        browserKind: ['chrome', 'edge', 'pmhee'].includes(s.browserKind) ? s.browserKind : 'chrome'
     };
 }
 
@@ -63,8 +63,8 @@ function saveSettings(settings) {
         if (!['electron', 'browser'].includes(merged.launchMode)) {
             merged.launchMode = ['electron', 'browser'].includes(current.launchMode) ? current.launchMode : 'browser';
         }
-        if (!['chrome', 'edge'].includes(merged.browserKind)) {
-            merged.browserKind = ['chrome', 'edge'].includes(current.browserKind) ? current.browserKind : 'chrome';
+        if (!['chrome', 'edge', 'pmhee'].includes(merged.browserKind)) {
+            merged.browserKind = ['chrome', 'edge', 'pmhee'].includes(current.browserKind) ? current.browserKind : 'chrome';
         }
         const json = JSON.stringify(merged, null, 2);
         const tmpFile = SETTINGS_FILE + '.tmp';
