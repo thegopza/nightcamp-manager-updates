@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320">
+  <defs>
+    <linearGradient id="bg92" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#09111f"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#17122b"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="320" rx="18" fill="url(#bg92)" stroke="#1e293b" stroke-width="1.5"/>
+
+  <rect x="20" y="18" width="720" height="52" rx="12" fill="rgba(15,23,42,0.9)" stroke="rgba(16,185,129,0.4)" stroke-width="1"/>
+  <text x="38" y="42" fill="#ecfdf5" font-family="Prompt, sans-serif" font-size="16" font-weight="800">🛡️ Newรวมเงิน (Beta): แก้บั๊กข้ามรอบ 0g — ลองใหม่ทันที ไม่เสียคูลดาวน์ 20 นาที &amp; ไม่ซื้อสุ่มฟรี</text>
+  <text x="38" y="60" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11.5">แก้ปัญหาตัวเด็กติดข้ามคิวชั่วคราวหรือช่องตลาดตัวรับเต็มแล้วข้ามการโยกเงินจนจบ 0g พร้อมล็อกแยกเฉพาะจอ</text>
+  <rect x="614" y="29" width="108" height="28" rx="14" fill="rgba(16,185,129,0.18)" stroke="rgba(52,211,153,0.55)" stroke-width="1"/>
+  <text x="668" y="47" text-anchor="middle" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800">v2.3.92 FIX</text>
+
+  <!-- Card 1 -->
+  <rect x="20" y="88" width="228" height="210" rx="13" fill="rgba(15,23,42,0.88)" stroke="rgba(56,189,248,0.4)" stroke-width="1.1"/>
+  <text x="36" y="114" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="13" font-weight="800">🔄 ลองใหม่เมื่อตัวรับไม่ว่าง</text>
+  <rect x="36" y="128" width="196" height="44" rx="8" fill="rgba(239,68,68,0.14)" stroke="rgba(248,113,113,0.35)"/>
+  <text x="46" y="146" fill="#fca5a5" font-family="Prompt, sans-serif" font-size="10.5">เดิม: จออื่นกำลังเทรด/อัปเดต</text>
+  <text x="46" y="162" fill="#fca5a5" font-family="Prompt, sans-serif" font-size="10.5">โดนเหมารวมว่าตัวรับไม่ว่าง ➔ ข้ามเลย</text>
+  <rect x="36" y="182" width="196" height="54" rx="8" fill="rgba(16,185,129,0.16)" stroke="rgba(52,211,153,0.45)"/>
+  <text x="46" y="201" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11" font-weight="700">ใหม่: แยกล็อกเฉพาะจอจริง</text>
+  <text x="46" y="218" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="10.5">+ เลื่อนลองใหม่สูงสุด 3 รอบ (18–32 วิ)</text>
+  <text x="46" y="232" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="10.5">ไม่ตัดข้ามกลางคันอีกต่อไป</text>
+  <rect x="36" y="246" width="196" height="38" rx="8" fill="rgba(30,41,59,0.72)"/>
+  <text x="46" y="269" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ จออื่นยังฟาร์ม/เทรดพร้อมกันได้ปกติ</text>
+
+  <!-- Card 2 -->
+  <rect x="266" y="88" width="228" height="210" rx="13" fill="rgba(15,23,42,0.88)" stroke="rgba(251,191,36,0.4)" stroke-width="1.1"/>
+  <text x="282" y="114" fill="#fde68a" font-family="Prompt, sans-serif" font-size="13" font-weight="800">🧹 เคลียร์ช่องตลาดสำรอง</text>
+  <rect x="282" y="128" width="196" height="48" rx="8" fill="rgba(245,158,11,0.14)" stroke="rgba(251,191,36,0.38)"/>
+  <text x="292" y="147" fill="#fde68a" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">ช่องตลาดเต็ม (20/20)</text>
+  <text x="292" y="164" fill="#fef3c7" font-family="Prompt, sans-serif" font-size="10.5">ถอนชิ้นแรกไม่ลง ➔ ไล่ถอนชิ้นถัดไป</text>
+  <rect x="282" y="186" width="196" height="50" rx="8" fill="rgba(30,41,59,0.72)"/>
+  <text x="292" y="205" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ เว้นของเพิ่งวาง (&lt;60 วิ) ไว้ก่อน</text>
+  <text x="292" y="222" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ เช็กสถานะตอบกลับจากตลาดจริง</text>
+  <rect x="282" y="246" width="196" height="38" rx="8" fill="rgba(16,185,129,0.16)" stroke="rgba(52,211,153,0.4)"/>
+  <text x="292" y="269" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="10.5">✓ เคลียร์ไม่ลงในรอบแรกก็เลื่อนลองใหม่ให้</text>
+
+  <!-- Card 3 -->
+  <rect x="512" y="88" width="228" height="210" rx="13" fill="rgba(15,23,42,0.88)" stroke="rgba(168,85,247,0.42)" stroke-width="1.1"/>
+  <text x="528" y="114" fill="#e9d5ff" font-family="Prompt, sans-serif" font-size="13" font-weight="800">⚡ ไม่เสียฟรี &amp; วนเร็วขึ้น</text>
+  <rect x="528" y="128" width="196" height="50" rx="8" fill="rgba(168,85,247,0.16)" stroke="rgba(192,132,252,0.4)"/>
+  <text x="538" y="147" fill="#e9d5ff" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">หากโยกเงินไม่สำเร็จ (0g):</text>
+  <text x="538" y="164" fill="#ddd6fe" font-family="Prompt, sans-serif" font-size="10.5">งดซื้อสุ่มที่เหลือทันที ไม่เผาเงินทิ้ง</text>
+  <rect x="528" y="188" width="196" height="48" rx="8" fill="rgba(56,189,248,0.16)" stroke="rgba(56,189,248,0.4)"/>
+  <text x="538" y="207" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">คูลดาวน์สั้น 3 นาที (แทน 20 นาที)</text>
+  <text x="538" y="224" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="10.5">กลับมาเข้าคิวโยกใหม่อย่างรวดเร็ว</text>
+  <rect x="528" y="246" width="196" height="38" rx="8" fill="rgba(30,41,59,0.72)"/>
+  <text x="538" y="269" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ แจ้งเตือนชัดเจนใน Log ของระบบ</text>
+</svg>

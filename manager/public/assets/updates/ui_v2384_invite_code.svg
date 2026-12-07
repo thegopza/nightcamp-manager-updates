@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 310" width="760" height="310">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07111e"/>
+      <stop offset="100%" stop-color="#0f1d2e"/>
+    </linearGradient>
+    <linearGradient id="cardL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#064e3b" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="cardR" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0c4a6e" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="310" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="758" height="308" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <text x="24" y="34" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="16" font-weight="700">Nightcamp v2.3.84 · ระบบโค้ดเชิญเพื่อนอัตโนมัติ (เพิ่มได้หลายโค้ด &amp; คละสมัคร)</text>
+  <text x="24" y="54" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="12">ตั้งค่าโค้ดชวนเพื่อนได้หลายรหัสบน Manager ระบบจะช่วยคละโค้ดและกรอกให้ตอนสมัครไอดีใหม่ทุกจออัตโนมัติ</text>
+
+  <!-- Left Card: Invite Pool Modal -->
+  <rect x="20" y="72" width="380" height="218" rx="12" fill="url(#cardL)" stroke="#34d399" stroke-opacity="0.65" stroke-width="1.4"/>
+  <rect x="34" y="86" width="188" height="24" rx="7" fill="#10b981" fill-opacity="0.24" stroke="#6ee7b7" stroke-opacity="0.6"/>
+  <text x="44" y="102" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">🤝 โค้ดเชิญเพื่อน · ON (3 โค้ด)</text>
+  <rect x="230" y="86" width="156" height="24" rx="7" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.5"/>
+  <text x="240" y="102" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">📥 ดึงโค้ดจากจอที่ออนไลน์</text>
+
+  <rect x="34" y="120" width="352" height="28" rx="7" fill="#090d16" stroke="#34d399" stroke-opacity="0.5"/>
+  <text x="44" y="138" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11" font-weight="700">วิธีคละ: 🎲 สุ่มแบบเฉลี่ยเท่าๆ กัน</text>
+
+  <rect x="34" y="156" width="352" height="36" rx="8" fill="#0f172a" stroke="#34d399" stroke-opacity="0.4"/>
+  <text x="46" y="178" fill="#ffffff" font-family="Prompt, sans-serif" font-size="12" font-weight="700">☑ ABC12345  (ตัวหลัก 1)</text>
+  <rect x="284" y="164" width="90" height="20" rx="10" fill="#10b981" fill-opacity="0.24"/>
+  <text x="298" y="178" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">ใช้แล้ว 5 / ∞</text>
+
+  <rect x="34" y="198" width="352" height="36" rx="8" fill="#0f172a" stroke="#34d399" stroke-opacity="0.4"/>
+  <text x="46" y="220" fill="#ffffff" font-family="Prompt, sans-serif" font-size="12" font-weight="700">☑ XYZ67890  (ตัวหลัก 2)</text>
+  <rect x="284" y="206" width="90" height="20" rx="10" fill="#10b981" fill-opacity="0.24"/>
+  <text x="298" y="220" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">ใช้แล้ว 5 / ∞</text>
+
+  <rect x="34" y="240" width="352" height="36" rx="8" fill="#0f172a" stroke="#fbbf24" stroke-opacity="0.45"/>
+  <text x="46" y="262" fill="#ffffff" font-family="Prompt, sans-serif" font-size="12" font-weight="700">☑ KLM55667  (สำรอง 3)</text>
+  <rect x="284" y="248" width="90" height="20" rx="10" fill="#f59e0b" fill-opacity="0.22"/>
+  <text x="296" y="262" fill="#fde68a" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">ใช้แล้ว 4 / 10</text>
+
+  <!-- Right Card: Signup Auto-Fill Preview -->
+  <rect x="414" y="72" width="326" height="218" rx="12" fill="url(#cardR)" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.4"/>
+  <rect x="428" y="86" width="182" height="24" rx="7" fill="#0284c7" fill-opacity="0.26" stroke="#7dd3fc" stroke-opacity="0.6"/>
+  <text x="438" y="102" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">📝 กรอกลงหน้าสมัครอัตโนมัติ</text>
+
+  <rect x="428" y="122" width="298" height="28" rx="7" fill="#090d16" stroke="#475569"/>
+  <text x="438" y="140" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11">อีเมล: player_new09@gmail.com</text>
+
+  <rect x="428" y="156" width="298" height="28" rx="7" fill="#090d16" stroke="#475569"/>
+  <text x="438" y="174" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11">รหัสผ่าน: ••••••••••••</text>
+
+  <rect x="428" y="190" width="298" height="32" rx="7" fill="#064e3b" fill-opacity="0.45" stroke="#34d399" stroke-width="1.3"/>
+  <text x="438" y="210" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">โค้ดชวน (ถ้ามี): KLM55667 ✅</text>
+
+  <rect x="428" y="232" width="298" height="44" rx="8" fill="#0f172a" fill-opacity="0.7" stroke="#38bdf8" stroke-opacity="0.35"/>
+  <text x="440" y="250" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">🔁 คละอัตโนมัติ + กันสมัครพัง</text>
+  <text x="440" y="266" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="10">ถ้าโค้ดไหนใช้ไม่ได้ บอทสลับไปใช้อีกโค้ดในคลังให้อัตโนมัติ</text>
+</svg>

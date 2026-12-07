@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 310" width="760" height="310">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090f1e"/>
+      <stop offset="100%" stop-color="#111a2e"/>
+    </linearGradient>
+    <linearGradient id="c1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#451a03" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#1e1b2e" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="c2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#312e81" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#1e1b2e" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="c3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#064e3b" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#1e1b2e" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="310" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="758" height="308" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <text x="24" y="34" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="16" font-weight="700">Nightcamp v2.3.80 · แก้ค้างในค่ายกลางป่าครบทั้ง 3 จุด</text>
+  <text x="24" y="54" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="12">ซ่อมอาวุธอัตโนมัติแม่นยำขึ้น · หยุดลูปสลับการ์ด Set Gear ช่อง #1 · หยุดลูปสลับประดับ Smart Gear</text>
+
+  <!-- Card 1: Auto Repair -->
+  <rect x="20" y="72" width="232" height="218" rx="12" fill="url(#c1)" stroke="#f59e0b" stroke-opacity="0.65" stroke-width="1.4"/>
+  <rect x="34" y="86" width="102" height="22" rx="6" fill="#f59e0b" fill-opacity="0.2" stroke="#fbbf24" stroke-opacity="0.6"/>
+  <text x="44" y="101" fill="#fde68a" font-family="Prompt, sans-serif" font-size="11" font-weight="700">🔨 ซ่อมอาวุธอัตโนมัติ</text>
+  <text x="34" y="128" fill="#ffffff" font-family="Prompt, sans-serif" font-size="13" font-weight="700">ทน 0% วิ่งตรงหาป๋าหมูหริ่ง</text>
+  <text x="34" y="148" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11">ตรวจพบความทน 0% ได้แม้ค่า</text>
+  <text x="34" y="164" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11">ซ่อมรวมยังไม่อัปเดตหรือชุดยัง 95%</text>
+  <rect x="34" y="178" width="204" height="44" rx="8" fill="#0f172a" fill-opacity="0.85" stroke="#475569"/>
+  <text x="44" y="196" fill="#fda4af" font-family="Prompt, sans-serif" font-size="11" font-weight="700">เดิม: ทน 0% ยืนค้างไม่ซ่อม</text>
+  <text x="44" y="213" fill="#86efac" font-family="Prompt, sans-serif" font-size="11" font-weight="700">ใหม่: เดินตรงเตา -> รอตำแหน่ง -> ซ่อม</text>
+  <text x="34" y="242" fill="#fde68a" font-family="Prompt, sans-serif" font-size="11">✓ ยืนยันผลซ่อมจริง &amp; ลองใหม่สูงสุด 3 ครั้ง</text>
+  <text x="34" y="260" fill="#fde68a" font-family="Prompt, sans-serif" font-size="11">✓ ปิดหน้าสรุปคืนที่ผ่านมาให้ไม่บังการเดิน</text>
+  <text x="34" y="278" fill="#93c5fd" font-family="Prompt, sans-serif" font-size="11">✓ ซ่อมเสร็จแล้ววาร์ปกลับแมพฟาร์มทันที</text>
+
+  <!-- Card 2: Set Gear Card Slots -->
+  <rect x="264" y="72" width="232" height="218" rx="12" fill="url(#c2)" stroke="#818cf8" stroke-opacity="0.65" stroke-width="1.4"/>
+  <rect x="278" y="86" width="118" height="22" rx="6" fill="#6366f1" fill-opacity="0.25" stroke="#a5b4fc" stroke-opacity="0.6"/>
+  <text x="288" y="101" fill="#e0e7ff" font-family="Prompt, sans-serif" font-size="11" font-weight="700">🃏 ช่องวิชามอน Set Gear</text>
+  <text x="278" y="128" fill="#ffffff" font-family="Prompt, sans-serif" font-size="13" font-weight="700">ไม่ทับช่อง #1 สลับไปมา</text>
+  <text x="278" y="148" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11">จัดช่อง #1 และ #2 แยกให้การ์ด</text>
+  <text x="278" y="164" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11">ผีดวงไฟ และ อัศวินกระดูก ชัดเจน</text>
+  <rect x="278" y="178" width="204" height="44" rx="8" fill="#0f172a" fill-opacity="0.85" stroke="#475569"/>
+  <text x="288" y="196" fill="#c7d2fe" font-family="Prompt, sans-serif" font-size="11" font-weight="700">ช่อง #1: การ์ดผีดวงไฟ (ล็อกตามแผน)</text>
+  <text x="288" y="213" fill="#c7d2fe" font-family="Prompt, sans-serif" font-size="11" font-weight="700">ช่อง #2: การ์ดอัศวินกระดูก / รอปลดล็อก</text>
+  <text x="278" y="242" fill="#c7d2fe" font-family="Prompt, sans-serif" font-size="11">✓ ไม่ถอดการ์ดในแผนออกสลับซ้ำทุกวินาที</text>
+  <text x="278" y="260" fill="#c7d2fe" font-family="Prompt, sans-serif" font-size="11">✓ มีเวลาพักเมื่อใส่ไม่สำเร็จ ไม่ค้างลูป</text>
+  <text x="278" y="278" fill="#93c5fd" font-family="Prompt, sans-serif" font-size="11">✓ เดินต่อขั้นตอนซ่อมและออกฟาร์มได้ทันที</text>
+
+  <!-- Card 3: Smart Gear Accessories -->
+  <rect x="508" y="72" width="232" height="218" rx="12" fill="url(#c3)" stroke="#34d399" stroke-opacity="0.65" stroke-width="1.4"/>
+  <rect x="522" y="86" width="124" height="22" rx="6" fill="#10b981" fill-opacity="0.22" stroke="#6ee7b7" stroke-opacity="0.6"/>
+  <text x="532" y="101" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="11" font-weight="700">⚔️ Smart Gear เครื่องประดับ</text>
+  <text x="522" y="128" fill="#ffffff" font-family="Prompt, sans-serif" font-size="13" font-weight="700">เลิกสลับของชนิดซ้ำวนลูป</text>
+  <text x="522" y="148" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11">เทียบพลังกับเครื่องประดับที่ใส่อยู่จริง</text>
+  <text x="522" y="164" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="11">ไม่เทียบผิดเป็นช่องว่างแล้วสลับซ้ำ</text>
+  <rect x="522" y="178" width="204" height="44" rx="8" fill="#0f172a" fill-opacity="0.85" stroke="#475569"/>
+  <text x="532" y="196" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="11" font-weight="700">ประดับ 1: นกหวีดยาม (เทียบตรงช่อง)</text>
+  <text x="532" y="213" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11" font-weight="700">ป้องกันการสลับไปมา (ล็อกพัก 120 วิ)</text>
+  <text x="522" y="242" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="11">✓ ใส่ชิ้นที่ดีที่สุดเพียงครั้งเดียว</text>
+  <text x="522" y="260" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="11">✓ จับลูปสลับของย้อนกลับแล้วหยุดให้เอง</text>
+  <text x="522" y="278" fill="#93c5fd" font-family="Prompt, sans-serif" font-size="11">✓ ไม่ยืนค้างเปลี่ยนของในค่ายกลางป่า</text>
+</svg>

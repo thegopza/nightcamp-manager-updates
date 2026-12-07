@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 410" width="860" height="410">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b18"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#b45309" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#78350f" stop-opacity="0.4"/>
+    </linearGradient>
+  </defs>
+  <rect width="860" height="410" rx="16" fill="url(#bg)"/>
+  <rect x="14" y="14" width="832" height="382" rx="12" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <rect x="30" y="28" width="800" height="62" rx="11" fill="url(#amber)" stroke="#fbbf24" stroke-opacity="0.65"/>
+  <text x="50" y="56" fill="#fde047" font-family="Segoe UI, Tahoma, sans-serif" font-size="18" font-weight="800">✨ เช็ครูนก้องทอง &amp; รูนกัดกร่อนทอง พร้อมกันในรอบเดียว (ทีละ 2 จอ)</text>
+  <text x="50" y="77" fill="#fef3c7" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">ค้นหาทั้ง "รูนก้อง" และ "รูนกัดกร่อน" สีทอง (+5.0% ขึ้นไป) ทั้งในคลังร่วม + กระเป๋า/สกิล/ตลาดของตัวรอง Lv&gt;1</text>
+
+  <!-- Two Rune Target Cards -->
+  <rect x="30" y="106" width="390" height="106" rx="10" fill="#0b1325" stroke="#38bdf8" stroke-opacity="0.55"/>
+  <text x="50" y="134" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="15" font-weight="800">🔊 รูนก้อง I / II / III (สีทอง +5%+)</text>
+  <text x="50" y="158" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">• เช็คในคลังร่วมไอดี + กระเป๋ารูน + รูนที่ฝังในสกิล + ตลาดกลาง</text>
+  <text x="50" y="180" fill="#86efac" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">✔ เจอแล้วหยุดจอรอทันที พร้อมแจ้งชื่อตัวละครและ %</text>
+
+  <rect x="440" y="106" width="390" height="106" rx="10" fill="#0b1325" stroke="#a855f7" stroke-opacity="0.65"/>
+  <text x="460" y="134" fill="#d8b4fe" font-family="Segoe UI, Tahoma, sans-serif" font-size="15" font-weight="800">🧪 รูนกัดกร่อน I / II / III (สีทอง +5%+)</text>
+  <text x="460" y="158" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">• สแกนพร้อมรูนก้องในรอบเดียว ไม่ต้องเสียเวลาสลับตัวละคร 2 รอบ</text>
+  <text x="460" y="180" fill="#86efac" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">✔ เจอแล้วหยุดจอรอทันที พร้อมแจ้งชื่อตัวละครและ %</text>
+
+  <!-- Live Result Banner Example -->
+  <rect x="30" y="228" width="800" height="150" rx="11" fill="#231708" stroke="#f59e0b" stroke-width="1.6"/>
+  <text x="50" y="258" fill="#fde047" font-family="Segoe UI, Tahoma, sans-serif" font-size="15" font-weight="800">🌟 ตัวอย่างการแจ้งเตือนเมื่อพบของ (หยุดจอรอหยิบอัตโนมัติ)</text>
+  <rect x="50" y="274" width="760" height="44" rx="8" fill="#090d16" stroke="#f59e0b" stroke-opacity="0.55"/>
+  <text x="68" y="301" fill="#fef08a" font-family="Segoe UI, Tahoma, sans-serif" font-size="13.5" font-weight="700">จอที่ 5 · พบ รูนกัดกร่อน I (+6.2%) บนตัวรอง "AltCorrode" — หยุดจอรอในค่ายแล้ว</text>
+  <rect x="50" y="328" width="760" height="36" rx="8" fill="#060c1a" stroke="#34d399" stroke-opacity="0.5"/>
+  <text x="68" y="351" fill="#6ee7b7" font-family="Segoe UI, Tahoma, sans-serif" font-size="12.5" font-weight="700">หากไม่เจอทั้งก้องทองและกัดกร่อนทอง ➔ กลับตัวหลัก + เปิดบอทต่อ + ขึ้น ✅ Pass อัตโนมัติ</text>
+</svg>

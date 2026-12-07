@@ -1,27 +1,1101 @@
 {
   "schema": 1,
-  "mode": "legacy-upgrade-gate",
-  "sourceCommit": "f784cb1c9662dcabc141e5052ba1046f4864c0a2",
+  "sourceCommit": "12b33598416310537d86f0375bddb496f0f12cc7",
   "files": [
     {
-      "path": "manager/server.js",
-      "sha": "8cb879a332c7991a18cd9e7d8d9d2948dc428767",
-      "sha256": "403baf456631db4e77dbb25674caa036b8401a6481326dea7fda953d0104bd82"
+      "path": "manager/asset_cache.js",
+      "sha": "055d88b97977212b8d642dda914291b19269fd64",
+      "sha256": "39cde54ef29dd7e6f350cd2ac305ddde1f12dcb2c180d2f1cc77d2c24c25cb8c"
     },
     {
-      "path": "manager/public/index.html",
-      "sha": "ee0310f57870bc78f945723ee05cdb44e6881b20",
-      "sha256": "801706e0ae74c5bd17eac37bbc695a8559bb61ed9f3dad2a42f72f69729ff8bc"
+      "path": "manager/auth_sync.js",
+      "sha": "968e05d498935e01ab6544956dce2f8453fb90d0",
+      "sha256": "f9f067dd8844c7de1afe1448c14f2ec327d22fd48ceb4bf4a0950c83bb1d310e"
+    },
+    {
+      "path": "manager/bot_auto_update.js",
+      "sha": "30423f21ed8726c6308a84ea81f24d4152009e93",
+      "sha256": "73325d9f7b3edebd58bac1d378de3be8254d6f875e7d1936fb3f851cca4f3037"
+    },
+    {
+      "path": "manager/browser_mode.js",
+      "sha": "307bac472879dc3d5765371cd261bb6d524ed5e4",
+      "sha256": "42a8c430d42a09e2409e41755da56ab03836fbf6ee5bbc16b3e5b0086fec27c8"
+    },
+    {
+      "path": "manager/captcha_stats.js",
+      "sha": "388224bf50a403c68688e0568c250f56d2cc55ef",
+      "sha256": "21bebdf93441519a8929d69cb7cd41c7ac7b8912e3955585b7ce192a693c6349"
+    },
+    {
+      "path": "manager/card_market_api.js",
+      "sha": "7662c3ff43e09f16a550f7c876d71dad52e8f02d",
+      "sha256": "4529268207562c1e88162d1ac3c9e56ff0f7e56f3f4ed389951c566237354799"
+    },
+    {
+      "path": "manager/char_name_pool.js",
+      "sha": "faba2ca832379f667a1a7cbe0891c56fb864322a",
+      "sha256": "4c0070ec2cb736c9826428e70888ffb0296cc8e68ac03c0f9a409c0e45ec1991"
+    },
+    {
+      "path": "manager/config_copy_api.js",
+      "sha": "b0cd23b1cc71074e3b7ad9efc0b115645e30f638",
+      "sha256": "90749c67cbaedb732be8e2b91f2429bca22f028d3c54e63e10c6f2636295d443"
+    },
+    {
+      "path": "manager/coordinated_coordinator.js",
+      "sha": "ed2f857e93785ec6f9e0dcde3600c8b163ef8ed4",
+      "sha256": "fa799ea7d15c8cf13efacdb0f2aabd3c93bfaa8e4749fa5a041a36c09712c31c"
+    },
+    {
+      "path": "manager/credentials.js",
+      "sha": "2399a76a34ac70001472dac28c379a125d6ce9e0",
+      "sha256": "2ef3f6c1b26ccb0c713c70d1da5f4a619f41b2a319088979f5e4aa21758da514"
+    },
+    {
+      "path": "manager/discord_bot.js",
+      "sha": "8144c3a35ef2a339b3debdce9395b6e33010215f",
+      "sha256": "053ba61350ef5f3f6281e2f4d4d5880117039a80acd4ebc62d7107d54cec15dd"
+    },
+    {
+      "path": "manager/echo_gold_scan_api.js",
+      "sha": "03d2ab272fafe8855f8e482581871444c6bbb99e",
+      "sha256": "5900af4be769dbe81541f5d64b13b81f198467e637aa9df47068156cabebf9ae"
+    },
+    {
+      "path": "manager/embedded_human_check_bridge.js",
+      "sha": "a9780aa4bff0df0fb371583d1e950f779a42cc00",
+      "sha256": "6d935b8b6df8a141b2c010b817c1cd3937af637496e0e1ce581c12c55d37ed5a"
+    },
+    {
+      "path": "manager/fleet_zeny_consolidation.js",
+      "sha": "6b47750c0a3e82447f2102b490156389faa53e8b",
+      "sha256": "c95a15b34f8070e0ca627694f57d1febc79e175fc06e49bcb3873414852a8221"
+    },
+    {
+      "path": "manager/game_loader/main.js",
+      "sha": "6aa9f1c53a78400108c6e408194bfee675ba7bbe",
+      "sha256": "e85fa1e8197297bb0778e5c846a70697b08ca05dc842d6873b00bc6208568ed3"
+    },
+    {
+      "path": "manager/github_check.js",
+      "sha": "b5f4bbf41384cde7a167eff4d212089a12a83fb9",
+      "sha256": "6f534bf09371692a876229ef0a0acc768aca9725a0647253d9064acd1d3c30bf"
+    },
+    {
+      "path": "manager/global_inventory_api.js",
+      "sha": "82d9671fd9a93f7e6d14f6ee47aeeed80c42db99",
+      "sha256": "913104fd912c31f50ae8bd22d973273d6ed87c3ad72ac2aeabbb7ad5466adba8"
+    },
+    {
+      "path": "manager/global_item_trade_api.js",
+      "sha": "2f3411ce86e59a2ad6d45d118c051577f7f663f8",
+      "sha256": "5efdd4f552f0f8f0c2f4bbe4082061a0c6029ba6bd68fd7edc4be11ea11475d8"
+    },
+    {
+      "path": "manager/human_check_catalog_seed.json",
+      "sha": "60402fd3faef5100065457f4e28b211bdef05661",
+      "sha256": "259877fc0b3441525c0dbf777575057568fba6afd9f2bec87ce9f5c3a38a0423"
+    },
+    {
+      "path": "manager/human_check_solver.js",
+      "sha": "f70eedb2f98c743d98a4515e65c3c26ee6e630c3",
+      "sha256": "858bafbcf575af72603f13dac2807ba39f1c59fcfc1d727cb7c24e242c48cf12"
+    },
+    {
+      "path": "manager/image_board_solver.js",
+      "sha": "899595736c082a556aa21f9474413ad9c4f19994",
+      "sha256": "68da8127b929d9030b6452f5d9e4185ffd4e67dd71fbb65aa813712588779149"
+    },
+    {
+      "path": "manager/installer.js",
+      "sha": "8c517a24b751aa370678d1021376f0a9e6c027f0",
+      "sha256": "ec160e820870fdff00a50728152ebc5d6b0d4699edb100d995bc2d8f8c9657a2"
+    },
+    {
+      "path": "manager/inventory_market_api.js",
+      "sha": "71bf318548d603d510818f01083e7c1fc06b1e58",
+      "sha256": "944ff31e6278c9f66aa41ab2410509da83985f7e8fa6b44baaae75e8ff9c867b"
+    },
+    {
+      "path": "manager/invite_code_service.js",
+      "sha": "8217b3d08c9931c0d7dd450a4d0f6bbb0347580b",
+      "sha256": "1bf9a1d62dcc83157fb3348016396b709424707f2252fb151d7d4d25297de59a"
+    },
+    {
+      "path": "manager/local_human_check.js",
+      "sha": "dbb12e2e29a9f5e2faeef6f2737b63cdeae2db98",
+      "sha256": "7f987de478586957cb11305c945c6421a14dd80921b1267badabd4bdc72ea172"
+    },
+    {
+      "path": "manager/local_request_security.js",
+      "sha": "a68bc415a3ce22564eefa391914775e1e0b2d8cc",
+      "sha256": "2248bbbac51ba138757e5f1b543025e285abc66e6196f9788b98e62d7d1c34eb"
+    },
+    {
+      "path": "manager/manager_self_update.js",
+      "sha": "a91ea324b473019bf2bd8c1679c9e3efe61595e8",
+      "sha256": "cac9b8b38285820e3e0a7b4091f0703e99397ab78ceec40f7d836bf313b4f8ce"
+    },
+    {
+      "path": "manager/market_list_sync.js",
+      "sha": "f549f1b15fc244d6777e40fc9e9fdf4366ddc196",
+      "sha256": "cec091ad7b1f6e1e3f4e20d6b1f061afffc8718597e6d4a5662fb5c3855268c5"
+    },
+    {
+      "path": "manager/market_sniper_api.js",
+      "sha": "cb8215390b08182fc6461de490180274c00d9dab",
+      "sha256": "ccb6ccfb5f3b5d2d3afc2281039ca6abac2ea7b4e00786ddc271e93b612f9f5a"
+    },
+    {
+      "path": "manager/nc_consolidation_engine.js",
+      "sha": "bf7142e50f56de236c1591cf8b1a4cc46b3f93ff",
+      "sha256": "30a4a3a4b12d0142b8aac095d9ada065abf409fd19bca8b531a7b5babd6fc5df"
+    },
+    {
+      "path": "manager/nc_item_sniper_api.js",
+      "sha": "7ce43bad4ea91ad16eb20d44cebad4dc3652820d",
+      "sha256": "f04d706cecaba09798b781eba3e4b23e509a506c77fd299a981f10c0f1ef4629"
+    },
+    {
+      "path": "manager/nc_market_fallback_transfer.js",
+      "sha": "3bd288c7e7baf2dfe34b13a255489dd634f963aa",
+      "sha256": "de134446fc4209ba9e1fa1b31d86368efe3a637f2e7667982b3997987ae4edfd"
+    },
+    {
+      "path": "manager/offline_coordinator.js",
+      "sha": "4f6bdcff21379faf20fda35f3d07c83ea3aee870",
+      "sha256": "6a1cbfff05dda37ae462261eac31f14ab2b93e53139e9643f18ec0c9ba547064"
+    },
+    {
+      "path": "manager/offline_journal.js",
+      "sha": "af40d40126857311f4455ffea2b97a365769c223",
+      "sha256": "a24b0de21bd8ad455e5e2a1c00ad93e4c88fb81aa2ea20f175278506857f33a7"
+    },
+    {
+      "path": "manager/offline_payload_cache.js",
+      "sha": "4121e433625bae304797b2d88ce370e5f1449a74",
+      "sha256": "e710b0fa1781d9206011fa2ff21b578bdf70fe98bfc3abf7e7cb94a895e482b5"
+    },
+    {
+      "path": "manager/offline_script_bootstrap.js",
+      "sha": "25271d9402e39d697e7c7fdd0a3b776fbb2e02ae",
+      "sha256": "50f6116278f0a15a988f6acc63711ee3d76df07aaf58cab0bd16707731ae7681"
+    },
+    {
+      "path": "manager/party_api.js",
+      "sha": "fcc843ad885f76bdecd634dcc5ebec7d89e35779",
+      "sha256": "ee0834512930382f5658e072181f058606ba2bbb8de2774538a17c9c0d6da0f9"
+    },
+    {
+      "path": "manager/plan_sync.js",
+      "sha": "aaf549562f124c03826e31ecb23239f6dd01b1f0",
+      "sha256": "80ac933d6f1b868c71bd71233877b4512b2ab6c143aa4658f90b61f79dd01371"
+    },
+    {
+      "path": "manager/pmhee_browser_manager.js",
+      "sha": "16a916ecd23299f2b17710a59589f9b0349cf882",
+      "sha256": "0ac881bbcbb8eb61521c607652b58c492078cf7bda316b5f8f815bc3d382df25"
+    },
+    {
+      "path": "manager/premium_api.js",
+      "sha": "17b8ae019f322a4a245ea264f88391ec384f3283",
+      "sha256": "a3bfcb4300df6dd8532de2026a4927b7eee4e19a3455e15ffc6539036cb79137"
+    },
+    {
+      "path": "manager/guild_api.js",
+      "sha": "5b6f91f62348d4601e4c881edbc39b73e21180b8",
+      "sha256": "d8669d06c9bcab9079c8a5d683d01f86c3ba8c93eaf872237e4d382d5c88db0b"
+    },
+    {
+      "path": "manager/proxy_register.js",
+      "sha": "269acb03ce84f34e8a8415616e0b8cfbfe35ac9f",
+      "sha256": "b6dc84ba1878b46e5a02288a03fdde6c8d375a0c94dddcc56fc4afaf8d3eb3c4"
+    },
+    {
+      "path": "manager/proxy_tunnel_daemon.js",
+      "sha": "2d35b927a4b742a8c2f4d8c7258c1488d625eefa",
+      "sha256": "efa990426cfeb6c6edbcfb471ebc220279c004725ed1b561bc7b20fd8c7819ac"
+    },
+    {
+      "path": "manager/renew_market_transfer.js",
+      "sha": "f735c055ec966bc33cad38946ab1aee10a060e6a",
+      "sha256": "f65f417dabcf487af5732eb4c33d908fbeaa77be72bfabd26aad3f7bab894f7b"
+    },
+    {
+      "path": "manager/server_switch_helper.js",
+      "sha": "8c3b398168cf82d3c775fdb7eb4744afa44966d1",
+      "sha256": "5ba4e5c4de2c7ced7b7c745bee46ab51edd1b3480de2bf875d9791907eaabce7"
+    },
+    {
+      "path": "manager/public/announcements.js",
+      "sha": "7602db62e93f50456dc20304d60f20b996be37c5",
+      "sha256": "e03d7c979ee4de2f58f5bb41cd8543eb10dedbe4702061dbd4034a6693b19bbd"
     },
     {
       "path": "manager/public/app.js",
-      "sha": "1b8fff68e45adfc332686058daffcee18baca5ec",
-      "sha256": "67e9dbe833232eaaa1220430b5d4e8dd523e72b7c3a5864cf84be47ec0163a7c"
+      "sha": "ef59a10eadbf2f6b558aadfd42ce6b318875e1ab",
+      "sha256": "ad448092999c4a2065dc8b5968c3072dca526dc90dd1397bf78328a456da2634"
+    },
+    {
+      "path": "manager/public/assets/pmhee_browser.ico",
+      "sha": "faec7a86e3141314ea13f1109fed9a64e0538014",
+      "sha256": "6dfd62e5e81cb3db2153521a56aaef079173fea0ae12ed9ef5dc8f2f282795d1"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_campfire_lounge.webp",
+      "sha": "22dac58064010fb401ded7f31eeaeebb0f26ad41",
+      "sha256": "db4b1cc0ee3fca4e943d0c018f6ff9209a2350d8b7073c5567d2708a4a5d0b58"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_coco_vault.webp",
+      "sha": "f1e834b632837157165a0ab5401256e10e0d97b4",
+      "sha256": "a8b2b01d75341ff5830fc84301baf7c03366b7fde84c69ab8212bb3ee048592a"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_heaven_shrine.webp",
+      "sha": "44a7e92cf81bbf960d56c019de20b38934ea0d59",
+      "sha256": "224de1fac01bf8c5384053564adc30ed5d3f3a3e268b6fe0410f30e9e8b972fa"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_hunting_tent.webp",
+      "sha": "08560135a3f33ff7bf0755a718588b011fd45ce1",
+      "sha256": "8868833f54fbc8af5daa78ee36871f9921b0227027b97967880dc4d79bc3b4d6"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_jail_cage.webp",
+      "sha": "6e0413a2fe4e6d21e8b84596c9377659844cbeb9",
+      "sha256": "bb52fb24cc2dda009c7fe33db89f892a1f378b7c8b3ea58f3b6aaa2723daddb4"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_lantern_post.webp",
+      "sha": "3e26407620842deed43204cd4ba91641aa971550",
+      "sha256": "a8d209ee7d1e0753f20fdbffd44003cf829cb22342116d66535356d4e7b2adb6"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_market_stall.webp",
+      "sha": "e4e6eaa8898a993abdd0f9e8de82c24d6766ed72",
+      "sha256": "c2c3063c4dd82d711d43a5373631dbc777eb4b159646232daf6deb5017cdce67"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_pier_buoy.webp",
+      "sha": "41acfc712d402d5ef36de740706dd2bde8767034",
+      "sha256": "9b8b5e30bf126bb821d5fc3080c62198260877aed0d4d3aee05997e2c4fd2a20"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_pine_tree.webp",
+      "sha": "101409033e0400b5fa7d454510d0e587cb1220ed",
+      "sha256": "787fa4526b3f06a37242db2987fe92f2fe27a451c7fa1a8a47e55a6aa76a964d"
+    },
+    {
+      "path": "manager/public/assets/camp/camp_treasury_pouch.webp",
+      "sha": "346fe16316fe31d924acc3c40e92561357df951a",
+      "sha256": "665e9384cc24ebc6915d690fd5f46ee53c7d5eee80543d594da460dd90e4b30c"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v212_bag_rightclick.jpg",
+      "sha": "35cd4600fb2e6d767f62e52a8ca726aca6d907a7",
+      "sha256": "cff4bba9ce8fcdc518a432446dc40df213d54edacaa423926c7eb1a97bb18b86"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v212_item_wl_button.jpg",
+      "sha": "f636000bfd0f375ff37e430d6027c9fd7a9a4b9a",
+      "sha256": "157e285b8b4ed45a765338e6dbb6238235c9a445fb3c8d43dad46b5094d7b76b"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v212_market_tab.jpg",
+      "sha": "d73a17cbfae272ed43e222343ccb44ac137a1da6",
+      "sha256": "b75ac037eab2f363ab228bb2031dfb3d2fb42f1d19f238c034d023477d3a7173"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v212_wl_dialog.jpg",
+      "sha": "578ecfefad2b726680b2111d25d143610133f868",
+      "sha256": "0694d443fac4800ab2293e56188989ee9d65263ac8739c53d45ed633efe6b9c4"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2353_central_market_early_cancel_and_sell_all_mats.svg",
+      "sha": "2cc3d0e7093fef7f01c6c41365ffc2de76a06367",
+      "sha256": "e4570e0214cf2145ffc77d3334159eb0be474fcc54ae5c4a6295b7ecd991b63b"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2357_post_trade_lobby_channel_pick.svg",
+      "sha": "8f4050d8011f2a77e97312454097e3614cb94625",
+      "sha256": "af702d7a93f6084ad394187163a2f6166e2a08399ab8d42d37a179c4ddc1047f"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2358_register_smailpro_stability.svg",
+      "sha": "9a28ddb360f5a9c3f34cf703b7788116e5f36cbe",
+      "sha256": "dd7f762dec66d0ff1872273f1045ded3ce1982248e069db096cec3c674f3da53"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2359_dot_player_default_on.svg",
+      "sha": "d4e9e523f613830bfec1a586b0f10c163a2f854b",
+      "sha256": "01327a66a1e0d4ce301fa9a7c68a4b0c853b06de1fbf379bf1a3ce83e726e421"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2360_stock_money_consignment.svg",
+      "sha": "b078afbf41ed3f8f6c312c0a174151a3860fef9c",
+      "sha256": "b3a9af53b06789b2141dc2bc637419d5a9bed13dcb6938a06af25181c301707e"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2361_stealth_consolidate_and_reg_fix.svg",
+      "sha": "12a5e48b8cc520e155e8765e54900ea8955f36d6",
+      "sha256": "d2d4c7c84c6e6d1e75c4c1a78bc64d1145c808c8c784d2c6c4c4bd2d69765f82"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2362_stock_money_direct_trade.svg",
+      "sha": "ce701e24d9f80661ce3ff801b99948d2e19ffa02",
+      "sha256": "c5d15baa8fc290ac7143cdb23e3ca1c4685d908d00823df398a5a87633cf20ce"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2363_authentic_char_names.svg",
+      "sha": "14cf945c0433bad2255d16a041b11dd2cff3fa1b",
+      "sha256": "09095e4bdfc7233b6a3612ebe4b4c6c15255b440f080508e1b8a786e696dc93b"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2364_stealth_consolidate_ux_auto.svg",
+      "sha": "602e7e37b200ba336b4fa1860cbcdcd6a365cb59",
+      "sha256": "cfa050758a4403f9eb4f2db7bbd161ab3db9f364a69291353c9a7237e7b8bc94"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2365_stealth_overview_and_fixes.svg",
+      "sha": "716e359da2b7414d7e4d17262e658fd405d37f75",
+      "sha256": "8631e371aef79f3799cb9255894b94c0184f93c7ed6af1701355f2b0578b8a36"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2366_renew_vault_saver.svg",
+      "sha": "cd1062e5e5754e659fd355f752ebd63d4750c072",
+      "sha256": "7b5974e6600f0e67f1ce6e3ae4957eef16a6da074a9f5967bb7cdb95852429b6"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2367_register_queue_toggle_and_fix.svg",
+      "sha": "1273759e298674a2b3378501b49fc6c2b118a106",
+      "sha256": "04bbf6a624be07f93712a62e2bee14d1e1f4758a35c0d08de7c1d364ce400244"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2368_direct_trade_modal_layout_fix.svg",
+      "sha": "6ab8350f14f4740aca0b26d4173ac3a965ed145d",
+      "sha256": "c46acd54214c7c351e844f01ccc27b3c042ea9b99a364b26fc4f0033e46df30a"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2369_smailpro_anti_cooldown_fix.svg",
+      "sha": "e682395a78fab087926500550b4ed94adfe100e5",
+      "sha256": "186e8928829313b0c2fdad8ad50cea35f80be9d5fc99f1ddc96393a8dd5a114d"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2370_smailpro_cdp_timeout_and_stall_fix.svg",
+      "sha": "f74044bb71ed18cbb9828ac27c91fbdcbfdfee30",
+      "sha256": "2b5915cc369926d35b55ace6b1c78da64792a3b4960500860744fe9b125f3cdc"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2371_stock_money_scroll_collapse_consolidate_drafts.svg",
+      "sha": "811382857896269bf5ceae7c5f6cd486d04e6a20",
+      "sha256": "a854d2e0a4087c0317063fa8577457be995d47ce902c132b3391388eff7b9296"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2372_slip_ocr_and_self_clear.svg",
+      "sha": "31871af8a3b066a564702260d2c85ce2da086655",
+      "sha256": "2fbb43922edda12abde23dd601f7b97e8650dc308ed14d2cf461acde2cd5f8b9"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2373_slip_notify_and_voice_broadcast.svg",
+      "sha": "9d1ce173b8c64dc5bc2af1af4d3078aa080f50ee",
+      "sha256": "64077a9f609d7d52b4ae55b2b61b20843fc3a26ebce0e7ef1af9d20bcb62f4d1"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2374_email_verify_respect_and_cloud_restore.svg",
+      "sha": "a49cace808efd5a8a4882f655ad6a0bbfaf4d330",
+      "sha256": "9c94b6834c33c5236a5f5b5e7069986a1026f8ae9ee1c0fb29c8dc62b604709f"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2375_central_menu_sync_and_new_profile_defaults.svg",
+      "sha": "39eb8a1665041569c693fbf34a6c3a83754887aa",
+      "sha256": "8ba62c3f9493c232462df553f373cfcf6ebab1cb2154557a69ea0779a56eacd8"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2376_merchant_kick_consignment.svg",
+      "sha": "8ab0a6f8f59bb73b1a688d18c4f429c4749a3e79",
+      "sha256": "750869827bec0f4b454380ca2077010c9a373bd722a8d8676f499c5590cdf7f7"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2377_stock_trade_stability.svg",
+      "sha": "ae64762023a733f6226e709b2af7aef7a682347e",
+      "sha256": "3d7446b5588553b3aaa5fd326a05deac77b1775794800a087bd031aca57cc7c2"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2378_char_select_and_smailpro_fix.svg",
+      "sha": "355b4a708b87fb71f3a051f346483dc53b149a5b",
+      "sha256": "7930b6380fc1abac702adccc6e33d2dc8604bdcc06e3ba80912e0b234c6de3a2"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2379_zeny_row_click_select.svg",
+      "sha": "1c012bbc689d1bb38b0e32190b26699003aa7aaa",
+      "sha256": "354d3d8ef826b210fe1d75156164ac85383451335d49ee94126ff3119fd24798"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2380_repair_and_setgear_fix.svg",
+      "sha": "3ed096b29d92912679552b23b16f57656115965d",
+      "sha256": "039a26f58556e4e445fe93330fe8306b856ba9c6c98b7f83a0f62c25a78192ad"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2381_direct_trade_stability.svg",
+      "sha": "96bce29c43909d5a750865af4819d7aa4413471e",
+      "sha256": "965e7bb9bb7effe746ef3521792b0b04626d3b9ca66e9a0ac239e207d07cf768"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2382_bulk_redeem_code.svg",
+      "sha": "7bdc15c1c473eaae512c07aed8937a9e1dfd4c45",
+      "sha256": "38762928c73e74150df48acf53448f2c2cec04259c52de9a7c9cf791849d0e3e"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2383_asset_cache_sw_bypass.svg",
+      "sha": "db8436e4afce0a4e8340039d47a3b08cdea8753a",
+      "sha256": "6be8b73715a140d96eb72854b8fbeac931f16c48c94c06d63fd73f4675d3226b"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2384_invite_code.svg",
+      "sha": "d9bc264c426fa620c70ed40400b239fd4c73bcb0",
+      "sha256": "f142c182cc17a811e77cd5083d4b320e511ba924d4536c8a1582e1c620b5100c"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2385_auto_renew_level_vault_bulk.svg",
+      "sha": "852c1806a911d004e56727b87aa74e6a1c5b0ec6",
+      "sha256": "37f15c69ac2daa5272cdd1a650a7b30208ee8c57b6f1fde188e481cbb946912f"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2386_server_consolidate.svg",
+      "sha": "da9cd2477631c341aafc614d1ea4d2b08b7ec26b",
+      "sha256": "6b3e97e62ba0367c67b0c9122bddab987e5a9fac17ecd1878face015e0ef9058"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2387_dock_server_flyout_and_2char_ch_swap.svg",
+      "sha": "01e19c4c617846fa07158a8ad48d3d9f41d4f218",
+      "sha256": "1b6d25ac77e37f24c5241d402fe42ac7c5b98f616545846df020c47f38effae3"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2388_consolidation_market_fallback.svg",
+      "sha": "073bc15c5befd9a2ba41f8a928e3725117d1defa",
+      "sha256": "fff30f9c2c746fc9abb5ec523f45be88422774e0e31edaa4adeafb1308249e7e"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2389_cmarket_gear_lowest_price.svg",
+      "sha": "feb27f94a5c8af404849dc39d44a0615e5fc424f",
+      "sha256": "2c9c92c1210d4e4064bd2a01e5d9fd3cbf980225842925c9909a01aaab4cd6b1"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2390_speed_optimization.svg",
+      "sha": "c614b38375f64542618d79999308a3e1efee7ab8",
+      "sha256": "a0cdc8cc265fa8c3d8ead20a7e4776f2db467ac9718727f66f431a445a816752"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2391_renew_noprem_market_transfer.svg",
+      "sha": "01393f87d2860c498119ad9aba1085fb45a43ae2",
+      "sha256": "e053e917b8c58f0e53e2f287c9bf9bad3f49648a0d272c3ba2d4c86513a16be5"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2392_stealth_consolidate_retry_fix.svg",
+      "sha": "94dc0abbe5fbeb7ad527ada89051faaa6c770c0e",
+      "sha256": "14d299ed4306a85c2201f419af094e56558d3234e566f70d57c06387ce750c38"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2394_bulk_server_manage.svg",
+      "sha": "e73adc1ad9a4cc3e941d14c214e83855bafb9134",
+      "sha256": "670c1954586d63d38023a438951f8374175ffd0d18a650d8b4e741fdf17be842"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2395_auto_logout_switch_server.svg",
+      "sha": "da3d7efd6c530c00af81153595f90e290989a660",
+      "sha256": "973d9137a17d8fb13e03a02d3276bf478bcbc77f8dc5449b95ed14e79dfecc83"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2396_stealth_vault_and_deposit_default.svg",
+      "sha": "9835c665bb325f47e33de9f76c12cc5295fe7e46",
+      "sha256": "410ed74e0e447ede8dd8d348b8acec3ce8664176afe4cd19096b6aec9fbc56eb"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2397_perf_and_hourly_death_count.svg",
+      "sha": "742f4b4fa1027df494bfa70c4b6608fe66b19c5c",
+      "sha256": "17fd6d5f1a2d8c0a231b2c83877e5d92ccbb6f04e29f1369d7b4dffca904c79f"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v2399_profile_card_icons_and_death_count.svg",
+      "sha": "b30712304c4562fe3fa820f115bfb577c24a1f22",
+      "sha256": "bc4ab1b8a09cbad46cb1263beda52b566904f34745878bd8f16e49d4c819cde9"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23100_wiki_and_map_rune_drops.svg",
+      "sha": "c51ebd406083c3c2f044df2a52b65085eb9e8f8e",
+      "sha256": "92ebf3b47e80cd1f219caf9d4d470c68519aaa9e512773c4b921772b6feebf67"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23101_dual_mode_market_transfer.svg",
+      "sha": "bb121652dbcdcc509be53846ea98a5508bf9a2c7",
+      "sha256": "e7e59b4b5dacf586969bc25e5962944581bbc06df67e42fe4ed619bdff36912e"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23107_proxy_signup_alert.svg",
+      "sha": "4028d31ff2064de8f17569fb6e671dd5c8035b75",
+      "sha256": "e8283a4eacfa26b3603fd10cd5181af13a4f7b09a5b7f9a942cc623dd8247380"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23108_stealth_burst_mode.svg",
+      "sha": "cdc4841c79a6123771d07302113c71a1fa884097",
+      "sha256": "1e17571e3ad350e168757926b0bb6c74e12d59d183035dde38bf3966d74c0ce0"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23108_party_tactic_and_autobox.svg",
+      "sha": "863dbe62585e7de802f8210e52a10a9e6b42b898",
+      "sha256": "e8cf4aa22635ad750887248a1b49ab24524a6ec1f6bff0066f731c7b2e9fbd17"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23110_fleet_remove_force_logout.svg",
+      "sha": "4d60c072502081edf86a7da8bdeac8bde0888f34",
+      "sha256": "bf3e3aaf4a2eba4a4ede85713946b56e6d3afd5f65e87a225219cad997c8ff6b"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23110_global_inventory_tab.svg",
+      "sha": "58b7fb55e3b4a4487e174ec1c9d3167aabb640d2",
+      "sha256": "0deade2f28c9bc891d608f8e8bb556b118c96b1e99486ba73b2dd4972c495da5"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23111_vault_withdraw_and_renew_pull.svg",
+      "sha": "b8cc389ea728906aa03e8decdec3a8146f7124e8",
+      "sha256": "ebc7cf21bb7a05a5147fa4974ed0ce27a5802a205547be9ee48c6cb04dab6a55"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23112_global_item_trade.svg",
+      "sha": "5c4e4ac58dd4dbdfa4fdffe1a18116560e047b38",
+      "sha256": "e20d1b0419684cba46aaa6c9037a43962f40c8a1af3a40ac3ce481712f200cae"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23113_autosell_rune_grade.svg",
+      "sha": "34535a2a35e4d2274dce5d68a4b24e89c4660eee",
+      "sha256": "cb17471c7546deb0bf35ae4620c1c08d5a1a14509ed4cd050a1cd9c5d35e6058"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23114_echo_gold_scan.svg",
+      "sha": "d2857a34f8f8620336a2a9b92fcaf3fc2c4a9396",
+      "sha256": "455abf90a81d7ee5a94d3acb131d9ea09af3c53cf3140a1222076c2ea9008d8b"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23117_echo_corrode_gold_scan.svg",
+      "sha": "b7372f7673cb65a8d9e5c47825c9c6a746ffb55a",
+      "sha256": "bbc0c014d066bda9789b67d4c093a3e872ac689047a232e59f1e1298ca48e092"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23118_auto_focus_zero_render_and_ram_opt.svg",
+      "sha": "45a9dd64f4d52843cd74246c674b46e76acc266b",
+      "sha256": "650b31e63855972de65312d4e6a790e9ce47005b7ad35f01e19d714041a98d18"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23140_pmhee_browser_selector.svg",
+      "sha": "45a0263e16537e5c48185a7f5bc59098bc58cce5",
+      "sha256": "2167ae61014ea89d38421dbdb43770ece85b511b5e9b55fa329930baa231bb0b"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23119_cloud_plan_readonly_copy.svg",
+      "sha": "cb869d564efb487dd4efa83f803f6d8638ad3665",
+      "sha256": "31d838bd3864c054f8cb92056e39d292e1d168f03eef644dcda7951938f37824"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23120_cloud_market_list_and_winactive_zero_render.svg",
+      "sha": "ea10b86aef9e2de798e0756a4314d6197769baa0",
+      "sha256": "ff9e127d9fbc517ccf6645b8d5d11c2b0df396eaafbc25b187cc3645c895db3b"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23121_impeccable_layout_and_quiet_ui.svg",
+      "sha": "b8569dafc43763df1957ada2a337014b1cc8f857",
+      "sha256": "8cee8cc6c40d4d5035b0b42202b1dcc913a49dbb3d21ffb9278f056265bc680d"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23122_plan_trigger_validation_and_skill_round_fix.svg",
+      "sha": "41438d71cbd01eba67dbab8a6ad68a9e97ae9508",
+      "sha256": "3aa0fdb130adab47839758e163eb352cefb8c81756a0de8b2c249564f5ec9a83"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23124_renew_unlist_hat_acc_and_runebox_inv.svg",
+      "sha": "b908ac5ad0482e5459ebe07847996d704c815298",
+      "sha256": "7fab85ef3f48d68f10a9cfc7024528c846bbe2e3888e15c2cf19010704dd4e7e"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23125_production_ui_ux_motion_upgrade.svg",
+      "sha": "07537e8a32d076ec55164c4a3c0cbf81b079b4d7",
+      "sha256": "891feadb5a8b10725f7c591081b6f895e172c21d108485349bdd56acdf472bf6"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23127_live_idle_camp_view.svg",
+      "sha": "699a253272ea31e3144e0610774e529e41ac16a5",
+      "sha256": "c5f116fd65c15e0cf945898fba8359e7fb3e4a19546f6005b28a6f10fea4c31b"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23128_stock_money_live_status_and_low_queue.svg",
+      "sha": "533eb0d0038efe4d0c661cf8caff5deda099aa75",
+      "sha256": "b3c744e692124581ad72558aaf634ea6ca7de990de02cb8940453413f389d491"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23129_stock_money_keep_and_100k_step.svg",
+      "sha": "7c9d70df3ef8dd8dd396b1a0288d8fa32014c69e",
+      "sha256": "a4506e6dae96c94c9ab4ce78f1659c758abd1f8735c08a4aa4008673f20d7475"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23129_cloud_market_additive_merge.svg",
+      "sha": "611db31cb9fced08a0b78cbacf765c30d2fabc84",
+      "sha256": "5ae00f03194619a8dad14621cb858cae512aa327f55b90d76ec5e3560a0fe331"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23130_modal_overlay_and_party_fix.svg",
+      "sha": "86dfbc8a44d364cdbea5514c400feba270eb5735",
+      "sha256": "fb7cdd257350d4f4ea744c9fbc8cb8be5723ed03fa3d70a438f1869f60003946"
+    },
+    {
+      "path": "manager/public/assets/updates/ui_v23131_merchant_hub_collect.svg",
+      "sha": "e31ef616804c9be62bcd5b092ba69424004d7292",
+      "sha256": "bca04fba82e2766d88e04c294482326258e67d96b38db966cd45f8abbeeb1af4"
+    },
+    {
+      "path": "manager/public/bot_update.css",
+      "sha": "2e3373fc93abab1a84d2b3890f9d32aa00d7c813",
+      "sha256": "3a96a3eefd0e65b1f12811521e28711dd803de80ff14e2f47bd09dcbb2b121df"
     },
     {
       "path": "manager/public/bot_update.js",
-      "sha": "1b8fff68e45adfc332686058daffcee18baca5ec",
-      "sha256": "67e9dbe833232eaaa1220430b5d4e8dd523e72b7c3a5864cf84be47ec0163a7c"
+      "sha": "03e92a9fcc7cd2243d5398bf3d0add84749604b1",
+      "sha256": "39a685c993efab91ee65f348df40a97fa240a152f1ce5ea8c1e9ddc9a84a171f"
+    },
+    {
+      "path": "manager/public/bulk_renew.js",
+      "sha": "9865383abf946c97f7dce0bfe2adeff9cc9ba882",
+      "sha256": "e8e5d74b1784c3972ee995fa233aa5f5266758765721f5242b05387972eb783c"
+    },
+    {
+      "path": "manager/public/build_sim.css",
+      "sha": "553a4bf9cda191a985142976e2cac6af44093702",
+      "sha256": "8699b37c0097c1a07bd29ab539c98ff62b93b244f99624d8d483d6723acef23e"
+    },
+    {
+      "path": "manager/public/build_sim.html",
+      "sha": "df9df6fb69b45dbb1862ed20c5500ba6204268cb",
+      "sha256": "8d0fe037fc32d78db602b36607efa0c97ad51b6cbac48b2724dfe53da44efc69"
+    },
+    {
+      "path": "manager/public/build_sim.js",
+      "sha": "bc18f6b76ba8eec8c079ce23b9b6464d60defc9a",
+      "sha256": "9d21b57a8efae01bb8bbee00bcc7d7f6c747016a973fe3ed42368de907188d42"
+    },
+    {
+      "path": "manager/public/build_sim_arena.js",
+      "sha": "ab50fb2c448991c5ef7f46c341a536ccc01db89e",
+      "sha256": "a45ea7c6623f62319afd2d9620167ed88a2f7ea99ea7327b4ca965e1074da275"
+    },
+    {
+      "path": "manager/public/builder_module.js",
+      "sha": "0c94b7988b5759c5462071a946257300457d4db1",
+      "sha256": "aebcdaf458b4e056c86bc11df0d7428144ee072460c303e831bc710228d4e672"
+    },
+    {
+      "path": "manager/public/card_manager.css",
+      "sha": "e6d1f3f6d751c3e52fac14603a86900deac2ed21",
+      "sha256": "7a37e80972af6727d78639291142731b7f06a34bb2bf4f0bbbbedf0bcf9ca317"
+    },
+    {
+      "path": "manager/public/card_manager.js",
+      "sha": "66602be599ae1593bd5ea4e5a808818ba406059c",
+      "sha256": "a9d9f9bdc0d3f8041f4dc67660f9583af75b26d2edacfdbf6c2f688efb6f8780"
+    },
+    {
+      "path": "manager/public/cloud_market_list.css",
+      "sha": "4873dfa0c026f14b4dcb79f514c48cb2bad0d55d",
+      "sha256": "f5861569519274c0741e3b18b6aaabce90084c5e414d381ac43c64db152041c2"
+    },
+    {
+      "path": "manager/public/cloud_market_list.js",
+      "sha": "eb6c7d408bd8a0cf080d36ba7ee9cee49f1dfc33",
+      "sha256": "783d7909258aa68464ffaa0717c8d71cbc9106648ba45d50b574a560d26757e4"
+    },
+    {
+      "path": "manager/public/config_copy.js",
+      "sha": "9b6821a2056a56ed1d9abdac35e115cde620ec17",
+      "sha256": "6e7e95f73175400538f65dad96cabf0171ced37b197780e5e90e2f4b36a94cb2"
+    },
+    {
+      "path": "manager/public/device_manager.css",
+      "sha": "f3259d012529038bff74d459fdac4cca2c7fb3ac",
+      "sha256": "78c026f336aa13c4017f8f3f6680b12893679eac88db8e434d413305c4b6e0fb"
+    },
+    {
+      "path": "manager/public/device_manager.js",
+      "sha": "b07a80d094ee08003289c10cc25eb404c72bf037",
+      "sha256": "483605dca79e1a0fb9a0af47d7648f42497594de231bd58c19900b5053f76c43"
+    },
+    {
+      "path": "manager/public/fleet_dashboard.css",
+      "sha": "0a33894f016a86e7e02f3793d121f809bdaa07b1",
+      "sha256": "e7eef864f97a1ed2b2f4114ca01519015705da3178bf247b3d91b6ae4be8c200"
+    },
+    {
+      "path": "manager/public/fleet_dashboard.js",
+      "sha": "35f27ca2f858f00f4b443c9aa8d723730f22c525",
+      "sha256": "6858bbaa6285d047cef8a3dbb810dc02434de8e54068c0af253a1752ea5dd70d"
+    },
+    {
+      "path": "manager/public/fleet_zeny.js",
+      "sha": "a36d33f678b3c7987701251245f0962511ac50e9",
+      "sha256": "4d293a70f70de681e1f468b727377dec90cdade62cfb44b800dc28067cdcd5da"
+    },
+    {
+      "path": "manager/public/game-classes.json",
+      "sha": "5a9985c57c875a8cde67c8fdadfd89ef78aecf5e",
+      "sha256": "10cfc93b9b6dd98aa95546adf228effd726e25752cbf593ea0a3520a9bc1a789"
+    },
+    {
+      "path": "manager/public/gear_builder.js",
+      "sha": "b87d630b41a30995b30cc628b809bf6037cfffa2",
+      "sha256": "c10cebe1b6af01fab6366d2096c68bf466334da12fd32dc2e0747490a12a2181"
+    },
+    {
+      "path": "manager/public/global_inventory.css",
+      "sha": "052810556e200541ed8f3e23044037e7e4d8b689",
+      "sha256": "d5bfd11454efc96c64755be2fcae5199d095d0ea63d211a088a29654f9bf86f6"
+    },
+    {
+      "path": "manager/public/global_inventory.js",
+      "sha": "c4d445f13a70784df8c0f4ac5ca715ca33902bea",
+      "sha256": "47e56371f1fc786d4a4376db519129ace4b6f480589246e7bcf7e01ae3165906"
+    },
+    {
+      "path": "manager/public/nightcamp_gear_catalog.json",
+      "sha": "535c50895dc18c7348f4c6422c8b4bb43bb676c3",
+      "sha256": "f9274a695bd75c88d8c151fad8da03320563ed3de5b65ebfbfb87cd2ede3d057"
+    },
+    {
+      "path": "manager/public/guild_manager.css",
+      "sha": "5dc85a740d97bc9f25c1534c34b58710d05e6f7e",
+      "sha256": "9149677f10f3d2d2d82cbb1f213dd7118d2b88e02131662ff4901e318b4b7952"
+    },
+    {
+      "path": "manager/public/guild_manager.js",
+      "sha": "7b7433b80425a5488bc48905ac1be771e1dbd359",
+      "sha256": "225baff9c7bc7dc3345e623460241ad286c4338e754a160082114aa9c22dc309"
+    },
+    {
+      "path": "manager/public/image_board_solver.js",
+      "sha": "899595736c082a556aa21f9474413ad9c4f19994",
+      "sha256": "68da8127b929d9030b6452f5d9e4185ffd4e67dd71fbb65aa813712588779149"
+    },
+    {
+      "path": "manager/public/index.html",
+      "sha": "c97174ec6d4392be6df143f77a1756eb3abad2fb",
+      "sha256": "c93c8a60ae97102cf9f5f3d2cfcdfb0e341b836dcef9457b031971287ce1198c"
+    },
+    {
+      "path": "manager/public/inventory_market.css",
+      "sha": "762a699300c60c32f9b23ee7d6da6c614de2dca6",
+      "sha256": "25c33ca762c13b42665a7963ae282f8b48e2c09fc1d7dd58e1a2f7f2e5ccdef9"
+    },
+    {
+      "path": "manager/public/inventory_market.js",
+      "sha": "6d891337b2d2700edbf57d5c7eca404b2216bb57",
+      "sha256": "38ffe1aae522174ce221b8aaa2aafc5d70632a4aabf8801fe8453fd9743175c8"
+    },
+    {
+      "path": "manager/public/invite_code.js",
+      "sha": "5aac8e008e8a5eb2fd477bf82e7ea623b162ee19",
+      "sha256": "f9ef2dc5ae49f922ba157043c053cf8fd8899dc97a2b82141f07e0d0125f7e16"
+    },
+    {
+      "path": "manager/public/jail_manager.css",
+      "sha": "d66fea256ac875124199f09bfa1581d5f652151c",
+      "sha256": "4f591b8e4be1b2daa689d5a01457a2bb91670a420c398930c40f509cd5bb6e6f"
+    },
+    {
+      "path": "manager/public/jail_manager.js",
+      "sha": "7161d96f8f34b544fe71f46f6f7aed9d5d9539c5",
+      "sha256": "1fb697ae958c2f2600359261e43b5278d417f09b3f2bc07076e7b8a3d1d47080"
+    },
+    {
+      "path": "manager/public/live_camp.css",
+      "sha": "5b2b53e1a083517475cc4970f975078f4900e0d6",
+      "sha256": "61e148882d6a08cb0f9734859c6905148384e4f7ab355a733203c655c893764e"
+    },
+    {
+      "path": "manager/public/live_camp.js",
+      "sha": "ae51f0d370d25c2576d076029752eacb97c18aef",
+      "sha256": "601ea4f89314d8c489ddabf5a22cfd8891050c16e9967e76717d6e1a9d556c1c"
+    },
+    {
+      "path": "manager/public/market_overview.css",
+      "sha": "d6a8562111da1020bffb9931493b9a350eed6a5b",
+      "sha256": "20440f168b19150d3b6d877794feda75536c5dcf41ac0fc73c140b4acbf15881"
+    },
+    {
+      "path": "manager/public/market_overview.js",
+      "sha": "518d8360cd0d1e965461e7630688081e6a524413",
+      "sha256": "22696ab10d4a1e90d7fd41a99e62d4cda8f2b5086cf5f17ceb5a7be866bfa5b7"
+    },
+    {
+      "path": "manager/public/market_sniper.js",
+      "sha": "80f6781613d0b3f2953e14e26adf4c4b6a2453f8",
+      "sha256": "ceeb1ad1fd13f2ba7f5dcfc6863eb1697dddc97f435766c78ba6d84e4ca84554"
+    },
+    {
+      "path": "manager/public/nc_item_sniper.css",
+      "sha": "9de2dc878146ca0a71df9d2d74fa546b6d709c08",
+      "sha256": "f8b9bfe211004a5fe7dd784ed7a7a276caf25365e75fe2cdbf6c00fe25cc8b7b"
+    },
+    {
+      "path": "manager/public/nc_item_sniper.js",
+      "sha": "b5ae336c26d2e0c6e71e2ccb8a9a32a558ff05af",
+      "sha256": "ad0c01215e7226316f2fbdf94f18d253c3267aeca7d4c6e2261cf5465ec0dd77"
+    },
+    {
+      "path": "manager/public/party_manager.css",
+      "sha": "367cd82b8dfd5811a96b7d1e516c5e244f32e1e7",
+      "sha256": "d6a5c3a54976ae20432d00ce0a26a6c3ebc786410f2bfe105a03743da3038d34"
+    },
+    {
+      "path": "manager/public/party_manager.js",
+      "sha": "3f47a826bceb24df9decd0439971824976874008",
+      "sha256": "5864c2fb41896ce9597822a3225cac4cbb93479bf09f4762f5f688d7c566147b"
+    },
+    {
+      "path": "manager/public/patcher_module.js",
+      "sha": "ea541664559a12b939db48edc85d82b7e58f98af",
+      "sha256": "edd2b11aeee4b483d94f252141970f261c9dd9905d44f4da4a6c970aa1ebca04"
+    },
+    {
+      "path": "manager/public/plan_editor.css",
+      "sha": "7c490854760cd82c0d4dacae1810ebd365e39142",
+      "sha256": "e13c417a1e18116242e07f761f6e0382c02681927344b0c568f401ef4ae54986"
+    },
+    {
+      "path": "manager/public/premium_manager.css",
+      "sha": "2dce799384f2372b80453ae9ea4938e6d3dac8ad",
+      "sha256": "9bab5bbb3f4c6aa68a8bc0667026dd92542ee4d10cb02ede88d2fce782502e20"
+    },
+    {
+      "path": "manager/public/premium_manager.js",
+      "sha": "25366da4d2c8001f9904883e868ae0b79c35536e",
+      "sha256": "3fbdc3552fe6110132ab10f84e928781d20d130f664b3a1c008ddb61c00cd303"
+    },
+    {
+      "path": "manager/public/redeem_code.js",
+      "sha": "f76b88fca44747a7a23581492eb3fa11a431650d",
+      "sha256": "46d4a8c255e742548a69a05bef5183cf32c9b563cb9018264fa8ab7d5aeb81f3"
+    },
+    {
+      "path": "manager/public/script_status.html",
+      "sha": "c6800ff3fa74eae7f4cc5276075b25e79df60bdc",
+      "sha256": "ed5394673bd07cd9f162288c7e202726f64be5218c51c6c3f4d3b2820975a3aa"
+    },
+    {
+      "path": "manager/public/script_status.js",
+      "sha": "20ba9d3a24e04c64e803b122828b5b5399a1da42",
+      "sha256": "38d018c265a0a48cca1c6db604bb347b2e5d57b576d9d60f62ebfc08015c0475"
+    },
+    {
+      "path": "manager/public/sim_engine.js",
+      "sha": "99e86c19f866ace5a77f5793d576f36c08f640a9",
+      "sha256": "250bb5b1beb82cbcbbfc82dee9bbbdfe3e92568f814a2087ab3861784377b287"
+    },
+    {
+      "path": "manager/public/style.css",
+      "sha": "088a09e72dd4bb9c059c50f139ff91fd5b502b98",
+      "sha256": "d2ba7779a78d7eb8c5df81cfe93105eb686cfef00318b7a03dd47874d826e2e1"
+    },
+    {
+      "path": "manager/public/stealth_consolidate.css",
+      "sha": "3610ee5fd2bb55921e4d200b9be00b0f252ef602",
+      "sha256": "3f0cf6c49914a83b2b372e94e057ef091e2e3974949f4c772e5bb33bb97d2085"
+    },
+    {
+      "path": "manager/public/stealth_consolidate.js",
+      "sha": "acfe23cd5842d19dbb3188c972f34a4c382f8430",
+      "sha256": "0f060a7b1a501b60d1b46bd019797415331b95b14391ccf89386c4a8950b0995"
+    },
+    {
+      "path": "manager/public/stock_money.css",
+      "sha": "70770f5d1efcc11d48688432dec08c692b006f2e",
+      "sha256": "d6d0eb6326e795b18f32e1582d8abd0ef59cca16f35c793d30edeaa324e39153"
+    },
+    {
+      "path": "manager/public/stock_money.js",
+      "sha": "c21e1f413e05de49f8a9abeadbcba367b2e6beb5",
+      "sha256": "37c0d7aa058e7edc35ad320cee4cf291a25b5962292c5466beb810399ba56252"
+    },
+    {
+      "path": "manager/public/support_chat.css",
+      "sha": "e353da9aa64cc05c0c1c3cfd302c807c0a0b2ac8",
+      "sha256": "b09757fe7f4032a87d78347c8d3e70975072958366b0b5eb1516e1b281c92e20"
+    },
+    {
+      "path": "manager/public/support_chat.js",
+      "sha": "ecdb761872a4a7c745ec5391fa2b86233afe56d3",
+      "sha256": "ce05edd71a146570d6ea1a0cad03de136dbcece46a4df6dd3a8adf1dbad842f2"
+    },
+    {
+      "path": "manager/public/tower_manager.js",
+      "sha": "98977ef38a9a4b574241d59629362b84c72a8463",
+      "sha256": "484745e0486b3b3980d9eb152844d0b19f26e7c37e889b530c84884ffca251b7"
+    },
+    {
+      "path": "manager/public/ui_impeccable.css",
+      "sha": "5b61afa5c1ba1170725036fc19317738f0242a03",
+      "sha256": "1a43587b594375eac66baef411f2abe0b7d413e4667d9a6dd97f46bf3e123747"
+    },
+    {
+      "path": "manager/public/ui_motion.js",
+      "sha": "ab61662eadb49c541bdb8334fc2f51a0bb3781a1",
+      "sha256": "85acb34b84d7012a2cb687f57e953808aa120a654a4a30b54cf8484f3e02f03a"
+    },
+    {
+      "path": "manager/public/ui_production_ux.js",
+      "sha": "03d890c661562686a8d6d22ba17ea9853ecb8a00",
+      "sha256": "6ce0607bd609e55bb85381f8cdf2d9fff5b8024e4f665108ffa1890362f30001"
+    },
+    {
+      "path": "manager/public/ui_tokens.css",
+      "sha": "987f705ecfefcd8c19f50b3b7c058ffd2b33fcf3",
+      "sha256": "71017bd14716662c81fb1627169035629a291012acb671522a46aced0ce0bc7c"
+    },
+    {
+      "path": "manager/public/update_log.js",
+      "sha": "18c731d328e9dee9e0133497cb243595f409cc63",
+      "sha256": "72959415313530b6650501c633f1339672a9bd921f24205644c262f89416c100"
+    },
+    {
+      "path": "manager/public/wiki/atlases/wiki_hats128.webp",
+      "sha": "3314984812125df5f356fb62a01bdd5b7a222f8a",
+      "sha256": "d37cb1dce3d2b5f7cf663a13b744aa5e5ab734724c7e19703565fff9494c4600"
+    },
+    {
+      "path": "manager/public/wiki/atlases/wiki_items.webp",
+      "sha": "309ab2483e51d126011e8be0dd3aaaf34031b8d2",
+      "sha256": "82e8bbb740191a36875d32b965024e0daac8ea9469fedf8a134899c110a6aaef"
+    },
+    {
+      "path": "manager/public/wiki/atlases/wiki_jobs.webp",
+      "sha": "1042b43a942dd85af6a094da7b19552198f0c2d9",
+      "sha256": "156e78828fa5bd503131cb3ba4cdd4db9f6a86123388aa84c6e6d26c3b52985f"
+    },
+    {
+      "path": "manager/public/wiki/atlases/wiki_mats.webp",
+      "sha": "266b152e04c6ab90835d8f5b50961c6f8baa57a1",
+      "sha256": "6c2b9cd0d2b97369431331b8e203ec31e69d7ea00c254be54fd745d99d560767"
+    },
+    {
+      "path": "manager/public/wiki/atlases/wiki_mons.webp",
+      "sha": "2fba78347b5149b8b1a333580500374ffca196ad",
+      "sha256": "3ba12d0d817dddb29b6ad1b471e6e72c473a41a77d2a9ae0679ddafcef2f7ae6"
+    },
+    {
+      "path": "manager/public/wiki/atlases/wiki_skills.webp",
+      "sha": "1a2bf75511eebac6606fa0e4ac2c695efc8c3f09",
+      "sha256": "54985d7400b5f2a51dea59382b58573e55a264ad2d43af9d6871bdd8009c4828"
+    },
+    {
+      "path": "manager/public/wiki/calc.js",
+      "sha": "846c5ea797b6037100b2a68f31d2c5dac4a69c0f",
+      "sha256": "d1a4d5871a163d4137fefc9af7901f3a58aadf6e93503b60c916425754325c91"
+    },
+    {
+      "path": "manager/public/wiki/data.json",
+      "sha": "f8f429bda546140c89192649266a2f1634b0de82",
+      "sha256": "5e39f501a0d7e024cfd71cd8995c81b0b501682fdeff4729ed5c847192d2037f"
+    },
+    {
+      "path": "manager/public/wiki/index.html",
+      "sha": "04271ab2930f50232bb14d44c7fce541bd1486eb",
+      "sha256": "da515c752c7524649281fb1ed7bf7eb1c0e9f47d85be3745558556031acd2b72"
+    },
+    {
+      "path": "manager/redeem_code_api.js",
+      "sha": "c3f4cdf23f295e745e5555174b733876a6653723",
+      "sha256": "d5091c88e3f8dcfe368865d67a02f3eb234503d7f06c1d33d04641850fde9ed7"
+    },
+    {
+      "path": "manager/remote_fleet.js",
+      "sha": "e959011ddbaacaf1512afbedfcc775583c234a77",
+      "sha256": "0e8f39adfe37e692919fddd136b8e035c132ef875b7613057d5977a2e308e2ee"
+    },
+    {
+      "path": "manager/screen_proxy_manager.js",
+      "sha": "96e571fbb6ed6acb62181e1a4d2a6f7cae57d92b",
+      "sha256": "8966c78ac00dad556962ae89d1cfce017d3a450396c72ba13a1a2ab62a0b83e4"
+    },
+    {
+      "path": "manager/script_bootstrap.js",
+      "sha": "5057698edc4a8c218d6535cef05aa16308d06c1e",
+      "sha256": "9a4db311247e19067d244b32c7d4cb2aa442fd9f28d12b4195e3c691475e286b"
+    },
+    {
+      "path": "manager/script_coordinator.js",
+      "sha": "0c42184f48e640d91b17b3eb8c585ace0a4947d5",
+      "sha256": "09399fe8e783e2bb30dd76ca695eb56c41f310d63b6219af99cedc566db7cbd4"
+    },
+    {
+      "path": "manager/script_release_keys.js",
+      "sha": "b0edaa0ee26d9aa0fef195f4d6c34bd01abbe49f",
+      "sha256": "00b5cd58b465d8b201107de9b3928c5e0ba3f73431b2b1f603ec1a8ceb1cc625"
+    },
+    {
+      "path": "manager/script_rollout.example.json",
+      "sha": "a64daf12a63414dc2124e8bc8ffa28a6396563de",
+      "sha256": "d6f6ce0d2dd95123901127c84fae3bb0472eb5809145c44e633550891489c53f"
+    },
+    {
+      "path": "manager/script_rollout.js",
+      "sha": "0b83ffe12da2fc1f352a26fb6a8db4df0bf1e1f2",
+      "sha256": "e1ebf86c83569cac2eb929d4a749a702ad08c9a44dac28f57d4e6a7e4bd9aee4"
+    },
+    {
+      "path": "manager/server.js",
+      "sha": "b39b4f9e3765de83b38b8b0cc05d67199f8c59fd",
+      "sha256": "40c71a5ac0d9c245e981350d4dca414674d0e6787fe37a516498e6d489fe064a"
+    },
+    {
+      "path": "manager/sim_api.js",
+      "sha": "0c01f5571c1cdbdf7cd1df18c00167b9db103f42",
+      "sha256": "cbb727075da28b6a2b3e5ecd14f5305994d7988cf870afead0036940622f21b6"
+    },
+    {
+      "path": "manager/smailpro_service.js",
+      "sha": "9d5c938774626b96406a08a1ae2a4a4f1470ba34",
+      "sha256": "44ebe1e3bebe86972515c358d3ae57379d95b939662fdd740cc891e6f00603d3"
+    },
+    {
+      "path": "manager/slip_ocr.js",
+      "sha": "82cf42719ab3d818acb493c7a385301a50fed19b",
+      "sha256": "dd8430418f16717ba08e82bca0f462a40f697bc36c8a2bc0ec3a22b486a3e568"
+    },
+    {
+      "path": "manager/stealth_market_consolidator.js",
+      "sha": "e0dfa63989b57e08f88803b0a4d2d980f5f5599b",
+      "sha256": "ebac5d5e10a385a9b8369a6516c77fc6cf52c4397d73e86bafab2eafb63f039f"
+    },
+    {
+      "path": "manager/stock_money_client.js",
+      "sha": "a7c921d8c7129150c198813182ff1a59851507fc",
+      "sha256": "414bda7c4c16fd22b5b15d5784a0e4097b6376a62d565dc9ecdcb7b053f3cbcf"
+    },
+    {
+      "path": "manager/test_isolation.js",
+      "sha": "1255a0c37c5a5e38ee88097290493cdc15679b2f",
+      "sha256": "ae8ed5c6bb6fd0267b89419070654b014a806cd37a4c8a8e72b164d7d6ee3e7f"
+    },
+    {
+      "path": "manager/tower_carry.js",
+      "sha": "cde9e73761094f5237c609e879a414491ea80bea",
+      "sha256": "ec5299c113e296c826e03468791e6531c01781e1a4e629a16c623a963c72d47b"
+    },
+    {
+      "path": "manager/vault_withdraw_api.js",
+      "sha": "dde3232f0ccca6818d15d1ed928076dfeb8865da",
+      "sha256": "371eb7a2ea475912e802c9b540343f4596b92960efe520aa6c5b39c0dfebe86f"
+    },
+    {
+      "path": "README.md",
+      "sha": "857b95b6f08ff1d383dd1430acec98a4d9b7f884",
+      "sha256": "7143f3b4ccb8b3f2cb22c708f3bd47a3b5b1b985733c26434f06c2fef3d7a400"
     }
   ]
 }

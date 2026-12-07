@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" width="760" height="280">
+  <defs>
+    <linearGradient id="giBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070d1f"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="giCard" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#111c36"/>
+      <stop offset="100%" stop-color="#0b1329"/>
+    </linearGradient>
+    <linearGradient id="giPillActive" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#4f46e5"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="760" height="280" rx="14" fill="url(#giBg)" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5"/>
+  <text x="22" y="32" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="16" font-weight="800">
+    🎒 แท็บใหม่: กระเป๋ารวมทุกจอ (ดู &amp; Filter ไอเทมข้ามทุกตัวละคร)
+  </text>
+
+  <!-- Search + Category Pills -->
+  <rect x="22" y="46" width="320" height="26" rx="7" fill="#020617" stroke="#334155"/>
+  <text x="34" y="63" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="11">🔍 ค้นหาชื่อไอเทม, การ์ด, รูน หรือชื่อตัวละคร...</text>
+
+  <rect x="352" y="46" width="110" height="26" rx="7" fill="#020617" stroke="#334155"/>
+  <text x="364" y="63" fill="#e2e8f0" font-family="Segoe UI, Tahoma, sans-serif" font-size="11">🌐 ทุกเซิร์ฟเวอร์ ▾</text>
+
+  <rect x="470" y="46" width="136" height="26" rx="7" fill="url(#giPillActive)" stroke="#7dd3fc"/>
+  <text x="480" y="63" fill="#ffffff" font-family="Segoe UI, Tahoma, sans-serif" font-size="11" font-weight="700">👥 แยกตัวละคร / 📦 รวม</text>
+
+  <rect x="614" y="46" width="124" height="26" rx="7" fill="#0369a1" stroke="#38bdf8"/>
+  <text x="635" y="63" fill="#f0f9ff" font-family="Segoe UI, Tahoma, sans-serif" font-size="11" font-weight="700">🔄 สแกนใหม่</text>
+
+  <!-- 8 Categories -->
+  <rect x="22" y="80" width="76" height="22" rx="11" fill="#0f172a" stroke="#475569"/>
+  <text x="33" y="95" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">📦 ทั้งหมด</text>
+  <rect x="104" y="80" width="66" height="22" rx="11" fill="#0f172a" stroke="#475569"/>
+  <text x="114" y="95" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">⚔️ อาวุธ</text>
+  <rect x="176" y="80" width="74" height="22" rx="11" fill="#0f172a" stroke="#475569"/>
+  <text x="186" y="95" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">🛡️ ชุดเกราะ</text>
+  <rect x="256" y="80" width="76" height="22" rx="11" fill="#0f172a" stroke="#475569"/>
+  <text x="266" y="95" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">🧪 ยา/กล่อง</text>
+  <rect x="338" y="80" width="72" height="22" rx="11" fill="url(#giPillActive)" stroke="#38bdf8"/>
+  <text x="348" y="95" fill="#ffffff" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5" font-weight="700">🃏 การ์ด 18</text>
+  <rect x="416" y="80" width="66" height="22" rx="11" fill="#0f172a" stroke="#475569"/>
+  <text x="426" y="95" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">💎 รูน 94</text>
+  <rect x="488" y="80" width="74" height="22" rx="11" fill="#0f172a" stroke="#475569"/>
+  <text x="498" y="95" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">🪨 วัตถุดิบ</text>
+
+  <!-- Summary Strip -->
+  <rect x="22" y="110" width="716" height="24" rx="7" fill="#1e293b" stroke="#f59e0b" stroke-opacity="0.45"/>
+  <text x="34" y="126" fill="#fde68a" font-family="Segoe UI, Tahoma, sans-serif" font-size="11" font-weight="700">
+    🎯 ผลที่กรอง (หมวดการ์ด): รวม 18 ชิ้น · พบใน 12 / 78 จอ · 💰 มูลค่าตลาดประเมิน ~18.4M g
+  </text>
+
+  <!-- Character Card 1 -->
+  <rect x="22" y="142" width="350" height="122" rx="10" fill="url(#giCard)" stroke="#38bdf8" stroke-opacity="0.45"/>
+  <text x="34" y="162" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="800">จอที่ 7 · ShiroBlade (Lv.62 · S3) — พบ 2 รายการ</text>
+  <rect x="34" y="174" width="102" height="76" rx="8" fill="#020617" stroke="#c084fc"/>
+  <text x="72" y="206" fill="#f8fafc" font-size="22">🃏</text>
+  <text x="42" y="226" fill="#e2e8f0" font-family="Segoe UI, Tahoma, sans-serif" font-size="10" font-weight="700">การ์ดก้อนหิน ×1</text>
+  <text x="58" y="241" fill="#fbbf24" font-family="Segoe UI, Tahoma, sans-serif" font-size="9.5">~4.2M g</text>
+
+  <rect x="144" y="174" width="102" height="76" rx="8" fill="#020617" stroke="#38bdf8"/>
+  <text x="182" y="206" fill="#f8fafc" font-size="22">🃏</text>
+  <text x="154" y="226" fill="#e2e8f0" font-family="Segoe UI, Tahoma, sans-serif" font-size="10" font-weight="700">การ์ดอีกาเงา ×2</text>
+  <text x="168" y="241" fill="#fbbf24" font-family="Segoe UI, Tahoma, sans-serif" font-size="9.5">~1.8M g</text>
+
+  <!-- Character Card 2 -->
+  <rect x="388" y="142" width="350" height="122" rx="10" fill="url(#giCard)" stroke="#38bdf8" stroke-opacity="0.45"/>
+  <text x="400" y="162" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="800">จอที่ 12 · Ford2002 (Lv.65 · S3) — พบ 1 รายการ</text>
+  <rect x="400" y="174" width="102" height="76" rx="8" fill="#020617" stroke="#fbbf24"/>
+  <text x="438" y="206" fill="#f8fafc" font-size="22">🃏</text>
+  <text x="408" y="226" fill="#fde047" font-family="Segoe UI, Tahoma, sans-serif" font-size="10" font-weight="700">การ์ดบอสตอไม้ ×1</text>
+  <text x="424" y="241" fill="#fbbf24" font-family="Segoe UI, Tahoma, sans-serif" font-size="9.5">~8.5M g</text>
+
+  <rect x="518" y="182" width="206" height="58" rx="8" fill="#0f172a" stroke="#334155" stroke-dasharray="4 3"/>
+  <text x="530" y="205" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">จออื่นที่ไม่มี "การ์ด" ถูกซ่อนอัตโนมัติ</text>
+  <text x="530" y="223" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5" font-weight="700">คลิกไอเทม ➔ เปิดกระเป๋าจอนั้นทันที</text>
+</svg>

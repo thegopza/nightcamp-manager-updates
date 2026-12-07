@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 340" width="820" height="340">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090d1b"/>
+      <stop offset="55%" stop-color="#131932"/>
+      <stop offset="100%" stop-color="#19102c"/>
+    </linearGradient>
+    <linearGradient id="cardLeft" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f1b33"/>
+      <stop offset="100%" stop-color="#0a1224"/>
+    </linearGradient>
+    <linearGradient id="cardRight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1c1133"/>
+      <stop offset="100%" stop-color="#0d1326"/>
+    </linearGradient>
+    <linearGradient id="accentViolet" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="accentAmber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="820" height="340" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="818" height="338" rx="15" fill="none" stroke="rgba(192,132,252,0.28)" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="26" y="34" font-family="'Segoe UI', sans-serif" font-size="16" font-weight="800" fill="#f8fafc">🔮 NIGHTCAMP WIKI &amp; RUNE MARKET v2.3.100</text>
+  <rect x="615" y="16" width="180" height="26" rx="13" fill="rgba(168,85,247,0.2)" stroke="#c084fc" stroke-width="1"/>
+  <text x="705" y="33" font-family="'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#f3e8ff" text-anchor="middle">อัปเดตข้อมูลเกม 77 รูนครบทุกแมพ</text>
+
+  <!-- Left Panel: Updated Wiki -->
+  <rect x="24" y="54" width="372" height="264" rx="12" fill="url(#cardLeft)" stroke="rgba(56,189,248,0.4)" stroke-width="1.2"/>
+  <text x="42" y="80" font-family="'Segoe UI', sans-serif" font-size="13.5" font-weight="800" fill="#7dd3fc">📘 Nightcamp Wiki (ข้อมูลเกมล่าสุด)</text>
+  <text x="42" y="99" font-family="'Segoe UI', sans-serif" font-size="10.5" fill="#94a3b8">อัปเดตแพตช์ล่าสุด: 14 อาวุธทองคลาส 2 · บอส Lv.99 · รูนใหม่ครบ 77 ชนิด</text>
+
+  <rect x="42" y="114" width="336" height="58" rx="9" fill="rgba(15,23,42,0.85)" stroke="rgba(56,189,248,0.25)"/>
+  <text x="56" y="135" font-family="'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#f8fafc">🗺️ แมพ: สุสานโบราณ / โพรงเนื้อหนาม</text>
+  <rect x="56" y="144" width="66" height="19" rx="5" fill="rgba(2,132,199,0.25)" stroke="#38bdf8" stroke-width="0.8"/>
+  <text x="89" y="157" font-family="'Segoe UI', sans-serif" font-size="10" fill="#bae6fd" text-anchor="middle">Lv 60–99</text>
+  <rect x="128" y="144" width="110" height="19" rx="5" fill="rgba(168,85,247,0.22)" stroke="#c084fc" stroke-width="0.8"/>
+  <text x="183" y="157" font-family="'Segoe UI', sans-serif" font-size="10" fill="#e9d5ff" text-anchor="middle">🔮 ดรอป 12 รูนในแมพ</text>
+
+  <rect x="42" y="182" width="336" height="118" rx="9" fill="rgba(2,6,23,0.72)" stroke="rgba(148,163,184,0.2)"/>
+  <text x="56" y="202" font-family="'Segoe UI', sans-serif" font-size="11" font-weight="700" fill="#c4b5fd">🔮 รูนที่ดรอปในแมพนี้ (คลิกดูสูตร + มอนที่ดรอป):</text>
+  <rect x="56" y="212" width="148" height="24" rx="6" fill="rgba(168,85,247,0.2)" stroke="#c084fc" stroke-width="0.8"/>
+  <text x="64" y="228" font-family="'Segoe UI', sans-serif" font-size="10.5" fill="#f3e8ff">💎 รูนยิงไกล / รูนหนามปัก</text>
+  <rect x="212" y="212" width="150" height="24" rx="6" fill="rgba(234,179,8,0.16)" stroke="#fbbf24" stroke-width="0.8"/>
+  <text x="220" y="228" font-family="'Segoe UI', sans-serif" font-size="10.5" fill="#fef08a">⚔️ รูนตีปกติ [อีลีท]</text>
+  <rect x="56" y="244" width="148" height="24" rx="6" fill="rgba(14,165,233,0.18)" stroke="#38bdf8" stroke-width="0.8"/>
+  <text x="64" y="260" font-family="'Segoe UI', sans-serif" font-size="10.5" fill="#bae6fd">🌟 รูนธาตุ [Lv.70+]</text>
+  <rect x="212" y="244" width="150" height="24" rx="6" fill="rgba(239,68,68,0.18)" stroke="#f87171" stroke-width="0.8"/>
+  <text x="220" y="260" font-family="'Segoe UI', sans-serif" font-size="10.5" fill="#fecaca">👑 รูนเลือดน้อย / บอส 8%</text>
+  <text x="56" y="286" font-family="'Segoe UI', sans-serif" font-size="10" fill="#34d399">✔ อัปเดตไอคอนไอเทม-รูนใหม่ และอาวุธทองคลาส 2 ครบ 14 ชิ้น</text>
+
+  <!-- Arrow Between Left & Right -->
+  <path d="M402 186 L418 186" stroke="#c084fc" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Right Panel: Interactive Map Rune Drops in Price Check -->
+  <rect x="424" y="54" width="372" height="264" rx="12" fill="url(#cardRight)" stroke="rgba(192,132,252,0.5)" stroke-width="1.2"/>
+  <text x="442" y="80" font-family="'Segoe UI', sans-serif" font-size="13.5" font-weight="800" fill="#e9d5ff">🔮 หน้าเช็คราคารูน — คลิกแมพดูรูนที่ดรอปทั้งหมด</text>
+
+  <!-- Sub-tabs inside Rune Check -->
+  <rect x="442" y="92" width="160" height="26" rx="7" fill="rgba(15,23,42,0.75)" stroke="rgba(148,163,184,0.28)"/>
+  <text x="522" y="109" font-family="'Segoe UI', sans-serif" font-size="11" fill="#cbd5e1" text-anchor="middle">🔮 รายการรูน</text>
+  <rect x="610" y="92" width="168" height="26" rx="7" fill="rgba(168,85,247,0.3)" stroke="#c084fc"/>
+  <text x="694" y="109" font-family="'Segoe UI', sans-serif" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">🗺️ ดูตามแมพ (คลิกดูดรอป)</text>
+
+  <!-- Inspected Map Drop Rows -->
+  <rect x="442" y="128" width="336" height="44" rx="8" fill="rgba(14,165,233,0.16)" stroke="rgba(56,189,248,0.45)"/>
+  <text x="456" y="147" font-family="'Segoe UI', sans-serif" font-size="11.5" font-weight="800" fill="#f8fafc">🗺️ โพรงเนื้อหนาม · Lv 60–99 · ดรอป 6 รูน</text>
+  <text x="456" y="163" font-family="'Segoe UI', sans-serif" font-size="10" fill="#bae6fd">มูลค่าตลาด 24ชม. รวม · กดสั่งฟาร์มแมพนี้ได้ทันที</text>
+  <rect x="692" y="137" width="76" height="26" rx="6" fill="#10b981"/>
+  <text x="730" y="154" font-family="'Segoe UI', sans-serif" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">🚀 ฟาร์มแมพ</text>
+
+  <!-- Row 1 -->
+  <rect x="442" y="180" width="336" height="40" rx="8" fill="rgba(15,23,42,0.86)" stroke="rgba(168,85,247,0.42)"/>
+  <text x="454" y="198" font-family="'Segoe UI', sans-serif" font-size="11" font-weight="700" fill="#f8fafc">☑ รูนกรีดลึก I  <tspan fill="#fbcfe8" font-size="9.5">[ดันโพรงเนื้อหนาม]</tspan></text>
+  <text x="454" y="212" font-family="'Segoe UI', sans-serif" font-size="9.5" fill="#7dd3fc">👾 ตาเนื้อหนาม, เจ้าตะกละใต้ราก</text>
+  <text x="766" y="205" font-family="'Segoe UI', sans-serif" font-size="11" font-weight="800" fill="#fef08a" text-anchor="end">💰 285,000 g</text>
+
+  <!-- Row 2 -->
+  <rect x="442" y="226" width="336" height="40" rx="8" fill="rgba(15,23,42,0.86)" stroke="rgba(148,163,184,0.22)"/>
+  <text x="454" y="244" font-family="'Segoe UI', sans-serif" font-size="11" font-weight="700" fill="#f8fafc">☐ รูนชิ่งรัว I  <tspan fill="#e9d5ff" font-size="9.5">[รูนยิงไกล]</tspan></text>
+  <text x="454" y="258" font-family="'Segoe UI', sans-serif" font-size="9.5" fill="#7dd3fc">👾 มอนสายยิง/แยกตัวในแมพ (เรทดรอปสด)</text>
+  <text x="766" y="251" font-family="'Segoe UI', sans-serif" font-size="11" font-weight="800" fill="#fef08a" text-anchor="end">💰 142,000 g</text>
+
+  <!-- Row 3 -->
+  <rect x="442" y="272" width="336" height="36" rx="8" fill="rgba(15,23,42,0.86)" stroke="rgba(148,163,184,0.22)"/>
+  <text x="454" y="294" font-family="'Segoe UI', sans-serif" font-size="10.5" font-weight="700" fill="#f8fafc">☐ รูนลาวา / รูนระเบิด / รูนธาตุ Lv.70+ ครบทุกรูน! 🎉</text>
+</svg>
