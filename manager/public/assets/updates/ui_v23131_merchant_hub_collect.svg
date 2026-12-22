@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" width="880" height="500" font-family="'IBM Plex Sans Thai','Plus Jakarta Sans',sans-serif">
+  <defs>
+    <linearGradient id="bgShell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#060b14"/>
+    </linearGradient>
+    <linearGradient id="topBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#132238"/>
+      <stop offset="55%" stop-color="#0e2932"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="btnTeal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="btnSky" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="hubCardBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#063433" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="progTeal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Dark Frame -->
+  <rect width="880" height="500" rx="14" fill="url(#bgShell)"/>
+  <rect x="12" y="12" width="856" height="476" rx="12" fill="#0d1628" stroke="#2dd4bf" stroke-opacity="0.38" stroke-width="1.3"/>
+
+  <!-- Top Header -->
+  <rect x="13" y="13" width="854" height="48" rx="11" fill="url(#topBar)"/>
+  <line x1="13" y1="61" x2="867" y2="61" stroke="#2dd4bf" stroke-opacity="0.22"/>
+  <text x="28" y="42" fill="#f0fdfa" font-size="14.5" font-weight="800">🧲 รวมเงินเข้าพ่อค้า · โหมดนัดเจอ CH 290+ (มาถึงก่อน เดลก่อน)</text>
+  <rect x="598" y="25" width="132" height="24" rx="99" fill="#064e3b" fill-opacity="0.72" stroke="#34d399" stroke-opacity="0.65"/>
+  <text x="664" y="41" fill="#a7f3d0" font-size="10.5" font-weight="800" text-anchor="middle">ภาษี 0% · รองรับ Lobby</text>
+  <rect x="738" y="25" width="114" height="24" rx="99" fill="#451a03" fill-opacity="0.7" stroke="#fbbf24" stroke-opacity="0.65"/>
+  <text x="795" y="41" fill="#fde68a" font-size="10.5" font-weight="800" text-anchor="middle">Keep 2 ชั้น · 100K</text>
+
+  <!-- Section 1: User Group Header Row showing the NEW button next to existing button -->
+  <rect x="24" y="74" width="832" height="54" rx="10" fill="#111d33" stroke="#94a3b8" stroke-opacity="0.26"/>
+  <text x="38" y="96" fill="#94a3b8" font-size="10" font-weight="700">แถบหัวกลุ่มผู้ฝากขาย (กดปุ่มใหม่ข้างปุ่มรวมเงิน User ได้ทันที)</text>
+  <text x="38" y="116" fill="#f8fafc" font-size="13" font-weight="800">▾  👤 FarmerPro99</text>
+  <rect x="166" y="100" width="96" height="22" rx="99" fill="#064e3b" fill-opacity="0.55" stroke="#34d399" stroke-opacity="0.5"/>
+  <text x="214" y="115" fill="#6ee7b7" font-size="10" font-weight="700" text-anchor="middle">🏦 มี QR พร้อมโอน</text>
+
+  <!-- Existing Button -->
+  <rect x="272" y="98" width="174" height="26" rx="8" fill="url(#btnSky)" stroke="#38bdf8" stroke-opacity="0.75"/>
+  <text x="359" y="115" fill="#ffffff" font-size="10.8" font-weight="800" text-anchor="middle">💰 รวมเงิน User นี้ก่อน (4 ตัว)</text>
+
+  <!-- NEW Merchant Hub Collect Button (Highlighted) -->
+  <rect x="454" y="96" width="184" height="30" rx="8" fill="url(#btnTeal)" stroke="#5eead4" stroke-width="1.8"/>
+  <text x="546" y="115" fill="#ffffff" font-size="11.2" font-weight="800" text-anchor="middle">🧲 รวมเงินเข้าพ่อค้า (5 ตัว)</text>
+  <rect x="614" y="88" width="38" height="15" rx="99" fill="#f59e0b"/>
+  <text x="633" y="99" fill="#0b1220" font-size="8.8" font-weight="900" text-anchor="middle">NEW</text>
+
+  <!-- Kick Button -->
+  <rect x="656" y="98" width="84" height="26" rx="8" fill="#7f1d1d" fill-opacity="0.55" stroke="#f87171" stroke-opacity="0.6"/>
+  <text x="698" y="115" fill="#fecaca" font-size="10.5" font-weight="700" text-anchor="middle">🚫 เตะ User</text>
+  <text x="844" y="115" fill="#fde68a" font-size="12.5" font-weight="800" text-anchor="end">24,800,000 Z</text>
+
+  <!-- Section 2: CH 290-300 Rendezvous Card (Left) + Receiver Park Banner (Right) -->
+  <rect x="24" y="140" width="404" height="114" rx="11" fill="url(#hubCardBg)" stroke="#2dd4bf" stroke-opacity="0.55" stroke-width="1.2"/>
+  <text x="40" y="163" fill="#99f6e4" font-size="12" font-weight="800">📍 เลือก CH นัดพบ (CH 290–300 คิวน้อย เข้าไว)</text>
+  <!-- Quick CH Pills -->
+  <rect x="40" y="174" width="58" height="24" rx="7" fill="#0f172a" stroke="#475569"/>
+  <text x="69" y="190" fill="#cbd5e1" font-size="10.5" font-weight="700" text-anchor="middle">CH 290</text>
+  <rect x="104" y="174" width="58" height="24" rx="7" fill="#0f172a" stroke="#475569"/>
+  <text x="133" y="190" fill="#cbd5e1" font-size="10.5" font-weight="700" text-anchor="middle">CH 292</text>
+  <rect x="168" y="173" width="64" height="26" rx="7" fill="#0d9488" fill-opacity="0.45" stroke="#2dd4bf" stroke-width="1.5"/>
+  <text x="200" y="190" fill="#f0fdfa" font-size="11" font-weight="900" text-anchor="middle">CH 295 ✓</text>
+  <rect x="238" y="174" width="58" height="24" rx="7" fill="#0f172a" stroke="#475569"/>
+  <text x="267" y="190" fill="#cbd5e1" font-size="10.5" font-weight="700" text-anchor="middle">CH 298</text>
+  <rect x="302" y="174" width="58" height="24" rx="7" fill="#0f172a" stroke="#475569"/>
+  <text x="331" y="190" fill="#cbd5e1" font-size="10.5" font-weight="700" text-anchor="middle">CH 300</text>
+  <!-- Live Machine Hint -->
+  <rect x="40" y="208" width="372" height="32" rx="8" fill="#081222" stroke="#14b8a6" stroke-opacity="0.35"/>
+  <text x="52" y="228" fill="#5eead4" font-size="10.5" font-weight="700">📡 เครื่องท้ายเซิร์ฟว่าง: M6 (CH 251–300 · ว่าง 342) ➔ แนะนำ CH 295</text>
+
+  <!-- Right Card: Live Receiver Park Status -->
+  <rect x="442" y="140" width="414" height="114" rx="11" fill="#0e1b2e" stroke="#34d399" stroke-opacity="0.52" stroke-width="1.2"/>
+  <rect x="456" y="154" width="386" height="34" rx="8" fill="#064e3b" fill-opacity="0.62" stroke="#34d399" stroke-opacity="0.55"/>
+  <text x="470" y="175" fill="#a7f3d0" font-size="11.5" font-weight="800">🟢 ตัวรับ พ่อค้าหลัก ยืนรอที่ Camp CH 295 · รับแล้ว 2/5 ตัว</text>
+  <text x="458" y="207" fill="#cbd5e1" font-size="11" font-weight="700">ยอดที่รับเข้าพ่อค้าแล้วรอบนี้</text>
+  <text x="840" y="207" fill="#fde68a" font-size="14" font-weight="900" text-anchor="end">+10,500,000 Z</text>
+  <!-- Progress Bar -->
+  <rect x="456" y="216" width="386" height="8" rx="99" fill="#1e293b"/>
+  <rect x="456" y="216" width="185" height="8" rx="99" fill="url(#progTeal)"/>
+  <text x="458" y="241" fill="#94a3b8" font-size="10.2">✨ ตัวไหนมาถึง Camp CH 295 ก่อน ระบบรับเดลให้ก่อนทันทีตามลำดับคิว</text>
+
+  <!-- Section 3: First-Come First-Traded Live Arrival Queue Table -->
+  <rect x="24" y="266" width="832" height="210" rx="11" fill="#0b1426" stroke="#38bdf8" stroke-opacity="0.3"/>
+  <text x="40" y="290" fill="#e2e8f0" font-size="12.2" font-weight="800">⚡ คิวสดแบบ "มาถึงก่อน เดลก่อน" (ไม่ต้องรอตัวที่ติดคิวหรือคูลดาวน์ย้าย CH)</text>
+
+  <!-- Stop Button in Table Header -->
+  <rect x="688" y="274" width="156" height="26" rx="7" fill="#7f1d1d" fill-opacity="0.72" stroke="#f87171" stroke-opacity="0.75"/>
+  <text x="766" y="291" fill="#fecaca" font-size="10.5" font-weight="800" text-anchor="middle">⏹ หยุดรับ &amp; ปิดรอบตอนนี้</text>
+
+  <!-- Row 1: Completed -->
+  <rect x="36" y="308" width="808" height="34" rx="7" fill="#0d1e29" stroke="#34d399" stroke-opacity="0.35"/>
+  <text x="50" y="329" fill="#f8fafc" font-size="11.5" font-weight="800">1. KaitoKnight</text>
+  <rect x="200" y="314" width="166" height="22" rx="99" fill="#064e3b" fill-opacity="0.65" stroke="#34d399" stroke-opacity="0.65"/>
+  <text x="283" y="329" fill="#6ee7b7" font-size="10.2" font-weight="800" text-anchor="middle">✅ สำเร็จ (+6,500,000 Z)</text>
+  <text x="386" y="329" fill="#94a3b8" font-size="10.5">ถึง Camp CH 295 คนแรก · บันทึกยอดค้างเคลียร์แล้ว</text>
+  <text x="830" y="329" fill="#6ee7b7" font-size="11.5" font-weight="800" text-anchor="end">+6,500,000 Z</text>
+
+  <!-- Row 2: Trading Now -->
+  <rect x="36" y="348" width="808" height="34" rx="7" fill="#1d1a10" stroke="#fbbf24" stroke-opacity="0.5"/>
+  <text x="50" y="369" fill="#f8fafc" font-size="11.5" font-weight="800">2. RikuHunter</text>
+  <rect x="200" y="354" width="128" height="22" rx="99" fill="#451a03" fill-opacity="0.78" stroke="#fbbf24" stroke-opacity="0.75"/>
+  <text x="264" y="369" fill="#fde68a" font-size="10.2" font-weight="800" text-anchor="middle">🤝 กำลังเดล...</text>
+  <text x="386" y="369" fill="#fde68a" font-size="10.5">กำลังแลกเปลี่ยนใน Camp CH 295 กับพ่อค้าหลัก</text>
+  <text x="830" y="369" fill="#fde68a" font-size="11.5" font-weight="800" text-anchor="end">4,000,000 Z</text>
+
+  <!-- Row 3: Arrived Waiting -->
+  <rect x="36" y="388" width="808" height="34" rx="7" fill="#0d1b2c" stroke="#2dd4bf" stroke-opacity="0.4"/>
+  <text x="50" y="409" fill="#f8fafc" font-size="11.5" font-weight="800">3. NoriWizard</text>
+  <rect x="200" y="394" width="186" height="22" rx="99" fill="#063433" fill-opacity="0.75" stroke="#2dd4bf" stroke-opacity="0.65"/>
+  <text x="293" y="409" fill="#99f6e4" font-size="10.2" font-weight="800" text-anchor="middle">⏳ ถึง Camp แล้ว · รอคิวเดล (#3)</text>
+  <text x="404" y="409" fill="#cbd5e1" font-size="10.5">เบิกคลังเรียบร้อย (หัก Keep แล้ว) · รอต่อคิวถัดไป</text>
+  <text x="830" y="409" fill="#e2e8f0" font-size="11.5" font-weight="800" text-anchor="end">3,800,000 Z</text>
+
+  <!-- Row 4: Queuing from Lobby -->
+  <rect x="36" y="428" width="808" height="34" rx="7" fill="#141828" stroke="#fbbf24" stroke-opacity="0.32"/>
+  <text x="50" y="449" fill="#f8fafc" font-size="11.5" font-weight="800">4. MinaPriest</text>
+  <rect x="200" y="434" width="174" height="22" rx="99" fill="#451a03" fill-opacity="0.62" stroke="#f59e0b" stroke-opacity="0.65"/>
+  <text x="287" y="449" fill="#fde68a" font-size="10.2" font-weight="800" text-anchor="middle">🚦 รอคิว CH 295 (คิวที่ 3)</text>
+  <text x="394" y="449" fill="#cbd5e1" font-size="10.5">เข้าตรงจากหน้าล็อบบี้ · ถึง Camp เมื่อไหร่ต่อคิวเดลทันที</text>
+  <text x="830" y="449" fill="#94a3b8" font-size="11.5" font-weight="800" text-anchor="end">5,200,000 Z</text>
+</svg>

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 360" width="860" height="360">
+  <defs>
+    <linearGradient id="bg89" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090f1d"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="cardDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#111c32"/>
+      <stop offset="100%" stop-color="#0b1222"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="860" height="360" rx="16" fill="url(#bg89)"/>
+  <rect x="1" y="1" width="858" height="358" rx="15" fill="none" stroke="#1e293b" stroke-width="2"/>
+
+  <text x="26" y="34" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="16" font-weight="800">🏪 ตลาดกลาง Auto-Sell: ของสวมใส่ขายราคาถูกสุดในตลาดเสมอ · รูนยังเทียบ % คุณภาพเหมือนเดิม</text>
+  <text x="26" y="54" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5">แก้ปัญหาอาวุธ/ชุดเกราะตั้งราคาสูงค้างแผงเพราะอิงเกรดหรือราคากลางย้อนหลัง ขายไวออกทันทีตามราคาต่ำสุดจริงหน้าแรก</text>
+
+  <!-- Left: Equipment Before vs After -->
+  <rect x="24" y="72" width="420" height="264" rx="12" fill="url(#cardDark)" stroke="#10b981" stroke-opacity="0.5" stroke-width="1.5"/>
+  <text x="42" y="98" fill="#6ee7b7" font-family="Segoe UI, Tahoma, sans-serif" font-size="13.5" font-weight="800">⚔️ ของสวมใส่ (อาวุธ / ชุดเกราะ / ประดับ)</text>
+
+  <!-- Before Box -->
+  <rect x="42" y="112" width="384" height="88" rx="9" fill="#2a1218" stroke="#ef4444" stroke-opacity="0.45"/>
+  <text x="56" y="133" fill="#fca5a5" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="800">❌ แบบเดิม (เทียบเกรด + ราคากลาง 7 วันย้อนหลัง)</text>
+  <text x="56" y="153" fill="#fecaca" font-family="Segoe UI, Tahoma, sans-serif" font-size="11">• ไม้พลองฟินคุ (เกรดวาว) ตั้งขาย 29,996 z ทั้งที่ถูกสุดในตลาด 848 z</text>
+  <text x="56" y="172" fill="#fecaca" font-family="Segoe UI, Tahoma, sans-serif" font-size="11">• เสื้อหนังงูเขียว (เกรดวาว) ตั้งขาย 199,998 z ทั้งที่ถูกสุด 4,691 z</text>
+  <text x="56" y="189" fill="#f87171" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">ผลลัพธ์: ค้างเต็ม 3 ช่อง ขายไม่ออกเลย</text>
+
+  <!-- After Box -->
+  <rect x="42" y="210" width="384" height="112" rx="9" fill="#072a23" stroke="#10b981" stroke-width="1.5"/>
+  <text x="56" y="232" fill="#6ee7b7" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="800">✅ แบบใหม่ (ยึดราคาถูกสุดในตลาดจริง ไม่แบ่งแยกเกรด)</text>
+  <text x="56" y="253" fill="#ecfdf5" font-family="Segoe UI, Tahoma, sans-serif" font-size="11">• ไม้พลองฟินคุ: ตั้งขาย 848 z (อิงราคาถูกสุด 848 z)</text>
+  <text x="56" y="272" fill="#ecfdf5" font-family="Segoe UI, Tahoma, sans-serif" font-size="11">• เสื้อหนังงูเขียว: ตั้งขาย 4,690 z (ตัดราคาถูกสุด 4,691 z - 1)</text>
+  <text x="56" y="292" fill="#a7f3d0" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">• ถ้าชั้นวางว่าง ไม่มีคู่แข่ง ➜ อิงราคากลาง 7 วันอัตโนมัติ ไม่ขายทิ้งมั่ว</text>
+  <text x="56" y="309" fill="#34d399" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5" font-weight="700">ผลลัพธ์: ออกไว หมุนช่องขายได้ต่อเนื่อง!</text>
+
+  <!-- Right: Runes Unchanged -->
+  <rect x="460" y="72" width="376" height="264" rx="12" fill="url(#cardDark)" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.5"/>
+  <text x="478" y="98" fill="#fde68a" font-family="Segoe UI, Tahoma, sans-serif" font-size="13.5" font-weight="800">🔮 รูน (ยังคงระบบเทียบคุณภาพเหมือนเดิม 100%)</text>
+
+  <rect x="478" y="114" width="340" height="62" rx="8" fill="#1e1b2e" stroke="#f59e0b" stroke-opacity="0.45"/>
+  <text x="492" y="136" fill="#fde68a" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="700">🎯 เทียบราคาตาม % รูน</text>
+  <text x="492" y="154" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">รูนออปชันดี (เช่น ≥ 78%) ยังเทียบกับรูนระดับเดียวกัน</text>
+  <text x="492" y="168" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">พร้อมบวกพรีเมียมและกันราคาล่อตามปกติ</text>
+
+  <rect x="478" y="186" width="340" height="58" rx="8" fill="#17223a" stroke="#38bdf8" stroke-opacity="0.45"/>
+  <text x="492" y="208" fill="#bae6fd" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="700">🔒 ระบบเก็บรูนท็อปไว้ใช้เอง</text>
+  <text x="492" y="226" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">รูนคุณภาพสูงเกินเกณฑ์ (เช่น ≥ 90%) ยังคงถูกล็อกเก็บไว้ไม่เผลอขาย</text>
+
+  <rect x="478" y="254" width="340" height="68" rx="8" fill="#0f172a" stroke="#64748b" stroke-opacity="0.4"/>
+  <text x="492" y="276" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="700">💡 หมายเหตุสำหรับของที่ค้างแผงอยู่เดิม</text>
+  <text x="492" y="294" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">หากมีอาวุธ/ชุดตั้งราคาแพงค้างไว้อยู่ก่อนหน้า สามารถกดยกเลิกขาย</text>
+  <text x="492" y="310" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="10.5">เพื่อให้บอทนำไปตั้งราคาถูกสุดใหม่ได้ทันที</text>
+</svg>

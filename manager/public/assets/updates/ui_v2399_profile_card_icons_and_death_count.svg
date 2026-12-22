@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 240" width="640" height="240">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1322"/>
+      <stop offset="100%" stop-color="#111d33"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#162238"/>
+      <stop offset="100%" stop-color="#0e1726"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="240" rx="14" fill="url(#bg)"/>
+  <text x="20" y="26" fill="#93c5fd" font-family="Prompt, system-ui, sans-serif" font-size="13" font-weight="800">v2.3.99 — Profile Card โฉมใหม่ไม่ซ้อนทับ + ปุ่มตั้งค่า Death Count</text>
+
+  <!-- Header Shortcut Preview -->
+  <g transform="translate(20, 40)">
+    <rect width="600" height="44" rx="10" fill="#0d1726" stroke="#243854"/>
+    <text x="14" y="26" fill="#94a3b8" font-family="Prompt, system-ui, sans-serif" font-size="11" font-weight="600">แถบเมนูด้านบน:</text>
+    <rect x="122" y="9" width="142" height="26" rx="7" fill="rgba(250,204,21,0.16)" stroke="rgba(250,204,21,0.5)"/>
+    <text x="134" y="26" fill="#fef08a" font-family="Prompt, system-ui, sans-serif" font-size="11" font-weight="700">🕊️ Auto Renew</text>
+    <rect x="274" y="9" width="176" height="26" rx="7" fill="rgba(132,204,22,0.2)" stroke="rgba(163,230,53,0.65)"/>
+    <text x="286" y="26" fill="#bef264" font-family="Prompt, system-ui, sans-serif" font-size="11" font-weight="800">💀 Death Count</text>
+    <rect x="386" y="13" width="52" height="18" rx="9" fill="rgba(132,204,22,0.28)" stroke="rgba(163,230,53,0.7)"/>
+    <text x="412" y="25" text-anchor="middle" fill="#ecfccb" font-family="Prompt, system-ui, sans-serif" font-size="10" font-weight="800">5/60น.</text>
+    <text x="462" y="26" fill="#a3e635" font-family="Prompt, system-ui, sans-serif" font-size="10.5" font-weight="700">← กดเปิดหน้าตั้งค่าทันที</text>
+  </g>
+
+  <!-- Card Preview -->
+  <g transform="translate(20, 96)">
+    <rect width="600" height="128" rx="12" fill="url(#cardGrad)" stroke="#d97706" stroke-width="1.5"/>
+    <!-- Avatar -->
+    <rect x="14" y="14" width="46" height="46" rx="10" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="37" y="42" text-anchor="middle" fill="#fde68a" font-size="22">⚔️</text>
+    <rect x="23" y="52" width="28" height="13" rx="6" fill="#0f172a" stroke="#475569"/>
+    <text x="37" y="62" text-anchor="middle" fill="#e2e8f0" font-size="9" font-weight="800">55</text>
+
+    <!-- Title row: clean icon-only badges -->
+    <text x="72" y="30" fill="#ffffff" font-family="Prompt, system-ui, sans-serif" font-size="14" font-weight="800">จอที่ 1</text>
+    <rect x="120" y="15" width="22" height="20" rx="10" fill="rgba(250,204,21,0.28)" stroke="rgba(250,204,21,0.75)"/>
+    <text x="131" y="29" text-anchor="middle" font-size="11">👑</text>
+    <text x="150" y="28" fill="#fde047" font-family="Prompt, system-ui, sans-serif" font-size="10">เฉพาะไอคอน (ไม่บังชื่อจอ)</text>
+
+    <!-- Right icons -->
+    <rect x="466" y="15" width="24" height="20" rx="10" fill="rgba(245,158,11,0.2)" stroke="rgba(245,158,11,0.5)"/>
+    <text x="478" y="29" text-anchor="middle" font-size="11">⚡</text>
+    <rect x="496" y="15" width="54" height="20" rx="10" fill="rgba(2,6,18,0.65)" stroke="#334155"/>
+    <text x="523" y="28" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="10" font-weight="700">:48876</text>
+    <rect x="556" y="14" width="28" height="22" rx="6" fill="#1e293b" stroke="#334155"/>
+    <text x="570" y="29" text-anchor="middle" fill="#cbd5e1" font-size="12">☰</text>
+
+    <!-- Subline -->
+    <text x="72" y="51" fill="#e2e8f0" font-family="Prompt, system-ui, sans-serif" font-size="11" font-weight="700">👤 UltraTaro · bethanyboy170268...</text>
+    <rect x="518" y="38" width="66" height="17" rx="8.5" fill="rgba(16,185,129,0.2)" stroke="rgba(52,211,153,0.5)"/>
+    <text x="551" y="50" text-anchor="middle" fill="#6ee7b7" font-size="9.5" font-weight="700">✓ SmailPro</text>
+
+    <!-- Badges row with clear Death Count chip -->
+    <rect x="72" y="66" width="62" height="22" rx="11" fill="rgba(56,189,248,0.16)" stroke="rgba(56,189,248,0.4)"/>
+    <text x="103" y="81" text-anchor="middle" fill="#7dd3fc" font-family="Prompt, system-ui, sans-serif" font-size="10.5" font-weight="700">พาลาดิน</text>
+
+    <rect x="140" y="66" width="84" height="22" rx="11" fill="rgba(15,23,42,0.8)" stroke="#334155"/>
+    <text x="182" y="81" text-anchor="middle" fill="#cbd5e1" font-family="Prompt, system-ui, sans-serif" font-size="10.5" font-weight="700">Lv. 55 · J.28</text>
+
+    <rect x="230" y="66" width="96" height="22" rx="11" fill="rgba(59,130,246,0.18)" stroke="rgba(96,165,250,0.45)"/>
+    <text x="278" y="81" text-anchor="middle" fill="#bfdbfe" font-family="Prompt, system-ui, sans-serif" font-size="10.5" font-weight="700">💠 S3 · Nightfall</text>
+
+    <!-- Death count chip highlighted -->
+    <rect x="334" y="66" width="114" height="22" rx="11" fill="rgba(132,204,22,0.22)" stroke="rgba(163,230,53,0.75)"/>
+    <text x="381" y="81" text-anchor="middle" fill="#bef264" font-family="Prompt, system-ui, sans-serif" font-size="10.5" font-weight="800">💀 1/5 · 2น.</text>
+    <circle cx="436" cy="77" r="7" fill="#0f172a" stroke="#bef264"/>
+    <text x="436" y="80" text-anchor="middle" fill="#bef264" font-size="9" font-weight="800">↺</text>
+
+    <rect x="456" y="66" width="58" height="22" rx="11" fill="rgba(148,163,184,0.14)" stroke="rgba(148,163,184,0.35)"/>
+    <text x="485" y="81" text-anchor="middle" fill="#94a3b8" font-family="Prompt, system-ui, sans-serif" font-size="10.5" font-weight="700">💀 0/5</text>
+
+    <text x="72" y="109" fill="#94a3b8" font-family="Prompt, system-ui, sans-serif" font-size="10.5">✨ แสดงตัวนับตายบนการ์ดตลอดเวลา (ทั้ง 0/5 และตอนตายแล้ว) พร้อมคลิกเพื่อแก้ตั้งค่าหรือกด ↺ รีเซ็ตเป็น 0</text>
+  </g>
+</svg>

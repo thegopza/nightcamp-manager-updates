@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 390" width="880" height="390">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#09101e"/>
+      <stop offset="100%" stop-color="#111c33"/>
+    </linearGradient>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#0a1120"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="880" height="390" rx="18" fill="url(#bg)" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="2"/>
+
+  <!-- Left Panel: Hover Slide-Up Server List -->
+  <rect x="20" y="20" width="415" height="350" rx="14" fill="url(#cardBg)" stroke="#fbbf24" stroke-opacity="0.42"/>
+  <text x="38" y="48" fill="#fef3c7" font-family="sans-serif" font-size="15.5" font-weight="bold">🏪 ชี้ปุ่มฝากขายเอม → แถบเซิร์ฟ Slide ขึ้นทันที</text>
+
+  <!-- Slide-Up Flyout Box -->
+  <rect x="44" y="68" width="367" height="222" rx="13" fill="#0d1628" stroke="#fbbf24" stroke-opacity="0.65" stroke-width="1.5"/>
+  <rect x="44" y="68" width="367" height="34" rx="13" fill="#1e293b"/>
+  <text x="60" y="90" fill="#fef3c7" font-family="sans-serif" font-size="12.5" font-weight="bold">🏪 ตลาดฝากขายเอม (เลือกเซิร์ฟ)</text>
+  <text x="395" y="90" text-anchor="end" fill="#6ee7b7" font-family="sans-serif" font-size="12" font-weight="bold">รวม 42,800,000 Z</text>
+
+  <!-- S1 Row -->
+  <rect x="56" y="112" width="343" height="50" rx="9" fill="#0f172a" stroke="#475569" stroke-opacity="0.5"/>
+  <text x="70" y="133" fill="#f8fafc" font-family="sans-serif" font-size="13" font-weight="bold">🌐 S1 · Moonlight</text>
+  <text x="70" y="150" fill="#94a3b8" font-family="sans-serif" font-size="11">👤 3 คน · 🟢 พร้อมดึง 4/5 ตัว</text>
+  <text x="385" y="133" text-anchor="end" fill="#fde68a" font-family="monospace" font-size="13.5" font-weight="bold">12,500,000 Z</text>
+  <text x="385" y="150" text-anchor="end" fill="#6ee7b7" font-family="sans-serif" font-size="11">พร้อมดึง 12.5M Z ➔</text>
+
+  <!-- S2 Row -->
+  <rect x="56" y="170" width="343" height="50" rx="9" fill="#0f172a" stroke="#475569" stroke-opacity="0.5"/>
+  <text x="70" y="191" fill="#f8fafc" font-family="sans-serif" font-size="13" font-weight="bold">🌐 S2 · Stardust</text>
+  <text x="70" y="208" fill="#94a3b8" font-family="sans-serif" font-size="11">👤 2 คน · 🟢 พร้อมดึง 3/3 ตัว</text>
+  <text x="385" y="191" text-anchor="end" fill="#fde68a" font-family="monospace" font-size="13.5" font-weight="bold">11,144,777 Z</text>
+  <text x="385" y="208" text-anchor="end" fill="#6ee7b7" font-family="sans-serif" font-size="11">พร้อมดึง 11.14M Z ➔</text>
+
+  <!-- S3 Active Hover Row -->
+  <rect x="56" y="228" width="343" height="50" rx="9" fill="#1e293b" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="70" y="249" fill="#fef3c7" font-family="sans-serif" font-size="13" font-weight="bold">🌐 S3 · Nightfall</text>
+  <text x="70" y="266" fill="#cbd5e1" font-family="sans-serif" font-size="11">👤 4 คน · 🟢 พร้อมดึง 5/5 ตัว</text>
+  <text x="385" y="249" text-anchor="end" fill="#fde68a" font-family="monospace" font-size="13.5" font-weight="bold">19,155,223 Z</text>
+  <text x="385" y="266" text-anchor="end" fill="#6ee7b7" font-family="sans-serif" font-size="11">คลิกเข้าหน้ารวม User ➔</text>
+
+  <!-- Dock Button -->
+  <rect x="108" y="314" width="238" height="44" rx="12" fill="#1b283f" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="192" y="341" text-anchor="middle" fill="#fef3c7" font-family="sans-serif" font-size="14" font-weight="bold">💰 ฝากขายเอม</text>
+  <rect x="255" y="325" width="76" height="22" rx="11" fill="#78350f" stroke="#fbbf24"/>
+  <text x="293" y="340" text-anchor="middle" fill="#fde68a" font-family="sans-serif" font-size="11.5" font-weight="bold">🏪 พ่อค้า</text>
+  <text x="366" y="341" fill="#38bdf8" font-family="sans-serif" font-size="13" font-weight="bold">👆 ชี้เมาส์</text>
+
+  <!-- Right Panel: 2-Char Consolidation Reverse CH Swap -->
+  <rect x="448" y="20" width="412" height="350" rx="14" fill="url(#cardBg)" stroke="#38bdf8" stroke-opacity="0.42"/>
+  <text x="466" y="48" fill="#bae6fd" font-family="sans-serif" font-size="15.5" font-weight="bold">🔄 รวมเงิน 2 จอ: ย้ายสลับฝั่งอัตโนมัติ</text>
+
+  <!-- Character Boxes -->
+  <rect x="470" y="76" width="166" height="92" rx="11" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.5"/>
+  <text x="553" y="102" text-anchor="middle" fill="#7dd3fc" font-family="sans-serif" font-size="13.5" font-weight="bold">🎮 ตัวที่ 1 (ตัวส่ง)</text>
+  <text x="553" y="124" text-anchor="middle" fill="#fde68a" font-family="sans-serif" font-size="12.5" font-weight="bold">อยู่ CH 55</text>
+  <rect x="486" y="135" width="134" height="22" rx="8" fill="#78350f" stroke="#fbbf24"/>
+  <text x="553" y="150" text-anchor="middle" fill="#fde68a" font-family="sans-serif" font-size="10.5" font-weight="bold">⚠️ ย้ายไป CH 62 ไม่ได้</text>
+
+  <rect x="672" y="76" width="166" height="92" rx="11" fill="#0f172a" stroke="#34d399" stroke-opacity="0.5"/>
+  <text x="755" y="102" text-anchor="middle" fill="#6ee7b7" font-family="sans-serif" font-size="13.5" font-weight="bold">👑 ตัวที่ 2 (ตัวถือเงิน)</text>
+  <text x="755" y="124" text-anchor="middle" fill="#a7f3d0" font-family="sans-serif" font-size="12.5" font-weight="bold">จอดอยู่ที่ CH 62</text>
+  <rect x="688" y="135" width="134" height="22" rx="8" fill="#064e3b" stroke="#34d399"/>
+  <text x="755" y="150" text-anchor="middle" fill="#a7f3d0" font-family="sans-serif" font-size="10.5" font-weight="bold">🟢 พร้อมย้าย CH ได้!</text>
+
+  <!-- Automatic Fallback Box -->
+  <rect x="470" y="188" width="368" height="82" rx="11" fill="#0c4a6e" fill-opacity="0.45" stroke="#38bdf8"/>
+  <text x="654" y="214" text-anchor="middle" fill="#e0f2fe" font-family="sans-serif" font-size="13" font-weight="bold">✨ ตัว 1 ไปหาตัว 2 ไม่ได้ ➔ ตัว 2 ย้าย CH 62 → CH 55 แทนทันที!</text>
+  <text x="654" y="237" text-anchor="middle" fill="#bae6fd" font-family="sans-serif" font-size="12">ใช้ได้ทั้งระบบรวมเงินข้ามเครื่องราย User และรวมเงินบนเครื่องเดียว</text>
+  <text x="654" y="256" text-anchor="middle" fill="#fde68a" font-family="sans-serif" font-size="11.5">(ติดคูลดาวน์ย้าย CH ตั้งแต่แรก หรือกดย้าย CH แล้วเต็ม ก็สลับฝั่งให้ทันควัน)</text>
+
+  <!-- Success Banner -->
+  <rect x="470" y="288" width="368" height="58" rx="11" fill="#064e3b" fill-opacity="0.65" stroke="#34d399"/>
+  <text x="654" y="314" text-anchor="middle" fill="#a7f3d0" font-family="sans-serif" font-size="13.5" font-weight="bold">✅ เทรดรวมเงินสำเร็จในค่าย CH 55 ไม่ต้องรอคูลดาวน์ 5 นาที</text>
+  <text x="654" y="334" text-anchor="middle" fill="#d1fae5" font-family="sans-serif" font-size="11.5">หากมี 3 จอขึ้นไป ตัวถือเงินหลักย้ายไปหาให้ 1 ครั้ง แล้วตัวถัดไปข้ามสะอาด</text>
+</svg>

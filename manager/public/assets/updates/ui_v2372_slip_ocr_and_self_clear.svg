@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 360" width="860" height="360">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a1020"/>
+      <stop offset="100%" stop-color="#111b33"/>
+    </linearGradient>
+    <linearGradient id="goldBtn" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="greenBtn" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="860" height="360" rx="16" fill="url(#bgGrad)"/>
+  <rect x="8" y="8" width="844" height="344" rx="13" fill="none" stroke="rgba(251,191,36,0.35)" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="26" y="38" fill="#fef3c7" font-family="Prompt, sans-serif" font-size="16" font-weight="800">✨ อัปเกรดระบบฝากขายเอม: อ่านยอดเงินจากสลิปอัตโนมัติ + ผู้ฝากกดบังคับเคลียร์เองได้</text>
+  <line x1="24" y1="50" x2="836" y2="50" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>
+
+  <!-- LEFT CARD: Slip Auto OCR -->
+  <rect x="24" y="64" width="398" height="272" rx="12" fill="rgba(15,23,42,0.88)" stroke="rgba(52,211,153,0.45)" stroke-width="1.4"/>
+  <rect x="24" y="64" width="398" height="36" rx="12" fill="rgba(6,78,59,0.45)"/>
+  <text x="40" y="87" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="13" font-weight="800">🧾 1. แนบ / Ctrl+V สลิป ➔ อ่านยอดโอนให้อัตโนมัติ (ฟรี)</text>
+
+  <!-- Mini Slip Card -->
+  <rect x="40" y="114" width="110" height="148" rx="8" fill="#f8fafc" stroke="#fbbf24" stroke-width="1.5"/>
+  <circle cx="56" cy="130" r="7" fill="#10b981"/>
+  <text x="68" y="134" fill="#0f172a" font-family="Prompt, sans-serif" font-size="10" font-weight="800">โอนสำเร็จ</text>
+  <line x1="48" y1="145" x2="140" y2="145" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="48" y="164" fill="#475569" font-family="Prompt, sans-serif" font-size="9">จำนวนเงิน:</text>
+  <rect x="47" y="170" width="96" height="26" rx="5" fill="#ecfdf5" stroke="#10b981" stroke-width="1.2"/>
+  <text x="54" y="188" fill="#047857" font-family="Consolas, monospace" font-size="14" font-weight="900">1,062.00</text>
+  <rect x="106" y="214" width="34" height="34" rx="4" fill="#e2e8f0" stroke="#94a3b8"/>
+  <text x="113" y="235" fill="#475569" font-family="Consolas, monospace" font-size="9" font-weight="700">QR</text>
+
+  <!-- Arrow -->
+  <text x="159" y="192" fill="#34d399" font-family="Prompt, sans-serif" font-size="22" font-weight="900">➔</text>
+
+  <!-- Auto-filled input -->
+  <text x="188" y="128" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="11" font-weight="700">ยอดเงินที่โอนให้ผู้ฝาก (บาท)</text>
+  <rect x="188" y="136" width="216" height="34" rx="8" fill="#091020" stroke="#34d399" stroke-width="1.5"/>
+  <text x="200" y="158" fill="#6ee7b7" font-family="Consolas, monospace" font-size="15" font-weight="900">1062</text>
+
+  <!-- Green Badge -->
+  <rect x="188" y="178" width="216" height="24" rx="12" fill="rgba(16,185,129,0.18)" stroke="rgba(52,211,153,0.55)"/>
+  <text x="198" y="194" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="10.5" font-weight="800">✨ อ่านจากสลิปอัตโนมัติ: ฿1,062.00 (แก้ไขได้)</text>
+
+  <!-- Dropzone info -->
+  <rect x="188" y="212" width="216" height="50" rx="8" fill="rgba(30,41,59,0.7)" stroke="rgba(148,163,184,0.28)"/>
+  <text x="198" y="232" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">✅ แยกเวลาโอน/ค่าธรรมเนียมออกอัตโนมัติ</text>
+  <text x="198" y="250" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="10.5">🔍 มีปุ่ม "อ่านยอดใหม่" และแก้ไขเองได้ตลอด</text>
+
+  <!-- Settle CTA -->
+  <rect x="188" y="276" width="216" height="40" rx="9" fill="url(#greenBtn)"/>
+  <text x="220" y="301" fill="#ffffff" font-family="Prompt, sans-serif" font-size="12" font-weight="800">✅ อัปโหลดสลิป &amp; กดเคลียร์ยอด</text>
+
+  <!-- RIGHT CARD: Consignor Self Force-Settle -->
+  <rect x="438" y="64" width="398" height="272" rx="12" fill="rgba(15,23,42,0.88)" stroke="rgba(251,191,36,0.45)" stroke-width="1.4"/>
+  <rect x="438" y="64" width="398" height="36" rx="12" fill="rgba(146,64,14,0.38)"/>
+  <text x="454" y="87" fill="#fde68a" font-family="Prompt, sans-serif" font-size="13" font-weight="800">✅ 2. ผู้ฝากขายกด "บังคับเคลียร์เอง" + ใส่หมายเหตุ</text>
+
+  <!-- Pull row preview -->
+  <rect x="454" y="114" width="366" height="44" rx="8" fill="rgba(9,14,26,0.8)" stroke="rgba(148,163,184,0.25)"/>
+  <text x="466" y="133" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="11" font-weight="800">NingOrbit · 1,000,000 Z</text>
+  <text x="466" y="149" fill="#fde68a" font-family="Prompt, sans-serif" font-size="10">⏳ รอพ่อค้าโอน / เคลียร์ (Yoshino2k)</text>
+  <rect x="694" y="122" width="116" height="28" rx="7" fill="url(#goldBtn)"/>
+  <text x="704" y="140" fill="#1e1b0e" font-family="Prompt, sans-serif" font-size="10.5" font-weight="900">✅ บังคับเคลียร์เอง</text>
+
+  <!-- Modal Mockup -->
+  <rect x="454" y="168" width="366" height="150" rx="10" fill="#0d1628" stroke="rgba(56,189,248,0.5)" stroke-width="1.3"/>
+  <text x="468" y="190" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800">📝 ระบุหมายเหตุ &amp; ปิดยอดได้ทันที (แม้พ่อค้ายังไม่กด)</text>
+
+  <rect x="468" y="200" width="338" height="30" rx="6" fill="#060b16" stroke="rgba(148,163,184,0.35)"/>
+  <text x="478" y="219" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="11">หมายเหตุ: รับโอนทางไลน์เรียบร้อยแล้ว</text>
+
+  <rect x="468" y="238" width="190" height="28" rx="6" fill="#060b16" stroke="rgba(148,163,184,0.35)"/>
+  <text x="478" y="256" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="10.5">ยอดบาท (ไม่บังคับ): 180</text>
+
+  <rect x="668" y="238" width="138" height="28" rx="7" fill="url(#goldBtn)"/>
+  <text x="684" y="256" fill="#1e1b0e" font-family="Prompt, sans-serif" font-size="10.5" font-weight="900">✅ ยืนยันเคลียร์ยอด</text>
+
+  <text x="468" y="294" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">✓ ล้างรายการค้างทั้ง 2 ฝั่งทันที พร้อมติดป้าย "ผู้ฝากเคลียร์เอง"</text>
+  <text x="468" y="310" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="10">✓ แสดงหมายเหตุในประวัติโดนดึงและประวัติเคลียร์ยอดของพ่อค้า</text>
+</svg>

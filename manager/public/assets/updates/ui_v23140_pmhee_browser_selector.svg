@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" width="760" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="pmCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#131c2e"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="pmGrad" x1="26" y1="24" x2="156" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="52%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#c4b5fd"/>
+    </linearGradient>
+    <linearGradient id="prog" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#c4b5fd"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="400" rx="18" fill="url(#bg)"/>
+  <rect x="24" y="20" width="712" height="360" rx="14" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="50" y="56" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="18" font-weight="800">เลือก Browser สำหรับเปิดจอเกม</text>
+  <text x="50" y="76" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="12">รองรับ 3 ตัวเลือก: Google Chrome · Microsoft Edge · Pmhee Browser พร้อมติดตั้งอัตโนมัติในคลิกเดียว</text>
+  <line x1="24" y1="92" x2="736" y2="92" stroke="#ffffff" stroke-opacity="0.08"/>
+
+  <!-- Selector Card -->
+  <rect x="46" y="108" width="668" height="248" rx="12" fill="#0b1324" stroke="#38bdf8" stroke-opacity="0.3"/>
+  <text x="66" y="136" fill="#38bdf8" font-family="Segoe UI, Tahoma, sans-serif" font-size="13.5" font-weight="700">เลือกเบราว์เซอร์ที่ใช้เปิดจอเกม</text>
+
+  <!-- Dropdown -->
+  <text x="66" y="169" fill="#e2e8f0" font-family="Segoe UI, Tahoma, sans-serif" font-size="13" font-weight="700">เบราว์เซอร์:</text>
+  <rect x="148" y="149" width="230" height="30" rx="7" fill="#111c33" stroke="#6366f1" stroke-width="1.4"/>
+  <text x="164" y="169" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="13" font-weight="700">Pmhee Browser</text>
+  <text x="356" y="169" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="12">▾</text>
+
+  <!-- Clean Status Box (no filesystem path!) -->
+  <rect x="66" y="190" width="628" height="34" rx="8" fill="#020617" stroke="#34d399" stroke-opacity="0.35"/>
+  <text x="82" y="212" fill="#34d399" font-family="Segoe UI, Tahoma, sans-serif" font-size="12.5" font-weight="700">พร้อมใช้งาน — Pmhee Browser ติดตั้งเรียบร้อยแล้ว (ซ่อนตำแหน่งโฟลเดอร์อัตโนมัติ)</text>
+
+  <!-- Pmhee Browser Download & PM Icon Card -->
+  <rect x="66" y="236" width="628" height="104" rx="10" fill="url(#pmCard)" stroke="#6366f1" stroke-opacity="0.45"/>
+
+  <!-- PM Logo Icon Preview -->
+  <rect x="84" y="254" width="54" height="54" rx="13" fill="#131c2e" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="1.6"/>
+  <g transform="translate(89, 261) scale(0.305)">
+    <path d="M 34 84 L 34 32 H 59 C 71.5 32 78.5 38.5 78.5 47.5 C 78.5 56.5 71.5 63 59 63 H 34" fill="none" stroke="url(#pmGrad)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 98 84 L 98 32 L 124 62 L 150 32 L 150 84" fill="none" stroke="url(#pmGrad)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <text x="154" y="272" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="14" font-weight="800">ติดตั้ง Pmhee Browser (ไอคอน PM เฉพาะตัว)</text>
+  <text x="154" y="290" fill="#cbd5e1" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5">หากยังไม่มีในเครื่อง กดดาวน์โหลดในคลิกเดียว ระบบจัดการโฟลเดอร์และเปลี่ยนไอคอนให้อัตโนมัติ</text>
+
+  <!-- Button + Progress Bar -->
+  <rect x="154" y="302" width="186" height="26" rx="7" fill="#0284c7" stroke="#38bdf8"/>
+  <text x="172" y="319" fill="#ffffff" font-family="Segoe UI, Tahoma, sans-serif" font-size="12" font-weight="700">ดาวน์โหลด Pmhee Browser</text>
+
+  <rect x="356" y="309" width="320" height="10" rx="5" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.3"/>
+  <rect x="356" y="309" width="224" height="10" rx="5" fill="url(#prog)"/>
+  <text x="356" y="334" fill="#bae6fd" font-family="Segoe UI, Tahoma, sans-serif" font-size="11" font-weight="600">กำลังดาวน์โหลดและติดตั้งอัตโนมัติ · 70%</text>
+</svg>

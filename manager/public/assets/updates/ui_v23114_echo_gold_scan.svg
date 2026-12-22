@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 450" width="860" height="450">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b18"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#b45309" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#78350f" stop-opacity="0.4"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="860" height="450" rx="16" fill="url(#bg)"/>
+  <rect x="14" y="14" width="832" height="422" rx="12" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Top Toolbar Mock -->
+  <rect x="30" y="28" width="800" height="54" rx="10" fill="#0b1325" stroke="#38bdf8" stroke-opacity="0.4"/>
+  <text x="48" y="61" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="17" font-weight="800">🎒 กระเป๋ารวม</text>
+  <rect x="405" y="38" width="152" height="34" rx="8" fill="url(#amber)" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="422" y="60" fill="#fef08a" font-family="Segoe UI, Tahoma, sans-serif" font-size="13.5" font-weight="800">✨ เช็ครูนก้องทอง</text>
+  <rect x="568" y="38" width="128" height="34" rx="8" fill="#064e3b" stroke="#34d399"/>
+  <text x="582" y="60" fill="#a7f3d0" font-family="Segoe UI, Tahoma, sans-serif" font-size="12.5" font-weight="700">🤝 เทรดรวมไอเทม</text>
+  <rect x="706" y="38" width="110" height="34" rx="8" fill="#0369a1" stroke="#38bdf8"/>
+  <text x="724" y="60" fill="#e0f2fe" font-family="Segoe UI, Tahoma, sans-serif" font-size="12.5" font-weight="700">🔄 สแกนใหม่</text>
+
+  <!-- Dialog Header -->
+  <rect x="30" y="96" width="800" height="324" rx="12" fill="#0b1325" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.4"/>
+  <rect x="30" y="96" width="800" height="56" rx="12" fill="url(#amber)"/>
+  <text x="50" y="122" fill="#fde047" font-family="Segoe UI, Tahoma, sans-serif" font-size="16" font-weight="800">✨ เช็ครูนก้องสีทอง (ตัวรอง Lv&gt;1 + คลังร่วม · ทีละ 2 จอ)</text>
+  <text x="50" y="141" fill="#e2e8f0" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5">เช็คคลังร่วม + สลับเข้าทุกตัวรองที่ Lv &gt; 1 (กดเกิดอัตโนมัติถ้าตาย) · เจอแล้วหยุดรอรอหยิบ · ไม่เจอกลับตัวเดิม &amp; ขึ้น Pass</text>
+
+  <!-- Status Chips -->
+  <rect x="50" y="164" width="110" height="24" rx="12" fill="#0f172a" stroke="#475569"/>
+  <text x="66" y="180" fill="#e2e8f0" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="700">🖥️ ทั้งหมด 12 จอ</text>
+  <rect x="170" y="164" width="96" height="24" rx="12" fill="#064e3b" stroke="#34d399"/>
+  <text x="188" y="180" fill="#6ee7b7" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="800">✅ Pass 8 จอ</text>
+  <rect x="276" y="164" width="124" height="24" rx="12" fill="#451a03" stroke="#fbbf24"/>
+  <text x="292" y="180" fill="#fde047" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="800">🌟 พบของ 1 จอ</text>
+  <rect x="410" y="164" width="160" height="24" rx="12" fill="#0c4a6e" stroke="#38bdf8"/>
+  <text x="424" y="180" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="800">⏳ กำลังเช็ค 2 จอพร้อมกัน</text>
+
+  <!-- Row 1: PASS -->
+  <rect x="50" y="200" width="760" height="58" rx="9" fill="#060c1a" stroke="#334155"/>
+  <text x="68" y="224" fill="#f8fafc" font-family="Segoe UI, Tahoma, sans-serif" font-size="13.5" font-weight="800">จอที่ 1 · NightPlayer01 (ตัวหลัก Lv.48)</text>
+  <text x="68" y="244" fill="#86efac" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5">เช็คคลังร่วม + 2 ตัวรอง (Lv.32, Lv.19) เรียบร้อย ไม่พบรูนก้องทอง · กลับตัวเดิมแล้ว</text>
+  <rect x="706" y="214" width="88" height="28" rx="14" fill="#064e3b" stroke="#34d399"/>
+  <text x="723" y="232" fill="#6ee7b7" font-family="Segoe UI, Tahoma, sans-serif" font-size="12" font-weight="800">✅ Pass</text>
+
+  <!-- Row 2: FOUND & HELD -->
+  <rect x="50" y="268" width="760" height="72" rx="9" fill="#231708" stroke="#f59e0b" stroke-width="1.6"/>
+  <text x="68" y="292" fill="#fde047" font-family="Segoe UI, Tahoma, sans-serif" font-size="13.5" font-weight="800">จอที่ 2 · WildSeeker — พบรูนก้อง I +6.9% (ทอง) บนตัวรอง "AltFarmer"!</text>
+  <text x="68" y="313" fill="#fef3c7" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5">🌟 ระบบหยุดจอรอไว้ที่ตัวรองในค่ายเพื่อให้เข้าไปหยิบของทันที</text>
+  <rect x="502" y="286" width="96" height="30" rx="7" fill="#0f172a" stroke="#94a3b8"/>
+  <text x="515" y="305" fill="#e2e8f0" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="700">🎯 โฟกัสจอ</text>
+  <rect x="608" y="286" width="186" height="30" rx="7" fill="#065f46" stroke="#34d399"/>
+  <text x="622" y="305" fill="#ecfdf5" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="800">↩️ กลับตัวเดิม &amp; Pass</text>
+
+  <!-- Row 3: CHECKING 2 CONCURRENT -->
+  <rect x="50" y="350" width="760" height="54" rx="9" fill="#071224" stroke="#38bdf8" stroke-opacity="0.6"/>
+  <text x="68" y="373" fill="#bae6fd" font-family="Segoe UI, Tahoma, sans-serif" font-size="13" font-weight="700">จอที่ 3 &amp; จอที่ 4 · กำลังสลับเช็คตัวรอง (Lv&gt;1) พร้อมกันทีละ 2 จอ...</text>
+  <text x="68" y="392" fill="#94a3b8" font-family="Segoe UI, Tahoma, sans-serif" font-size="11">หากตัวละครไหนตายอยู่ ระบบกดเกิดให้อัตโนมัติไม่ให้ค้างกลางทาง</text>
+  <rect x="670" y="363" width="124" height="26" rx="13" fill="#0c4a6e" stroke="#38bdf8"/>
+  <text x="686" y="380" fill="#7dd3fc" font-family="Segoe UI, Tahoma, sans-serif" font-size="11.5" font-weight="800">⏳ กำลังเช็ค...</text>
+</svg>

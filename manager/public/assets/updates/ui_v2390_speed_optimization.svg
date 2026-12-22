@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320">
+  <defs>
+    <linearGradient id="bg90" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#09111f"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#071e26"/>
+    </linearGradient>
+    <linearGradient id="accent90" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="320" rx="18" fill="url(#bg90)" stroke="#1e293b" stroke-width="1.5"/>
+  <rect x="20" y="18" width="720" height="52" rx="12" fill="rgba(15,23,42,0.88)" stroke="rgba(56,189,248,0.35)" stroke-width="1"/>
+  <text x="38" y="42" fill="#e0f2fe" font-family="Prompt, sans-serif" font-size="16" font-weight="800">⚡ ยกเครื่องความเร็วระบบฝากขายเอม &amp; หน้าจัดการทุกจอ</text>
+  <text x="38" y="60" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="11.5">เปิดหน้าต่างไวทันใจ สลับแท็บแสดงข้อมูลทันทีไม่ค้างหน้าโหลด พร้อมลดภาระเครื่องและการซิงค์ข้อมูล</text>
+  <rect x="598" y="29" width="124" height="28" rx="14" fill="rgba(16,185,129,0.18)" stroke="rgba(52,211,153,0.55)" stroke-width="1"/>
+  <text x="660" y="47" text-anchor="middle" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800">v2.3.90 TURBO</text>
+
+  <!-- Card 1: Instant Tab Switch -->
+  <rect x="20" y="86" width="230" height="214" rx="13" fill="rgba(15,23,42,0.85)" stroke="rgba(56,189,248,0.32)" stroke-width="1"/>
+  <text x="36" y="112" fill="#38bdf8" font-family="Prompt, sans-serif" font-size="13.5" font-weight="800">🚀 เปิดไว &amp; สลับแท็บทันที</text>
+  <rect x="36" y="126" width="198" height="32" rx="8" fill="rgba(239,68,68,0.14)" stroke="rgba(248,113,113,0.35)"/>
+  <text x="46" y="146" fill="#fca5a5" font-family="Prompt, sans-serif" font-size="11">เดิม: ค้างหน้า ⏳ กำลังโหลดข้อมูล...</text>
+  <rect x="36" y="168" width="198" height="44" rx="8" fill="rgba(16,185,129,0.16)" stroke="rgba(52,211,153,0.45)"/>
+  <text x="46" y="187" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">ใหม่: แสดงข้อมูลล่าสุดทันที</text>
+  <text x="46" y="203" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="10.5">+ อัปเดตข้อมูลสดเนียนๆ เบื้องหลัง</text>
+  <rect x="36" y="224" width="198" height="60" rx="8" fill="rgba(30,41,59,0.72)"/>
+  <text x="46" y="243" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ โหลดข้อมูลขนานพร้อมกันเมื่อเปิด</text>
+  <text x="46" y="259" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ ตัดคำขอซ้ำซ้อนไม่ให้ค้างรอคิว</text>
+  <text x="46" y="275" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ พิมพ์ค้นหา/ราคาอยู่ไม่เด้งทับ</text>
+
+  <!-- Card 2: Lightweight Sync -->
+  <rect x="265" y="86" width="230" height="214" rx="13" fill="rgba(15,23,42,0.85)" stroke="rgba(52,211,153,0.32)" stroke-width="1"/>
+  <text x="281" y="112" fill="#34d399" font-family="Prompt, sans-serif" font-size="13.5" font-weight="800">💨 ลดภาระเครื่อง &amp; ซิงค์ลื่น</text>
+  <rect x="281" y="126" width="198" height="50" rx="8" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.35)"/>
+  <text x="291" y="146" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">ขนาดข้อมูลจอเกมเบาลงมาก</text>
+  <text x="291" y="164" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="10.5">บีบอัดข้อมูลอัตโนมัติ &amp; แคชรูปโปรไฟล์</text>
+  <rect x="281" y="186" width="198" height="48" rx="8" fill="rgba(56,189,248,0.14)" stroke="rgba(56,189,248,0.35)"/>
+  <text x="291" y="206" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">ไม่เขียนดิสก์รัวทุก 2 วินาที</text>
+  <text x="291" y="223" fill="#e0f2fe" font-family="Prompt, sans-serif" font-size="10.5">เซฟทันทีเฉพาะข้อมูลสำคัญ ลดค้างสะดุด</text>
+  <rect x="281" y="244" width="198" height="40" rx="8" fill="rgba(30,41,59,0.72)"/>
+  <text x="291" y="268" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="10.5">✓ เปิดหลายสิบจอก็ยังตอบสนองไว</text>
+
+  <!-- Card 3: Server Connection Boost -->
+  <rect x="510" y="86" width="230" height="214" rx="13" fill="rgba(15,23,42,0.85)" stroke="rgba(251,191,36,0.34)" stroke-width="1"/>
+  <text x="526" y="112" fill="#fbbf24" font-family="Prompt, sans-serif" font-size="13.5" font-weight="800">🌐 เชื่อมต่อเซิร์ฟเวอร์ไวขึ้น</text>
+  <rect x="526" y="126" width="198" height="46" rx="8" fill="rgba(245,158,11,0.14)" stroke="rgba(251,191,36,0.38)"/>
+  <text x="536" y="146" fill="#fde68a" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">เชื่อมท่อสัญญาณค้างไว้ต่อเนื่อง</text>
+  <text x="536" y="163" fill="#fef3c7" font-family="Prompt, sans-serif" font-size="10.5">ไม่ต้องต่อการเชื่อมต่อใหม่ทุกรอบ</text>
+  <rect x="526" y="182" width="198" height="48" rx="8" fill="rgba(168,85,247,0.14)" stroke="rgba(192,132,252,0.38)"/>
+  <text x="536" y="202" fill="#e9d5ff" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700">เซิร์ฟเวอร์กลางประมวลผลไวขึ้น</text>
+  <text x="536" y="219" fill="#f3e8ff" font-family="Prompt, sans-serif" font-size="10.5">ลดการวนคำนวณยอดซ้ำ &amp; เพิ่มดัชนีค้นหา</text>
+  <rect x="526" y="240" width="198" height="44" rx="8" fill="rgba(30,41,59,0.72)"/>
+  <text x="536" y="266" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ แจ้งเตือน &amp; รายการตลาดโหลดไวกว่าเดิม</text>
+</svg>

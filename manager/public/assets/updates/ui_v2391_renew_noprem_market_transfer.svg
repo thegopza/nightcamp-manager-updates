@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320">
+  <defs>
+    <linearGradient id="bg91" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#09111f"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#082433"/>
+    </linearGradient>
+    <marker id="arrow91" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+  <rect width="760" height="320" rx="18" fill="url(#bg91)" stroke="#1e293b" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <rect x="20" y="18" width="720" height="52" rx="12" fill="rgba(15,23,42,0.9)" stroke="rgba(56,189,248,0.38)" stroke-width="1"/>
+  <text x="38" y="42" fill="#e0f2fe" font-family="Prompt, sans-serif" font-size="16" font-weight="800">🛒 Renew ตัวไม่มีกองไฟ: โอนเงินผ่านตลาดกลางให้ตัวรวยสุดก่อนสร้างตัวใหม่</text>
+  <text x="38" y="60" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="11.5">ไม่ต้องกลัวเงินค้างหายเมื่อตัวไม่มีบัตรกองไฟ — ระบบเลือกตัวที่มีเงินเยอะสุดบนเซิร์ฟเดียวกันมารับเงินให้อัตโนมัติ</text>
+  <rect x="614" y="29" width="108" height="28" rx="14" fill="rgba(56,189,248,0.18)" stroke="rgba(56,189,248,0.55)" stroke-width="1"/>
+  <text x="668" y="47" text-anchor="middle" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="11.5" font-weight="800">v2.3.91 AUTO</text>
+
+  <!-- Step 1: Non-Premium Renewing Char -->
+  <rect x="20" y="88" width="210" height="210" rx="13" fill="rgba(15,23,42,0.88)" stroke="rgba(251,191,36,0.4)" stroke-width="1.2"/>
+  <text x="36" y="114" fill="#fde68a" font-family="Prompt, sans-serif" font-size="13.5" font-weight="800">1. ตัวที่กำลังจะ Renew</text>
+  <rect x="36" y="126" width="178" height="30" rx="7" fill="rgba(245,158,11,0.16)" stroke="rgba(251,191,36,0.4)"/>
+  <text x="46" y="145" fill="#fcd34d" font-family="Prompt, sans-serif" font-size="11" font-weight="700">⚠️ ไม่มีกองไฟ (ฝากคลังไม่ได้)</text>
+  <rect x="36" y="166" width="178" height="52" rx="7" fill="rgba(30,41,59,0.75)"/>
+  <text x="46" y="186" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="11">💰 เงินในตัว: 45,000 g</text>
+  <text x="46" y="204" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="10.5">Lv.31+ · เซิร์ฟเดียวกัน</text>
+  <rect x="36" y="228" width="178" height="54" rx="8" fill="rgba(14,116,144,0.22)" stroke="rgba(56,189,248,0.35)"/>
+  <text x="46" y="248" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="11" font-weight="700">วิ่งหาลุงโกโก้ ➔ กดซื้อของ</text>
+  <text x="46" y="266" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="10.5">จ่ายเงินให้ตัวรวยสุดแล้วค่อยลบตัว</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="234" y1="192" x2="270" y2="192" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#arrow91)"/>
+
+  <!-- Step 2: Richest Online Char -->
+  <rect x="275" y="88" width="210" height="210" rx="13" fill="rgba(15,23,42,0.88)" stroke="rgba(52,211,153,0.45)" stroke-width="1.2"/>
+  <text x="291" y="114" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="13.5" font-weight="800">2. ตัวที่เงินเยอะสุดในจอ</text>
+  <rect x="291" y="126" width="178" height="30" rx="7" fill="rgba(16,185,129,0.18)" stroke="rgba(52,211,153,0.45)"/>
+  <text x="301" y="145" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11" font-weight="700">👑 รวยสุดบนเซิร์ฟ (Lv.31+)</text>
+  <rect x="291" y="166" width="178" height="52" rx="7" fill="rgba(30,41,59,0.75)"/>
+  <text x="301" y="186" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="11">⚔️ ตั้งขายอาวุธตลาดกลาง</text>
+  <text x="301" y="204" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="10.5">ราคา 45,000 g (หักภาษีตลาด 10–15%)</text>
+  <rect x="291" y="228" width="178" height="54" rx="8" fill="rgba(6,78,59,0.34)" stroke="rgba(52,211,153,0.4)"/>
+  <text x="301" y="248" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="11" font-weight="700">✓ รับเงินจากจดหมายอัตโนมัติ</text>
+  <text x="301" y="266" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="10.5">✓ กลับไปฟาร์มต่อให้เหมือนเดิม</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="489" y1="192" x2="525" y2="192" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#arrow91)"/>
+
+  <!-- Step 3: Safe Renew Proceeds -->
+  <rect x="530" y="88" width="210" height="210" rx="13" fill="rgba(15,23,42,0.88)" stroke="rgba(168,85,247,0.45)" stroke-width="1.2"/>
+  <text x="546" y="114" fill="#e9d5ff" font-family="Prompt, sans-serif" font-size="13.5" font-weight="800">3. Renew สร้างตัวใหม่อัตโนมัติ</text>
+  <rect x="546" y="126" width="178" height="48" rx="7" fill="rgba(168,85,247,0.16)" stroke="rgba(192,132,252,0.4)"/>
+  <text x="556" y="146" fill="#e9d5ff" font-family="Prompt, sans-serif" font-size="11" font-weight="700">🕊️ โอนเสร็จแล้ว Renew ทันที</text>
+  <text x="556" y="163" fill="#ddd6fe" font-family="Prompt, sans-serif" font-size="10.5">ใช้ได้ทั้ง Renew เดี่ยว/หลายจอ/ออโต้</text>
+  <rect x="546" y="184" width="178" height="44" rx="7" fill="rgba(30,41,59,0.75)"/>
+  <text x="556" y="203" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ รองรับตั้งค่ายอดขั้นต่ำ (เช่น 2,000g)</text>
+  <text x="556" y="219" fill="#e2e8f0" font-family="Prompt, sans-serif" font-size="10.5">✓ จัดคิวทีละตัวไม่ตีกันเมื่อรันหลายจอ</text>
+  <rect x="546" y="238" width="178" height="44" rx="8" fill="rgba(245,158,11,0.16)" stroke="rgba(251,191,36,0.38)"/>
+  <text x="556" y="257" fill="#fde68a" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">🛡️ ของแพงอื่นยังป้องกันไม่ลบตัว</text>
+  <text x="556" y="273" fill="#fef3c7" font-family="Prompt, sans-serif" font-size="10">หากยังมีของราคาแพงเหลือค้างในตัว</text>
+</svg>

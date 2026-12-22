@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090d1a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="cardL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="cardR" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3f131b" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.96"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="880" height="340" rx="16" fill="url(#bg)"/>
+  <text x="26" y="34" fill="#fde047" font-family="Prompt, Segoe UI, sans-serif" font-size="16" font-weight="800">Nightcamp v2.3.76 · พ่อค้าเตะออกจาก List ฝากขาย (User / รายจอ) &amp; เสียงประกาศเล่นครั้งเดียว</text>
+
+  <!-- Left Card: Market Listing with Kick User + Kick Screen -->
+  <rect x="24" y="52" width="448" height="264" rx="14" fill="url(#cardL)" stroke="#fbbf24" stroke-opacity="0.48" stroke-width="1.5"/>
+  <text x="42" y="79" fill="#fde68a" font-family="Prompt, Segoe UI, sans-serif" font-size="13.5" font-weight="800">🏪 ตลาดฝากขาย (แยกเซิร์ฟ) · จัดการโดยพ่อค้า</text>
+
+  <!-- Consignor Header with Kick User -->
+  <rect x="40" y="94" width="416" height="44" rx="9" fill="#090d16" stroke="#334155"/>
+  <text x="54" y="121" fill="#f8fafc" font-family="Prompt, Segoe UI, sans-serif" font-size="13" font-weight="800">👤 kinguilza</text>
+  <rect x="134" y="105" width="96" height="22" rx="11" fill="#064e3b" stroke="#34d399"/>
+  <text x="182" y="120" text-anchor="middle" fill="#86efac" font-family="Prompt, Segoe UI, sans-serif" font-size="10.5" font-weight="700">มี QR พร้อมโอน</text>
+  <rect x="238" y="104" width="112" height="24" rx="7" fill="#0284c7" stroke="#38bdf8"/>
+  <text x="294" y="120" text-anchor="middle" fill="#ffffff" font-family="Prompt, Segoe UI, sans-serif" font-size="10.5" font-weight="700">💰 รวมเงิน (6 ตัว)</text>
+  <rect x="358" y="104" width="88" height="24" rx="7" fill="#7f1d1d" stroke="#ef4444"/>
+  <text x="402" y="120" text-anchor="middle" fill="#fecaca" font-family="Prompt, Segoe UI, sans-serif" font-size="10.5" font-weight="800">🚫 เตะ User</text>
+
+  <!-- Per-screen Row 1 -->
+  <rect x="40" y="150" width="416" height="66" rx="9" fill="#0b1220" stroke="#1e293b"/>
+  <text x="54" y="175" fill="#e2e8f0" font-family="Prompt, Segoe UI, sans-serif" font-size="12" font-weight="700">🟢 พร้อมดึง · ArchMage01 (Lv.92)</text>
+  <text x="54" y="196" fill="#fde68a" font-family="Prompt, Segoe UI, sans-serif" font-size="11.5" font-weight="800">พร้อมดึง 250,000 Z · 🖥️ PC-01 · CH 2</text>
+  <rect x="262" y="169" width="108" height="28" rx="7" fill="#d97706" stroke="#fbbf24"/>
+  <text x="316" y="187" text-anchor="middle" fill="#0b1220" font-family="Prompt, Segoe UI, sans-serif" font-size="10.5" font-weight="800">🤝 ดึงเงินข้ามเครื่อง</text>
+  <rect x="378" y="169" width="68" height="28" rx="7" fill="#7f1d1d" stroke="#ef4444"/>
+  <text x="412" y="187" text-anchor="middle" fill="#fecaca" font-family="Prompt, Segoe UI, sans-serif" font-size="10.5" font-weight="800">🚫 เตะจอ</text>
+
+  <!-- Per-screen Row 2 -->
+  <rect x="40" y="226" width="416" height="66" rx="9" fill="#0b1220" stroke="#1e293b"/>
+  <text x="54" y="251" fill="#94a3b8" font-family="Prompt, Segoe UI, sans-serif" font-size="12" font-weight="700">⚫ จอปิด/ล็อบบี้ · Farmer02 (Lv.65)</text>
+  <text x="54" y="272" fill="#94a3b8" font-family="Prompt, Segoe UI, sans-serif" font-size="11.5">พร้อมดึง 185,164 Z · 🖥️ PC-02</text>
+  <rect x="262" y="245" width="108" height="28" rx="7" fill="#334155" opacity="0.5"/>
+  <text x="316" y="263" text-anchor="middle" fill="#94a3b8" font-family="Prompt, Segoe UI, sans-serif" font-size="10.5" font-weight="700">🤝 ดึงเงินข้ามเครื่อง</text>
+  <rect x="378" y="245" width="68" height="28" rx="7" fill="#7f1d1d" stroke="#ef4444"/>
+  <text x="412" y="263" text-anchor="middle" fill="#fecaca" font-family="Prompt, Segoe UI, sans-serif" font-size="10.5" font-weight="800">🚫 เตะจอ</text>
+
+  <!-- Right Card: Kick Modal & Play Once Voice -->
+  <rect x="490" y="52" width="366" height="162" rx="14" fill="url(#cardR)" stroke="#ef4444" stroke-opacity="0.65" stroke-width="1.5"/>
+  <text x="508" y="79" fill="#fecaca" font-family="Prompt, Segoe UI, sans-serif" font-size="13.5" font-weight="800">🚫 ยืนยันการเตะออกจาก List ฝากขาย</text>
+  <rect x="508" y="92" width="160" height="44" rx="8" fill="#450a0a" stroke="#ef4444"/>
+  <text x="520" y="111" fill="#fecaca" font-family="Prompt, Segoe UI, sans-serif" font-size="11" font-weight="800">◉ เฉพาะเซิร์ฟนี้</text>
+  <text x="520" y="126" fill="#cbd5e1" font-family="Prompt, Segoe UI, sans-serif" font-size="9.5">เตะทุกจอในเซิร์ฟปัจจุบัน</text>
+  <rect x="678" y="92" width="160" height="44" rx="8" fill="#090d16" stroke="#334155"/>
+  <text x="690" y="111" fill="#f1f5f9" font-family="Prompt, Segoe UI, sans-serif" font-size="11" font-weight="800">○ ทุกเซิร์ฟเวอร์</text>
+  <text x="690" y="126" fill="#94a3b8" font-family="Prompt, Segoe UI, sans-serif" font-size="9.5">เตะทั้ง User ออกจาก List</text>
+  <rect x="508" y="146" width="330" height="26" rx="6" fill="#090d16" stroke="#475569"/>
+  <text x="518" y="163" fill="#94a3b8" font-family="Prompt, Segoe UI, sans-serif" font-size="10.5">เหตุผล (ไม่บังคับ) · แจ้งเตือนผู้ฝากขายให้อัตโนมัติ</text>
+  <rect x="702" y="179" width="136" height="26" rx="7" fill="#dc2626" stroke="#f87171"/>
+  <text x="770" y="196" text-anchor="middle" fill="#ffffff" font-family="Prompt, Segoe UI, sans-serif" font-size="11" font-weight="800">🚫 ยืนยันเตะออก</text>
+
+  <!-- Bottom Right Card: Voice Play Strictly Once -->
+  <rect x="490" y="226" width="366" height="90" rx="14" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.58" stroke-width="1.5"/>
+  <text x="508" y="253" fill="#7dd3fc" font-family="Prompt, Segoe UI, sans-serif" font-size="13" font-weight="800">🔊 เสียงประกาศรับเอมเล่นอัตโนมัติแค่ 1 ครั้ง</text>
+  <text x="508" y="275" fill="#cbd5e1" font-family="Prompt, Segoe UI, sans-serif" font-size="11">• จดจำรหัสประกาศที่เล่นแล้วไว้บนเครื่องถาวร</text>
+  <text x="508" y="294" fill="#cbd5e1" font-family="Prompt, Segoe UI, sans-serif" font-size="11">• รีเฟรช / เปิดหลายหน้า / รีโปรแกรมจะไม่เล่นซ้ำอีก (กด ▶ ฟังเองได้)</text>
+</svg>

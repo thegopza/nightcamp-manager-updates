@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 390" width="880" height="390">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#111d34"/>
+    </linearGradient>
+    <linearGradient id="goldBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <linearGradient id="emeraldBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+  <rect width="880" height="390" rx="18" fill="url(#bg)"/>
+  <rect x="18" y="18" width="844" height="354" rx="14" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="54" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="18" font-weight="800">🛡️ ล็อกยอดเก็บติดตัว (Keep) + ดึงเอมเฉพาะหลักแสน / หลักล้าน</text>
+  <rect x="650" y="34" width="190" height="28" rx="14" fill="#064e3b" stroke="#34d399" stroke-width="1"/>
+  <text x="745" y="53" text-anchor="middle" fill="#a7f3d0" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">ทีละ 100,000 Z · ปลอดภัย 2 ชั้น</text>
+
+  <!-- Left Card: Character Balance Breakdown -->
+  <rect x="40" y="78" width="385" height="270" rx="12" fill="#132038" stroke="#1e3a5f" stroke-width="1.2"/>
+  <text x="60" y="106" fill="#7dd3fc" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">💰 ตัวอย่างการคำนวณยอดดึงปลอดภัย</text>
+
+  <rect x="60" y="122" width="345" height="44" rx="8" fill="#0b1528" stroke="#1e293b"/>
+  <text x="74" y="141" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11">ยอดเงินรวมทั้งหมด (ในตัว + คลังร่วม)</text>
+  <text x="392" y="150" text-anchor="end" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="16" font-weight="800">3,383,291 Z</text>
+
+  <rect x="60" y="176" width="345" height="44" rx="8" fill="#052e2b" stroke="#10b981"/>
+  <text x="74" y="195" fill="#6ee7b7" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">🔒 หักยอดเก็บติดตัว (Keep) ที่ผู้ฝากตั้งไว้</text>
+  <text x="392" y="204" text-anchor="end" fill="#6ee7b7" font-family="Segoe UI, sans-serif" font-size="16" font-weight="800">- 10,000 Z</text>
+
+  <rect x="60" y="230" width="345" height="44" rx="8" fill="#2c1d07" stroke="#f59e0b"/>
+  <text x="74" y="249" fill="#fde68a" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">✂️ ตัดเศษหลักหมื่น (ดึงเฉพาะหลักแสน/ล้าน)</text>
+  <text x="392" y="258" text-anchor="end" fill="#fbbf24" font-family="Segoe UI, sans-serif" font-size="17" font-weight="900">ดึงได้ 3,300,000 Z</text>
+
+  <rect x="60" y="286" width="345" height="44" rx="8" fill="#0d2236" stroke="#38bdf8"/>
+  <text x="74" y="305" fill="#bae6fd" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">✅ เหลือเงินติดตัวละครหมุนเวียนเสมอ</text>
+  <text x="392" y="314" text-anchor="end" fill="#7dd3fc" font-family="Segoe UI, sans-serif" font-size="16" font-weight="800">83,291 Z (≥ Keep)</text>
+
+  <!-- Right Card: Pull Modal UI Preview -->
+  <rect x="445" y="78" width="395" height="270" rx="12" fill="#132038" stroke="#334155" stroke-width="1.2"/>
+  <text x="465" y="106" fill="#fde68a" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">🤝 หน้าต่างยืนยันการดึงเอม (แบบใหม่)</text>
+
+  <rect x="465" y="120" width="355" height="52" rx="8" fill="#0b1528" stroke="#38bdf8" stroke-opacity="0.45"/>
+  <text x="480" y="140" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="11.5">เก็บติดตัว (Keep): <tspan fill="#6ee7b7" font-weight="700">10,000 Z</tspan> · ดึงได้สูงสุด: <tspan fill="#fde68a" font-weight="800">3,300,000 Z</tspan></text>
+  <text x="480" y="160" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="10.5">🔒 ดึงได้เฉพาะหลักแสน / หลักล้าน (ทีละ 100,000 Z · ไม่ดึงเศษหลักหมื่น)</text>
+
+  <rect x="465" y="186" width="215" height="36" rx="8" fill="#09101d" stroke="#f59e0b" stroke-width="1.3"/>
+  <text x="480" y="209" fill="#fde68a" font-family="Consolas, monospace" font-size="15" font-weight="700">3300000</text>
+  <rect x="688" y="186" width="132" height="36" rx="8" fill="#1e293b" stroke="#475569"/>
+  <text x="754" y="209" text-anchor="middle" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">Max (3.3M)</text>
+
+  <!-- Chips -->
+  <rect x="465" y="232" width="64" height="24" rx="6" fill="#1e293b"/><text x="497" y="248" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="11">100K</text>
+  <rect x="537" y="232" width="64" height="24" rx="6" fill="#1e293b"/><text x="569" y="248" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="11">500K</text>
+  <rect x="609" y="232" width="64" height="24" rx="6" fill="#1e293b"/><text x="641" y="248" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="11">1M</text>
+  <rect x="681" y="232" width="64" height="24" rx="6" fill="#1e293b"/><text x="713" y="248" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="11">5M</text>
+  <rect x="753" y="232" width="67" height="24" rx="6" fill="#1e293b"/><text x="786" y="248" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="11">10M</text>
+
+  <text x="465" y="278" fill="#86efac" font-family="Segoe UI, sans-serif" font-size="11.5">✅ ยอดดึงสุทธิ 3,300,000 Z (เว้นเก็บติดตัว 10,000 Z + เศษไว้ให้ตัวละคร)</text>
+
+  <rect x="465" y="294" width="355" height="38" rx="9" fill="url(#goldBar)"/>
+  <text x="642" y="318" text-anchor="middle" fill="#0f172a" font-family="Segoe UI, sans-serif" font-size="13.5" font-weight="800">🚀 เริ่มดึงเงินข้ามเครื่อง (ปลอดภัยทั้ง P2P และตลาดกลาง)</text>
+</svg>

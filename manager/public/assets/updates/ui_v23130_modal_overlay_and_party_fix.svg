@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 390" width="880" height="390">
+  <defs>
+    <linearGradient id="bg130" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#131c33"/>
+    </linearGradient>
+    <linearGradient id="violetBtn" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="emeraldBtn" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="880" height="390" rx="18" fill="url(#bg130)"/>
+  <rect x="18" y="18" width="844" height="354" rx="14" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="54" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="18" font-weight="800">⚡ แก้หน้าต่างจัดสกิล / สเตตัส / ป๊อปอัปค้าง + แก้ปาร์ตี้เดินวนประตูวาร์ป</text>
+  <rect x="646" y="34" width="194" height="28" rx="14" fill="#2e1065" stroke="#a855f7" stroke-width="1"/>
+  <text x="743" y="53" text-anchor="middle" fill="#e9d5ff" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">v2.3.130 · เปิดลื่น ไม่ค้างหน้าจอ</text>
+
+  <!-- Left Card: Skill / Stat / Set Gear & Popup Modal Fix -->
+  <rect x="40" y="78" width="430" height="272" rx="12" fill="#132038" stroke="#6366f1" stroke-opacity="0.5" stroke-width="1.3"/>
+  <text x="60" y="106" fill="#c4b5fd" font-family="Segoe UI, sans-serif" font-size="14" font-weight="800">⚡ หน้าต่างจัดสกิล · สเตตัส · เซ็ตอุปกรณ์ เด้งขึ้นทันทีไม่ค้าง</text>
+
+  <!-- Plan Editor Background Layer -->
+  <rect x="60" y="120" width="390" height="46" rx="8" fill="#0b1528" stroke="#334155"/>
+  <text x="74" y="140" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11">แผนฟาร์ม: [แนะนำอันดับ 1] พระ → บิชอป → นักบุญแสงดาว</text>
+  <rect x="74" y="146" width="112" height="14" rx="4" fill="#4c1d95"/>
+  <text x="130" y="156" text-anchor="middle" fill="#e9d5ff" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700">⚡ จัดการสกิล (156 แต้ม)</text>
+  <rect x="192" y="146" width="96" height="14" rx="4" fill="#0c4a6e"/>
+  <text x="240" y="156" text-anchor="middle" fill="#bae6fd" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700">📊 สเตตัส</text>
+  <rect x="294" y="146" width="102" height="14" rx="4" fill="#78350f"/>
+  <text x="345" y="156" text-anchor="middle" fill="#fde68a" font-family="Segoe UI, sans-serif" font-size="9.5" font-weight="700">🛡️ เซ็ตอุปกรณ์</text>
+
+  <!-- Elevated Active Skill Builder Modal Card -->
+  <rect x="72" y="176" width="366" height="158" rx="10" fill="#0f172a" stroke="#a855f7" stroke-width="1.6"/>
+  <rect x="72" y="176" width="366" height="32" rx="10" fill="#2e1065"/>
+  <text x="86" y="197" fill="#f3e8ff" font-family="Segoe UI, sans-serif" font-size="12" font-weight="800">⚡ ระบบวางแผนอัปสกิล (แสดงผลซ้อนทับชัดเจนทันที)</text>
+
+  <!-- Reset Round Tabs -->
+  <rect x="86" y="216" width="142" height="24" rx="6" fill="#064e3b" stroke="#34d399"/>
+  <text x="157" y="232" text-anchor="middle" fill="#a7f3d0" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">🟢 รอบเริ่มต้น · 58 แต้ม</text>
+  <rect x="236" y="216" width="188" height="24" rx="6" fill="#581c87" stroke="#c084fc"/>
+  <text x="330" y="232" text-anchor="middle" fill="#f3e8ff" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">🔄 รีสกิล #1 · 156 แต้ม</text>
+
+  <!-- Skill Cards Mini Row -->
+  <rect x="86" y="248" width="164" height="44" rx="7" fill="#1e293b" stroke="#475569"/>
+  <text x="96" y="266" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">✨ พิพากษาแห่งแสง</text>
+  <text x="96" y="282" fill="#86efac" font-family="Segoe UI, sans-serif" font-size="10">Lv. 10 / 10 · กด + / − ได้ทันที</text>
+
+  <rect x="260" y="248" width="164" height="44" rx="7" fill="#1e293b" stroke="#475569"/>
+  <text x="270" y="266" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">🌟 แสงดาวศักดิ์สิทธิ์</text>
+  <text x="270" y="282" fill="#fde68a" font-family="Segoe UI, sans-serif" font-size="10">รูนช่อง 1 / 2 · ปลุกพลังครบ</text>
+
+  <!-- Footer Buttons -->
+  <rect x="210" y="300" width="90" height="24" rx="6" fill="#1e293b" stroke="#64748b"/>
+  <text x="255" y="316" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">ยกเลิก</text>
+  <rect x="308" y="300" width="116" height="24" rx="6" fill="url(#emeraldBtn)"/>
+  <text x="366" y="316" text-anchor="middle" fill="#052e16" font-family="Segoe UI, sans-serif" font-size="11" font-weight="800">💾 บันทึกสกิล</text>
+
+  <!-- Right Card: Party Warp Portal Anti-Ping-Pong Fix -->
+  <rect x="488" y="78" width="352" height="272" rx="12" fill="#132038" stroke="#10b981" stroke-opacity="0.5" stroke-width="1.3"/>
+  <text x="508" y="106" fill="#6ee7b7" font-family="Segoe UI, sans-serif" font-size="14" font-weight="800">🧭 แก้ปาร์ตี้เดินวนเข้า-ออกประตูวาร์ป</text>
+
+  <rect x="508" y="122" width="312" height="58" rx="8" fill="#07231d" stroke="#10b981" stroke-opacity="0.6"/>
+  <text x="522" y="142" fill="#a7f3d0" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700">🚪 ข้ามหลายแมพราบรื่น ไม่เด้งกลับ</text>
+  <text x="522" y="160" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="10.5">ไม่เผลอกระตุ้นประตูวาร์ปขากลับตอนโผล่เข้าแมพทางผ่าน</text>
+  <text x="522" y="174" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="10.5">แต่ยังดันเข้าประตูวาร์ปขาไปได้ตามปกติ</text>
+
+  <rect x="508" y="190" width="312" height="62" rx="8" fill="#0b1528" stroke="#38bdf8" stroke-opacity="0.55"/>
+  <text x="522" y="210" fill="#7dd3fc" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700">👑 ลูกตี้ยึดแผนที่ของหัวหน้าปาร์ตี้ก่อนเสมอ</text>
+  <text x="522" y="228" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="10.5">ไม่สลับแผนที่สู้กับแผนฟาร์มส่วนตัวจนเดินวนวาร์ป</text>
+  <text x="522" y="242" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="10.5">พร้อมเว้นระยะห่างจากประตูวาร์ประหว่างฟาร์มและเก็บของ</text>
+
+  <rect x="508" y="262" width="312" height="72" rx="8" fill="#261a08" stroke="#f59e0b" stroke-opacity="0.55"/>
+  <text x="522" y="282" fill="#fde68a" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="700">🛡️ ครอบคลุมทุกหน้าต่างป๊อปอัปในโปรแกรม</text>
+  <text x="522" y="300" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="10.5">• จัดการสกิล · จัดการสเตตัส · จัดเซ็ตอุปกรณ์ · เลือกรูนสกิล</text>
+  <text x="522" y="316" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="10.5">• หน้าต่าง Renew หลายจอ · ใส่โค้ดชวนเพื่อน · บันทึกอัปเดต</text>
+</svg>

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 390" width="880" height="390">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#111d34"/>
+    </linearGradient>
+    <linearGradient id="tealBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#2dd4bf"/>
+    </linearGradient>
+  </defs>
+  <rect width="880" height="390" rx="18" fill="url(#bg)"/>
+  <rect x="18" y="18" width="844" height="354" rx="14" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="54" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="18" font-weight="800">🏪 Cloud List Market แบบเติมเฉพาะรายการที่ขาด (ไม่ทับของเดิม)</text>
+  <rect x="640" y="34" width="200" height="28" rx="14" fill="#064e3b" stroke="#2dd4bf" stroke-width="1"/>
+  <text x="740" y="53" text-anchor="middle" fill="#99f6e4" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">เติมเพิ่มไม่ทับ · ถอนออกแม่นยำ</text>
+
+  <!-- Left Card: Additive Merge -->
+  <rect x="40" y="78" width="390" height="270" rx="12" fill="#132038" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="60" y="106" fill="#5eead4" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">➕ ตอนเลือกใช้ Cloud List Market กับหน้าจอ</text>
+  <text x="60" y="124" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11">รายการเดิมของจอไม่หาย · เติมเฉพาะส่วนที่ยังไม่มี (+2 รายการ)</text>
+
+  <rect x="60" y="138" width="350" height="40" rx="8" fill="#0b1528" stroke="#38bdf8" stroke-opacity="0.55"/>
+  <text x="74" y="162" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">📦 รายการเดิมของจอ (A, B)</text>
+  <rect x="292" y="147" width="106" height="22" rx="6" fill="#0c4a6e"/>
+  <text x="345" y="162" text-anchor="middle" fill="#7dd3fc" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">อยู่ครบ 100%</text>
+
+  <rect x="60" y="188" width="350" height="40" rx="8" fill="#052e2b" stroke="#14b8a6"/>
+  <text x="74" y="212" fill="#99f6e4" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">☁️ เติมเพิ่มจาก Cloud A (C, D)</text>
+  <rect x="292" y="197" width="106" height="22" rx="6" fill="#115e59"/>
+  <text x="345" y="212" text-anchor="middle" fill="#5eead4" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">+2 เติมเพิ่มใหม่</text>
+
+  <rect x="60" y="238" width="350" height="40" rx="8" fill="#1e293b" stroke="#64748b" stroke-opacity="0.5"/>
+  <text x="74" y="262" fill="#cbd5e1" font-family="Segoe UI, sans-serif" font-size="12">⏭️ รายการ B ที่ซ้ำกับของเดิมบนจอ</text>
+  <rect x="292" y="247" width="106" height="22" rx="6" fill="#334155"/>
+  <text x="345" y="262" text-anchor="middle" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">ไม่เขียนทับ</text>
+
+  <rect x="60" y="292" width="350" height="40" rx="8" fill="url(#tealBar)"/>
+  <text x="235" y="317" text-anchor="middle" fill="#042f2e" font-family="Segoe UI, sans-serif" font-size="12.5" font-weight="800">ผลลัพธ์บนจอ: A (เดิม) · B (เดิม) · C (+Cloud) · D (+Cloud)</text>
+
+  <!-- Right Card: Surgical Unassign / Switch -->
+  <rect x="450" y="78" width="390" height="270" rx="12" fill="#132038" stroke="#334155" stroke-width="1.2"/>
+  <text x="470" y="106" fill="#fde68a" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">🔄 ตอนยกเลิกหรือเปลี่ยนไปใช้ Cloud List อื่น</text>
+  <text x="470" y="124" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11">ถอนออกเฉพาะรายการที่ Cloud เดิมเติมให้ · ไม่ลบของเดิม</text>
+
+  <rect x="470" y="138" width="350" height="46" rx="8" fill="#2b1218" stroke="#f87171" stroke-opacity="0.6"/>
+  <text x="484" y="158" fill="#fecaca" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">🧹 ถอนเฉพาะส่วนที่ Cloud A เติม (C, D)</text>
+  <text x="484" y="175" fill="#fda4af" font-family="Segoe UI, sans-serif" font-size="10.5">ลบสะอาดเฉพาะรายการที่ Cloud เคยเพิ่มเข้ามาอัตโนมัติ</text>
+
+  <rect x="470" y="194" width="350" height="46" rx="8" fill="#052e2b" stroke="#34d399" stroke-opacity="0.65"/>
+  <text x="484" y="214" fill="#a7f3d0" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">🛡️ รายการเดิมของจอ (A, B) อยู่ครบเหมือนเดิม</text>
+  <text x="484" y="231" fill="#6ee7b7" font-family="Segoe UI, sans-serif" font-size="10.5">ราคา จำนวนขั้นต่ำ และการตั้งค่าส่วนตัวของจอไม่หาย</text>
+
+  <rect x="470" y="250" width="350" height="46" rx="8" fill="#261a08" stroke="#fbbf24" stroke-opacity="0.65"/>
+  <text x="484" y="270" fill="#fde68a" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">✏️ รายการที่ผู้เล่นแก้ไขราคาเองถูกคุ้มครอง</text>
+  <text x="484" y="287" fill="#fcd34d" font-family="Segoe UI, sans-serif" font-size="10.5">ปรับเป็นรายการส่วนตัวทันที ไม่โดน Cloud ทับหรือลบออก</text>
+
+  <rect x="470" y="304" width="350" height="28" rx="7" fill="#0d2236" stroke="#38bdf8" stroke-opacity="0.5"/>
+  <text x="645" y="322" text-anchor="middle" fill="#bae6fd" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">✨ เปลี่ยนเป็น Cloud B ได้ทันที: ถอดของ A แล้วเติมเฉพาะที่ยังขาดจาก B</text>
+</svg>

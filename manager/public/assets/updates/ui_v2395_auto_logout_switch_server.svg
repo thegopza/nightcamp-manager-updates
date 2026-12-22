@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 280" width="840" height="280">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#07111f"/>
+      <stop offset="60%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+    <linearGradient id="stepBlue" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0f2544"/>
+      <stop offset="100%" stop-color="#0a162b"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="840" height="280" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="838" height="278" rx="15" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.5"/>
+
+  <text x="28" y="38" fill="#f8fafc" font-family="Prompt, sans-serif" font-size="16" font-weight="800">🌐 ตรวจจับอยู่คนละ Server ➔ Logout &amp; ย้ายกลับ Server เป้าหมายอัตโนมัติ</text>
+  <text x="28" y="59" fill="#94a3b8" font-family="Prompt, sans-serif" font-size="11.5">ทั้งกรณีเปลี่ยน Server บนหน้าจัดการ และกรณีจอเข้าผิด Server อัตโนมัติหลังเกมรีโหลด</text>
+
+  <!-- Step 1 -->
+  <rect x="28" y="82" width="180" height="122" rx="12" fill="url(#stepBlue)" stroke="#fb7185" stroke-opacity="0.55"/>
+  <text x="42" y="108" fill="#fda4af" font-family="Prompt, sans-serif" font-size="12" font-weight="800">1. ตรวจพบผิด Server</text>
+  <rect x="42" y="120" width="152" height="24" rx="6" fill="#4c0519" stroke="#fb7185" stroke-opacity="0.45"/>
+  <text x="52" y="136" fill="#fecdd3" font-family="Prompt, sans-serif" font-size="10.5" font-weight="600">ในจอ: S2 · Stardust</text>
+  <rect x="42" y="150" width="152" height="24" rx="6" fill="#0c4a6e" stroke="#38bdf8" stroke-opacity="0.55"/>
+  <text x="52" y="166" fill="#bae6fd" font-family="Prompt, sans-serif" font-size="10.5" font-weight="700">โปรไฟล์: S3 · Nightfall</text>
+  <text x="42" y="192" fill="#cbd5e1" font-family="Prompt, sans-serif" font-size="10">ทำงานทั้งในแมพและหน้าเลือกตัว</text>
+
+  <text x="215" y="148" fill="#38bdf8" font-family="Prompt, sans-serif" font-size="20" font-weight="800">➔</text>
+
+  <!-- Step 2 -->
+  <rect x="238" y="82" width="176" height="122" rx="12" fill="url(#stepBlue)" stroke="#fbbf24" stroke-opacity="0.55"/>
+  <text x="252" y="108" fill="#fde68a" font-family="Prompt, sans-serif" font-size="12" font-weight="800">2. ออกจากห้อง &amp; Logout</text>
+  <text x="252" y="134" fill="#fef3c7" font-family="Prompt, sans-serif" font-size="11">• หยุดบอทอย่างปลอดภัย</text>
+  <text x="252" y="154" fill="#fef3c7" font-family="Prompt, sans-serif" font-size="11">• ออกจากแมพ/หน้าตัวละคร</text>
+  <text x="252" y="174" fill="#fef3c7" font-family="Prompt, sans-serif" font-size="11">• Logout ออกจากเซิร์ฟเดิม</text>
+  <text x="252" y="192" fill="#fcd34d" font-family="Prompt, sans-serif" font-size="10">• ล้างความจำเซิร์ฟเก่า</text>
+
+  <text x="421" y="148" fill="#38bdf8" font-family="Prompt, sans-serif" font-size="20" font-weight="800">➔</text>
+
+  <!-- Step 3 -->
+  <rect x="444" y="82" width="176" height="122" rx="12" fill="url(#stepBlue)" stroke="#38bdf8" stroke-opacity="0.55"/>
+  <text x="458" y="108" fill="#7dd3fc" font-family="Prompt, sans-serif" font-size="12" font-weight="800">3. สลับเข้า Server เป้าหมาย</text>
+  <text x="458" y="134" fill="#e0f2fe" font-family="Prompt, sans-serif" font-size="11">• เลือกเซิร์ฟเวอร์ที่ตั้งไว้</text>
+  <text x="458" y="154" fill="#e0f2fe" font-family="Prompt, sans-serif" font-size="11">  (เช่น S3 · Nightfall)</text>
+  <text x="458" y="174" fill="#e0f2fe" font-family="Prompt, sans-serif" font-size="11">• กดยืนยันสลับเซิร์ฟเวอร์</text>
+  <text x="458" y="192" fill="#93c5fd" font-family="Prompt, sans-serif" font-size="10">• ปิดหน้าต่างเลือกเซิร์ฟให้</text>
+
+  <text x="627" y="148" fill="#34d399" font-family="Prompt, sans-serif" font-size="20" font-weight="800">➔</text>
+
+  <!-- Step 4 -->
+  <rect x="650" y="82" width="162" height="122" rx="12" fill="url(#stepBlue)" stroke="#34d399" stroke-opacity="0.6"/>
+  <text x="664" y="108" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="12" font-weight="800">4. Auto-Login ใหม่</text>
+  <text x="664" y="134" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="11">• ล็อกอินเข้า ID เดิมทันที</text>
+  <text x="664" y="154" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="11">• เข้าตัวละครตรงเซิร์ฟ</text>
+  <text x="664" y="174" fill="#d1fae5" font-family="Prompt, sans-serif" font-size="11">• ปลอดภัย: ข้ามจอที่ติด</text>
+  <text x="664" y="192" fill="#6ee7b7" font-family="Prompt, sans-serif" font-size="10">  เทรด / ตอบคำถาม / Renew</text>
+
+  <rect x="28" y="218" width="784" height="40" rx="9" fill="#064e3b" fill-opacity="0.3" stroke="#34d399" stroke-opacity="0.4"/>
+  <text x="46" y="242" fill="#a7f3d0" font-family="Prompt, sans-serif" font-size="12" font-weight="700">✓ แม้เกมเปิดค้างอยู่หรือปิดเปิดจอใหม่ ระบบจะบังคับให้อยู่บน Server ที่ตั้งไว้ในโปรไฟล์เสมอ ไม่ค้างอยู่ผิดเซิร์ฟอีกต่อไป</text>
+</svg>
