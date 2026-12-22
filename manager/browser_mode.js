@@ -13988,7 +13988,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       var fed = false;
       var ins = document.querySelectorAll('input[name="cf-turnstile-response"]');
       for (var i = 0; i < ins.length; i++) { var v = ins[i].value; if (v && v.length > 40) { fed = true; break; } }
-      var out = { needsTick: !fed, retry: null };
+      var out = { needsTick: !fed, retry: null, continueBtn: null };
       var errEl = root.querySelector('.ncc-err');
       var errText = String((errEl ? errEl.textContent : '') || '');
       // Fall back to the whole modal's text so a renamed error element can never silently kill retry.
@@ -14002,15 +14002,17 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         var el = nodes[j];
         if (el.disabled) continue;
         var t = String(el.textContent || '').replace(/\\s+/g, '');
-        if (t.indexOf('ลองใหม่') === -1) continue;
         var r = el.getBoundingClientRect();
         if (!r || r.width < 20 || r.height < 12) continue;
         var st = window.getComputedStyle(el);
         if (!st || st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) continue;
-        out.retry = { x: r.left, y: r.top, width: r.width, height: r.height };
-        break;
+        if (!out.retry && t.indexOf('ลองใหม่') !== -1) {
+          out.retry = { x: r.left, y: r.top, width: r.width, height: r.height };
+        } else if (!out.continueBtn && t.indexOf('ดำเนินการต่อ') !== -1) {
+          out.continueBtn = { x: r.left, y: r.top, width: r.width, height: r.height };
+        }
       }
-      try { window.__ncVerifyProbe = { at: Date.now(), fed: fed, err: true, retry: Boolean(out.retry), buttons: nodes.length }; } catch (_) {}
+      try { window.__ncVerifyProbe = { at: Date.now(), fed: fed, err: true, retry: Boolean(out.retry), continueBtn: Boolean(out.continueBtn), buttons: nodes.length }; } catch (_) {}
       return out;
     } catch (_) { return null; }
   })()`;
@@ -14121,20 +14123,42 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_SETTLE_MS));
       await reloadProfilePage(profileId, { singleScreenOnly: true }).catch(() => {});
 
-      // Only treat `in_game` as a real pass. Earlier we also accepted loading / login / char_select,
-      // but observed in practice: restoring to the proxy IP before the game session cookie is firmly
-      // established lets Cloudflare re-challenge the very next request, and the whole escape wastes
-      // itself. Wait for in_game, then hold on the home IP for POST_PASS_SETTLE_MS so the WebSocket
-      // handshake and session cookie persist cleanly before the IP switches back.
+      // After reload on home IP, the modal usually reappears with its ลองใหม่ / ดำเนินการต่อ / ยกเลิก
+      // buttons. Clicking ลองใหม่ keeps reloading the Cloudflare widget script, which remains stuck
+      // because the widget can't finish loading from this session. ดำเนินการต่อ bypasses the widget
+      // entirely and lets the game session proceed to login → char_select → in_game, after which a
+      // FRESH modal appears in-game whose widget loads cleanly on the home IP and the existing
+      // auto-tick handles it. That's the manual recovery the user does by hand; automate it here.
+      // Only treat `in_game` as a real pass — restoring earlier lets Cloudflare re-challenge the
+      // very next request from the (likely flagged) proxy IP.
       const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
       let reachedInGame = false;
+      let lastContinueClickAt = 0;
       while (Date.now() < deadline) {
         await new Promise(r => setTimeout(r, 2500));
-        const s = (clients.get(profileId) || {}).lastGoodState;
+        const liveClient = clients.get(profileId);
+        const s = liveClient && liveClient.lastGoodState;
         if (s && s.screenPhase === 'in_game') {
           reachedInGame = true;
           console.log('[captcha-escape] IN_GAME', profileId, 'at', Date.now() - started, 'ms — settling', CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS, 'ms before restore');
           break;
+        }
+        // Click ดำเนินการต่อ once every 6 s while modal still shows retry-state. We throttle instead
+        // of hammering so the game isn't rapid-clicked.
+        if (liveClient && liveClient.sessionId && s && s.captchaModalOpen === true && Date.now() - lastContinueClickAt >= 6000) {
+          const probe = await evaluate(liveClient, CF_MODAL_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+          if (probe && probe.continueBtn) {
+            await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
+            const cx = Math.round(probe.continueBtn.x + probe.continueBtn.width / 2);
+            const cy = Math.round(probe.continueBtn.y + probe.continueBtn.height / 2);
+            if (cx > 0 && cy > 0) {
+              const clicked = await cdpMouseClick(liveClient.sessionId, cx, cy, 18, 14).catch(() => false);
+              if (clicked) {
+                lastContinueClickAt = Date.now();
+                console.log('[captcha-escape] clicked ดำเนินการต่อ', profileId, 'at', Date.now() - started, 'ms');
+              }
+            }
+          }
         }
       }
       if (reachedInGame) {
@@ -14207,6 +14231,10 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           // never renders a checkbox in this state, so pressing the modal's own "ลองใหม่" is the only
           // way forward — hunting for a checkbox here would spin forever.
           if (probe.retry) {
+            // If the escape flow has taken ownership of this profile, let it drive the recovery (it
+            // clicks ดำเนินการต่อ instead of ลองใหม่, moves to home IP, etc.). The interval rejoining
+            // here would race its clicks and spam ลองใหม่ pointlessly.
+            if (state.escapeRequested) continue;
             // Each retry refetches the Cloudflare script, so go slower than the checkbox path and cap
             // it: a widget that will not load is usually an IP problem no amount of retrying fixes.
             if (Date.now() - (state.lastRetryAt || 0) < 8000) continue;
