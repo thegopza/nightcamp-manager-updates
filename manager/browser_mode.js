@@ -14039,8 +14039,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   const CAPTCHA_ESCAPE_RETRY_THRESHOLD = 2;
   const CAPTCHA_ESCAPE_HOME_RING_ID = 'cig_82249b8d';
   const CAPTCHA_ESCAPE_SLOT_IDS = ['cdg_a36f9542', 'cdg_25ff6fef'];
-  const CAPTCHA_ESCAPE_WAIT_PASS_MS = 90000;
+  const CAPTCHA_ESCAPE_WAIT_PASS_MS = 120000;
   const CAPTCHA_ESCAPE_SETTLE_MS = 2500;
+  const CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS = 20000;
   const CAPTCHA_ESCAPE_COOLDOWN_MS = 120000;
   const captchaEscapeQueue = [];
   const captchaEscapePending = new Set();
@@ -14120,26 +14121,28 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_SETTLE_MS));
       await reloadProfilePage(profileId, { singleScreenOnly: true }).catch(() => {});
 
+      // Only treat `in_game` as a real pass. Earlier we also accepted loading / login / char_select,
+      // but observed in practice: restoring to the proxy IP before the game session cookie is firmly
+      // established lets Cloudflare re-challenge the very next request, and the whole escape wastes
+      // itself. Wait for in_game, then hold on the home IP for POST_PASS_SETTLE_MS so the WebSocket
+      // handshake and session cookie persist cleanly before the IP switches back.
       const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
-      let passed = false;
+      let reachedInGame = false;
       while (Date.now() < deadline) {
         await new Promise(r => setTimeout(r, 2500));
         const s = (clients.get(profileId) || {}).lastGoodState;
-        const phase = s && s.screenPhase;
-        if (phase === 'in_game' || phase === 'char_select' || phase === 'server_select') {
-          passed = true;
-          console.log('[captcha-escape] PASS', profileId, 'phase', phase, 'in', Date.now() - started, 'ms');
-          break;
-        }
-        // Also accept any resolved non-captcha phase — once the modal is gone and the client has moved
-        // to a real page (login, loading, etc.), the widget passed; no point burning 75s more on in_game.
-        if (s && s.captchaModalOpen === false && phase && phase !== 'captcha_required' && phase !== 'unknown') {
-          passed = true;
-          console.log('[captcha-escape] PASS', profileId, 'phase', phase, '(modal cleared) in', Date.now() - started, 'ms');
+        if (s && s.screenPhase === 'in_game') {
+          reachedInGame = true;
+          console.log('[captcha-escape] IN_GAME', profileId, 'at', Date.now() - started, 'ms — settling', CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS, 'ms before restore');
           break;
         }
       }
-      if (!passed) console.log('[captcha-escape] TIMEOUT', profileId, 'after', Date.now() - started, 'ms');
+      if (reachedInGame) {
+        await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS));
+        console.log('[captcha-escape] PASS', profileId, 'total', Date.now() - started, 'ms');
+      } else {
+        console.log('[captcha-escape] NO_INGAME', profileId, 'after', Date.now() - started, 'ms — restoring anyway');
+      }
 
       if (prior && prior.ipGroupId && prior.deviceGroupId) {
         await mutateCustomIpDevices({
