@@ -14131,6 +14131,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           console.log('[captcha-escape] PASS', profileId, 'phase', phase, 'in', Date.now() - started, 'ms');
           break;
         }
+        // Also accept any resolved non-captcha phase — once the modal is gone and the client has moved
+        // to a real page (login, loading, etc.), the widget passed; no point burning 75s more on in_game.
+        if (s && s.captchaModalOpen === false && phase && phase !== 'captcha_required' && phase !== 'unknown') {
+          passed = true;
+          console.log('[captcha-escape] PASS', profileId, 'phase', phase, '(modal cleared) in', Date.now() - started, 'ms');
+          break;
+        }
       }
       if (!passed) console.log('[captcha-escape] TIMEOUT', profileId, 'after', Date.now() - started, 'ms');
 

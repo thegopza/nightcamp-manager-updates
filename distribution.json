@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "d82bf561b6341fda8bbd63f1037ef23b503bbfc5",
+  "sourceCommit": "f62c1df769ca84ed5b6409c71a485b9bc925c9d9",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "fd5c77239a0a11cf00066f9e7722cfc1a0566c5e",
-      "sha256": "b10a4cb486d3c4097d765d6e3ca0de9e5c8ba617e5a833aaa07e21147492d70c"
+      "sha": "2e1a9368cf32b9f31cca373c8160b0007a97895a",
+      "sha256": "97711d1d476a5f5f24f1be8f5d9db26436bcf4f1a62840b0b761b9df3e099590"
     },
     {
       "path": "manager/captcha_stats.js",
