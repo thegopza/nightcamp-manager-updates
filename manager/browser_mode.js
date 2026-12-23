@@ -14048,6 +14048,38 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   const captchaEscapeQueue = [];
   const captchaEscapePending = new Set();
   const captchaEscapeCooldown = new Map();
+  const captchaEscapePendingAt = new Map();
+  // A leaked escapeRequested flag strands a profile forever: the retry ladder skips it
+  // (`if (state.escapeRequested) continue`) AND the phase-stuck trigger skips it, so nothing is left
+  // to click ลองใหม่ or queue another escape, and only a manager restart clears it. Two leak paths
+  // have been fixed already; rather than chase a third, make the flag self-expiring. A full escape
+  // run is at most ~2.5s settle + 120s wait + 20s post-pass settle ~= 145s, so a flag older than
+  // this TTL is a leak, never work still in progress.
+  const CAPTCHA_ESCAPE_FLAG_TTL_MS = 4 * 60 * 1000;
+  function clearStaleEscapeFlag(profileId, state) {
+    if (!state || !state.escapeRequested) return state;
+    const at = Number(state.escapeRequestedAt) || 0;
+    if (at && Date.now() - at <= CAPTCHA_ESCAPE_FLAG_TTL_MS) return state;
+    console.log('[captcha-escape] stale escapeRequested on', profileId,
+      at ? Math.round((Date.now() - at) / 1000) + 's old' : '(no timestamp)', '— clearing so recovery can run again');
+    state.escapeRequested = false;
+    state.escapeRequestedAt = 0;
+    turnstileClickState.set(profileId, state);
+    captchaEscapePending.delete(profileId);
+    captchaEscapePendingAt.delete(profileId);
+    return state;
+  }
+  function isEscapePendingFresh(profileId) {
+    if (!captchaEscapePending.has(profileId)) return false;
+    const at = captchaEscapePendingAt.get(profileId) || 0;
+    if (at && Date.now() - at > CAPTCHA_ESCAPE_FLAG_TTL_MS) {
+      console.log('[captcha-escape] stale pending on', profileId, '— clearing');
+      captchaEscapePending.delete(profileId);
+      captchaEscapePendingAt.delete(profileId);
+      return false;
+    }
+    return true;
+  }
   let captchaEscapeWorking = false;
   // When a profile stays on a pre-game screen for this long without ever reaching in_game, the session
   // is stuck: queue the home-IP escape. Per-phase thresholds — captcha_required is short (3 min)
@@ -14066,9 +14098,10 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
 
   function enqueueCaptchaEscape(profileId) {
     if (!profileId) return;
-    if (captchaEscapePending.has(profileId)) return;
+    if (isEscapePendingFresh(profileId)) return;
     if ((captchaEscapeCooldown.get(profileId) || 0) > Date.now()) return;
     captchaEscapePending.add(profileId);
+    captchaEscapePendingAt.set(profileId, Date.now());
     captchaEscapeQueue.push(profileId);
     console.log('[captcha-escape] queued', profileId, 'queue depth', captchaEscapeQueue.length);
     processCaptchaEscapeQueue().catch(err => console.log('[captcha-escape] worker error', err?.message || err));
@@ -14082,6 +14115,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       while (captchaEscapeQueue.length) {
         const pid = captchaEscapeQueue.shift();
         captchaEscapePending.delete(pid);
+        captchaEscapePendingAt.delete(pid);
         await runCaptchaEscapeOnce(pid).catch(err => console.log('[captcha-escape]', pid, 'failed:', err?.message || err));
       }
     } finally {
@@ -14101,6 +14135,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       state.retryCount = 0;
       state.retryWindowStartedAt = 0;
       state.escapeRequested = false;
+      state.escapeRequestedAt = 0;
       turnstileClickState.set(profileId, state);
     }
   }
@@ -14135,6 +14170,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     if (!slot) {
       // All escape slots busy; re-queue for later
       captchaEscapePending.add(profileId);
+      captchaEscapePendingAt.set(profileId, Date.now());
       captchaEscapeQueue.push(profileId);
       await new Promise(r => setTimeout(r, 5000));
       return;
@@ -14243,9 +14279,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             } else if (Date.now() - prevStuck.since >= phaseThresholdMs) {
               const es = turnstileClickState.get(c.profileId)
                 || { lastClickAt: 0, clickCount: 0, windowStartedAt: 0, lastRetryAt: 0, retryCount: 0, retryWindowStartedAt: 0 };
+              clearStaleEscapeFlag(c.profileId, es);
               const onCooldown = (captchaEscapeCooldown.get(c.profileId) || 0) > Date.now();
-              if (!es.escapeRequested && !captchaEscapePending.has(c.profileId) && !onCooldown) {
+              if (!es.escapeRequested && !isEscapePendingFresh(c.profileId) && !onCooldown) {
                 es.escapeRequested = true;
+                es.escapeRequestedAt = Date.now();
                 turnstileClickState.set(c.profileId, es);
                 console.log(`[captcha-escape] phase stuck: ${c.profileId} at '${phase}' for ${Math.round((Date.now() - prevStuck.since) / 1000)}s (threshold ${Math.round(phaseThresholdMs / 1000)}s) — queuing escape`);
                 enqueueCaptchaEscape(c.profileId);
@@ -14285,6 +14323,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             // If the escape flow has taken ownership of this profile, let it drive the recovery (it
             // clicks ดำเนินการต่อ instead of ลองใหม่, moves to home IP, etc.). The interval rejoining
             // here would race its clicks and spam ลองใหม่ pointlessly.
+            clearStaleEscapeFlag(c.profileId, state);
             if (state.escapeRequested) continue;
             // Each retry refetches the Cloudflare script, so go slower than the checkbox path and cap
             // it: a widget that will not load is usually an IP problem no amount of retrying fixes.
@@ -14298,6 +14337,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             // home-IP ring; the profile returns to its original device + IP group once past the modal.
             if ((state.retryCount || 0) >= CAPTCHA_ESCAPE_RETRY_THRESHOLD && !state.escapeRequested) {
               state.escapeRequested = true;
+              state.escapeRequestedAt = Date.now();
               turnstileClickState.set(c.profileId, state);
               enqueueCaptchaEscape(c.profileId);
             }
