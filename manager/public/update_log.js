@@ -9,6 +9,51 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.293',
+      date: '2026-12-24 01:35',
+      type: 'major',
+      title: 'เลิกบอกให้ไปกดยืนยันเอง — สถานะ Captcha เปลี่ยนเป็นบอกความคืบหน้าของระบบอัตโนมัติแทน',
+      badge: 'UI ใหม่ · สถานะ Captcha บอกว่าระบบทำให้อยู่',
+      features: [
+        'เปลี่ยนสถานะบนการ์ดจอจาก "ติด Captcha (รอคนยืนยัน)" ที่สั่งให้ไปกดเองบนหน้าจอเกม มาเป็นข้อความที่บอกว่าระบบกำลังจัดการให้อยู่ เพราะตอนนี้มีตัวผ่านด่านตรวจบอทอัตโนมัติทำงานเต็มรูปแบบแล้ว',
+        'สถานะจะไล่ระดับตามเวลาที่ติดจริง ทำให้รู้ได้ทันทีว่าระบบถึงขั้นไหนแล้ว: ช่วง 0–3 นาทีขึ้น "กำลังผ่าน Captcha อัตโนมัติ" (ระบบกดยืนยันให้เอง), เกิน 3 นาทีขึ้น "กำลังสลับ IP ผ่าน Captcha" พร้อมนับนาที (ระบบย้ายจอเข้าเน็ตบ้านแล้วจะย้ายกลับให้เอง), เกิน 10 นาทีจึงค่อยขึ้นเตือน "ติด Captcha นานผิดปกติ"',
+        'คำอธิบายใต้สถานะเปลี่ยนตามไปด้วย จากเดิม "กรุณากดยืนยันบนหน้าจอเกม" เป็น "ระบบกำลังกดยืนยันว่าไม่ใช่บอทให้เอง ไม่ต้องทำอะไร" และจะแนะนำให้เข้าไปดูเองก็ต่อเมื่อติดนานเกิน 15 นาทีเท่านั้น',
+        'ตัวนับเวลาเริ่มจับใหม่ทุกครั้งที่หน้าต่างยืนยันเปิดขึ้น และล้างทันทีที่ผ่านด่านได้ ทำให้ตัวเลขนาทีบนการ์ดตรงกับเวลาที่ติดอยู่จริงเสมอ'
+      ],
+      uiPreviews: [
+        {
+          label: 'UI ใหม่ · สถานะ Captcha บอกความคืบหน้าอัตโนมัติ',
+          title: 'สถานะบนการ์ดจอขณะติดหน้ายืนยันว่าไม่ใช่บอท',
+          desc: 'ดูที่แถบสถานะบนการ์ดจอได้เลยว่าระบบถึงขั้นไหน — เขียวคือกำลังกดยืนยันให้เอง, ฟ้าคือกำลังสลับเข้าเน็ตบ้านพร้อมนับนาที, เหลืองคือติดนานผิดปกติจึงค่อยเข้าไปดูเอง ไม่มีข้อความสั่งให้ไปกดเองตั้งแต่วินาทีแรกอีกต่อไป',
+          img: 'assets/updates/captcha_auto_label_v23293.svg',
+          mockupHtml: `
+            <div style="background:linear-gradient(135deg,#0f172a,#1e293b);border:1px solid #34d399;border-radius:14px;padding:16px;font-family:Prompt,Segoe UI,sans-serif;">
+              <div style="display:inline-block;background:linear-gradient(90deg,#34d399,#22d3ee);color:#0f172a;font-size:12px;font-weight:700;padding:5px 12px;border-radius:7px;margin-bottom:14px;">สถานะ Captcha แบบใหม่ · บอกว่าระบบทำให้อยู่</div>
+              <div style="color:#94a3b8;font-size:12px;margin:4px 0 6px;">เดิม — ข้อความสั่งให้คนไปกดเอง</div>
+              <div style="background:#1b1222;border:1px solid #f87171;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <span style="background:rgba(127,29,29,.65);color:#fecaca;font-size:13px;font-weight:600;padding:5px 14px;border-radius:13px;">🤖 ติด Captcha (รอคนยืนยัน)</span>
+                <span style="color:#f87171;font-size:11.5px;">กรุณากดยืนยันบนหน้าจอเกม ← ทั้งที่ระบบกดให้เองอยู่</span>
+              </div>
+              <div style="border-top:1px dashed #334155;margin:14px 0 8px;"></div>
+              <div style="color:#94a3b8;font-size:12px;margin-bottom:8px;">ใหม่ — เปลี่ยนตามเวลาที่ติด บอกความคืบหน้าจริง</div>
+              <div style="background:#0b1f1a;border:1px solid #34d399;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+                <span style="background:rgba(6,95,70,.7);color:#a7f3d0;font-size:13px;font-weight:600;padding:5px 14px;border-radius:13px;">🤖 กำลังผ่าน Captcha อัตโนมัติ...</span>
+                <span style="color:#6ee7b7;font-size:11.5px;">0–3 นาที · ระบบกดยืนยันให้เอง ไม่ต้องทำอะไร</span>
+              </div>
+              <div style="background:#0b1a26;border:1px solid #38bdf8;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+                <span style="background:rgba(7,89,133,.7);color:#bae6fd;font-size:13px;font-weight:600;padding:5px 14px;border-radius:13px;">🔄 กำลังสลับ IP ผ่าน Captcha (4 นาที)</span>
+                <span style="color:#7dd3fc;font-size:11.5px;">3–10 นาที · ย้ายเข้าเน็ตบ้านแล้วย้ายกลับให้เอง</span>
+              </div>
+              <div style="background:#241a05;border:1px solid #fbbf24;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <span style="background:rgba(120,53,15,.75);color:#fde68a;font-size:13px;font-weight:600;padding:5px 14px;border-radius:13px;">⚠️ ติด Captcha นานผิดปกติ (12 นาที)</span>
+                <span style="color:#fcd34d;font-size:11.5px;">เกิน 10 นาที · ค่อยเข้าไปดูเองถ้าเกิน 15 นาที</span>
+              </div>
+            </div>
+          `
+        }
+      ]
+    },
+    {
       version: 'v2.3.292',
       date: '2026-12-24 01:25',
       type: 'patch',
