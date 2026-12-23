@@ -14049,12 +14049,19 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   const captchaEscapePending = new Set();
   const captchaEscapeCooldown = new Map();
   let captchaEscapeWorking = false;
-  // When a profile stays on a pre-game screen (login, signup, char-select, char-create) for this long
-  // without ever reaching in_game, the session is stuck without a captcha modal of its own: queue the
-  // same home-IP escape (reload on home IP; game session cookie survives; auto-login re-fires).
-  // Captcha-modal escapes already fire from the retry-count ladder below and need no extra timer.
-  const PHASE_STUCK_ESCAPE_THRESHOLD_MS = 10 * 60 * 1000;
-  const PHASE_STUCK_ESCAPE_PHASES = new Set(['login', 'register', 'char_select', 'char_create']);
+  // When a profile stays on a pre-game screen for this long without ever reaching in_game, the session
+  // is stuck: queue the home-IP escape. Per-phase thresholds — captcha_required is short (3 min)
+  // because the retry-ladder escape only fires when the CF modal shows its "โหลดตัวตรวจบอทไม่ได้"
+  // error text, but a CF widget that just hangs on load never reaches that error state and would
+  // otherwise sit forever. Login/register/char_select use 10 min because auto-login / signup normally
+  // take tens of seconds, so 10 min is a safe "clearly stuck" line.
+  const PHASE_STUCK_ESCAPE_THRESHOLDS_MS = {
+    captcha_required: 3 * 60 * 1000,
+    login: 10 * 60 * 1000,
+    register: 10 * 60 * 1000,
+    char_select: 10 * 60 * 1000,
+    char_create: 10 * 60 * 1000,
+  };
   const phaseStuckSince = new Map(); // profileId -> { phase, since }
 
   function enqueueCaptchaEscape(profileId) {
@@ -14220,20 +14227,21 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         if (polled) {
           const phase = String(polled.screenPhase || '');
           const prevStuck = phaseStuckSince.get(c.profileId);
-          if (PHASE_STUCK_ESCAPE_PHASES.has(phase)) {
+          const phaseThresholdMs = PHASE_STUCK_ESCAPE_THRESHOLDS_MS[phase];
+          if (phaseThresholdMs) {
             if (!prevStuck || prevStuck.phase !== phase) {
               phaseStuckSince.set(c.profileId, { phase, since: Date.now() });
-            } else if (Date.now() - prevStuck.since >= PHASE_STUCK_ESCAPE_THRESHOLD_MS) {
+            } else if (Date.now() - prevStuck.since >= phaseThresholdMs) {
               const es = turnstileClickState.get(c.profileId)
                 || { lastClickAt: 0, clickCount: 0, windowStartedAt: 0, lastRetryAt: 0, retryCount: 0, retryWindowStartedAt: 0 };
               const onCooldown = (captchaEscapeCooldown.get(c.profileId) || 0) > Date.now();
               if (!es.escapeRequested && !captchaEscapePending.has(c.profileId) && !onCooldown) {
                 es.escapeRequested = true;
                 turnstileClickState.set(c.profileId, es);
-                console.log(`[captcha-escape] phase stuck: ${c.profileId} at '${phase}' for ${Math.round((Date.now() - prevStuck.since) / 1000)}s — queuing escape`);
+                console.log(`[captcha-escape] phase stuck: ${c.profileId} at '${phase}' for ${Math.round((Date.now() - prevStuck.since) / 1000)}s (threshold ${Math.round(phaseThresholdMs / 1000)}s) — queuing escape`);
                 enqueueCaptchaEscape(c.profileId);
                 // Reset the stuck timer so we don't immediately re-queue after cooldown — give the
-                // escape round a fresh 10-minute window from here if the phase doesn't change.
+                // escape round a fresh window from here if the phase doesn't change.
                 phaseStuckSince.set(c.profileId, { phase, since: Date.now() });
               }
             }
