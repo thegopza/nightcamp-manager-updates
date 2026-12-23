@@ -14128,14 +14128,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       });
       await applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] }).catch(() => {});
       await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_SETTLE_MS));
-      await reloadProfilePage(profileId, { singleScreenOnly: true }).catch(() => {});
 
-      // After reload on home IP, the modal usually reappears with its ลองใหม่ / ดำเนินการต่อ / ยกเลิก
-      // buttons. Clicking ลองใหม่ keeps reloading the Cloudflare widget script, which remains stuck
-      // because the widget can't finish loading from this session. ดำเนินการต่อ bypasses the widget
-      // entirely and lets the game session proceed to login → char_select → in_game, after which a
-      // FRESH modal appears in-game whose widget loads cleanly on the home IP and the existing
-      // auto-tick handles it. That's the manual recovery the user does by hand; automate it here.
+      // Do NOT reload the page. The modal already on screen has ดำเนินการต่อ ready to click, and
+      // reloading throws away the live game session state (open sockets, in-game WebSocket, char
+      // list cache). Clicking ดำเนินการต่อ on the existing modal dismisses it; the game's next
+      // captcha challenge then fires fresh on the home IP and verifies on its own through the
+      // existing auto-tick. We just need the home proxy to be live before the click so the widget's
+      // submit goes out via the new IP — the 2.5s settle above handles that.
       // Only treat `in_game` as a real pass — restoring earlier lets Cloudflare re-challenge the
       // very next request from the (likely flagged) proxy IP.
       const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;

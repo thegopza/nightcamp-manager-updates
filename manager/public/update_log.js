@@ -9,6 +9,154 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.290',
+      date: '2026-12-24 01:00',
+      type: 'patch',
+      title: 'กู้จอค้าง Captcha — ตัดขั้นตอนรีโหลดหน้าเกมออก กดดำเนินการต่อบนโมดอลเดิมโดยตรง',
+      badge: 'AUTO-RECOVER · ไม่รีเฟรชหน้าเกมแล้ว',
+      fixes: [
+        'เอาขั้นตอนรีเฟรชหน้าเกม (รีโหลดครั้งเดียวหลังย้ายเข้าเน็ตบ้าน) ออกจากระบบกู้จอค้าง Captcha — ตอนนี้ระบบย้ายจอเข้าเน็ตบ้าน → รอ 2.5 วินาทีให้เน็ตใหม่ปรับทาง → กดปุ่ม "ดำเนินการต่อ" บนโมดอลเดิมโดยตรง → โมดอลปิด → เกมยืนยันผ่านด่าน CAPTCHA รอบต่อไปอัตโนมัติบน IP บ้าน',
+        'ลดเวลากู้คืนต่อจอและไม่ทำให้หน้าเกมหลุดเซสชันสด (การเชื่อมต่อในเกม, แคชรายชื่อตัวละคร, สถานะการเชื่อมต่อ) ระหว่างกระบวนการกู้คืน',
+        'สอดคล้องกับวิธีกู้คืนด้วยมือของผู้ใช้: คนทั่วไปแก้โดยสลับ IP แล้วกด "ดำเนินการต่อ" ไม่ได้รีเฟรชหน้าเกม'
+      ]
+    },
+    {
+      version: 'v2.3.289',
+      date: '2026-12-23 18:05',
+      type: 'feature',
+      title: 'อัปเกรด Newรวมเงิน (Beta): เลือกตัวรับเงินข้ามเครื่องในบัญชีเดียวกันได้แล้ว (รองรับทั้งตลาดกลางและเดลตรง)',
+      badge: 'Newรวมเงิน · รับเงินข้ามเครื่อง',
+      features: [
+        'เพิ่มตัวกรองเครื่องในหน้าต่างเลือกตัวรับเงิน: เลือกดูได้ทั้ง "🖥️ ทุกเครื่อง", "💻 เครื่องนี้", "🌐 เครื่องอื่นในบัญชีเดียวกัน" หรือกดเลือกดูเฉพาะเครื่องที่เชื่อมต่ออยู่ พร้อมปุ่ม "🔄 โหลดเครื่องอื่น" เพื่ออัปเดตรายชื่อตัวละครล่าสุดได้ทันที',
+        'รองรับการเลือกตัวรับเงินจากเครื่องอื่นภายใต้บัญชีผู้ใช้งานเดียวกันได้หลายตัวพร้อมกัน โดยจะแสดงป้ายชื่อเครื่องปลายทาง 🌐, เซิร์ฟเวอร์, สถานะออนไลน์, ยอดเงินติดตัว/คลังร่วม, ภาษี VIP/Free และจำนวนช่องตลาดไว้ชัดเจนทั้งในแถบตัวรับด้านบนและหน้าต่างเลือก',
+        'รองรับการโอนเงินข้ามเครื่องครบทุกโหมด (ทยอยดึงผ่านตลาดกลาง, โหมด Burst และโหมดเดลตรง) พร้อมแสดงป้ายชื่อเครื่องปลายทางกำกับในไทม์ไลน์การทำงานสด ตารางสรุปแยกตัวรับ และประวัติการโอนเงิน',
+        'เพิ่มแถบแจ้งเตือนสถานะอัตโนมัติเมื่อยังไม่ได้เข้าสู่ระบบบัญชีผู้ใช้งาน หรือยังไม่พบเครื่องอื่นที่ออนไลน์ และขึ้นป้ายเตือน "⚠️ เครื่องนี้ยังไม่อัปเดต" พร้อมปิดปุ่มเลือกชั่วคราวสำหรับเครื่องปลายทางที่ยังเป็นเวอร์ชันเก่า'
+      ],
+      fixes: [
+        'ปรับการนับจำนวนตัวรับเงินและสูตรจำลองภาษีเฉลี่ยให้รวมตัวรับข้ามเครื่องที่เลือกไว้อย่างถูกต้อง พร้อมแยกแสดงจำนวนตัวรับข้ามเครื่องในแถบด้านบนและสรุปภาพรวม',
+        'ค้นหาตัวรับเงินในหน้าต่างเลือกได้ด้วยชื่อเครื่องปลายทางแล้ว ช่วยให้จัดการหลายเครื่องหลายตัวละครได้ง่ายและรวดเร็วขึ้น'
+      ],
+      uiPreviews: [
+        {
+          label: 'Newรวมเงิน · ตัวรับข้ามเครื่อง',
+          title: 'หน้าเลือกตัวรับเงินข้ามเครื่อง & ไทม์ไลน์โอนเงินพร้อมป้ายชื่อเครื่อง',
+          desc: 'กรองดูตัวละครแยกตาม "เครื่องนี้ / เครื่องอื่นในบัญชีเดียวกัน" พร้อมป้ายชื่อเครื่อง 🌐 แสดงชัดเจนในแถบตัวรับด้านบน หน้าเลือก ไทม์ไลน์สด และประวัติการโอน',
+          img: 'assets/updates/stealth_cross_machine_v23289.svg',
+          mockupHtml: `
+            <div style="background:#0b1324;border:1px solid rgba(56,189,248,0.45);border-radius:10px;padding:12px;color:#f1f5f9;font-size:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;flex-wrap:wrap;">
+                <span style="background:linear-gradient(135deg,#059669,#0284c7);border-radius:7px;padding:4px 10px;font-weight:700;color:#fff;">🛡️ Newรวมเงิน · รับเงินข้ามเครื่อง</span>
+                <span style="background:rgba(14,165,233,0.18);border:1px solid rgba(56,189,248,0.55);color:#7dd3fc;border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:700;">🌐 ออนไลน์ 2 เครื่อง</span>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:9px;font-size:10.5px;">
+                <span style="background:#1e293b;border:1px solid #475569;color:#cbd5e1;border-radius:999px;padding:2px 8px;font-weight:700;">🖥️ ทุกเครื่อง (12)</span>
+                <span style="background:#1e293b;border:1px solid #475569;color:#cbd5e1;border-radius:999px;padding:2px 8px;font-weight:700;">💻 เครื่องนี้ (7)</span>
+                <span style="background:rgba(14,165,233,0.28);border:1px solid #38bdf8;color:#e0f2fe;border-radius:999px;padding:2px 8px;font-weight:700;">🌐 เครื่องอื่นในบัญชีเดียวกัน (5)</span>
+                <span style="background:#0284c7;color:#fff;border-radius:6px;padding:2px 8px;font-weight:700;">🔄 โหลดเครื่องอื่น</span>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(14,165,233,0.14);border:1px solid rgba(56,189,248,0.55);border-radius:8px;padding:8px 10px;margin-bottom:6px;flex-wrap:wrap;">
+                <div>
+                  <span style="font-weight:800;color:#f8fafc;">🟢 MoonVault Lv.99</span>
+                  <span style="margin-left:5px;background:rgba(14,165,233,0.24);border:1px solid rgba(56,189,248,0.6);color:#7dd3fc;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:700;">🌐 เครื่องหลัก</span>
+                  <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">VIP 10% · 10 ช่อง · เงินติดตัว <b style="color:#fde68a;">4,280,000 g</b></div>
+                </div>
+                <span style="background:rgba(239,68,68,0.22);border:1px solid rgba(248,113,113,0.55);color:#fca5a5;border-radius:6px;padding:2px 8px;font-size:10px;font-weight:700;">✓ เลือกแล้ว · นำออก</span>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(15,23,42,0.85);border:1px dashed rgba(251,191,36,0.45);border-radius:8px;padding:7px 10px;font-size:10.5px;flex-wrap:wrap;">
+                <span style="color:#cbd5e1;">🟢 OldReceiver · <b style="color:#fde68a;">⚠️ เครื่องนี้ยังไม่อัปเดต</b></span>
+                <span style="background:#334155;color:#94a3b8;border-radius:6px;padding:2px 8px;font-weight:700;font-size:10px;">ยังไม่อัปเดต</span>
+              </div>
+            </div>
+          `
+        }
+      ]
+    },
+    {
+      version: 'v2.3.288',
+      date: '2026-12-23 13:40',
+      type: 'feature',
+      title: 'อัปเกรดแท็บตลาดกลาง: แดชบอร์ดวิเคราะห์ยอดขาย ประวัติขายและยกเลิกรวมทุกจอ จัดการของขายไม่ออกในคลิกเดียว และหมุนขายชิ้นอื่นอัตโนมัติ',
+      badge: 'MARKET · วิเคราะห์ยอดขาย & หมุนของขาย',
+      features: [
+        'เพิ่มมุมมองใหม่ "📊 ภาพรวม & วิเคราะห์" ในแท็บตลาดกลาง สรุปยอดขายสุทธิหลังหักภาษี อัตราขายออก จำนวนยกเลิกและหมดเวลา ค่ามัดจำ 2% ที่เสียไป ไอเทมขายดีที่สุด และไอเทมที่ยกเลิกเปลืองค่ามัดจำที่สุด แยกดูได้ทั้ง วันนี้ / 24 ชม. / 7 วัน / 30 วัน / ทั้งหมด พร้อมกรองตามเซิร์ฟเวอร์และหมวดหมู่',
+        'เพิ่มสรุปแยกตามหมวดหมู่ (อาวุธ ชุดเกราะ ประดับ การ์ด รูน วัตถุดิบ ยา) และตารางวิเคราะห์รายไอเทมพร้อมป้ายเตือน "⚠️ ยกเลิกซ้ำบ่อย · แนะนำเอาออก" ให้ติ๊กเลือกหลายรายการแล้วกด "ปิดกฎขายทุกจอ" หรือ "เอาออกจากรายการขายทุกจอ" (เลือกถอนของที่วางขายอยู่ด้วยได้) ในคลิกเดียว',
+        'เพิ่มมุมมองใหม่ "📜 ประวัติขาย & ยกเลิก (ทุกจอ)" รวมประวัติของทุกตัวละครไว้ที่เดียว กรองเฉพาะที่ขายออกแล้ว / ยกเลิกหรือถอนคืน / หมดเวลา / กำลังวางขาย กรองตามช่วงเวลา หมวดหมู่ ตัวละคร ค้นหาชื่อ พร้อมแถบสรุปยอดรวมตามเงื่อนไขที่กรองและปุ่มส่งออกไฟล์ตาราง',
+        'เพิ่มการตั้งค่า "พักของที่ยกเลิกขายไม่ออกแล้วหมุนไปขายชิ้นอื่นก่อน" ในแถบตั้งค่าตลาดกลางส่วนกลาง เลือกเวลาพักได้ตั้งแต่ 30 ถึง 360 นาที และเลือกหยุดพักอัตโนมัติเมื่อยกเลิกซ้ำครบ 3 / 5 / 10 รอบได้ เพื่อลดการเสียค่ามัดจำ 2% ซ้ำซาก'
+      ],
+      fixes: [
+        'แก้ปัญหาบอทนำของที่ขายไม่ออกเดิมกลับไปตั้งขายซ้ำวนลูปจนเสียค่ามัดจำ 2% และบังช่องวางขายของชิ้นอื่นที่ขายออกง่ายกว่า',
+        'เก็บบันทึกประวัติการขาย การยกเลิก และการหมดเวลาแยกไว้ถาวร ทำให้ตัวเลขยอดขายและค่ามัดจำที่เสียไปไม่หายแม้เปลี่ยนหน้าหรือรีสตาร์ทโปรแกรมจัดการ'
+      ],
+      uiPreviews: [
+        {
+          label: 'MARKET · แดชบอร์ด & ประวัติรวม',
+          title: 'หน้าวิเคราะห์ยอดขาย ประวัติรวมทุกจอ & จัดการของขายไม่ออก',
+          desc: 'ดูภาพรวมยอดขายสุทธิ ค่ามัดจำที่เสียไป แยกตามหมวดหมู่ คัดกรองประวัติรวมทุกตัวละคร และปิดหรือเอาของขายไม่ออกออกจากรายการขายทุกจอได้ในคลิกเดียว',
+          img: 'assets/updates/market_analytics_v23288.svg',
+          mockupHtml: `
+            <div style="background:#0b1324;border:1px solid rgba(56,189,248,0.45);border-radius:10px;padding:12px;color:#f1f5f9;font-size:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;flex-wrap:wrap;">
+                <span style="background:linear-gradient(135deg,#0284c7,#4f46e5);border-radius:7px;padding:4px 10px;font-weight:700;color:#fff;">📊 ตลาดกลาง · ภาพรวม &amp; วิเคราะห์</span>
+                <span style="background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.45);color:#6ee7b7;border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:700;">♻️ หมุนของขายอัตโนมัติ</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:9px;font-size:10.5px;">
+                <div style="background:#111c33;border:1px solid rgba(16,185,129,0.4);border-radius:7px;padding:6px 8px;"><div style="color:#94a3b8;">ขายออกสุทธิ</div><strong style="color:#34d399;font-size:12.5px;">+1,482,500 z</strong></div>
+                <div style="background:#111c33;border:1px solid rgba(56,189,248,0.4);border-radius:7px;padding:6px 8px;"><div style="color:#94a3b8;">อัตราขายออก</div><strong style="color:#7dd3fc;font-size:12.5px;">74.2%</strong></div>
+                <div style="background:#111c33;border:1px solid rgba(245,158,11,0.4);border-radius:7px;padding:6px 8px;"><div style="color:#94a3b8;">ยกเลิก/หมดเวลา</div><strong style="color:#fbbf24;font-size:12.5px;">49 รายการ</strong></div>
+                <div style="background:#2a121b;border:1px solid rgba(244,63,94,0.45);border-radius:7px;padding:6px 8px;"><div style="color:#fda4af;">มัดจำ 2% ที่เสีย</div><strong style="color:#fb7185;font-size:12.5px;">-84,200 z</strong></div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(127,29,29,0.28);border:1px solid rgba(248,113,113,0.45);border-radius:7px;padding:7px 9px;font-size:11px;flex-wrap:wrap;">
+                <span style="color:#fecaca;">⚠️ <b>การ์ดขายไม่ออก</b> · ยกเลิกซ้ำบ่อย (11 รอบ · แนะนำเอาออก)</span>
+                <div style="display:flex;gap:5px;">
+                  <span style="background:#334155;color:#f8fafc;border-radius:5px;padding:2px 7px;font-weight:700;font-size:10px;">⏸️ ปิดทุกจอ</span>
+                  <span style="background:#991b1b;color:#fecaca;border-radius:5px;padding:2px 7px;font-weight:700;font-size:10px;">🗑️ เอาออก</span>
+                  <span style="background:#0c4a6e;color:#bae6fd;border-radius:5px;padding:2px 7px;font-weight:700;font-size:10px;">📜 ประวัติ</span>
+                </div>
+              </div>
+            </div>
+          `
+        }
+      ]
+    },
+    {
+      version: 'v2.3.287',
+      date: '2026-12-23 11:32',
+      type: 'feature',
+      title: 'เพิ่มตัวเลือกโหมดเก็บของดรอปใน Upgrade BOT AI (ตีก่อนแล้วเก็บ / เก็บทันที / ไม่เดินเก็บ)',
+      badge: 'UPGRADE AI · โหมดเก็บของดรอป',
+      features: [
+        'เพิ่มเมนู "🎒 ของดรอป" ไว้ใต้หัวข้อ Upgrade BOT AI ทั้งในหน้าต่างควบคุมส่วนกลาง หน้าจอบอท และหน้าต่างในเกม',
+        'เลือกได้ครบ 3 โหมดเหมือนในตัวเกม: "⚔️ ตีก่อนแล้วเก็บ", "⚡ เก็บทันที" และ "🚫 ไม่เดินเก็บ"',
+        'รองรับการซิงค์สองทางอัตโนมัติ: กดเปลี่ยนจากเมนูของเกมโดยตรง หรือจากหน้าจัดการ บอทจะจำค่าล่าสุดไว้และไม่บังคับเด้งกลับเป็น "ตีก่อนแล้วเก็บ" อีก'
+      ],
+      fixes: [
+        'แก้ปัญหาผู้ใช้งานปรับ "ไม่เดินเก็บ" หรือ "เก็บทันที" ในเกมแล้วบอทเด้งกลับเป็น "ตีก่อนแล้วเก็บ" เองระหว่างฟาร์ม',
+        'แก้ปัญหาตัวละครยังเดินตามเก็บของดรอปแม้ตั้ง "ไม่เดินเก็บ" ไว้ (ยังคงเก็บอัตโนมัติชั่วคราวเฉพาะช่วงฉุกเฉินเมื่อเงินหมดและต้องฟื้นตัวเท่านั้น แล้วคืนค่าเดิมทันทีหลังจบ)'
+      ],
+      uiPreviews: [
+        {
+          title: 'Upgrade BOT AI: เมนูเลือกโหมดของดรอป 3 แบบ',
+          img: 'assets/updates/upgrade_ai_loot_mode_v23287.svg',
+          mockupHtml: `
+            <div style="background:#0f172a;border:1px solid rgba(56,189,248,0.45);border-radius:10px;padding:12px;color:#f1f5f9;font-size:12px;">
+              <div style="font-weight:700;color:#7dd3fc;margin-bottom:8px;">🧠 Upgrade BOT AI</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(8,47,73,0.55);border:1px solid rgba(56,189,248,0.5);border-radius:8px;padding:7px 9px;margin-bottom:8px;">
+                <span style="color:#bae6fd;font-weight:700;white-space:nowrap;">🎒 ของดรอป:</span>
+                <select disabled style="flex:1;background:#090d16;border:1px solid #38bdf8;color:#f8fafc;border-radius:5px;padding:3px 6px;font-weight:700;font-size:11.5px;">
+                  <option selected>🚫 ไม่เดินเก็บ</option>
+                </select>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;font-size:10.5px;text-align:center;">
+                <div style="background:#090d16;border:1px solid #334155;border-radius:6px;padding:4px;color:#94a3b8;">ตีก่อนแล้วเก็บ</div>
+                <div style="background:#090d16;border:1px solid #334155;border-radius:6px;padding:4px;color:#94a3b8;">เก็บทันที</div>
+                <div style="background:#1d4ed8;border:1px solid #60a5fa;border-radius:6px;padding:4px;color:#fff;font-weight:700;">ไม่เดินเก็บ ✓</div>
+              </div>
+            </div>
+          `
+        }
+      ]
+    },
+    {
       version: 'v2.3.286',
       date: '2026-12-23 11:30',
       type: 'patch',
