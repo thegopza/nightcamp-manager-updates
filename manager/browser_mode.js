@@ -14089,10 +14089,26 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
   }
 
+  // Every exit from runCaptchaEscapeOnce MUST clear escapeRequested. Both escape triggers below skip
+  // a profile whose flag is still set (`if (state.escapeRequested) continue`), so an exit that leaves
+  // it true strands that profile forever: the retry ladder stops clicking ลองใหม่ AND the phase-stuck
+  // timer stops queueing, with nothing left to ever clear the flag. The early returns used to do
+  // exactly that, which is why a tab that was briefly in the home ring never escaped again.
+  function releaseCaptchaEscapeState(profileId) {
+    captchaEscapeCooldown.set(profileId, Date.now() + CAPTCHA_ESCAPE_COOLDOWN_MS);
+    const state = turnstileClickState.get(profileId);
+    if (state) {
+      state.retryCount = 0;
+      state.retryWindowStartedAt = 0;
+      state.escapeRequested = false;
+      turnstileClickState.set(profileId, state);
+    }
+  }
+
   async function runCaptchaEscapeOnce(profileId) {
     const c = clients.get(profileId);
     if (!c || !c.sessionId) {
-      captchaEscapeCooldown.set(profileId, Date.now() + CAPTCHA_ESCAPE_COOLDOWN_MS);
+      releaseCaptchaEscapeState(profileId);
       return;
     }
     const cfg = loadCustomIpDeviceConfig();
@@ -14105,12 +14121,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
     }
     if (prior && prior.isHomeIp) {
-      captchaEscapeCooldown.set(profileId, Date.now() + CAPTCHA_ESCAPE_COOLDOWN_MS);
+      releaseCaptchaEscapeState(profileId);
       return;
     }
     const escapeRing = cfg.ipGroups.find(ig => ig.id === CAPTCHA_ESCAPE_HOME_RING_ID);
     if (!escapeRing) {
-      captchaEscapeCooldown.set(profileId, Date.now() + CAPTCHA_ESCAPE_COOLDOWN_MS);
+      releaseCaptchaEscapeState(profileId);
       return;
     }
     const slot = (escapeRing.deviceGroups || []).find(dg =>
@@ -14197,14 +14213,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       await applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] }).catch(() => {});
       console.log('[captcha-escape] restored', profileId, 'total', Date.now() - started, 'ms');
     } finally {
-      captchaEscapeCooldown.set(profileId, Date.now() + CAPTCHA_ESCAPE_COOLDOWN_MS);
-      const state = turnstileClickState.get(profileId);
-      if (state) {
-        state.retryCount = 0;
-        state.retryWindowStartedAt = 0;
-        state.escapeRequested = false;
-        turnstileClickState.set(profileId, state);
-      }
+      releaseCaptchaEscapeState(profileId);
     }
   }
   // ─── end captcha-escape ──────────────────────────────────────────────────
