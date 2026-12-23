@@ -9,6 +9,138 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.286',
+      date: '2026-12-23 11:30',
+      type: 'patch',
+      title: 'กู้จอค้างหน้าล็อกอิน/สมัคร/เลือกตัวละครอัตโนมัติ + บังคับรีสตาร์ท Manager เมื่อค้างรออัปเดตนานเกินไป',
+      badge: 'AUTO-RECOVER · ล็อกอิน/สมัคร + บังคับรีสตาร์ท',
+      features: [
+        'ขยายระบบกู้จอค้างจากเดิมที่กู้เฉพาะหน้า Captcha ให้ครอบคลุมถึง "จอที่ค้างอยู่หน้าล็อกอิน / หน้าสมัครสมาชิก / หน้าเลือกตัวละคร / หน้าสร้างตัวละคร เกิน 10 นาที" โดยอัตโนมัติ — ย้ายจอมาใช้เน็ตบ้านชั่วคราว รีโหลดหน้าเกม ปล่อยให้บอทล็อกอินและเข้าเกมใหม่ แล้วย้ายกลับไปใช้ IP กลุ่มเดิมทันทีที่เข้าเกมสำเร็จ (ครอบคลุมกรณีเช่น จอ 54/55 ค้าง "สมัครสมาชิกหรือเข้าสู่ระบบก่อนเข้าฯ" ข้ามคืน)',
+        'บังคับรีสตาร์ท Manager อัตโนมัติเมื่อมีอัปเดตใหม่พร้อมใช้งานแต่ติดรอเพราะมีงานหลังบ้าน (รีเฟรชเกม รวมเงิน รวมของ ขายของในตลาด) ค้างเกิน 5 นาที — เดิมรอให้ว่างค่อยรีสตาร์ท ทำให้ผู้ใช้ที่เปิดหลายสิบจอพร้อมกันไม่ว่างเลยและไม่ได้รับอัปเดตใหม่เลยสักครั้ง แม้ Manager จะดาวน์โหลดไฟล์ใหม่ลงเครื่องแล้วก็ตาม'
+      ],
+      fixes: [
+        'แก้ปัญหาที่ผู้ใช้เปิดเครื่องทิ้งไว้ค้ามคืนแล้วจอที่ค้างหน้าล็อกอิน/สมัคร/เลือกตัวละครไม่ได้เข้าเกมสักที — ตอนนี้ระบบจะกู้ให้เองโดยอัตโนมัติด้วยวิธีเดียวกับระบบกู้จอค้าง Captcha (ย้ายเน็ตบ้าน → รีโหลด → กลับเน็ตเดิม)',
+        'แก้ปัญหา Manager ติดสถานะ "รอให้รีเฟรชเกมหรือรวมเงินเสร็จก่อนรีสตาร์ท" ถาวร เพราะผู้ใช้เปิดบอทจำนวนมาก ทำให้งานหลังบ้านซ้อนกันตลอดเวลา Manager เลยไม่เคยว่าง และไม่เคยรีสตาร์ทเพื่อโหลดอัปเดตใหม่เข้าใช้งานจริง',
+        'แสดงเวลาที่เหลือก่อนบังคับรีสตาร์ทในหน้าสถานะอัปเดต เพื่อให้เห็นชัดว่าระบบกำลังรออยู่และจะบังคับรีสตาร์ทในอีกกี่วินาที'
+      ],
+      uiPreviews: [
+        {
+          label: 'AUTO-RECOVER · ล็อกอิน/สมัคร 10 นาที',
+          title: 'ระบบกู้จอค้างหน้าล็อกอิน/สมัคร/เลือกตัวละครอัตโนมัติ',
+          desc: 'จอที่ค้างอยู่หน้า Login, Register, เลือกตัวละคร หรือสร้างตัวละคร เกิน 10 นาที จะถูกย้ายมาใช้เน็ตบ้านชั่วคราวให้รีโหลดเข้าเกม แล้วย้ายกลับไปใช้ IP กลุ่มเดิมทันทีที่เข้าเกมสำเร็จ',
+          img: 'assets/updates/phase_stuck_escape_v23286.svg',
+          mockupHtml: `
+            <div style="background:#0f1529;border:1px solid rgba(34,211,238,0.45);border-radius:10px;padding:12px;color:#f1f5f9;font-size:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                <span style="background:linear-gradient(135deg,#22d3ee,#0ea5e9);border-radius:7px;padding:4px 10px;font-weight:700;color:#0f172a;">🛟 กู้จอค้างอัตโนมัติ · v2.3.286</span>
+                <span style="background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.45);color:#6ee7b7;border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:700;">● เน็ตบ้าน → กลับเน็ตเดิม</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:10.5px;text-align:center;margin-bottom:10px;">
+                <div style="background:rgba(59,130,246,0.14);border:1px solid rgba(59,130,246,0.45);border-radius:6px;padding:6px 4px;color:#93c5fd;">🔑 หน้า Login<br><strong>ค้าง 10 นาที → กู้</strong></div>
+                <div style="background:rgba(168,85,247,0.14);border:1px solid rgba(168,85,247,0.45);border-radius:6px;padding:6px 4px;color:#e9d5ff;">📝 หน้าสมัคร<br><strong>ค้าง 10 นาที → กู้</strong></div>
+                <div style="background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:6px;padding:6px 4px;color:#fcd34d;">👤 เลือกตัวละคร<br><strong>ค้าง 10 นาที → กู้</strong></div>
+                <div style="background:rgba(236,72,153,0.14);border:1px solid rgba(236,72,153,0.45);border-radius:6px;padding:6px 4px;color:#f9a8d4;">🎨 สร้างตัวละคร<br><strong>ค้าง 10 นาที → กู้</strong></div>
+              </div>
+              <div style="background:#111c33;border:1px solid #334155;border-radius:7px;padding:8px 10px;font-size:11px;color:#cbd5e1;">
+                <strong style="color:#fde047;">ขั้นตอนอัตโนมัติ:</strong> 1) ย้ายเข้าเน็ตบ้านวงกู้คืน · 2) รีโหลดหน้าเกม · 3) ล็อกอิน/สมัครใหม่ · 4) เข้าเกมสำเร็จ → ถือต่อ 20 วินาที · 5) ย้ายกลับไปใช้ IP กลุ่มเดิมของจอนั้น
+              </div>
+            </div>
+          `
+        },
+        {
+          label: 'UPDATE · บังคับรีสตาร์ท 5 นาที',
+          title: 'บังคับรีสตาร์ท Manager อัตโนมัติเมื่อติดรองานหลังบ้านเกิน 5 นาที',
+          desc: 'ถ้ามีอัปเดตใหม่พร้อมใช้งานแต่ Manager ติดรองานหลังบ้าน (รวมเงิน / รวมของ / ขายตลาด / รีเฟรชเกม) เกิน 5 นาที ระบบจะบังคับรีสตาร์ทให้เพื่อให้โหลดอัปเดตใหม่เข้าใช้งานได้จริง — รองรับผู้ใช้ที่เปิดหลายสิบจอพร้อมกัน',
+          img: 'assets/updates/force_restart_v23286.svg',
+          mockupHtml: `
+            <div style="background:#0f172a;border:1px solid rgba(249,115,22,0.45);border-radius:10px;padding:12px;color:#f1f5f9;font-size:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                <span style="background:linear-gradient(135deg,#f97316,#ea580c);border-radius:7px;padding:4px 10px;font-weight:700;">♻️ บังคับรีสตาร์ทเมื่อติดรอ 5 นาที</span>
+                <span style="background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.45);color:#fca5a5;border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:700;">● เดิมติดรอถาวร</span>
+              </div>
+              <div style="background:#111c33;border:1px solid #334155;border-radius:7px;padding:9px 11px;margin-bottom:8px;font-size:11.5px;">
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>📥 อัปเดตใหม่พร้อมใช้งาน</span><b style="color:#6ee7b7;">v2.3.286</b></div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>⏳ รองานหลังบ้านเสร็จ</span><b style="color:#fcd34d;">ติดรอ 287s</b></div>
+                <div style="display:flex;justify-content:space-between;"><span>🔥 บังคับรีสตาร์ทในอีก</span><b style="color:#f87171;">13s</b></div>
+              </div>
+              <div style="font-size:10.5px;color:#94a3b8;text-align:center;">(เดิม Manager รอให้ว่างค่อยรีสตาร์ท — สำหรับผู้ใช้หลายจอ มักไม่ว่างเลยและไม่ได้รับอัปเดตใหม่สักครั้ง)</div>
+            </div>
+          `
+        }
+      ]
+    },
+    {
+      version: 'v2.3.285',
+      date: '2026-12-23 02:35',
+      type: 'patch',
+      title: 'แก้หน้าตลาดกลางโชว์ 0/3 ทั้งที่มีของวางขายอยู่จริง + ขยับยืนชิดลุงโกโก้มากขึ้น',
+      badge: 'MARKET · แสดงของวางขายจริง',
+      features: [
+        'เก็บบันทึกรายการของที่วางขายอยู่และประวัติตลาดกลางแยกตามตัวละคร ทำให้ตัวเลขช่องวางขายจริง (เช่น 3/3) แสดงครบตลอดเวลาแม้ตัวละครวาร์ปไปฟาร์มหรือย้ายแชนแนล',
+        'ซิงก์รายการตลาดกลางใหม่อัตโนมัติเป็นระยะแบบประหยัดคำสั่ง และเมื่อเปิดหน้าตรวจตัวละคร สลับเข้าแท็บของที่ลงขายอยู่ หรือกดปุ่มรีเฟรชตลาด ระบบจะรอข้อมูลจริงจากเซิร์ฟเวอร์ก่อนแสดงผล'
+      ],
+      fixes: [
+        'แก้ปัญหาหลังวาร์ปแมพหรือย้ายแชนแนลแล้วตัวเลขช่องวางขายเด้งกลับเป็น 0/3 และประวัติหายชั่วคราว',
+        'แก้ปัญหาปุ่มถอนของและตรวจสอบตลาดกลางเห็นรายการไม่ครบเพราะอ่านข้อมูลก่อนเซิร์ฟเวอร์ตอบกลับ',
+        'ขยับระยะยืนข้างร้านลุงโกโก้ตอนทำตลาดกลางให้ชิดขึ้น และหากเซิร์ฟเวอร์แจ้งว่าอยู่ไกลเกินไป ระบบจะเดินขยับเข้าใกล้แล้วลองวางขายใหม่ให้อัตโนมัติ'
+      ],
+      uiPreviews: [
+        {
+          title: 'หน้าของที่ลงขายอยู่: แสดงจำนวนช่องจริงและซิงก์อัตโนมัติ',
+          img: 'assets/updates/cmarket_listings_sync_v23285.svg',
+          mockupHtml: `
+            <div style="background:#0f172a;border:1px solid rgba(59,130,246,0.45);border-radius:10px;padding:12px;color:#f1f5f9;font-size:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="background:linear-gradient(135deg,#2563eb,#1d4ed8);border-radius:7px;padding:4px 10px;font-weight:700;">📦 ของที่ลงขายอยู่ 3/3</span>
+                <span style="background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.45);color:#6ee7b7;border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:700;">● ซิงก์เซิร์ฟเวอร์ล่าสุด</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:5px;font-size:11.5px;">
+                <div style="display:flex;justify-content:space-between;background:#111c33;border:1px solid #334155;border-radius:6px;padding:5px 9px;"><span>🟢 เสื้อตั๊กแตนตำข้าว ×1</span><b style="color:#fde047;">19,993 g</b></div>
+                <div style="display:flex;justify-content:space-between;background:#111c33;border:1px solid #334155;border-radius:6px;padding:5px 9px;"><span>🟢 เสื้อตั๊กแตนตำข้าว ×1</span><b style="color:#fde047;">19,993 g</b></div>
+                <div style="display:flex;justify-content:space-between;background:#111c33;border:1px solid #334155;border-radius:6px;padding:5px 9px;"><span>🟢 เสื้อตั๊กแตนตำข้าว ×1</span><b style="color:#fde047;">19,993 g</b></div>
+              </div>
+            </div>
+          `
+        }
+      ]
+    },
+    {
+      version: 'v2.3.284',
+      date: '2026-12-23 01:55',
+      type: 'patch',
+      title: 'ปรับเงื่อนไขล็อกออปชันเป็น 4 แถวเท่านั้น — ของ 3 แถวขายอัตโนมัติได้ทันที',
+      badge: 'AUTO-SELL · ล็อกออปชัน 4 แถว',
+      features: [
+        'ปรับตัวเลือก "✨ ล็อกของมีออปชัน 4 แถว / ประกายจันทร์ (✦)" ให้ล็อกป้องกันการขายเฉพาะอุปกรณ์ที่มีออปชันครบ 4 แถวเท่านั้น',
+        'อุปกรณ์ที่มีออปชัน 3 แถว (ที่ไม่ใช่ของประกายจันทร์ ✦ และไม่ติดเงื่อนไขล็อกอื่น) สามารถขายให้ร้านค้าอัตโนมัติได้ตามปกติ ไม่ค้างรกกระเป๋า',
+        'อัปเดตข้อความแสดงผลให้ตรงกันทั้งในหน้าจัดการและหน้าต่างควบคุมในเกม'
+      ],
+      fixes: [
+        'อุปกรณ์ประกายจันทร์ (✦) ยังคงถูกล็อกป้องกันการขายอัตโนมัติตามเดิมเมื่อเปิดใช้งานตัวเลือกนี้',
+        'กู้คืนชุดอัปเดตระบบบอทล่าสุดให้ครบถ้วน (รวมถึงการจัดการตลาดกลาง ระบบล่าบอส การป้องกันการสลับของเมื่อปิดโหมดจัดของอัตโนมัติ และการขายเมล็ดพันธุ์)'
+      ],
+      uiPreviews: [
+        {
+          title: 'ล็อกความปลอดภัย: เปลี่ยนจาก 3–4 แถว เป็น 4 แถวเท่านั้น',
+          img: 'assets/updates/lock_option_4_rows_v23284.svg',
+          mockupHtml: `
+            <div style="background:#0f1529;border:1px solid rgba(124,58,237,0.45);border-radius:10px;padding:12px;color:#f1f5f9;font-size:12px;">
+              <div style="font-weight:700;color:#e9d5ff;margin-bottom:8px;">🔒 ล็อกความปลอดภัย &amp; บริการในค่าย</div>
+              <label style="display:flex;align-items:center;gap:6px;background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.35);border-radius:7px;padding:7px 9px;margin-bottom:8px;">
+                <input type="checkbox" checked disabled style="accent-color:#a855f7;">
+                <span>✨ ล็อกของมีออปชัน <strong>4 แถว</strong> / ประกายจันทร์ (✦)</span>
+              </label>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:11px;text-align:center;">
+                <div style="background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);border-radius:6px;padding:5px;color:#6ee7b7;">3 แถวปกติ<br><strong>ขาย NPC ได้</strong></div>
+                <div style="background:rgba(168,85,247,0.18);border:1px solid rgba(168,85,247,0.5);border-radius:6px;padding:5px;color:#e9d5ff;">4 แถวปกติ<br><strong>ล็อกกันขาย</strong></div>
+                <div style="background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);border-radius:6px;padding:5px;color:#fcd34d;">ประกายจันทร์ ✦<br><strong>ล็อกกันขาย</strong></div>
+              </div>
+            </div>
+          `
+        }
+      ]
+    },
+    {
       version: 'v2.3.260',
       date: '2026-12-22 05:30',
       type: 'patch',

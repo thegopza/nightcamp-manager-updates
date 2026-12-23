@@ -12,9 +12,11 @@
 //            local files differ from what this server loaded and restart once they're committed.
 // Browsers pick up new web files by themselves (status exposes webBuild / serverStartedAt).
 
+const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
@@ -25,13 +27,58 @@ const LOCAL_SCAN_MS = 30 * 1000;
 // User data and runtime state are never overwritten
 const EXCLUDE = /^(profiles|plans|presets|settings)(\.backup)?\.json$|^data\/|^sessions\//;
 
-function getBuffer(url) {
+function getBuffer(url, redirectsLeft = 5) {
   return new Promise((resolve, reject) => {
-    https.get(url, { headers: { 'User-Agent': 'PmheeAether-Manager' }, timeout: 30000 }, res => {
+    const mod = String(url || '').startsWith('http://') ? http : https;
+    mod.get(url, { headers: { 'User-Agent': 'PmheeAether-Manager' }, timeout: 30000 }, res => {
+      const code = res.statusCode || 0;
+      if ([301, 302, 303, 307, 308].includes(code) && res.headers.location && redirectsLeft > 0) {
+        res.resume();
+        const nextUrl = new URL(res.headers.location, url).toString();
+        return getBuffer(nextUrl, redirectsLeft - 1).then(resolve, reject);
+      }
       const chunks = [];
       res.on('data', c => chunks.push(c));
-      res.on('end', () => res.statusCode === 200 ? resolve(Buffer.concat(chunks)) : reject(new Error(`HTTP ${res.statusCode}`)));
+      res.on('end', () => code === 200 ? resolve(Buffer.concat(chunks)) : reject(new Error(`HTTP ${code}`)));
     }).on('error', reject).on('timeout', function () { this.destroy(new Error('timeout')); });
+  });
+}
+
+function downloadToFile(url, destPath, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    const mod = String(url || '').startsWith('http://') ? http : https;
+    const req = mod.get(url, { headers: { 'User-Agent': 'PmheeAether-Manager' }, timeout: 60000 }, res => {
+      const code = res.statusCode || 0;
+      if ([301, 302, 303, 307, 308].includes(code) && res.headers.location && redirectsLeft > 0) {
+        res.resume();
+        const nextUrl = new URL(res.headers.location, url).toString();
+        return downloadToFile(nextUrl, destPath, redirectsLeft - 1).then(resolve, reject);
+      }
+      if (code !== 200) {
+        res.resume();
+        return reject(new Error(`HTTP ${code}`));
+      }
+      const hash = crypto.createHash('sha256');
+      let size = 0;
+      const ws = fs.createWriteStream(destPath);
+      const fail = err => {
+        try { ws.destroy(); } catch (_) {}
+        try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch (_) {}
+        reject(err);
+      };
+      res.on('data', chunk => {
+        hash.update(chunk);
+        size += chunk.length;
+      });
+      res.on('error', fail);
+      ws.on('error', fail);
+      ws.on('finish', () => {
+        ws.close(() => resolve({ size, sha256: hash.digest('hex') }));
+      });
+      res.pipe(ws);
+    });
+    req.on('error', reject);
+    req.on('timeout', function () { this.destroy(new Error('timeout')); });
   });
 }
 
@@ -51,10 +98,30 @@ function fileMatches(buf, sha, sha256) {
   return false;
 }
 const OWNER_API_ORIGIN = (process.env.PMHEE_OWNER_API_ORIGIN || 'https://api.noggunsshop.xyz').replace(/\/+$/, '');
+const getOwnerApiOrigin = () => (process.env.PMHEE_OWNER_API_ORIGIN || OWNER_API_ORIGIN).replace(/\/+$/, '');
 const isWebFile = rel => rel.startsWith('public/');
+
+function compareSemver(a, b) {
+  const ma = String(a || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/i);
+  const mb = String(b || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/i);
+  if (!ma || !mb) return null;
+  for (let i = 1; i <= 3; i++) {
+    const na = Number(ma[i]);
+    const nb = Number(mb[i]);
+    if (na > nb) return 1;
+    if (na < nb) return -1;
+  }
+  return 0;
+}
+
+function isLoopbackRemoteAddress(addr) {
+  const clean = String(addr || '').trim();
+  return clean === '127.0.0.1' || clean === '::1' || clean === '::ffff:127.0.0.1';
+}
 
 function listFiles(dir, base = dir) {
   const out = [];
+  if (!dir || !fs.existsSync(dir)) return out;
   for (const name of fs.readdirSync(dir)) {
     const full = path.join(dir, name);
     const rel = path.relative(base, full).split(path.sep).join('/');
@@ -70,13 +137,22 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
   const stateFile = path.join(dataDir, 'manager_update_state.json');
   const pendingMarker = path.join(dataDir, 'manager_update_pending.json');
   const failedFile = path.join(dataDir, 'manager_update_failed.json');
-  const failedSha = () => { try { return JSON.parse(fs.readFileSync(failedFile, 'utf8')).sha || null; } catch (e) { return null; } };
+  const failedSha = () => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(failedFile, 'utf8'));
+      if (parsed && (parsed.sha || parsed.sha256)) return String(parsed.sha || parsed.sha256);
+    } catch (e) {}
+    const rtFailed = global.__PMHEE_RUNTIME__ && global.__PMHEE_RUNTIME__.failedSha;
+    return rtFailed ? String(rtFailed) : null;
+  };
   let saved = { enabled: true };
   try { saved = Object.assign(saved, JSON.parse(fs.readFileSync(stateFile, 'utf8'))); } catch (e) {}
 
   const repoRoot = path.resolve(managerDir, '..');
-  const gitMode = fs.existsSync(path.join(repoRoot, '.git'));
-  const supervised = typeof process.send === 'function' && process.env.PELICAN_SERVER_CHILD === '1';
+  const protectedMode = process.env.PMHEE_PROTECTED_RUNTIME === '1' && Boolean(global.__PMHEE_RUNTIME__);
+  const gitMode = !protectedMode && fs.existsSync(path.join(repoRoot, '.git'));
+  const supervised = (typeof process.send === 'function' && process.env.PELICAN_SERVER_CHILD === '1')
+    || (protectedMode && process.env.PELICAN_SERVER_CHILD === '1');
 
   const hashFile = rel => {
     try { return crypto.createHash('sha1').update(fs.readFileSync(path.join(managerDir, rel))).digest('hex'); } catch (e) { return null; }
@@ -90,16 +166,24 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
     .update(Object.keys(snap).filter(isWebFile).sort().map(k => `${k}:${snap[k]}`).join('|')).digest('hex').slice(0, 12);
 
   // What this server process loaded at start (server-side files) and serves now (web files)
-  const startSnap = snapshot();
+  const startSnap = protectedMode ? {} : snapshot();
+  const initialWebBuild = protectedMode
+    ? String((global.__PMHEE_RUNTIME__ && (global.__PMHEE_RUNTIME__.packageSha256 || global.__PMHEE_RUNTIME__.packageVersion)) || 'protected').slice(0, 12)
+    : webBuildOf(startSnap);
   const status = {
     enabled: saved.enabled !== false,
-    mode: gitMode ? 'git' : 'release',
+    mode: protectedMode ? 'protected' : (gitMode ? 'git' : 'release'),
     supervised,
     serverStartedAt: Date.now(),
-    webBuild: webBuildOf(startSnap),
+    webBuild: initialWebBuild,
+    ...(protectedMode ? {
+      packageVersion: (global.__PMHEE_RUNTIME__ && global.__PMHEE_RUNTIME__.packageVersion) || null,
+      packageSha256: (global.__PMHEE_RUNTIME__ && global.__PMHEE_RUNTIME__.packageSha256) || null,
+      nodeAbi: Number((global.__PMHEE_RUNTIME__ && global.__PMHEE_RUNTIME__.nodeAbi) || process.versions.modules)
+    } : {}),
     lastCheckAt: null,
     lastError: null,
-    latest: null,          // release mode: { sha, message, date }
+    latest: null,          // release/protected mode: { sha, message, date }
     pending: [],           // [{ path, kind: 'server' | 'web' }]
     applying: false,
     lastApplied: saved.lastApplied || null,
@@ -116,10 +200,23 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
   let restartQueued = false;
   let restartReason = null;
   let pendingMarkerPayload = null;
+  // Users running many bots keep isBusy() permanently true (trade / consolidate / fleet zeny locks
+  // overlap continuously), so a polite restart gate never opens and new manager code never loads.
+  // After this grace, force restart anyway — any in-flight trade is idempotent and resumes on next start.
+  const RESTART_FORCE_AFTER_MS = 5 * 60 * 1000;
+  let restartBlockedSince = 0;
   function restartBlocked() {
     try {
-      if (!isBusy()) return false;
-      status.note = 'รอให้รีเฟรชเกมหรือรวมเงินเสร็จก่อนรีสตาร์ท Manager server';
+      if (!isBusy()) { restartBlockedSince = 0; return false; }
+      if (!restartBlockedSince) restartBlockedSince = Date.now();
+      const waitedMs = Date.now() - restartBlockedSince;
+      if (waitedMs >= RESTART_FORCE_AFTER_MS) {
+        console.log(`[Manager Update] ⚠️ busy ${Math.round(waitedMs/1000)}s — forcing restart (${Math.round(RESTART_FORCE_AFTER_MS/60000)} min grace expired)`);
+        restartBlockedSince = 0;
+        return false;
+      }
+      const remainSec = Math.round((RESTART_FORCE_AFTER_MS - waitedMs) / 1000);
+      status.note = `รอให้รีเฟรชเกมหรือรวมเงินเสร็จก่อนรีสตาร์ท Manager server (ติดรอ ${Math.round(waitedMs/1000)}s · จะบังคับรีสตาร์ทในอีก ${remainSec}s)`;
     } catch (e) {
       status.note = 'ตรวจสอบสถานะเกมไม่ได้ — รอรีสตาร์ท Manager server';
     }
@@ -356,7 +453,146 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
     }
   }
 
+  // ---------- protected mode: pull signed encrypted package ONLY from Owner API (zero GitHub calls) ----------
+  let lastProtectedManifest = null;
+  async function checkProtected() {
+    status.lastCheckAt = Date.now();
+    try {
+      const runtime = global.__PMHEE_RUNTIME__;
+      if (!runtime) throw new Error('ไม่พบข้อมูลรันไทม์');
+      const origin = getOwnerApiOrigin();
+      const rawBuf = await getBuffer(`${origin}/v1/aetheria/pmheenc/protected-ota/manifest?t=${Date.now()}`);
+      const manifest = JSON.parse(rawBuf.toString('utf8'));
+      if (!manifest || manifest.success === false || typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(manifest.sha256)) {
+        throw new Error('ข้อมูลแพ็กเกจอัปเดตไม่ถูกต้อง');
+      }
+      const manifestSha = manifest.sha256.toLowerCase();
+      const currentSha = String(runtime.packageSha256 || '').toLowerCase();
+      const localAbi = Number(runtime.nodeAbi || process.versions.modules);
+      const manifestAbi = Number(manifest.nodeAbi);
+      lastProtectedManifest = manifest;
+
+      status.latest = {
+        sha: manifestSha,
+        treeSha: manifestSha,
+        version: manifest.version || null,
+        nodeAbi: Number.isFinite(manifestAbi) && manifestAbi > 0 ? manifestAbi : localAbi,
+        source: 'protected-ota',
+        message: `protected ${manifest.version || manifestSha.slice(0, 7)}`,
+        date: Date.now()
+      };
+
+      if (Number.isFinite(manifestAbi) && manifestAbi > 0 && manifestAbi !== localAbi) {
+        status.pending = [];
+        status.lastError = null;
+        status.note = `พบเวอร์ชัน ${manifest.version || manifestSha.slice(0, 7)} แต่รันไทม์คนละรุ่น (ต้องติดตั้งตัวโปรแกรมหลักใหม่)`;
+        return;
+      }
+
+      if (manifestSha === currentSha) {
+        status.pending = [];
+        status.lastError = null;
+        status.note = '';
+        return;
+      }
+
+      const cmp = compareSemver(manifest.version, runtime.packageVersion);
+      if (cmp !== null && cmp < 0) {
+        status.pending = [];
+        status.lastError = null;
+        status.note = `กำลังทดสอบเวอร์ชันในเครื่อง (${runtime.packageVersion}) ซึ่งใหม่กว่า OTA ลูกค้า (${manifest.version})`;
+        return;
+      }
+
+      status.pending = [{
+        path: 'runtime/app.pmpkg',
+        kind: 'server',
+        sha256: manifestSha,
+        version: manifest.version || null
+      }];
+      status.lastError = null;
+    } catch (e) {
+      status.lastError = `เช็กอัปเดตไม่สำเร็จ: ${e.message}`;
+    }
+  }
+
+  async function applyProtected() {
+    if (status.applying || !status.latest || !lastProtectedManifest || !status.pending.length) {
+      return { success: false, error: 'ไม่มีอัปเดต' };
+    }
+    const runtime = global.__PMHEE_RUNTIME__;
+    if (!runtime || typeof runtime.verifyPackageFile !== 'function' || typeof runtime.stagePendingPackage !== 'function') {
+      status.lastError = 'อัปเดตไม่สำเร็จ: รันไทม์ไม่รองรับการติดตั้งแพ็กเกจอัตโนมัติ';
+      return { success: false, error: status.lastError };
+    }
+    const manifest = lastProtectedManifest;
+    const localAbi = Number(runtime.nodeAbi || process.versions.modules);
+    const manifestAbi = Number(manifest.nodeAbi);
+    if (Number.isFinite(manifestAbi) && manifestAbi > 0 && manifestAbi !== localAbi) {
+      status.lastError = 'อัปเดตไม่สำเร็จ: เวอร์ชันรันไทม์ไม่ตรงกัน';
+      return { success: false, error: status.lastError };
+    }
+
+    status.applying = true;
+    let tmpPath = null;
+    try {
+      const origin = getOwnerApiOrigin();
+      const baseTmpDir = runtime.runtimeDir || dataDir || os.tmpdir();
+      try {
+        fs.mkdirSync(baseTmpDir, { recursive: true });
+        tmpPath = path.join(baseTmpDir, `app.pmpkg.downloading.${process.pid}.${Date.now()}`);
+      } catch (_) {
+        tmpPath = path.join(os.tmpdir(), `pmhee_ota_${process.pid}_${Date.now()}.pmpkg`);
+      }
+
+      const downloaded = await downloadToFile(`${origin}/v1/aetheria/pmheenc/protected-ota/package?t=${Date.now()}`, tmpPath);
+      const expectedSha = String(manifest.sha256 || '').toLowerCase();
+      if (!expectedSha || downloaded.sha256.toLowerCase() !== expectedSha) {
+        throw new Error('แฮชแพ็กเกจที่ดาวน์โหลดไม่ตรงกับต้นฉบับ');
+      }
+
+      const verifyRes = await Promise.resolve(runtime.verifyPackageFile(tmpPath, manifest));
+      if (verifyRes === false || (verifyRes && typeof verifyRes === 'object' && (verifyRes.ok === false || verifyRes.valid === false))) {
+        throw new Error((verifyRes && (verifyRes.error || verifyRes.reason)) || 'ตรวจสอบลายเซ็นแพ็กเกจไม่ผ่าน');
+      }
+
+      const stageRes = await Promise.resolve(runtime.stagePendingPackage(tmpPath, manifest));
+      if (stageRes === false || (stageRes && typeof stageRes === 'object' && stageRes.ok === false)) {
+        throw new Error((stageRes && (stageRes.error || stageRes.reason)) || 'เตรียมติดตั้งแพ็กเกจไม่สำเร็จ');
+      }
+
+      const verLabel = manifest.version || expectedSha.slice(0, 7);
+      status.lastApplied = { sha: expectedSha, version: manifest.version || null, at: Date.now(), files: ['runtime/app.pmpkg'] };
+      try { fs.unlinkSync(failedFile); } catch (e) {}
+      persist();
+      status.pending = [];
+      status.lastError = null;
+      scheduleRestart(`protected update ${verLabel}`, true);
+      return { success: true, files: 1, version: manifest.version || null, sha256: expectedSha, restarting: true };
+    } catch (e) {
+      if (tmpPath) {
+        try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
+      }
+      status.lastError = `อัปเดตไม่สำเร็จ: ${e.message}`;
+      return { success: false, error: status.lastError };
+    } finally {
+      status.applying = false;
+    }
+  }
+
   async function tick() {
+    if (protectedMode) {
+      if (status.enabled && restartReason) scheduleRestart(restartReason);
+      await checkProtected();
+      const latestSha = status.latest && status.latest.sha ? status.latest.sha.toLowerCase() : null;
+      const badSha = failedSha();
+      if (latestSha && badSha && latestSha === String(badSha).toLowerCase()) {
+        status.lastError = `เวอร์ชัน ${(status.latest.version || latestSha.slice(0, 7))} เปิด server ไม่ขึ้น ระบบคืนไฟล์เดิมแล้ว — จะไม่อัปเดตอัตโนมัติจนกว่าจะมีเวอร์ชันใหม่ (กดอัปเดตเองได้)`;
+        return;
+      }
+      if (status.enabled && status.pending.length && !restartBlocked()) await applyProtected();
+      return;
+    }
     if (gitMode) return scanLocal();
     // A deferred restart must survive pending being cleared after files were applied.
     if (status.enabled && restartReason) scheduleRestart(restartReason);
@@ -394,11 +630,21 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
       return true;
     }
     if (pathname === '/api/manager-update/check' && req.method === 'POST') {
-      if (gitMode) scanLocal(); else await checkRemote();
+      if (protectedMode) await checkProtected();
+      else if (gitMode) scanLocal();
+      else await checkRemote();
       sendJSON({ success: true, pending: status.pending.length });
       return true;
     }
     if (pathname === '/api/manager-update/apply' && req.method === 'POST') {
+      if (protectedMode) {
+        if (!status.latest || !status.pending.length) {
+          await checkProtected();
+        }
+        const r = await applyProtected();
+        sendJSON(r);
+        return true;
+      }
       if (gitMode) {
         const changed = status.pending.map(p => p.path);
         if (!changed.length) { sendJSON({ success: false, error: 'ไม่มีไฟล์ server ที่เปลี่ยน' }); return true; }
@@ -414,10 +660,76 @@ function createManagerSelfUpdater({ managerDir, dataDir, isBusy }) {
       sendJSON(r);
       return true;
     }
+    if (pathname === '/api/manager-update/apply-local' && req.method === 'POST') {
+      if (!isLoopbackRemoteAddress(req.socket?.remoteAddress)) {
+        sendJSON({ success: false, error: 'Forbidden' }, 403);
+        return true;
+      }
+      const runtime = global.__PMHEE_RUNTIME__;
+      const isDevRepo = Boolean(runtime?.appRoot && fs.existsSync(path.join(runtime.appRoot, '.git')));
+      if (!protectedMode || !runtime || !isDevRepo || typeof runtime.verifyPackageFile !== 'function' || typeof runtime.stagePendingPackage !== 'function') {
+        sendJSON({ success: false, error: 'Forbidden: apply-local requires local dev repository in protected mode' }, 403);
+        return true;
+      }
+      if (status.applying) {
+        sendJSON({ success: false, error: 'กำลังติดตั้งอัปเดตอยู่' }, 409);
+        return true;
+      }
+      status.applying = true;
+      let tmpPath = null;
+      try {
+        const stagingDir = path.join(runtime.appRoot, 'protected-staging');
+        const stagingManifestPath = path.join(stagingDir, 'manifest.json');
+        const stagingPkgPath = path.join(stagingDir, 'app.pmpkg');
+        if (!fs.existsSync(stagingManifestPath) || !fs.existsSync(stagingPkgPath)) {
+          throw new Error('ไม่พบไฟล์แพ็กเกจทดสอบใน protected-staging/');
+        }
+        const manifest = JSON.parse(fs.readFileSync(stagingManifestPath, 'utf8'));
+        const expectedSha = String(manifest?.sha256 || '').trim().toLowerCase();
+        if (!expectedSha || !/^[a-f0-9]{64}$/.test(expectedSha)) {
+          throw new Error('manifest.json ใน protected-staging ไม่ถูกต้อง');
+        }
+        const pkgBuf = fs.readFileSync(stagingPkgPath);
+        const actualSha = sha256Hex(pkgBuf).toLowerCase();
+        if (actualSha !== expectedSha) {
+          throw new Error('แฮชแพ็กเกจใน protected-staging ไม่ตรงกับ manifest.json');
+        }
+        const baseTmpDir = runtime.runtimeDir || dataDir || os.tmpdir();
+        fs.mkdirSync(baseTmpDir, { recursive: true });
+        tmpPath = path.join(baseTmpDir, `app.pmpkg.local.${process.pid}.${Date.now()}`);
+        fs.copyFileSync(stagingPkgPath, tmpPath);
+
+        const verifyRes = await Promise.resolve(runtime.verifyPackageFile(tmpPath, manifest));
+        if (verifyRes === false || (verifyRes && typeof verifyRes === 'object' && (verifyRes.ok === false || verifyRes.valid === false))) {
+          throw new Error((verifyRes && (verifyRes.error || verifyRes.reason)) || 'ตรวจสอบลายเซ็นแพ็กเกจไม่ผ่าน');
+        }
+        const stageRes = await Promise.resolve(runtime.stagePendingPackage(tmpPath, manifest));
+        if (stageRes === false || (stageRes && typeof stageRes === 'object' && stageRes.ok === false)) {
+          throw new Error((stageRes && (stageRes.error || stageRes.reason)) || 'เตรียมติดตั้งแพ็กเกจไม่สำเร็จ');
+        }
+        const verLabel = manifest.version || expectedSha.slice(0, 7);
+        status.lastApplied = { sha: expectedSha, version: manifest.version || null, at: Date.now(), files: ['runtime/app.pmpkg'] };
+        try { fs.unlinkSync(failedFile); } catch (e) {}
+        persist();
+        status.pending = [];
+        status.lastError = null;
+        scheduleRestart(`local staging ${verLabel}`, true);
+        sendJSON({ success: true, localOnly: true, version: manifest.version || null, sha256: expectedSha, restarting: true });
+      } catch (e) {
+        if (tmpPath) {
+          try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
+        }
+        status.lastError = `ติดตั้งแพ็กเกจทดสอบไม่สำเร็จ: ${e.message}`;
+        sendJSON({ success: false, error: status.lastError }, 400);
+      } finally {
+        status.applying = false;
+      }
+      return true;
+    }
     return false;
   }
 
-  return { start, handleRoute, status };
+  return { start, handleRoute, status, tick };
 }
 
-module.exports = { createManagerSelfUpdater, RESTART_EXIT_CODE };
+module.exports = { createManagerSelfUpdater, RESTART_EXIT_CODE, compareSemver, isLoopbackRemoteAddress };
