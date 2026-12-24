@@ -14056,6 +14056,34 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // run is at most ~2.5s settle + 120s wait + 20s post-pass settle ~= 145s, so a flag older than
   // this TTL is a leak, never work still in progress.
   const CAPTCHA_ESCAPE_FLAG_TTL_MS = 4 * 60 * 1000;
+  // A deep-minimized window keeps a short viewport (observed 500x151) while the captcha modal lays
+  // out ~253px tall, so .ncc-err and all three buttons sit BELOW innerHeight. A CDP click at the
+  // button's own coordinates then hit-tests to null — document.elementFromPoint returns nothing —
+  // and the click is silently lost, yet cdpMouseClick still returns true. Three profiles sat on the
+  // modal for 160/377/106 minutes while the log claimed every click succeeded.
+  // After the CDP attempt we check whether the point really reaches the button; when it cannot, we
+  // click it in the page so the game's own handler still runs.
+  const CAPTCHA_CONTINUE_REACH_JS = `(function(){
+    var r = document.querySelector('body > .ncc-root');
+    if (!r) return { noModal: true };
+    var btn = r.querySelector('.ncc-go');
+    if (!btn) {
+      var bs = r.querySelectorAll('button');
+      for (var i = 0; i < bs.length; i++) {
+        if (String(bs[i].textContent || '').indexOf('\u0e14\u0e33\u0e40\u0e19\u0e34\u0e19\u0e01\u0e32\u0e23\u0e15\u0e48\u0e2d') >= 0) btn = bs[i];
+      }
+    }
+    if (!btn) return { noButton: true };
+    var b = btn.getBoundingClientRect();
+    var cx = Math.round(b.x + b.width / 2), cy = Math.round(b.y + b.height / 2);
+    var inView = (cx >= 0 && cy >= 0 && cx < window.innerWidth && cy < window.innerHeight);
+    var hit = inView ? document.elementFromPoint(cx, cy) : null;
+    if (hit && (hit === btn || btn.contains(hit) || btn.contains(hit.parentNode))) {
+      return { reachable: true, vw: window.innerWidth, vh: window.innerHeight, y: Math.round(b.y) };
+    }
+    btn.click();
+    return { reachable: false, clickedInPage: true, vw: window.innerWidth, vh: window.innerHeight, y: Math.round(b.y) };
+  })()`;
   function clearStaleEscapeFlag(profileId, state) {
     if (!state || !state.escapeRequested) return state;
     const at = Number(state.escapeRequestedAt) || 0;
@@ -14165,14 +14193,33 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           const cx = Math.round(probe.continueBtn.x + probe.continueBtn.width / 2);
           const cy = Math.round(probe.continueBtn.y + probe.continueBtn.height / 2);
           if (cx > 0 && cy > 0) {
-            const clicked = await cdpMouseClick(liveClient.sessionId, cx, cy, 18, 14).catch(() => false);
-            if (clicked) {
-              lastContinueClickAt = Date.now();
+            await cdpMouseClick(liveClient.sessionId, cx, cy, 18, 14).catch(() => false);
+            lastContinueClickAt = Date.now();
+            // cdpMouseClick reports success even when the coordinate lands outside the viewport and
+            // therefore hits nothing, so confirm the button was really reachable. When it was not,
+            // the probe clicks it in the page so the game's handler still runs instead of us looping
+            // on a click that can never land.
+            const reach = await evaluate(liveClient, CAPTCHA_CONTINUE_REACH_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+            if (reach && reach.clickedInPage) {
+              console.log('[captcha-escape] ดำเนินการต่อ outside viewport for', profileId,
+                'button y=' + reach.y + ', viewport ' + reach.vw + 'x' + reach.vh + ' — clicked in page instead');
+            } else if (reach && reach.reachable) {
               console.log('[captcha-escape] clicked ดำเนินการต่อ', profileId, 'at', Date.now() - started, 'ms');
             }
           }
         }
       }
+    }
+    if (!reachedInGame) {
+      // Clicking is not always enough: Cloudflare sometimes never builds its widget iframe at all on
+      // this page (script loads, turnstile.render() returns an id, iframes to CF load fine, timers are
+      // normal — but no challenge iframe and the token input stays empty), so the game keeps answering
+      // "ยังต้องยืนยันก่อนเข้าเกม" no matter how often the button is pressed. A fresh page load is the
+      // only lever that re-bootstraps the widget; it recovered a profile stuck 111 minutes in exactly
+      // this state. v2.3.290 removed the reload that used to run BEFORE clicking, which threw away a
+      // live session for nothing — this one runs only after the whole click window has failed.
+      console.log('[captcha-escape] no in_game after click window for', profileId, '— reloading page to rebuild the captcha widget');
+      await reloadProfilePage(profileId, { singleScreenOnly: true }).catch(() => {});
     }
     return reachedInGame;
   }
