@@ -14080,6 +14080,65 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // So once the modal is gone we give the token submit a moment to finish and hand the IP straight
   // back; only a profile that truly reached in_game gets the longer post-pass settle.
   const CAPTCHA_ESCAPE_VERIFIED_SETTLE_MS = 2500;
+  // The two slot ids above are this machine's; every other install has none, so the ring was unusable
+  // anywhere else. Find the slots instead: any device group with no profiles inside any ip group
+  // flagged useHomeIp. The hardcoded pair is tried first so behaviour here does not change, and a
+  // group the user permanently parked a screen in is never a candidate because it is not empty.
+  function listHomeEscapeSlots(cfg) {
+    const out = [];
+    for (const ig of (cfg.ipGroups || [])) {
+      if (!ig.useHomeIp) continue;
+      for (const dg of (ig.deviceGroups || [])) {
+        if ((dg.profileIds || []).length) continue;
+        out.push({ ipGroupId: ig.id, deviceGroupId: dg.id, preferred: CAPTCHA_ESCAPE_SLOT_IDS.includes(dg.id) });
+      }
+    }
+    out.sort((a, b) => (b.preferred ? 1 : 0) - (a.preferred ? 1 : 0));
+    return out;
+  }
+
+  // Who we moved into a home slot, and where they came from. On disk because a manager restart used
+  // to lose this entirely: the profile stayed parked on the home IP with nothing left that knew to
+  // bring it back, and its original group was forgotten so it was dumped into the auto pool.
+  const captchaEscapeHoldFile = (sessionsDir && sessionsDir !== 'fake')
+    ? path.join(sessionsDir, '_captcha_escape_holds.json') : null;
+  function loadEscapeHolds() {
+    if (!captchaEscapeHoldFile) return {};
+    try { return JSON.parse(fs.readFileSync(captchaEscapeHoldFile, 'utf8')) || {}; } catch (_) { return {}; }
+  }
+  function saveEscapeHolds(holds) {
+    if (!captchaEscapeHoldFile) return;
+    try { fs.writeFileSync(captchaEscapeHoldFile, JSON.stringify(holds, null, 2)); } catch (_) {}
+  }
+  function recordEscapeHold(profileId, slot, prior) {
+    const h = loadEscapeHolds();
+    h[profileId] = { slot, prior: prior || null, at: Date.now() };
+    saveEscapeHolds(h);
+  }
+  // Single way back out of a slot: put the profile in the group it came from (or the auto pool if it
+  // had none), re-apply its proxy, and forget the hold. Used by the normal end of an escape, by the
+  // run-timeout path and by the orphan sweeper, so none of them can leave a profile stranded.
+  async function restoreProfileFromEscape(profileId, prior) {
+    if (prior && prior.ipGroupId && prior.deviceGroupId) {
+      await mutateCustomIpDevices({
+        action: 'assign_profiles',
+        ipGroupId: prior.ipGroupId,
+        deviceGroupId: prior.deviceGroupId,
+        profileIds: [profileId],
+      }).catch(() => {});
+    } else {
+      await mutateCustomIpDevices({ action: 'remove_profile', profileIds: [profileId] }).catch(() => {});
+    }
+    await applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] }).catch(() => {});
+    clearEscapeHold(profileId);
+  }
+
+  function clearEscapeHold(profileId) {
+    const h = loadEscapeHolds();
+    if (!(profileId in h)) return;
+    delete h[profileId];
+    saveEscapeHolds(h);
+  }
   let captchaEscapeActivePid = null;
   let captchaEscapeActiveSince = 0;
   // Frees a profile from the escape ring regardless of how its run ended. Without this a wedged or
@@ -14168,6 +14227,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     char_create: 10 * 60 * 1000,
   };
   const phaseStuckSince = new Map(); // profileId -> { phase, since }
+  const captchaSeenAt = new Map(); // profileId -> when a challenge was first seen on screen
+  // Reaching for the home IP used to need either two failed ลองใหม่ clicks or a 3-10 minute phase
+  // timer. When the proxy IP is one Cloudflare has flagged, none of those attempts can pass, so the
+  // whole wait is dead time the user watches. Go for the home IP as soon as a challenge is actually
+  // on screen. The grace is only there so a challenge that solves itself in a couple of seconds does
+  // not take a slot; every hold is released the moment verification completes.
+  const CAPTCHA_EARLY_ESCAPE_GRACE_MS = 20000;
 
   function enqueueCaptchaEscape(profileId) {
     if (!profileId) return;
@@ -14191,15 +14257,18 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     if (Date.now() - lastEscapeSlotSweepAt < CAPTCHA_ESCAPE_SLOT_SWEEP_MS) return;
     lastEscapeSlotSweepAt = Date.now();
     try {
-      const cfg = loadCustomIpDeviceConfig(true);
-      const ring = (cfg.ipGroups || []).find(ig => ig.id === CAPTCHA_ESCAPE_HOME_RING_ID);
-      if (!ring) return;
-      for (const dg of ring.deviceGroups || []) {
-        if (!CAPTCHA_ESCAPE_SLOT_IDS.includes(dg.id)) continue;
-        for (const pid of (dg.profileIds || []).slice()) {
-          if (pid === captchaEscapeActivePid) continue;
-          await evictFromEscapeRing(pid, 'orphaned in escape slot with no running escape');
-        }
+      const holds = loadEscapeHolds();
+      const pids = Object.keys(holds);
+      if (!pids.length) return;
+      loadCustomIpDeviceConfig(true);
+      for (const pid of pids) {
+        if (pid === captchaEscapeActivePid) continue;
+        // Only ever touch profiles THIS code parked in a slot. Scanning the ring and evicting every
+        // occupant would throw out a screen the user permanently assigned to a home-IP group.
+        const h = holds[pid];
+        console.log('[captcha-escape] orphaned hold on', pid, '— returning it to',
+          h && h.prior ? h.prior.deviceGroupId : 'the auto pool');
+        await restoreProfileFromEscape(pid, h && h.prior).catch(() => {});
       }
     } catch (e) {
       console.log('[captcha-escape] slot sweep failed:', e && e.message);
@@ -14225,7 +14294,8 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         ]);
         if (timedOut) {
           console.log('[captcha-escape] run for', pid, 'exceeded', CAPTCHA_ESCAPE_RUN_TIMEOUT_MS, 'ms — abandoning so the slot and queue are not held');
-          await evictFromEscapeRing(pid, 'run timed out').catch(() => {});
+          const h = loadEscapeHolds()[pid];
+          await restoreProfileFromEscape(pid, h && h.prior).catch(() => {});
           releaseCaptchaEscapeState(pid);
         }
         captchaEscapeActivePid = null;
@@ -14396,7 +14466,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
       return;
     }
-    const escapeRing = cfg.ipGroups.find(ig => ig.id === CAPTCHA_ESCAPE_HOME_RING_ID);
+    const escapeRing = (cfg.ipGroups || []).find(ig => ig.useHomeIp);
     if (!escapeRing) {
       // CAPTCHA_ESCAPE_HOME_RING_ID and the slot ids are ids generated on one particular machine, so
       // no other installation has them and this lookup fails there every time. Returning here meant
@@ -14413,9 +14483,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
       return;
     }
-    const slot = (escapeRing.deviceGroups || []).find(dg =>
-      CAPTCHA_ESCAPE_SLOT_IDS.includes(dg.id) && (!dg.profileIds || !dg.profileIds.length)
-    );
+    const slot = listHomeEscapeSlots(cfg)[0];
     if (!slot) {
       // All escape slots busy; re-queue for later
       captchaEscapePending.add(profileId);
@@ -14426,12 +14494,14 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
 
     const started = Date.now();
-    console.log('[captcha-escape] START', profileId, '→ slot', slot.id, 'prior', prior ? prior.deviceGroupId : 'auto');
+    console.log('[captcha-escape] START', profileId, '→ slot', slot.deviceGroupId, 'in', slot.ipGroupId,
+      'prior', prior ? prior.deviceGroupId : 'auto');
+    recordEscapeHold(profileId, slot, prior);
     try {
       await mutateCustomIpDevices({
         action: 'assign_profiles',
-        ipGroupId: CAPTCHA_ESCAPE_HOME_RING_ID,
-        deviceGroupId: slot.id,
+        ipGroupId: slot.ipGroupId,
+        deviceGroupId: slot.deviceGroupId,
         profileIds: [profileId],
       });
       await applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] }).catch(() => {});
@@ -14460,20 +14530,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         console.log('[captcha-escape] NO_PASS', profileId, 'after', Date.now() - started, 'ms — restoring anyway');
       }
 
-      if (prior && prior.ipGroupId && prior.deviceGroupId) {
-        await mutateCustomIpDevices({
-          action: 'assign_profiles',
-          ipGroupId: prior.ipGroupId,
-          deviceGroupId: prior.deviceGroupId,
-          profileIds: [profileId],
-        }).catch(() => {});
-      } else {
-        await mutateCustomIpDevices({
-          action: 'remove_profile',
-          profileIds: [profileId],
-        }).catch(() => {});
-      }
-      await applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] }).catch(() => {});
+      await restoreProfileFromEscape(profileId, prior);
       console.log('[captcha-escape] restored', profileId, 'total', Date.now() - started, 'ms');
     } finally {
       releaseCaptchaEscapeState(profileId);
@@ -14556,6 +14613,26 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           // The widget script failed to load (blocked proxy IP, ad blocker, flaky network). Cloudflare
           // never renders a checkbox in this state, so pressing the modal's own "ลองใหม่" is the only
           // way forward — hunting for a checkbox here would spin forever.
+          // As soon as a challenge is genuinely pending, get this profile queued for a home IP
+          // instead of waiting for the retry ladder or a phase timer to give up first.
+          if (probe.needsTick === true) {
+            if (!captchaSeenAt.has(c.profileId)) captchaSeenAt.set(c.profileId, Date.now());
+            const seenFor = Date.now() - (captchaSeenAt.get(c.profileId) || Date.now());
+            clearStaleEscapeFlag(c.profileId, state);
+            const earlyCooldown = (captchaEscapeCooldown.get(c.profileId) || 0) > Date.now();
+            if (seenFor >= CAPTCHA_EARLY_ESCAPE_GRACE_MS && !state.escapeRequested
+                && !isEscapePendingFresh(c.profileId) && !earlyCooldown) {
+              state.escapeRequested = true;
+              state.escapeRequestedAt = Date.now();
+              turnstileClickState.set(c.profileId, state);
+              console.log('[captcha-escape] challenge up for', Math.round(seenFor / 1000) + 's on', c.profileId,
+                '— queuing a home-IP verify now instead of waiting for it to fail');
+              enqueueCaptchaEscape(c.profileId);
+            }
+          } else {
+            captchaSeenAt.delete(c.profileId);
+          }
+
           // A rendered widget always wins over the stale error line: ticking the box is what gets
           // past the challenge, while pressing ลองใหม่ would tear down a working widget and start
           // the load over. Only fall through to the retry ladder when there is genuinely no widget.
