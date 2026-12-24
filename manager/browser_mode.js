@@ -14074,6 +14074,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // จอ 22 spun on the "no free slot" path, so nothing recovered at all. A run is bounded by
   // SETTLE + WAIT_PASS + POST_PASS (~145s), so anything past this budget is wedged, not working.
   const CAPTCHA_ESCAPE_RUN_TIMEOUT_MS = 200000;
+  // A screen sitting at login/register can clear the captcha and still be nowhere near in_game — it
+  // has yet to submit the form. Waiting for in_game there means holding the home IP for the whole
+  // 120s window, and the actual sign-up then goes out from the home IP, which the game rate-limits.
+  // So once the modal is gone we give the token submit a moment to finish and hand the IP straight
+  // back; only a profile that truly reached in_game gets the longer post-pass settle.
+  const CAPTCHA_ESCAPE_VERIFIED_SETTLE_MS = 2500;
   let captchaEscapeActivePid = null;
   let captchaEscapeActiveSince = 0;
   // Frees a profile from the escape ring regardless of how its run ended. Without this a wedged or
@@ -14253,6 +14259,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   async function runCaptchaContinueClickLoop(profileId, started) {
     const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
     let reachedInGame = false;
+    let modalCleared = false;
     let lastContinueClickAt = 0;
     let sawHealthyWidget = false;
     while (Date.now() < deadline) {
@@ -14272,7 +14279,15 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // modal while still reporting the login/register phase with the flag false, and then nothing
       // here would ever act even though the modal is plainly on screen.
       const probe = await evaluate(liveClient, CF_MODAL_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
-      if (!probe) continue;
+      // probe === null means body > .ncc-root is gone: the modal closed, so the verification went
+      // through. needsTick === false means the token input is filled. Either way this profile is
+      // past the captcha and must not keep the home IP a second longer than it needs to.
+      if (probe === null || probe.needsTick === false) {
+        modalCleared = true;
+        console.log('[captcha-escape] VERIFIED', profileId, probe === null ? '(modal closed)' : '(token filled)',
+          'at', Date.now() - started, 'ms');
+        break;
+      }
       await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
 
       // CF_MODAL_PROBE_JS returns early with continueBtn null whenever the modal is NOT showing the
@@ -14332,12 +14347,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         }
       }
     }
-    if (!reachedInGame && sawHealthyWidget) {
+    if (!reachedInGame && !modalCleared && sawHealthyWidget) {
       // Cloudflare rendered its checkbox and we ticked it; the challenge may simply still be running.
       // Reloading here would throw away a working widget and send the profile back to square one.
       console.log('[captcha-escape] click window ended for', profileId, 'with a healthy widget — leaving the page alone');
     }
-    if (!reachedInGame && !sawHealthyWidget) {
+    if (!reachedInGame && !modalCleared && !sawHealthyWidget) {
       // Clicking is not always enough: Cloudflare sometimes never builds its widget iframe at all on
       // this page (script loads, turnstile.render() returns an id, iframes to CF load fine, timers are
       // normal — but no challenge iframe and the token input stays empty), so the game keeps answering
@@ -14348,7 +14363,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       console.log('[captcha-escape] no in_game after click window for', profileId, '— reloading page to rebuild the captcha widget');
       await reloadProfilePage(profileId, { singleScreenOnly: true }).catch(() => {});
     }
-    return reachedInGame;
+    return { reachedInGame, modalCleared };
   }
 
   async function runCaptchaEscapeOnce(profileId) {
@@ -14373,8 +14388,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // Run the click loop in place instead: no slot to occupy, no IP to change, nothing to restore.
       console.log('[captcha-escape] already on home IP', profileId, '— clicking ดำเนินการต่อ in place');
       try {
-        const passed = await runCaptchaContinueClickLoop(profileId, Date.now());
-        console.log('[captcha-escape] in-place', profileId, passed ? 'PASS' : 'NO_INGAME');
+        const r = await runCaptchaContinueClickLoop(profileId, Date.now());
+        console.log('[captcha-escape] in-place', profileId,
+          r.reachedInGame ? 'PASS' : r.modalCleared ? 'VERIFIED' : 'NO_PASS');
       } finally {
         releaseCaptchaEscapeState(profileId);
       }
@@ -14389,8 +14405,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // modal sit there. Clicking is independent of the ring, so do it in place instead of giving up.
       console.log('[captcha-escape] no escape ring on this installation —', profileId, 'clicking ดำเนินการต่อ in place');
       try {
-        const passed = await runCaptchaContinueClickLoop(profileId, Date.now());
-        console.log('[captcha-escape] in-place (no ring)', profileId, passed ? 'PASS' : 'NO_INGAME');
+        const r = await runCaptchaContinueClickLoop(profileId, Date.now());
+        console.log('[captcha-escape] in-place (no ring)', profileId,
+          r.reachedInGame ? 'PASS' : r.modalCleared ? 'VERIFIED' : 'NO_PASS');
       } finally {
         releaseCaptchaEscapeState(profileId);
       }
@@ -14426,14 +14443,21 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // captcha challenge then fires fresh on the home IP and verifies on its own through the
       // existing auto-tick. We just need the home proxy to be live before the click so the widget's
       // submit goes out via the new IP — the 2.5s settle above handles that.
-      // Only treat `in_game` as a real pass — restoring earlier lets Cloudflare re-challenge the
-      // very next request from the (likely flagged) proxy IP.
-      const reachedInGame = await runCaptchaContinueClickLoop(profileId, started);
-      if (reachedInGame) {
+      // A profile that reaches in_game gets the longer settle: restoring too early there lets
+      // Cloudflare re-challenge the very next request from the (likely flagged) proxy IP.
+      // A profile that only cleared the modal is still sitting at login/register, and the sign-up it
+      // is about to submit MUST NOT go out from the home IP — the game rate-limits registrations per
+      // IP. Give the token submit a moment, then hand the IP straight back.
+      const loop = await runCaptchaContinueClickLoop(profileId, started);
+      if (loop.reachedInGame) {
         await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS));
         console.log('[captcha-escape] PASS', profileId, 'total', Date.now() - started, 'ms');
+      } else if (loop.modalCleared) {
+        await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_VERIFIED_SETTLE_MS));
+        console.log('[captcha-escape] VERIFIED (not yet in game)', profileId, 'after', Date.now() - started,
+          'ms — returning the IP now so sign-up does not run on the home IP');
       } else {
-        console.log('[captcha-escape] NO_INGAME', profileId, 'after', Date.now() - started, 'ms — restoring anyway');
+        console.log('[captcha-escape] NO_PASS', profileId, 'after', Date.now() - started, 'ms — restoring anyway');
       }
 
       if (prior && prior.ipGroupId && prior.deviceGroupId) {
@@ -14473,7 +14497,17 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         // login/register/char_select (no captcha modal of their own but still unable to enter the
         // game — auto-login never fires, or signup OTP flow broke) get rescued the same way.
         if (polled) {
-          const phase = String(polled.screenPhase || '');
+          const rawPhase = String(polled.screenPhase || '');
+          // A screen showing the verify modal is a captcha problem whatever phase it reports. Two
+          // things used to go wrong for a sign-up screen sitting on the modal:
+          //   - it was timed against the 10 minute login/register threshold instead of the 3 minute
+          //     captcha one, so help took far longer than it should;
+          //   - the stuck timer is keyed on the phase and resets whenever the phase changes, so a
+          //     screen flipping between 'login' and 'captcha_required' restarted the clock on every
+          //     flip and could sit there indefinitely without ever being queued.
+          // Collapsing every modal-up phase into one key fixes both.
+          const modalUp = polled.captchaModalOpen === true;
+          const phase = modalUp && PHASE_STUCK_ESCAPE_THRESHOLDS_MS[rawPhase] ? 'captcha_required' : rawPhase;
           const prevStuck = phaseStuckSince.get(c.profileId);
           const phaseThresholdMs = PHASE_STUCK_ESCAPE_THRESHOLDS_MS[phase];
           if (phaseThresholdMs) {
