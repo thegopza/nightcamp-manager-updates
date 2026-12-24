@@ -13988,13 +13988,26 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       var fed = false;
       var ins = document.querySelectorAll('input[name="cf-turnstile-response"]');
       for (var i = 0; i < ins.length; i++) { var v = ins[i].value; if (v && v.length > 40) { fed = true; break; } }
-      var out = { needsTick: !fed, retry: null, continueBtn: null };
+      var out = { needsTick: !fed, retry: null, continueBtn: null, widget: null };
+      // Cloudflare's checkbox and the modal's "โหลดตัวตรวจบอทไม่ได้" line can be on screen AT THE
+      // SAME TIME: the error is left over from an earlier failed load while the widget has since
+      // rendered perfectly well. Everything downstream used to treat the error text as proof that
+      // no checkbox existed, so a visible, tickable checkbox was never touched by anyone. Report
+      // the widget on its own so the error text can no longer hide it.
+      var ifs = document.querySelectorAll('iframe');
+      for (var k = 0; k < ifs.length; k++) {
+        if (String(ifs[k].src || '').indexOf('challenges.cloudflare.com') === -1) continue;
+        var rr = ifs[k].getBoundingClientRect();
+        if (!rr || rr.width < 40 || rr.height < 25) continue;
+        out.widget = { x: rr.left, y: rr.top, width: rr.width, height: rr.height };
+        break;
+      }
       var errEl = root.querySelector('.ncc-err');
       var errText = String((errEl ? errEl.textContent : '') || '');
       // Fall back to the whole modal's text so a renamed error element can never silently kill retry.
       if (errText.indexOf('โหลดตัวตรวจบอทไม่ได้') === -1) errText = String(root.textContent || '');
       if (errText.indexOf('โหลดตัวตรวจบอทไม่ได้') === -1) {
-        try { window.__ncVerifyProbe = { at: Date.now(), fed: fed, err: false, retry: false }; } catch (_) {}
+        try { window.__ncVerifyProbe = { at: Date.now(), fed: fed, err: false, retry: false, widget: Boolean(out.widget) }; } catch (_) {}
         return out;
       }
       var nodes = root.querySelectorAll('button, [role="button"], a');
@@ -14267,9 +14280,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // saying "ติ๊กช่องหรือรอให้ตรวจเสร็จ". This loop used to wait 120s for a button that cannot
       // appear in that state and then reload a widget that was working perfectly. Tick the box here
       // instead, the same thing the main ladder does, so the escape is useful in both states.
-      if (!probe.continueBtn && probe.needsTick === true) {
-        sawHealthyWidget = true;
-        const box = await cdpFindTurnstileBox(liveClient.sessionId).catch(() => null);
+      // Tick whenever a real widget is on screen, even if the stale "โหลดตัวตรวจบอทไม่ได้" line and
+      // its ดำเนินการต่อ button are up alongside it — a user screenshot showed exactly that pairing,
+      // with the checkbox never touched because the error text sent every code path to the button.
+      if (probe.needsTick === true && (probe.widget || !probe.continueBtn)) {
+        sawHealthyWidget = Boolean(probe.widget);
+        const box = (await cdpFindTurnstileBox(liveClient.sessionId).catch(() => null)) || probe.widget;
         if (box) {
           const bx = Math.round(box.x + Math.min(32, Math.max(22, box.width * 0.1)));
           const by = Math.round(box.y + box.height / 2);
@@ -14504,6 +14520,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           // The widget script failed to load (blocked proxy IP, ad blocker, flaky network). Cloudflare
           // never renders a checkbox in this state, so pressing the modal's own "ลองใหม่" is the only
           // way forward — hunting for a checkbox here would spin forever.
+          // A rendered widget always wins over the stale error line: ticking the box is what gets
+          // past the challenge, while pressing ลองใหม่ would tear down a working widget and start
+          // the load over. Only fall through to the retry ladder when there is genuinely no widget.
+          if (probe.retry && probe.widget && probe.needsTick === true) {
+            probe.retry = null;
+          }
           if (probe.retry) {
             // If the escape flow has taken ownership of this profile, let it drive the recovery (it
             // clicks ดำเนินการต่อ instead of ลองใหม่, moves to home IP, etc.). The interval rejoining
@@ -14553,7 +14575,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           }
           if (state.clickCount >= 15) continue;
 
-          const box = await cdpFindTurnstileBox(c.sessionId);
+          const box = (await cdpFindTurnstileBox(c.sessionId).catch(() => null)) || probe.widget;
           if (!box) continue;
           // Cloudflare anchors the checkbox at the LEFT of the widget, vertically centred. For a
           // 300x65 widget the box centre sits near (29, 32) from the widget's top-left.
