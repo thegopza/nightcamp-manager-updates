@@ -14284,7 +14284,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // its ดำเนินการต่อ button are up alongside it — a user screenshot showed exactly that pairing,
       // with the checkbox never touched because the error text sent every code path to the button.
       if (probe.needsTick === true && (probe.widget || !probe.continueBtn)) {
-        sawHealthyWidget = Boolean(probe.widget);
+        // Latch it: this gates the last-resort reload, and "we saw a working widget at some point
+        // in this window" is the question, not "is one up on this particular pass".
+        if (probe.widget) sawHealthyWidget = true;
         const box = (await cdpFindTurnstileBox(liveClient.sessionId).catch(() => null)) || probe.widget;
         if (box) {
           const bx = Math.round(box.x + Math.min(32, Math.max(22, box.width * 0.1)));
