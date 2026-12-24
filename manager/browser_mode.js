@@ -14252,7 +14252,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
       // Click ดำเนินการต่อ once every 6 s while the modal is still up. We throttle instead of
       // hammering so the game isn't rapid-clicked.
-      if (liveClient && liveClient.sessionId && s && s.captchaModalOpen === true && Date.now() - lastContinueClickAt >= 6000) {
+      // Do not gate this on the screen's own captchaModalOpen flag. A screen can sit on the modal
+      // while still reporting the login/register phase with the flag false, and then nothing here
+      // would ever click even though the modal is plainly on screen. CF_MODAL_PROBE_JS only returns
+      // continueBtn when that exact button exists in the page, so the probe is the safer judge of
+      // whether there is something to click.
+      if (liveClient && liveClient.sessionId && Date.now() - lastContinueClickAt >= 6000) {
         const probe = await evaluate(liveClient, CF_MODAL_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
         if (probe && probe.continueBtn) {
           await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
@@ -14321,7 +14326,18 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
     const escapeRing = cfg.ipGroups.find(ig => ig.id === CAPTCHA_ESCAPE_HOME_RING_ID);
     if (!escapeRing) {
-      releaseCaptchaEscapeState(profileId);
+      // CAPTCHA_ESCAPE_HOME_RING_ID and the slot ids are ids generated on one particular machine, so
+      // no other installation has them and this lookup fails there every time. Returning here meant
+      // the whole captcha recovery — including the click-reach fix and the reload fallback, neither
+      // of which needs an IP swap — never ran for anyone else: a single-screen user just watched the
+      // modal sit there. Clicking is independent of the ring, so do it in place instead of giving up.
+      console.log('[captcha-escape] no escape ring on this installation —', profileId, 'clicking ดำเนินการต่อ in place');
+      try {
+        const passed = await runCaptchaContinueClickLoop(profileId, Date.now());
+        console.log('[captcha-escape] in-place (no ring)', profileId, passed ? 'PASS' : 'NO_INGAME');
+      } finally {
+        releaseCaptchaEscapeState(profileId);
+      }
       return;
     }
     const slot = (escapeRing.deviceGroups || []).find(dg =>
