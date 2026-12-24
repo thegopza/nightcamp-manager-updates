@@ -14241,6 +14241,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
     let reachedInGame = false;
     let lastContinueClickAt = 0;
+    let sawHealthyWidget = false;
     while (Date.now() < deadline) {
       await new Promise(r => setTimeout(r, 2500));
       const liveClient = clients.get(profileId);
@@ -14250,17 +14251,49 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         console.log('[captcha-escape] IN_GAME', profileId, 'at', Date.now() - started, 'ms');
         break;
       }
-      // Click ดำเนินการต่อ once every 6 s while the modal is still up. We throttle instead of
-      // hammering so the game isn't rapid-clicked.
-      // Do not gate this on the screen's own captchaModalOpen flag. A screen can sit on the modal
-      // while still reporting the login/register phase with the flag false, and then nothing here
-      // would ever click even though the modal is plainly on screen. CF_MODAL_PROBE_JS only returns
-      // continueBtn when that exact button exists in the page, so the probe is the safer judge of
-      // whether there is something to click.
-      if (liveClient && liveClient.sessionId && Date.now() - lastContinueClickAt >= 6000) {
-        const probe = await evaluate(liveClient, CF_MODAL_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
-        if (probe && probe.continueBtn) {
-          await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
+      if (!liveClient || !liveClient.sessionId) continue;
+      if (Date.now() - lastContinueClickAt < 6000) continue;
+      // One probe drives both branches below: the modal is either showing the load error (and so has
+      // a ดำเนินการต่อ button) or it is healthy and waiting for the checkbox to be ticked.
+      // Do not gate any of this on the screen's own captchaModalOpen flag. A screen can sit on the
+      // modal while still reporting the login/register phase with the flag false, and then nothing
+      // here would ever act even though the modal is plainly on screen.
+      const probe = await evaluate(liveClient, CF_MODAL_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+      if (!probe) continue;
+      await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
+
+      // CF_MODAL_PROBE_JS returns early with continueBtn null whenever the modal is NOT showing the
+      // load error — that is the healthy case where Cloudflare rendered its checkbox and the game is
+      // saying "ติ๊กช่องหรือรอให้ตรวจเสร็จ". This loop used to wait 120s for a button that cannot
+      // appear in that state and then reload a widget that was working perfectly. Tick the box here
+      // instead, the same thing the main ladder does, so the escape is useful in both states.
+      if (!probe.continueBtn && probe.needsTick === true) {
+        sawHealthyWidget = true;
+        const box = await cdpFindTurnstileBox(liveClient.sessionId).catch(() => null);
+        if (box) {
+          const bx = Math.round(box.x + Math.min(32, Math.max(22, box.width * 0.1)));
+          const by = Math.round(box.y + box.height / 2);
+          if (bx > 0 && by > 0) {
+            await cdpMouseClick(liveClient.sessionId, bx, by, 18, 18).catch(() => false);
+            lastContinueClickAt = Date.now();
+            // The checkbox lives in a cross-origin Cloudflare iframe, so it cannot be clicked from
+            // the page as a fallback. All we can do is notice that the coordinate was unreachable
+            // and say so, instead of counting a click that never landed as a success.
+            const at = await evaluate(liveClient, '(function(){var e=document.elementFromPoint(' + bx + ',' + by + ');' +
+              'return {vw:window.innerWidth,vh:window.innerHeight,tag:e?e.tagName:null};})()',
+              2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+            if (at && (bx >= at.vw || by >= at.vh || !at.tag)) {
+              console.log('[captcha-escape] checkbox at', bx + ',' + by, 'is outside the', at.vw + 'x' + at.vh, 'viewport for', profileId, '— click could not land');
+            } else {
+              console.log('[captcha-escape] ticked the verify checkbox for', profileId, 'at', Date.now() - started, 'ms');
+            }
+          }
+        }
+        continue;
+      }
+      // The load-error state: no checkbox will ever render, so ดำเนินการต่อ is the way forward.
+      if (probe.continueBtn) {
+        {
           const cx = Math.round(probe.continueBtn.x + probe.continueBtn.width / 2);
           const cy = Math.round(probe.continueBtn.y + probe.continueBtn.height / 2);
           if (cx > 0 && cy > 0) {
@@ -14281,7 +14314,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         }
       }
     }
-    if (!reachedInGame) {
+    if (!reachedInGame && sawHealthyWidget) {
+      // Cloudflare rendered its checkbox and we ticked it; the challenge may simply still be running.
+      // Reloading here would throw away a working widget and send the profile back to square one.
+      console.log('[captcha-escape] click window ended for', profileId, 'with a healthy widget — leaving the page alone');
+    }
+    if (!reachedInGame && !sawHealthyWidget) {
       // Clicking is not always enough: Cloudflare sometimes never builds its widget iframe at all on
       // this page (script loads, turnstile.render() returns an id, iframes to CF load fine, timers are
       // normal — but no challenge iframe and the token input stays empty), so the game keeps answering
