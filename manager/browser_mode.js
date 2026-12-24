@@ -14140,6 +14140,43 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
   }
 
+  // Clicks ดำเนินการต่อ on the modal until the profile reaches in_game or the window expires.
+  // Shared by both recovery modes: the ring swap in runCaptchaEscapeOnce, and the in-place run used
+  // for profiles that already sit on a home IP and so have no IP left to swap to.
+  async function runCaptchaContinueClickLoop(profileId, started) {
+    const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
+    let reachedInGame = false;
+    let lastContinueClickAt = 0;
+    while (Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 2500));
+      const liveClient = clients.get(profileId);
+      const s = liveClient && liveClient.lastGoodState;
+      if (s && s.screenPhase === 'in_game') {
+        reachedInGame = true;
+        console.log('[captcha-escape] IN_GAME', profileId, 'at', Date.now() - started, 'ms');
+        break;
+      }
+      // Click ดำเนินการต่อ once every 6 s while the modal is still up. We throttle instead of
+      // hammering so the game isn't rapid-clicked.
+      if (liveClient && liveClient.sessionId && s && s.captchaModalOpen === true && Date.now() - lastContinueClickAt >= 6000) {
+        const probe = await evaluate(liveClient, CF_MODAL_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+        if (probe && probe.continueBtn) {
+          await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
+          const cx = Math.round(probe.continueBtn.x + probe.continueBtn.width / 2);
+          const cy = Math.round(probe.continueBtn.y + probe.continueBtn.height / 2);
+          if (cx > 0 && cy > 0) {
+            const clicked = await cdpMouseClick(liveClient.sessionId, cx, cy, 18, 14).catch(() => false);
+            if (clicked) {
+              lastContinueClickAt = Date.now();
+              console.log('[captcha-escape] clicked ดำเนินการต่อ', profileId, 'at', Date.now() - started, 'ms');
+            }
+          }
+        }
+      }
+    }
+    return reachedInGame;
+  }
+
   async function runCaptchaEscapeOnce(profileId) {
     const c = clients.get(profileId);
     if (!c || !c.sessionId) {
@@ -14156,7 +14193,17 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
     }
     if (prior && prior.isHomeIp) {
-      releaseCaptchaEscapeState(profileId);
+      // Already on a home IP. Moving into the home ring — the escape's only lever — is a no-op here,
+      // so this used to return straight away and NOTHING ever clicked ดำเนินการต่อ for the profile:
+      // one permanently assigned to a home-IP group sat on the modal forever (จอ 22 held it 140 min).
+      // Run the click loop in place instead: no slot to occupy, no IP to change, nothing to restore.
+      console.log('[captcha-escape] already on home IP', profileId, '— clicking ดำเนินการต่อ in place');
+      try {
+        const passed = await runCaptchaContinueClickLoop(profileId, Date.now());
+        console.log('[captcha-escape] in-place', profileId, passed ? 'PASS' : 'NO_INGAME');
+      } finally {
+        releaseCaptchaEscapeState(profileId);
+      }
       return;
     }
     const escapeRing = cfg.ipGroups.find(ig => ig.id === CAPTCHA_ESCAPE_HOME_RING_ID);
@@ -14196,36 +14243,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // submit goes out via the new IP — the 2.5s settle above handles that.
       // Only treat `in_game` as a real pass — restoring earlier lets Cloudflare re-challenge the
       // very next request from the (likely flagged) proxy IP.
-      const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
-      let reachedInGame = false;
-      let lastContinueClickAt = 0;
-      while (Date.now() < deadline) {
-        await new Promise(r => setTimeout(r, 2500));
-        const liveClient = clients.get(profileId);
-        const s = liveClient && liveClient.lastGoodState;
-        if (s && s.screenPhase === 'in_game') {
-          reachedInGame = true;
-          console.log('[captcha-escape] IN_GAME', profileId, 'at', Date.now() - started, 'ms — settling', CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS, 'ms before restore');
-          break;
-        }
-        // Click ดำเนินการต่อ once every 6 s while modal still shows retry-state. We throttle instead
-        // of hammering so the game isn't rapid-clicked.
-        if (liveClient && liveClient.sessionId && s && s.captchaModalOpen === true && Date.now() - lastContinueClickAt >= 6000) {
-          const probe = await evaluate(liveClient, CF_MODAL_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
-          if (probe && probe.continueBtn) {
-            await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
-            const cx = Math.round(probe.continueBtn.x + probe.continueBtn.width / 2);
-            const cy = Math.round(probe.continueBtn.y + probe.continueBtn.height / 2);
-            if (cx > 0 && cy > 0) {
-              const clicked = await cdpMouseClick(liveClient.sessionId, cx, cy, 18, 14).catch(() => false);
-              if (clicked) {
-                lastContinueClickAt = Date.now();
-                console.log('[captcha-escape] clicked ดำเนินการต่อ', profileId, 'at', Date.now() - started, 'ms');
-              }
-            }
-          }
-        }
-      }
+      const reachedInGame = await runCaptchaContinueClickLoop(profileId, started);
       if (reachedInGame) {
         await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS));
         console.log('[captcha-escape] PASS', profileId, 'total', Date.now() - started, 'ms');
