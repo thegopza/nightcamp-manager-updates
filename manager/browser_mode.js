@@ -14330,6 +14330,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
     let reachedInGame = false;
     let modalCleared = false;
+    // Ticking a widget that is actually showing Cloudflare's own failure accomplishes nothing, so
+    // give up on the checkbox after a couple of tries and use the button instead.
+    let tickAttempts = 0;
     let lastContinueClickAt = 0;
     let sawHealthyWidget = false;
     while (Date.now() < deadline) {
@@ -14368,7 +14371,8 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // Tick whenever a real widget is on screen, even if the stale "โหลดตัวตรวจบอทไม่ได้" line and
       // its ดำเนินการต่อ button are up alongside it — a user screenshot showed exactly that pairing,
       // with the checkbox never touched because the error text sent every code path to the button.
-      if (probe.needsTick === true && (probe.widget || !probe.continueBtn)) {
+      if (probe.needsTick === true && ((probe.widget && tickAttempts < 2) || !probe.continueBtn)) {
+        tickAttempts++;
         // Latch it: this gates the last-resort reload, and "we saw a working widget at some point
         // in this window" is the question, not "is one up on this particular pass".
         if (probe.widget) sawHealthyWidget = true;
@@ -14633,10 +14637,16 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             captchaSeenAt.delete(c.profileId);
           }
 
-          // A rendered widget always wins over the stale error line: ticking the box is what gets
-          // past the challenge, while pressing ลองใหม่ would tear down a working widget and start
-          // the load over. Only fall through to the retry ladder when there is genuinely no widget.
-          if (probe.retry && probe.widget && probe.needsTick === true) {
+          // A rendered widget usually beats the stale error line: ticking the box is what gets past
+          // the challenge, while ลองใหม่ would tear down a working widget and restart the load.
+          // But a rendered widget can equally be showing Cloudflare's OWN failure —
+          // "การตรวจสอบล้มเหลว / แก้ไขปัญหา" — where there is no checkbox at all and ticking does
+          // nothing. The iframe is cross-origin so the two cannot be told apart from here, and
+          // v2.3.300 suppressed ลองใหม่ unconditionally, which left profiles clicking at an error
+          // panel forever. Try ticking a couple of times, then hand it back to the retry ladder; the
+          // early escape added in v2.3.303 is meanwhile taking it to a home IP, which is the only
+          // real cure when Cloudflare has rejected the address outright.
+          if (probe.retry && probe.widget && probe.needsTick === true && (state.clickCount || 0) < 2) {
             probe.retry = null;
           }
           if (probe.retry) {
