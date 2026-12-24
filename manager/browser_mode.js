@@ -14056,6 +14056,32 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // run is at most ~2.5s settle + 120s wait + 20s post-pass settle ~= 145s, so a flag older than
   // this TTL is a leak, never work still in progress.
   const CAPTCHA_ESCAPE_FLAG_TTL_MS = 4 * 60 * 1000;
+  // The escape worker is single-threaded: one wedged run holds its ring slot AND blocks every queued
+  // profile behind it. Observed live — จอ 23 and จอ 47 held both usable slots for over an hour while
+  // จอ 22 spun on the "no free slot" path, so nothing recovered at all. A run is bounded by
+  // SETTLE + WAIT_PASS + POST_PASS (~145s), so anything past this budget is wedged, not working.
+  const CAPTCHA_ESCAPE_RUN_TIMEOUT_MS = 200000;
+  let captchaEscapeActivePid = null;
+  let captchaEscapeActiveSince = 0;
+  // Frees a profile from the escape ring regardless of how its run ended. Without this a wedged or
+  // timed-out run leaves the profile parked in a slot forever and the ring silently loses capacity.
+  async function evictFromEscapeRing(profileId, reason) {
+    try {
+      const cfg = loadCustomIpDeviceConfig();
+      const ring = (cfg.ipGroups || []).find(ig => ig.id === CAPTCHA_ESCAPE_HOME_RING_ID);
+      if (!ring) return false;
+      const held = (ring.deviceGroups || []).some(dg =>
+        CAPTCHA_ESCAPE_SLOT_IDS.includes(dg.id) && (dg.profileIds || []).includes(profileId));
+      if (!held) return false;
+      console.log('[captcha-escape] evicting', profileId, 'from escape slot —', reason);
+      await mutateCustomIpDevices({ action: 'remove_profile', profileIds: [profileId] }).catch(() => {});
+      await applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] }).catch(() => {});
+      return true;
+    } catch (e) {
+      console.log('[captcha-escape] evict failed for', profileId, e && e.message);
+      return false;
+    }
+  }
   // A deep-minimized window keeps a short viewport (observed 500x151) while the captcha modal lays
   // out ~253px tall, so .ncc-err and all three buttons sit BELOW innerHeight. A CDP click at the
   // button's own coordinates then hit-tests to null — document.elementFromPoint returns nothing —
@@ -14135,8 +14161,35 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     processCaptchaEscapeQueue().catch(err => console.log('[captcha-escape] worker error', err?.message || err));
   }
 
+  // A manager restart wipes every in-memory escape map, but the ring config on disk still lists
+  // whatever profiles were parked in escape slots at the time. Nothing then knows those profiles are
+  // there, so the slots stay occupied for good and the ring quietly loses all of its capacity: both
+  // usable slots were held by จอ 23 and จอ 47 for over an hour while จอ 22 sat on the modal for 184
+  // minutes, never getting a slot. Sweep out anyone holding a slot who is not the running escape.
+  let lastEscapeSlotSweepAt = 0;
+  const CAPTCHA_ESCAPE_SLOT_SWEEP_MS = 60000;
+  async function sweepOrphanedEscapeSlots() {
+    if (Date.now() - lastEscapeSlotSweepAt < CAPTCHA_ESCAPE_SLOT_SWEEP_MS) return;
+    lastEscapeSlotSweepAt = Date.now();
+    try {
+      const cfg = loadCustomIpDeviceConfig(true);
+      const ring = (cfg.ipGroups || []).find(ig => ig.id === CAPTCHA_ESCAPE_HOME_RING_ID);
+      if (!ring) return;
+      for (const dg of ring.deviceGroups || []) {
+        if (!CAPTCHA_ESCAPE_SLOT_IDS.includes(dg.id)) continue;
+        for (const pid of (dg.profileIds || []).slice()) {
+          if (pid === captchaEscapeActivePid) continue;
+          await evictFromEscapeRing(pid, 'orphaned in escape slot with no running escape');
+        }
+      }
+    } catch (e) {
+      console.log('[captcha-escape] slot sweep failed:', e && e.message);
+    }
+  }
+
   async function processCaptchaEscapeQueue() {
     if (captchaEscapeWorking) return;
+    await sweepOrphanedEscapeSlots().catch(() => {});
     if (!captchaEscapeQueue.length) return;
     captchaEscapeWorking = true;
     try {
@@ -14144,7 +14197,20 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         const pid = captchaEscapeQueue.shift();
         captchaEscapePending.delete(pid);
         captchaEscapePendingAt.delete(pid);
-        await runCaptchaEscapeOnce(pid).catch(err => console.log('[captcha-escape]', pid, 'failed:', err?.message || err));
+        captchaEscapeActivePid = pid;
+        captchaEscapeActiveSince = Date.now();
+        let timedOut = false;
+        await Promise.race([
+          runCaptchaEscapeOnce(pid).catch(err => console.log('[captcha-escape]', pid, 'failed:', err?.message || err)),
+          new Promise(r => setTimeout(() => { timedOut = true; r(); }, CAPTCHA_ESCAPE_RUN_TIMEOUT_MS)),
+        ]);
+        if (timedOut) {
+          console.log('[captcha-escape] run for', pid, 'exceeded', CAPTCHA_ESCAPE_RUN_TIMEOUT_MS, 'ms — abandoning so the slot and queue are not held');
+          await evictFromEscapeRing(pid, 'run timed out').catch(() => {});
+          releaseCaptchaEscapeState(pid);
+        }
+        captchaEscapeActivePid = null;
+        captchaEscapeActiveSince = 0;
       }
     } finally {
       captchaEscapeWorking = false;
