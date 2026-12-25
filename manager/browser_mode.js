@@ -14084,12 +14084,17 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // anywhere else. Find the slots instead: any device group with no profiles inside any ip group
   // flagged useHomeIp. The hardcoded pair is tried first so behaviour here does not change, and a
   // group the user permanently parked a screen in is never a candidate because it is not empty.
+  // Picking a slot and writing the assignment are separate awaits, so two escapes running together
+  // would both see the same empty device group and both claim it. Reserve the id in memory the
+  // moment it is chosen and keep it out of later searches until the profile is restored.
+  const captchaEscapeReservedSlots = new Set();
   function listHomeEscapeSlots(cfg) {
     const out = [];
     for (const ig of (cfg.ipGroups || [])) {
       if (!ig.useHomeIp) continue;
       for (const dg of (ig.deviceGroups || [])) {
         if ((dg.profileIds || []).length) continue;
+        if (captchaEscapeReservedSlots.has(dg.id)) continue;
         out.push({ ipGroupId: ig.id, deviceGroupId: dg.id, preferred: CAPTCHA_ESCAPE_SLOT_IDS.includes(dg.id) });
       }
     }
@@ -14160,6 +14165,8 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       await mutateCustomIpDevices({ action: 'remove_profile', profileIds: [profileId] }).catch(() => {});
     }
     await applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] }).catch(() => {});
+    const held = loadEscapeHolds()[profileId];
+    if (held && held.slot && held.slot.deviceGroupId) captchaEscapeReservedSlots.delete(held.slot.deviceGroupId);
     clearEscapeHold(profileId);
   }
 
@@ -14169,8 +14176,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     delete h[profileId];
     saveEscapeHolds(h);
   }
-  let captchaEscapeActivePid = null;
-  let captchaEscapeActiveSince = 0;
+  // One escape at a time was the bottleneck users actually felt: three screens registering together
+  // (จอ 54/55/56) queued behind each other while three home slots sat empty the whole time. Run one
+  // escape per free slot instead; each hold only lasts 12-28s, so the queue drains quickly.
+  const captchaEscapeActive = new Set();
+  const CAPTCHA_ESCAPE_MAX_PARALLEL = 4;
   // Frees a profile from the escape ring regardless of how its run ended. Without this a wedged or
   // timed-out run leaves the profile parked in a slot forever and the ring silently loses capacity.
   async function evictFromEscapeRing(profileId, reason) {
@@ -14292,7 +14302,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       if (!pids.length) return;
       loadCustomIpDeviceConfig(true);
       for (const pid of pids) {
-        if (pid === captchaEscapeActivePid) continue;
+        if (captchaEscapeActive.has(pid)) continue;
         // Only ever touch profiles THIS code parked in a slot. Scanning the ring and evicting every
         // occupant would throw out a screen the user permanently assigned to a home-IP group.
         const h = holds[pid];
@@ -14311,25 +14321,37 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     if (!captchaEscapeQueue.length) return;
     captchaEscapeWorking = true;
     try {
-      while (captchaEscapeQueue.length) {
-        const pid = captchaEscapeQueue.shift();
+      const running = new Map();
+      const startOne = (pid) => {
         captchaEscapePending.delete(pid);
         captchaEscapePendingAt.delete(pid);
-        captchaEscapeActivePid = pid;
-        captchaEscapeActiveSince = Date.now();
-        let timedOut = false;
-        await Promise.race([
-          runCaptchaEscapeOnce(pid).catch(err => console.log('[captcha-escape]', pid, 'failed:', err?.message || err)),
-          new Promise(r => setTimeout(() => { timedOut = true; r(); }, CAPTCHA_ESCAPE_RUN_TIMEOUT_MS)),
-        ]);
-        if (timedOut) {
-          console.log('[captcha-escape] run for', pid, 'exceeded', CAPTCHA_ESCAPE_RUN_TIMEOUT_MS, 'ms — abandoning so the slot and queue are not held');
-          const h = loadEscapeHolds()[pid];
-          await restoreProfileFromEscape(pid, h && h.prior).catch(() => {});
-          releaseCaptchaEscapeState(pid);
-        }
-        captchaEscapeActivePid = null;
-        captchaEscapeActiveSince = 0;
+        captchaEscapeActive.add(pid);
+        const task = (async () => {
+          let timedOut = false;
+          await Promise.race([
+            runCaptchaEscapeOnce(pid).catch(err => console.log('[captcha-escape]', pid, 'failed:', err?.message || err)),
+            new Promise(r => setTimeout(() => { timedOut = true; r(); }, CAPTCHA_ESCAPE_RUN_TIMEOUT_MS)),
+          ]);
+          if (timedOut) {
+            console.log('[captcha-escape] run for', pid, 'exceeded', CAPTCHA_ESCAPE_RUN_TIMEOUT_MS, 'ms — abandoning so the slot and queue are not held');
+            const h = loadEscapeHolds()[pid];
+            await restoreProfileFromEscape(pid, h && h.prior).catch(() => {});
+            releaseCaptchaEscapeState(pid);
+          }
+        })().finally(() => {
+          captchaEscapeActive.delete(pid);
+          running.delete(pid);
+        });
+        running.set(pid, task);
+      };
+      while (captchaEscapeQueue.length || running.size) {
+        // Recount free slots each pass: a finishing escape hands one back, and the ring can be
+        // edited while we work. Always allow at least one so a full ring still makes progress.
+        const free = listHomeEscapeSlots(loadCustomIpDeviceConfig(true)).length;
+        const limit = Math.max(1, Math.min(free || 1, CAPTCHA_ESCAPE_MAX_PARALLEL));
+        while (captchaEscapeQueue.length && running.size < limit) startOne(captchaEscapeQueue.shift());
+        if (!running.size) break;
+        await Promise.race(running.values());
       }
     } finally {
       captchaEscapeWorking = false;
@@ -14535,6 +14557,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     const started = Date.now();
     console.log('[captcha-escape] START', profileId, '→ slot', slot.deviceGroupId, 'in', slot.ipGroupId,
       'prior', prior ? prior.deviceGroupId : 'auto');
+    captchaEscapeReservedSlots.add(slot.deviceGroupId);
     recordEscapeHold(profileId, slot, prior);
     try {
       await mutateCustomIpDevices({
