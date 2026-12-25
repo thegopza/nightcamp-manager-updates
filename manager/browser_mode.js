@@ -14110,6 +14110,36 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     if (!captchaEscapeHoldFile) return;
     try { fs.writeFileSync(captchaEscapeHoldFile, JSON.stringify(holds, null, 2)); } catch (_) {}
   }
+  // The whole IP swap needs one ip group flagged useHomeIp. That flag just means "go direct, no
+  // proxy" — it costs nothing and needs no external resource — but it only exists if somebody made
+  // the group by hand. The dev machine had one; no user install did, so for every user the escape
+  // found no ring, fell back to clicking in place, and clicking never passes on an address
+  // Cloudflare has already refused. Create it on demand so the feature works everywhere.
+  let ensuringHomeRing = null;
+  async function ensureHomeEscapeRing() {
+    const have = (loadCustomIpDeviceConfig(true).ipGroups || []).some(ig => ig.useHomeIp);
+    if (have) return true;
+    if (ensuringHomeRing) return ensuringHomeRing;
+    ensuringHomeRing = (async () => {
+      try {
+        console.log('[captcha-escape] no home-IP ring on this installation — creating one for captcha verification');
+        await mutateCustomIpDevices({
+          action: 'add_ip_group',
+          useHomeIp: true,
+          name: 'วง IP บ้าน (ยืนยันอัตโนมัติ)',
+          deviceGroupCount: 2,
+        });
+        return (loadCustomIpDeviceConfig(true).ipGroups || []).some(ig => ig.useHomeIp);
+      } catch (e) {
+        console.log('[captcha-escape] could not create a home-IP ring:', e && e.message);
+        return false;
+      } finally {
+        ensuringHomeRing = null;
+      }
+    })();
+    return ensuringHomeRing;
+  }
+
   function recordEscapeHold(profileId, slot, prior) {
     const h = loadEscapeHolds();
     h[profileId] = { slot, prior: prior || null, at: Date.now() };
@@ -14470,7 +14500,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
       return;
     }
-    const escapeRing = (cfg.ipGroups || []).find(ig => ig.useHomeIp);
+    let liveCfg = cfg;
+    let escapeRing = (liveCfg.ipGroups || []).find(ig => ig.useHomeIp);
+    if (!escapeRing && await ensureHomeEscapeRing()) {
+      liveCfg = loadCustomIpDeviceConfig(true);
+      escapeRing = (liveCfg.ipGroups || []).find(ig => ig.useHomeIp);
+    }
     if (!escapeRing) {
       // CAPTCHA_ESCAPE_HOME_RING_ID and the slot ids are ids generated on one particular machine, so
       // no other installation has them and this lookup fails there every time. Returning here meant
@@ -14487,7 +14522,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
       return;
     }
-    const slot = listHomeEscapeSlots(cfg)[0];
+    const slot = listHomeEscapeSlots(liveCfg)[0];
     if (!slot) {
       // All escape slots busy; re-queue for later
       captchaEscapePending.add(profileId);
