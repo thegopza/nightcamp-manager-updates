@@ -14176,11 +14176,18 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     delete h[profileId];
     saveEscapeHolds(h);
   }
-  // One escape at a time was the bottleneck users actually felt: three screens registering together
-  // (จอ 54/55/56) queued behind each other while three home slots sat empty the whole time. Run one
-  // escape per free slot instead; each hold only lasts 12-28s, so the queue drains quickly.
   const captchaEscapeActive = new Set();
-  const CAPTCHA_ESCAPE_MAX_PARALLEL = 4;
+  // v2.3.308 ran one escape per free slot, on the reasoning that four empty slots meant four lanes.
+  // That was wrong: useHomeIp means "go direct", so EVERY slot in EVERY home ring leaves through the
+  // one home connection. The slots differ by device fingerprint, not by address. Running four at
+  // once just fired four Turnstile challenges at Cloudflare from a single IP simultaneously, which
+  // is the shape of abuse it is built to refuse — users started seeing "การตรวจสอบล้มเหลว" and
+  // profiles flapping in and out of the ring. Effective parallelism for one IP is one.
+  const CAPTCHA_ESCAPE_MAX_PARALLEL = 1;
+  // Space consecutive verifications out as well, so a queue of screens does not become a burst from
+  // that single address the moment each one finishes.
+  const CAPTCHA_ESCAPE_HOME_GAP_MS = 8000;
+  let lastEscapeStartedAt = 0;
   // Frees a profile from the escape ring regardless of how its run ended. Without this a wedged or
   // timed-out run leaves the profile parked in a slot forever and the ring silently loses capacity.
   async function evictFromEscapeRing(profileId, reason) {
@@ -14349,7 +14356,14 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         // edited while we work. Always allow at least one so a full ring still makes progress.
         const free = listHomeEscapeSlots(loadCustomIpDeviceConfig(true)).length;
         const limit = Math.max(1, Math.min(free || 1, CAPTCHA_ESCAPE_MAX_PARALLEL));
-        while (captchaEscapeQueue.length && running.size < limit) startOne(captchaEscapeQueue.shift());
+        while (captchaEscapeQueue.length && running.size < limit) {
+          const sinceLast = Date.now() - lastEscapeStartedAt;
+          if (lastEscapeStartedAt && sinceLast < CAPTCHA_ESCAPE_HOME_GAP_MS) {
+            await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_HOME_GAP_MS - sinceLast));
+          }
+          lastEscapeStartedAt = Date.now();
+          startOne(captchaEscapeQueue.shift());
+        }
         if (!running.size) break;
         await Promise.race(running.values());
       }
@@ -14363,8 +14377,24 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // it true strands that profile forever: the retry ladder stops clicking ลองใหม่ AND the phase-stuck
   // timer stops queueing, with nothing left to ever clear the flag. The early returns used to do
   // exactly that, which is why a tab that was briefly in the home ring never escaped again.
-  function releaseCaptchaEscapeState(profileId) {
-    captchaEscapeCooldown.set(profileId, Date.now() + CAPTCHA_ESCAPE_COOLDOWN_MS);
+  const captchaEscapeFailStreak = new Map(); // profileId -> consecutive escapes that did not verify
+  // A fixed 2 minute cooldown meant a profile the home IP cannot rescue either went round the same
+  // loop every few minutes forever, and each lap changes its address twice. From outside that reads
+  // as the screen fixing itself and breaking again on a timer. Back off instead: if the home IP did
+  // not help, trying again in two minutes almost certainly will not either, and the flapping is its
+  // own harm. Resets as soon as one verification succeeds.
+  function releaseCaptchaEscapeState(profileId, outcome) {
+    let wait = CAPTCHA_ESCAPE_COOLDOWN_MS;
+    if (outcome === 'verified') {
+      captchaEscapeFailStreak.delete(profileId);
+    } else if (outcome === 'failed') {
+      const streak = (captchaEscapeFailStreak.get(profileId) || 0) + 1;
+      captchaEscapeFailStreak.set(profileId, streak);
+      wait = Math.min(CAPTCHA_ESCAPE_COOLDOWN_MS * Math.pow(2, streak - 1), 15 * 60 * 1000);
+      if (streak > 1) console.log('[captcha-escape]', profileId, 'has failed', streak,
+        'escapes in a row — next attempt in', Math.round(wait / 1000) + 's');
+    }
+    captchaEscapeCooldown.set(profileId, Date.now() + wait);
     const state = turnstileClickState.get(profileId);
     if (state) {
       state.retryCount = 0;
@@ -14513,12 +14543,14 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // one permanently assigned to a home-IP group sat on the modal forever (จอ 22 held it 140 min).
       // Run the click loop in place instead: no slot to occupy, no IP to change, nothing to restore.
       console.log('[captcha-escape] already on home IP', profileId, '— clicking ดำเนินการต่อ in place');
+      let inPlaceOutcome = 'failed';
       try {
         const r = await runCaptchaContinueClickLoop(profileId, Date.now());
+        inPlaceOutcome = (r.reachedInGame || r.modalCleared) ? 'verified' : 'failed';
         console.log('[captcha-escape] in-place', profileId,
           r.reachedInGame ? 'PASS' : r.modalCleared ? 'VERIFIED' : 'NO_PASS');
       } finally {
-        releaseCaptchaEscapeState(profileId);
+        releaseCaptchaEscapeState(profileId, inPlaceOutcome);
       }
       return;
     }
@@ -14535,12 +14567,14 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // of which needs an IP swap — never ran for anyone else: a single-screen user just watched the
       // modal sit there. Clicking is independent of the ring, so do it in place instead of giving up.
       console.log('[captcha-escape] no escape ring on this installation —', profileId, 'clicking ดำเนินการต่อ in place');
+      let noRingOutcome = 'failed';
       try {
         const r = await runCaptchaContinueClickLoop(profileId, Date.now());
+        noRingOutcome = (r.reachedInGame || r.modalCleared) ? 'verified' : 'failed';
         console.log('[captcha-escape] in-place (no ring)', profileId,
           r.reachedInGame ? 'PASS' : r.modalCleared ? 'VERIFIED' : 'NO_PASS');
       } finally {
-        releaseCaptchaEscapeState(profileId);
+        releaseCaptchaEscapeState(profileId, noRingOutcome);
       }
       return;
     }
@@ -14559,6 +14593,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       'prior', prior ? prior.deviceGroupId : 'auto');
     captchaEscapeReservedSlots.add(slot.deviceGroupId);
     recordEscapeHold(profileId, slot, prior);
+    let escapeOutcome = 'failed';
     try {
       await mutateCustomIpDevices({
         action: 'assign_profiles',
@@ -14593,9 +14628,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
 
       await restoreProfileFromEscape(profileId, prior);
-      console.log('[captcha-escape] restored', profileId, 'total', Date.now() - started, 'ms');
+      escapeOutcome = (loop.reachedInGame || loop.modalCleared) ? 'verified' : 'failed';
+      console.log('[captcha-escape] restored', profileId, 'total', Date.now() - started, 'ms',
+        '—', escapeOutcome);
     } finally {
-      releaseCaptchaEscapeState(profileId);
+      releaseCaptchaEscapeState(profileId, escapeOutcome);
     }
   }
   // ─── end captcha-escape ──────────────────────────────────────────────────
