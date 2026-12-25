@@ -14266,14 +14266,25 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // error text, but a CF widget that just hangs on load never reaches that error state and would
   // otherwise sit forever. Login/register/char_select use 10 min because auto-login / signup normally
   // take tens of seconds, so 10 min is a safe "clearly stuck" line.
-  const PHASE_STUCK_ESCAPE_THRESHOLDS_MS = {
-    captcha_required: 3 * 60 * 1000,
-    login: 10 * 60 * 1000,
-    register: 10 * 60 * 1000,
-    char_select: 10 * 60 * 1000,
-    char_create: 10 * 60 * 1000,
-  };
-  const phaseStuckSince = new Map(); // profileId -> { phase, since }
+  // The stuck clock used to be keyed on the exact phase name, so any change to that name started
+  // the count again from zero. A screen caught in the signup retry loop therefore never aged: จอ 45
+  // was measured cycling register -> login_auth_error -> register every 5-35 seconds, and
+  // login_auth_error was not in the table at all, so neither leg ever reached its threshold. It sat
+  // there all night with nothing coming to help it.
+  //
+  // Count "not in the game" on ONE clock instead. Phase changes no longer reset anything; only
+  // genuinely reaching the game does, or entering a state where waiting IS the system working:
+  // the two deliberate queues, the post-trade hold, and a ban (which no IP change can fix).
+  const ESCAPE_EXEMPT_PHASES = new Set([
+    'in_game',
+    'login_queue',
+    'register_queue',
+    'post_trade_lobby_hold',
+    'account_banned',
+  ]);
+  const OUTSIDE_GAME_ESCAPE_MS = 10 * 60 * 1000;
+  const OUTSIDE_GAME_CAPTCHA_ESCAPE_MS = 3 * 60 * 1000;
+  const outsideGameSince = new Map(); // profileId -> { since, phases }
   const captchaSeenAt = new Map(); // profileId -> when a challenge was first seen on screen
   // Reaching for the home IP used to need either two failed ลองใหม่ clicks or a 3-10 minute phase
   // timer. When the proxy IP is one Cloudflare has flagged, none of those attempts can pass, so the
@@ -14654,39 +14665,42 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         // game — auto-login never fires, or signup OTP flow broke) get rescued the same way.
         if (polled) {
           const rawPhase = String(polled.screenPhase || '');
-          // A screen showing the verify modal is a captcha problem whatever phase it reports. Two
-          // things used to go wrong for a sign-up screen sitting on the modal:
-          //   - it was timed against the 10 minute login/register threshold instead of the 3 minute
-          //     captcha one, so help took far longer than it should;
-          //   - the stuck timer is keyed on the phase and resets whenever the phase changes, so a
-          //     screen flipping between 'login' and 'captcha_required' restarted the clock on every
-          //     flip and could sit there indefinitely without ever being queued.
-          // Collapsing every modal-up phase into one key fixes both.
+          // A screen showing the verify modal gets the shorter threshold whatever phase it reports,
+          // since that is a captcha problem however the page labels itself.
           const modalUp = polled.captchaModalOpen === true;
-          const phase = modalUp && PHASE_STUCK_ESCAPE_THRESHOLDS_MS[rawPhase] ? 'captcha_required' : rawPhase;
-          const prevStuck = phaseStuckSince.get(c.profileId);
-          const phaseThresholdMs = PHASE_STUCK_ESCAPE_THRESHOLDS_MS[phase];
-          if (phaseThresholdMs) {
-            if (!prevStuck || prevStuck.phase !== phase) {
-              phaseStuckSince.set(c.profileId, { phase, since: Date.now() });
-            } else if (Date.now() - prevStuck.since >= phaseThresholdMs) {
-              const es = turnstileClickState.get(c.profileId)
-                || { lastClickAt: 0, clickCount: 0, windowStartedAt: 0, lastRetryAt: 0, retryCount: 0, retryWindowStartedAt: 0 };
-              clearStaleEscapeFlag(c.profileId, es);
-              const onCooldown = (captchaEscapeCooldown.get(c.profileId) || 0) > Date.now();
-              if (!es.escapeRequested && !isEscapePendingFresh(c.profileId) && !onCooldown) {
-                es.escapeRequested = true;
-                es.escapeRequestedAt = Date.now();
-                turnstileClickState.set(c.profileId, es);
-                console.log(`[captcha-escape] phase stuck: ${c.profileId} at '${phase}' for ${Math.round((Date.now() - prevStuck.since) / 1000)}s (threshold ${Math.round(phaseThresholdMs / 1000)}s) — queuing escape`);
-                enqueueCaptchaEscape(c.profileId);
-                // Reset the stuck timer so we don't immediately re-queue after cooldown — give the
-                // escape round a fresh window from here if the phase doesn't change.
-                phaseStuckSince.set(c.profileId, { phase, since: Date.now() });
+          const prevStuck = outsideGameSince.get(c.profileId);
+          // An empty phase means the poll could not read one, not that the screen is out of the
+          // game. Counting that as stuck would have us hauling healthy screens to the home IP on
+          // the strength of a failed read, so leave the clock alone until we know where it is.
+          if (!rawPhase) {
+            outsideGameSince.delete(c.profileId);
+          } else if (!ESCAPE_EXEMPT_PHASES.has(rawPhase)) {
+            if (!prevStuck) {
+              outsideGameSince.set(c.profileId, { since: Date.now(), phases: String(rawPhase || '?') });
+            } else {
+              // Record the route it took, so the log says what the screen was actually doing.
+              if (prevStuck.phases.length < 160 && !prevStuck.phases.endsWith(String(rawPhase || '?'))) {
+                prevStuck.phases += '>' + rawPhase;
+              }
+              const thresholdMs = modalUp ? OUTSIDE_GAME_CAPTCHA_ESCAPE_MS : OUTSIDE_GAME_ESCAPE_MS;
+              if (Date.now() - prevStuck.since >= thresholdMs) {
+                const es = turnstileClickState.get(c.profileId)
+                  || { lastClickAt: 0, clickCount: 0, windowStartedAt: 0, lastRetryAt: 0, retryCount: 0, retryWindowStartedAt: 0 };
+                clearStaleEscapeFlag(c.profileId, es);
+                const onCooldown = (captchaEscapeCooldown.get(c.profileId) || 0) > Date.now();
+                if (!es.escapeRequested && !isEscapePendingFresh(c.profileId) && !onCooldown) {
+                  es.escapeRequested = true;
+                  es.escapeRequestedAt = Date.now();
+                  turnstileClickState.set(c.profileId, es);
+                  console.log(`[captcha-escape] out of game: ${c.profileId} for ${Math.round((Date.now() - prevStuck.since) / 1000)}s via ${prevStuck.phases} (threshold ${Math.round(thresholdMs / 1000)}s) — queuing escape`);
+                  enqueueCaptchaEscape(c.profileId);
+                  // Fresh window from here, so we don't re-queue the moment the cooldown lapses.
+                  outsideGameSince.set(c.profileId, { since: Date.now(), phases: String(rawPhase || '?') });
+                }
               }
             }
           } else if (prevStuck) {
-            phaseStuckSince.delete(c.profileId);
+            outsideGameSince.delete(c.profileId);
           }
         }
         if (polled && polled.captchaModalOpen === false && (polledAge < 8000 || (polled.screenPhase === 'in_game' && polledAge < 20000))) continue;
