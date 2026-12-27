@@ -14408,7 +14408,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   const CAPTCHA_ESCAPE_WAIT_PASS_MS = 120000;
   const CAPTCHA_ESCAPE_SETTLE_MS = 2500;
   const CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS = 20000;
-  const CAPTCHA_ESCAPE_COOLDOWN_MS = 120000;
+  // The global queue is what protects the home IP: one escape at a time with an 8s gap between
+  // starts, so no burst can leave this address however short a single profile's cooldown is. The
+  // per-profile wait on top of that only decides how long a dead screen sits there, and at
+  // 120s doubling to a 15 minute cap it was deciding it very badly — a screen measured 8 minutes of
+  // nothing within ten minutes of a manager restart. Start at a minute and cap at five.
+  const CAPTCHA_ESCAPE_COOLDOWN_MS = 60000;
+  const CAPTCHA_ESCAPE_COOLDOWN_CAP_MS = 5 * 60 * 1000;
   const captchaEscapeQueue = [];
   const captchaEscapePending = new Set();
   const captchaEscapeCooldown = new Map();
@@ -14635,7 +14641,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   ]);
   const OUTSIDE_GAME_ESCAPE_MS = 10 * 60 * 1000;
   const OUTSIDE_GAME_CAPTCHA_ESCAPE_MS = 3 * 60 * 1000;
-  const outsideGameSince = new Map(); // profileId -> { since, phases }
+  const outsideGameSince = new Map(); // profileId -> { since, phases, sawModal }
   const captchaSeenAt = new Map(); // profileId -> when a challenge was first seen on screen
   // Reaching for the home IP used to need either two failed ลองใหม่ clicks or a 3-10 minute phase
   // timer. When the proxy IP is one Cloudflare has flagged, none of those attempts can pass, so the
@@ -14752,7 +14758,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     } else if (outcome === 'failed') {
       const streak = (captchaEscapeFailStreak.get(profileId) || 0) + 1;
       captchaEscapeFailStreak.set(profileId, streak);
-      wait = Math.min(CAPTCHA_ESCAPE_COOLDOWN_MS * Math.pow(2, streak - 1), 15 * 60 * 1000);
+      wait = Math.min(CAPTCHA_ESCAPE_COOLDOWN_MS * Math.pow(2, streak - 1), CAPTCHA_ESCAPE_COOLDOWN_CAP_MS);
       if (streak > 1) console.log('[captcha-escape]', profileId, 'has failed', streak,
         'escapes in a row — next attempt in', Math.round(wait / 1000) + 's');
     }
@@ -15027,13 +15033,19 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             outsideGameSince.delete(c.profileId);
           } else if (!ESCAPE_EXEMPT_PHASES.has(rawPhase)) {
             if (!prevStuck) {
-              outsideGameSince.set(c.profileId, { since: Date.now(), phases: String(rawPhase || '?') });
+              outsideGameSince.set(c.profileId, { since: Date.now(), phases: String(rawPhase || '?'), sawModal: modalUp });
             } else {
               // Record the route it took, so the log says what the screen was actually doing.
               if (prevStuck.phases.length < 160 && !prevStuck.phases.endsWith(String(rawPhase || '?'))) {
                 prevStuck.phases += '>' + rawPhase;
               }
-              const thresholdMs = modalUp ? OUTSIDE_GAME_CAPTCHA_ESCAPE_MS : OUTSIDE_GAME_ESCAPE_MS;
+              // A screen cycling captcha_required <-> login has the modal up on only about half the
+              // samples, and reading modalUp off the current tick alone handed those the 10 minute
+              // threshold whenever the sample landed in a closed moment. Once the modal has been
+              // seen during this window the screen is a verification problem, so keep the 3 minute
+              // threshold for the rest of it.
+              if (modalUp) prevStuck.sawModal = true;
+              const thresholdMs = prevStuck.sawModal ? OUTSIDE_GAME_CAPTCHA_ESCAPE_MS : OUTSIDE_GAME_ESCAPE_MS;
               if (Date.now() - prevStuck.since >= thresholdMs) {
                 const es = turnstileClickState.get(c.profileId)
                   || { lastClickAt: 0, clickCount: 0, windowStartedAt: 0, lastRetryAt: 0, retryCount: 0, retryWindowStartedAt: 0 };
@@ -15046,7 +15058,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
                   console.log(`[captcha-escape] out of game: ${c.profileId} for ${Math.round((Date.now() - prevStuck.since) / 1000)}s via ${prevStuck.phases} (threshold ${Math.round(thresholdMs / 1000)}s) — queuing escape`);
                   enqueueCaptchaEscape(c.profileId);
                   // Fresh window from here, so we don't re-queue the moment the cooldown lapses.
-                  outsideGameSince.set(c.profileId, { since: Date.now(), phases: String(rawPhase || '?') });
+                  // Re-arm with the modal flag intact: a screen that keeps flapping must not fall
+                  // back to the 10 minute threshold just because this one sample caught it closed.
+                  outsideGameSince.set(c.profileId, { since: Date.now(), phases: String(rawPhase || '?'), sawModal: prevStuck.sawModal === true });
                 }
               }
             }
