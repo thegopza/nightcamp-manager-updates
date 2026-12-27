@@ -4915,10 +4915,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     if(stoppedProfiles.has(profileId))throw Error('PROFILE_STOPPED');
     const initScriptId = (addedInit && addedInit.identifier) ? addedInit.identifier : null;
     const deepMinimizeInitScriptId = (addedDeepInit && addedDeepInit.identifier) ? addedDeepInit.identifier : null;
-    const c = { profileId, targetId, sessionId, browserContextId: browserContextId || null, proxyServerUrl: null, proxyReloadFailStreak: 0, createdAt: Date.now(), generation:0,documentId:null,attempts:0,injectionInFlight:null,injectionInFlightPromise:null,retryTimer:null,crashReloadCount:0,lastCrashReloadAt:0,crashReloadInFlight:false,stateFailCount:0,firstStateFailAt:0,lastStorageSyncAt:0,initScriptId,initScriptIds:initScriptId?[initScriptId]:[],deepMinimizeInitScriptId,liveStateEvalPromise:null,rawStateEvalPromise:null,inFlightEvals:new Map(),lastGoodState:null,lastGoodStateAt:0,liveStateCacheBustedAt:0,lastPortraitKey:'',lastPortraitDataUrl:'',windowId:null,initialHealthChecked:!fastRediscover,evalInFlightCount:0,evalWaiters:[],evalTimeouts:0,evalCooldownUntil:0,probeFailCount:0,deepMinimized:false,osWindowState:'normal',lastNonMinimizedState:'normal',userWokeAt:0,deepMinimizeHealedVer:deepHealedVerOnAttach };
+    const knownDirect = Boolean(browserContextId && knownDirectContexts.get(targetId) === browserContextId);
+    const c = { profileId, targetId, sessionId, browserContextId: browserContextId || null, isDirectContext: knownDirect, proxyServerUrl: null, proxyReloadFailStreak: 0, createdAt: Date.now(), generation:0,documentId:null,attempts:0,injectionInFlight:null,injectionInFlightPromise:null,retryTimer:null,crashReloadCount:0,lastCrashReloadAt:0,crashReloadInFlight:false,stateFailCount:0,firstStateFailAt:0,lastStorageSyncAt:0,initScriptId,initScriptIds:initScriptId?[initScriptId]:[],deepMinimizeInitScriptId,liveStateEvalPromise:null,rawStateEvalPromise:null,inFlightEvals:new Map(),lastGoodState:null,lastGoodStateAt:0,liveStateCacheBustedAt:0,lastPortraitKey:'',lastPortraitDataUrl:'',windowId:null,initialHealthChecked:!fastRediscover,evalInFlightCount:0,evalWaiters:[],evalTimeouts:0,evalCooldownUntil:0,probeFailCount:0,deepMinimized:false,osWindowState:'normal',lastNonMinimizedState:'normal',userWokeAt:0,deepMinimizeHealedVer:deepHealedVerOnAttach };
     clients.set(profileId, c);
     knownTargets.set(profileId,targetId);saveKnownTargets();
-    if (browserContextId) {
+    if (browserContextId && !knownDirect) {
       knownProxyContexts.set(targetId, browserContextId);
       saveKnownProxyContexts();
     }
@@ -4997,6 +4998,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       if (!surviving.has(tid)) { knownProxyContexts.delete(tid); proxyCtxPruned = true; }
     }
     if (proxyCtxPruned) saveKnownProxyContexts();
+    let directCtxPruned = false;
+    for (const tid of Array.from(knownDirectContexts.keys())) {
+      if (!surviving.has(tid)) { knownDirectContexts.delete(tid); directCtxPruned = true; }
+    }
+    if (directCtxPruned) saveKnownDirectContexts();
     for(const c of Array.from(clients.values())){
       if(customContexts && customContexts.size > 0 && c.browserContextId && !customContexts.has(c.browserContextId) && knownProxyContexts.get(c.targetId) !== c.browserContextId) {
         c.browserContextId = null;
@@ -7677,7 +7683,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         await closeOutlookTab(c).catch(() => {});
       }
       if (!skipStorageSync) {
-        await syncClientStorage(c).catch(() => {});
+        await syncClientStorage(c, true).catch(() => {});
       }
     }
     knownTargets.delete(profileId); saveKnownTargets();
@@ -7895,7 +7901,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       if (isHung) {
         await Promise.race([syncClientStorage(c).catch(() => {}), new Promise(r => setTimeout(r, 1200))]);
       } else {
-        await syncClientStorage(c).catch(() => {});
+        await syncClientStorage(c, true).catch(() => {});
       }
       let savedBounds = null;
       let savedCookies = [];
@@ -7988,16 +7994,18 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // Only drop the old client AFTER the new target exists and attaches cleanly
       stopProxy(c);
       await new Promise(r => setTimeout(r, 80));
+      // Update knownDirectContexts BEFORE attach() so attach() sees it is direct and does not
+      // pollute _browser_proxy_contexts.json with direct Home-IP targets.
+      if (goDirect) knownDirectContexts.set(newTargetId, browserContextId);
+      else knownDirectContexts.delete(newTargetId);
+      if (oldTargetId) knownDirectContexts.delete(oldTargetId);
+      saveKnownDirectContexts();
       const newClient = await attach(pid, newTargetId, false, browserContextId);
       newClient.proxyServerUrl = goDirect ? null : tunnelInfo.proxyServerUrl;
       // Mark the context as direct. Without this the null proxyServerUrl reads as "no proxy to
       // compare", the already-in-the-right-context test passes, and the screen can never be moved
       // back onto a proxy: measured four screens stranded on the home IP after their escape.
       newClient.isDirectContext = goDirect === true;
-      if (goDirect) knownDirectContexts.set(newTargetId, browserContextId);
-      else knownDirectContexts.delete(newTargetId);
-      if (oldTargetId) knownDirectContexts.delete(oldTargetId);
-      saveKnownDirectContexts();
       newClient.proxyReloadFailStreak = 0;
       newClient.osWindowState = priorOsWindowState;
       newClient.lastNonMinimizedState = priorLastNonMinimizedState;
@@ -8051,7 +8059,16 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       } else {
         await send('Page.navigate', { url: gameUrl }, newClient.sessionId);
       }
-      if (oldTargetId && knownProxyContexts.delete(oldTargetId)) saveKnownProxyContexts();
+      const postNavTimer = setTimeout(() => {
+        if (clients.get(pid) !== newClient || stoppedProfiles.has(pid)) return;
+        newClient.evalCooldownUntil = 0;
+        ensureSessionHooks(newClient.sessionId, pid, newClient).finally(() => injectBot(newClient).catch(() => {}));
+      }, 1800);
+      postNavTimer.unref?.();
+      let proxyCtxChanged = false;
+      if (oldTargetId && knownProxyContexts.delete(oldTargetId)) proxyCtxChanged = true;
+      if (goDirect && knownProxyContexts.delete(newTargetId)) proxyCtxChanged = true;
+      if (proxyCtxChanged) saveKnownProxyContexts();
       await send('Target.closeTarget', { targetId: oldTargetId }).catch(() => {});
       if (oldCtxId && oldCtxId !== browserContextId) {
         await send('Target.disposeBrowserContext', { browserContextId: oldCtxId }).catch(() => {});
@@ -8086,7 +8103,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       if (isHung) {
         await Promise.race([syncClientStorage(c).catch(() => {}), new Promise(r => setTimeout(r, 1200))]);
       } else {
-        await syncClientStorage(c).catch(() => {});
+        await syncClientStorage(c, true).catch(() => {});
       }
       let savedBounds = null;
       try {
@@ -8191,7 +8208,16 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       } else {
         await send('Page.navigate', { url: gameUrl }, newClient.sessionId);
       }
-      if (oldTargetId && knownProxyContexts.delete(oldTargetId)) saveKnownProxyContexts();
+      const postNavTimer = setTimeout(() => {
+        if (clients.get(pid) !== newClient || stoppedProfiles.has(pid)) return;
+        newClient.evalCooldownUntil = 0;
+        ensureSessionHooks(newClient.sessionId, pid, newClient).finally(() => injectBot(newClient).catch(() => {}));
+      }, 1800);
+      postNavTimer.unref?.();
+      let proxyCtxChanged = false;
+      if (oldTargetId && knownProxyContexts.delete(oldTargetId)) proxyCtxChanged = true;
+      if (goDirect && knownProxyContexts.delete(newTargetId)) proxyCtxChanged = true;
+      if (proxyCtxChanged) saveKnownProxyContexts();
       await send('Target.closeTarget', { targetId: oldTargetId }).catch(() => {});
       return {
         ok: true,
@@ -8492,7 +8518,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       const profile = allProfiles.find(p => p.id === c.profileId) || { id: c.profileId, debugPort: c.port };
       migratingProxyProfiles.add(c.profileId);
       try {
-        await syncClientStorage(c).catch(() => {});
+        await syncClientStorage(c, true).catch(() => {});
         const signupOnlyTunnel = signupOnlyTunnelByProfile && signupOnlyTunnelByProfile[c.profileId] ? signupOnlyTunnelByProfile[c.profileId] : null;
         const keepExistingSignupLease = Boolean(
           !screenProxy.isEnabled() &&
@@ -8763,7 +8789,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       for (const c of Array.from(clients.values())) {
         if (!c || !c.profileId || stoppedProfiles.has(c.profileId)) continue;
         const pid = c.profileId;
-        if (migratingProxyProfiles.has(pid)) {
+        if (migratingProxyProfiles.has(pid) || captchaEscapeActive.has(pid)) {
           stuckSinceByProfile.delete(pid);
           continue;
         }
@@ -14857,20 +14883,60 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
   }
 
-  // Clicks ดำเนินการต่อ on the modal until the profile reaches in_game or the window expires.
+  const CF_ESCAPE_PAGE_PROBE_JS = `(() => {
+    try {
+      var ready = String(document.readyState || '');
+      var href = String((window.location && window.location.href) || '');
+      var hasNcc = Boolean(document.querySelector('body > .ncc-root'));
+      var acctKind = (window.NC && window.NC.Online && window.NC.Online.account && window.NC.Online.account.kind) || '';
+      var isSignedIn = Boolean(acctKind && acctKind !== 'device');
+      var inWorld = Boolean(
+        (window.NC && window.NC.Online && (window.NC.Online.inWorld || window.NC.Online.char)) ||
+        (window.NC && window.NC.Online && window.NC.Online.status === 'online' && window.NC.game && window.NC.game.player && window.NC.game.mapId && !document.querySelector('body > .cs-root:not([hidden])'))
+      );
+      var ls = (typeof window.__getClientLiveState === 'function') ? window.__getClientLiveState({ compact: true }) : null;
+      var phase = (ls && ls.screenPhase) ? String(ls.screenPhase) : '';
+      var submitting = Boolean(document.querySelector('body > .cs-root .cs-ok:disabled, #sq [data-p="door"] [data-a="d-ok"]:disabled'));
+      var errEl = document.querySelector('body > .cs-root .cs-form .cs-err') || document.querySelector('#sq [data-p="door"] [data-f="err"]');
+      var errText = String((errEl ? errEl.textContent : '') || '').trim();
+      return {
+        ready: ready,
+        href: href,
+        hasBot: Boolean(window.__nightcampBotVersion),
+        phase: phase,
+        hasNcc: hasNcc,
+        isSignedIn: isSignedIn,
+        inWorld: inWorld,
+        submitting: submitting,
+        errText: errText
+      };
+    } catch (_) { return null; }
+  })()`;
+
+  // Clicks through verification on the modal until verified or the window expires.
   // Shared by both recovery modes: the ring swap in runCaptchaEscapeOnce, and the in-place run used
   // for profiles that already sit on a home IP and so have no IP left to swap to.
-  async function runCaptchaContinueClickLoop(profileId, started) {
+  async function runCaptchaContinueClickLoop(profileId, started, opts = {}) {
+    const tabRecreated = Boolean(opts && opts.tabRecreated);
     const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
     let reachedInGame = false;
     let modalCleared = false;
-    // Ticking a widget that is actually showing Cloudflare's own failure accomplishes nothing, so
-    // give up on the checkbox after a couple of tries and use the button instead.
+    // When applyProxyModeToOpenWindows recreates the tab onto Home IP, the page starts at about:blank
+    // and takes ~8-15s to load + boot bot.js + auto-login before .ncc-root renders. Treating an early
+    // probe === null as "modal closed" immediately kicked every escaping screen back to its proxy!
+    let sawBooted = !tabRecreated;
+    let sawModal = false;
+    let sawTokenFilled = false;
+    let modalClosedAt = 0;
+    let signedInAt = 0;
     let tickAttempts = 0;
-    let lastContinueClickAt = 0;
+    let retryClicks = 0;
+    let lastActionAt = 0;
+    let clickedContinueAt = 0;
     let sawHealthyWidget = false;
     while (Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 2500));
+      const stepWaitMs = (!sawBooted || modalClosedAt > 0) ? 1500 : 2500;
+      await new Promise(r => setTimeout(r, stepWaitMs));
       const liveClient = clients.get(profileId);
       const s = liveClient && liveClient.lastGoodState;
       if (s && s.screenPhase === 'in_game') {
@@ -14879,71 +14945,159 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         break;
       }
       if (!liveClient || !liveClient.sessionId) continue;
-      if (Date.now() - lastContinueClickAt < 6000) continue;
-      // One probe drives both branches below: the modal is either showing the load error (and so has
-      // a ดำเนินการต่อ button) or it is healthy and waiting for the checkbox to be ticked.
-      // Do not gate any of this on the screen's own captchaModalOpen flag. A screen can sit on the
-      // modal while still reporting the login/register phase with the flag false, and then nothing
-      // here would ever act even though the modal is plainly on screen.
       const probe = await evaluate(liveClient, CF_MODAL_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
-      // probe === null means body > .ncc-root is gone: the modal closed, so the verification went
-      // through. needsTick === false means the token input is filled. Either way this profile is
-      // past the captcha and must not keep the home IP a second longer than it needs to.
       if (probe === null || probe.needsTick === false) {
+        if (probe && probe.needsTick === false) {
+          sawModal = true;
+          sawTokenFilled = true;
+        }
+        const page = await evaluate(liveClient, CF_ESCAPE_PAGE_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+        if (page && (page.inWorld || page.phase === 'in_game')) {
+          reachedInGame = true;
+          console.log('[captcha-escape] IN_GAME', profileId, 'at', Date.now() - started, 'ms');
+          break;
+        }
+        if (page && page.hasNcc && !sawTokenFilled) {
+          sawModal = true;
+          modalClosedAt = 0;
+          continue;
+        }
+        const readyToJudge = Boolean(page && page.hasBot && page.phase && page.phase !== 'loading' && !/^about:blank/i.test(page.href || ''));
+        if (readyToJudge) sawBooted = true;
+        if (!sawBooted || !page) {
+          // Recreated Home-IP tab is still navigating / loading game assets & injecting bot.js,
+          // or page probe failed transiently during navigation. Never treat missing page as verified!
+          continue;
+        }
+        const pastAuth = Boolean(
+          page && (
+            page.phase === 'char_select' ||
+            page.phase === 'char_create' ||
+            page.phase === 'login_queue' ||
+            (page.isSignedIn && page.phase !== 'login' && page.phase !== 'register')
+          )
+        );
+        if (pastAuth) {
+          // In-place modal on char_select, or recreated tab signed in cleanly on Home IP.
+          if (!signedInAt) signedInAt = Date.now();
+          if (sawModal) {
+            // Give post-login join / nc_captcha pass() ~5s on Home IP in case char-select pops join-gate captcha.
+            if (Date.now() - signedInAt < 5000) continue;
+          }
+          modalCleared = true;
+          console.log('[captcha-escape] VERIFIED', profileId, sawModal ? '(signed in after modal)' : '(direct signed in)',
+            'at', Date.now() - started, 'ms');
+          break;
+        }
+        // Still at login / register / login_auth_error (not yet signed in).
+        if (!sawModal) {
+          // Recreated tab booted into login/register form; wait for autoLoginTick to trigger .ncc-root.
+          if (tabRecreated) continue;
+          // In-place mode: modal never appeared on login/register; only exit if modal wasn't expected.
+          modalCleared = true;
+          console.log('[captcha-escape] VERIFIED', profileId, '(no modal)', 'at', Date.now() - started, 'ms');
+          break;
+        }
+        // Modal had appeared, and now closed while still on login/register!
+        const hasCaptchaErr = Boolean(page && /ยืนยันว่าคุณไม่ใช่บอท|ไม่สำเร็จ/.test(page.errText || ''));
+        if (hasCaptchaErr) {
+          // Continue button (empty token) was rejected by server; stay on Home IP while form re-submits!
+          modalClosedAt = 0;
+          sawTokenFilled = false;
+          continue;
+        }
+        if (page && page.phase === 'register' && sawTokenFilled) {
+          // Signup Turnstile passed: hand Home IP back promptly so signup request doesn't hit IP cap.
+          modalCleared = true;
+          console.log('[captcha-escape] VERIFIED', profileId, '(register token filled)', 'at', Date.now() - started, 'ms');
+          break;
+        }
+        if (!modalClosedAt) modalClosedAt = Date.now();
+        if (page && page.submitting) {
+          // Login request with Turnstile token is currently in-flight; wait for session to save!
+          if (Date.now() - modalClosedAt < 12000) continue;
+        }
+        if (clickedContinueAt && !sawTokenFilled) {
+          // Clicked Continue (returns empty token ''); don't assume verified unless auth succeeds!
+          if (Date.now() - modalClosedAt < 12000) continue;
+          // Server stayed unauthenticated without error? Reset so we don't falsely report VERIFIED.
+          sawModal = false;
+          clickedContinueAt = 0;
+          modalClosedAt = 0;
+          continue;
+        }
+        if (Date.now() - modalClosedAt < 3500 && page && page.phase === 'login') {
+          // Give auth RPC a brief window to flip from login -> char_select so syncClientStorage captures it.
+          continue;
+        }
         modalCleared = true;
-        console.log('[captcha-escape] VERIFIED', profileId, probe === null ? '(modal closed)' : '(token filled)',
+        console.log('[captcha-escape] VERIFIED', profileId, sawTokenFilled ? '(token filled)' : '(modal closed)',
           'at', Date.now() - started, 'ms');
         break;
       }
-      await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
 
-      // CF_MODAL_PROBE_JS returns early with continueBtn null whenever the modal is NOT showing the
-      // load error — that is the healthy case where Cloudflare rendered its checkbox and the game is
-      // saying "ติ๊กช่องหรือรอให้ตรวจเสร็จ". This loop used to wait 120s for a button that cannot
-      // appear in that state and then reload a widget that was working perfectly. Tick the box here
-      // instead, the same thing the main ladder does, so the escape is useful in both states.
-      // Tick whenever a real widget is on screen, even if the stale "โหลดตัวตรวจบอทไม่ได้" line and
-      // its ดำเนินการต่อ button are up alongside it — a user screenshot showed exactly that pairing,
-      // with the checkbox never touched because the error text sent every code path to the button.
-      if (probe.needsTick === true && ((probe.widget && tickAttempts < 2) || !probe.continueBtn)) {
+      // Modal IS visible & needs verification!
+      sawBooted = true;
+      sawModal = true;
+      modalClosedAt = 0;
+      signedInAt = 0;
+      if (clickedContinueAt) {
+        clickedContinueAt = 0;
+        tickAttempts = 0;
+      }
+      await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
+      if (Date.now() - lastActionAt < 6000) continue;
+
+      if (probe.needsTick === true && probe.widget && (!probe.retry || tickAttempts < 2)) {
         tickAttempts++;
-        // Latch it: this gates the last-resort reload, and "we saw a working widget at some point
-        // in this window" is the question, not "is one up on this particular pass".
-        if (probe.widget) sawHealthyWidget = true;
-        const box = (await cdpFindTurnstileBox(liveClient.sessionId).catch(() => null)) || probe.widget;
+        sawHealthyWidget = true;
+        let box = (await cdpFindTurnstileBox(liveClient.sessionId).catch(() => null)) || probe.widget;
         if (box) {
-          const bx = Math.round(box.x + Math.min(32, Math.max(22, box.width * 0.1)));
-          const by = Math.round(box.y + box.height / 2);
-          if (bx > 0 && by > 0) {
-            await cdpMouseClick(liveClient.sessionId, bx, by, 18, 18).catch(() => false);
-            lastContinueClickAt = Date.now();
-            // The checkbox lives in a cross-origin Cloudflare iframe, so it cannot be clicked from
-            // the page as a fallback. All we can do is notice that the coordinate was unreachable
-            // and say so, instead of counting a click that never landed as a success.
-            const at = await evaluate(liveClient, '(function(){var e=document.elementFromPoint(' + bx + ',' + by + ');' +
-              'return {vw:window.innerWidth,vh:window.innerHeight,tag:e?e.tagName:null};})()',
-              2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
-            if (at && (bx >= at.vw || by >= at.vh || !at.tag)) {
-              console.log('[captcha-escape] checkbox at', bx + ',' + by, 'is outside the', at.vw + 'x' + at.vh, 'viewport for', profileId, '— click could not land');
-            } else {
-              console.log('[captcha-escape] ticked the verify checkbox for', profileId, 'at', Date.now() - started, 'ms');
-            }
+          const tickPt = (b) => ({
+            x: Math.round(b.x + Math.min(32, Math.max(22, b.width * 0.1))),
+            y: Math.round(b.y + b.height / 2)
+          });
+          let pt = tickPt(box);
+          let reach = await evaluate(liveClient, buildTickReachJs(pt.x, pt.y), 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+          if (reach && !reach.onWidget && reach.rect && reach.rect.width > 20) {
+            box = reach.rect;
+            pt = tickPt(box);
+            reach = await evaluate(liveClient, buildTickReachJs(pt.x, pt.y), 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+          }
+          if (pt.x > 0 && pt.y > 0 && (!reach || reach.onWidget)) {
+            await cdpMouseClick(liveClient.sessionId, pt.x, pt.y, 18, 18).catch(() => false);
+            lastActionAt = Date.now();
+            console.log('[captcha-escape] ticked the verify checkbox for', profileId, 'at', Date.now() - started, 'ms');
+          } else {
+            console.log('[captcha-escape] checkbox unreachable for', profileId,
+              reach ? ('point ' + pt.x + ',' + pt.y + ' vw=' + reach.vw + 'x' + reach.vh + ' hit=' + reach.tag) : 'probe=null');
           }
         }
         continue;
       }
-      // The load-error state: no checkbox will ever render, so ดำเนินการต่อ is the way forward.
+      // Widget load failed ("โหลดตัวตรวจบอทไม่ได้"): try ลองใหม่ first (up to 3x) so Turnstile redraws
+      // cleanly inside the Home-IP tab rather than immediately closing the modal via ดำเนินการต่อ.
+      if (probe.retry && retryClicks < 3) {
+        const rx = Math.round(probe.retry.x + probe.retry.width / 2);
+        const ry = Math.round(probe.retry.y + probe.retry.height / 2);
+        if (rx > 0 && ry > 0) {
+          await cdpMouseClick(liveClient.sessionId, rx, ry, 10, 6).catch(() => false);
+          lastActionAt = Date.now();
+          retryClicks++;
+          tickAttempts = 0;
+          console.log('[captcha-escape] clicked ลองใหม่ (' + retryClicks + '/3)', profileId, 'at', Date.now() - started, 'ms');
+          continue;
+        }
+      }
+      // Fallback: ดำเนินการต่อ if retry isn't available or retries were exhausted.
       if (probe.continueBtn) {
         {
           const cx = Math.round(probe.continueBtn.x + probe.continueBtn.width / 2);
           const cy = Math.round(probe.continueBtn.y + probe.continueBtn.height / 2);
           if (cx > 0 && cy > 0) {
             await cdpMouseClick(liveClient.sessionId, cx, cy, 18, 14).catch(() => false);
-            lastContinueClickAt = Date.now();
-            // cdpMouseClick reports success even when the coordinate lands outside the viewport and
-            // therefore hits nothing, so confirm the button was really reachable. When it was not,
-            // the probe clicks it in the page so the game's handler still runs instead of us looping
-            // on a click that can never land.
+            lastActionAt = Date.now();
+            clickedContinueAt = lastActionAt;
             const reach = await evaluate(liveClient, CAPTCHA_CONTINUE_REACH_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
             if (reach && reach.clickedInPage) {
               console.log('[captcha-escape] ดำเนินการต่อ outside viewport for', profileId,
@@ -15053,21 +15207,18 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         deviceGroupId: slot.deviceGroupId,
         profileIds: [profileId],
       });
-      await applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] }).catch(() => {});
+      const applyRes = await applyProxyModeToOpenWindows({ onlyProfileIds: [profileId] }).catch(() => null);
+      const tabRecreated = Boolean(
+        applyRes && Array.isArray(applyRes.details) &&
+        applyRes.details.some(d => d && d.profileId === profileId && d.action === 'recreated-direct-home-ip')
+      );
       await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_SETTLE_MS));
 
-      // Do NOT reload the page. The modal already on screen has ดำเนินการต่อ ready to click, and
-      // reloading throws away the live game session state (open sockets, in-game WebSocket, char
-      // list cache). Clicking ดำเนินการต่อ on the existing modal dismisses it; the game's next
-      // captcha challenge then fires fresh on the home IP and verifies on its own through the
-      // existing auto-tick. We just need the home proxy to be live before the click so the widget's
-      // submit goes out via the new IP — the 2.5s settle above handles that.
-      // A profile that reaches in_game gets the longer settle: restoring too early there lets
-      // Cloudflare re-challenge the very next request from the (likely flagged) proxy IP.
-      // A profile that only cleared the modal is still sitting at login/register, and the sign-up it
-      // is about to submit MUST NOT go out from the home IP — the game rate-limits registrations per
-      // IP. Give the token submit a moment, then hand the IP straight back.
-      const loop = await runCaptchaContinueClickLoop(profileId, started);
+      const loop = await runCaptchaContinueClickLoop(profileId, started, { tabRecreated });
+      const liveAfterEscape = clients.get(profileId);
+      if (liveAfterEscape && liveAfterEscape.sessionId) {
+        await syncClientStorage(liveAfterEscape, true).catch(() => {});
+      }
       if (loop.reachedInGame) {
         await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS));
         console.log('[captcha-escape] PASS', profileId, 'total', Date.now() - started, 'ms');
@@ -15096,6 +15247,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     try {
       for (const c of Array.from(clients.values())) {
         if (!c || !c.sessionId || stoppedProfiles.has(c.profileId)) continue;
+        if (captchaEscapeActive.has(c.profileId)) continue;
         // Skip confirmed in_game / healthy tabs whose fresh live state says no captcha modal is open.
         // Because c.lastGoodStateAt is never zeroed on non-live-state evals, this stays accurate even under heavy polling.
         const polled = c.lastGoodState;
