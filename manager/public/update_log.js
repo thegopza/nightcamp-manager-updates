@@ -9,6 +9,29 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.325',
+      date: '2026-12-27 17:45',
+      type: 'major',
+      title: 'ย้ายเข้าวง IP บ้านได้จริงแล้ว และหน้ารวมบอกได้แล้วว่าจอไหนติดหน้ายืนยันตัวตน',
+      badge: 'UI ใหม่ · ป้ายสถานะยืนยันตัวตน + แก้การย้ายเข้าวง IP บ้าน',
+      features: [
+        'การ์ดจอขึ้นป้าย "🛡️ กำลังยืนยันตัวตน" ทันทีที่จอนั้นติดหน้าต่างยืนยัน ทำให้ดูจากหน้ารวมได้เลยว่าจอไหนค้างเพราะอะไร โดยไม่ต้องไล่เปิดหน้าต่างเกมทีละจอ'
+      ],
+      fixes: [
+        'แก้ปัญหาใหญ่ที่จอซึ่งถูกสั่งย้ายเข้าวง IP บ้านไม่ได้ย้ายจริง ระบบขึ้นว่ากำลังย้ายและจองช่องไว้เรียบร้อย แต่หน้าต่างเกมยังออกเน็ตทางพร็อกซีตัวเดิมตลอดเวลา การย้ายเข้าวงบ้านจึงไม่เคยช่วยให้ผ่านการยืนยันเลย ตอนนี้หน้าต่างจะถูกสลับมาใช้เน็ตบ้านจริง ๆ',
+        'แก้สถานะบนหน้ารวมที่ยังขึ้นว่า "สมัครสมาชิกหรือเข้าสู่ระบบก่อนเข้าเกม" ทั้งที่จอนั้นมีหน้าต่างยืนยันตัวตนเปิดค้างอยู่'
+      ],
+      uiPreviews: [
+        {
+          label: 'UI ใหม่ · ป้ายสถานะยืนยันตัวตนบนการ์ดจอ',
+          title: 'ป้าย "🛡️ กำลังยืนยันตัวตน" บนการ์ดจอ',
+          desc: 'จอที่ติดหน้าต่างยืนยันตัวตนจะขึ้นป้ายสีเหลืองบนการ์ดทันที ดูจากหน้ารวมได้เลยว่าจอไหนค้างอยู่ตรงขั้นตอนนี้ ไม่ต้องเปิดหน้าต่างเกมไล่ดูทีละจอเหมือนเดิม',
+          img: 'assets/updates/captcha-status-badge.svg',
+          mockupHtml: "<div style=\"font-family:'Segoe UI',Tahoma,sans-serif;background:#0c1220;border-radius:14px;padding:18px\"><div style=\"color:#8ea3c7;font-size:13px;margin-bottom:12px\">สถานะบนการ์ดจอ</div><div style=\"display:flex;gap:14px;flex-wrap:wrap\"><div style=\"flex:1;min-width:240px;border:1.5px solid #24304a;border-radius:12px;padding:14px\"><div style=\"color:#5f7193;font-size:12px;margin-bottom:8px\">ก่อนหน้านี้</div><div style=\"color:#dce6f8;font-size:15px;font-weight:600\">จอที่ 22</div><div style=\"color:#6d7f9f;font-size:12px;margin-top:6px\">สมัครสมาชิกหรือเข้าสู่ระบบก่อนเข้าเกม</div><div style=\"color:#55637f;font-size:11.5px;margin-top:6px\">ไม่มีอะไรบอกว่าติดหน้ายืนยันตัวตนอยู่</div></div><div style=\"flex:1;min-width:240px;border:1.5px solid rgba(242,183,60,.45);background:#1a2336;border-radius:12px;padding:14px\"><div style=\"color:#5f7193;font-size:12px;margin-bottom:8px\">ตอนนี้</div><div style=\"color:#dce6f8;font-size:15px;font-weight:600\">จอที่ 22</div><div style=\"display:inline-block;margin-top:8px;padding:5px 13px;border-radius:13px;background:rgba(242,183,60,.16);border:1px solid rgba(242,183,60,.5);color:#f6c45b;font-size:13px;font-weight:600\">🛡️ กำลังยืนยันตัวตน</div><div style=\"color:#6d7f9f;font-size:11.5px;margin-top:8px\">เห็นจากหน้ารวมทันที ไม่ต้องเปิดหน้าต่างเกมดู</div></div></div></div>"
+        }
+      ]
+    },
+    {
       version: 'v2.3.324',
       date: '2026-12-27 17:30',
       type: 'patch',

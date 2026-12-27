@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "ec9cf6c189ccadcc4fa3eb6eb63d12c69c0b9e32",
+  "sourceCommit": "246162d45cc7ce50823ea0424f841c177d8f92b1",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "5d3c96cd59b98716c64df20bd82d67032db7cac7",
-      "sha256": "6238d3f14c38f509e79994c2ada6bac1bba6fafa3426d73a8019e66c01f09bb6"
+      "sha": "ea4fc907a69f7cfecdf95c8e484b05f7d68fe410",
+      "sha256": "9bbb7eb708d8c82790a960768338aa253f192ddf3b3a5df20fd0274a789da3e2"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -234,8 +234,8 @@
     },
     {
       "path": "manager/public/app.js",
-      "sha": "ef59a10eadbf2f6b558aadfd42ce6b318875e1ab",
-      "sha256": "ad448092999c4a2065dc8b5968c3072dca526dc90dd1397bf78328a456da2634"
+      "sha": "dc5d37db8b9978832cbd5f619091134516316e9a",
+      "sha256": "ffa547c40da6ac14a6df0d9eaa9feecb17dc0bfb24aa9598f965e5add0fb23e2"
     },
     {
       "path": "manager/public/assets/pmhee_browser.ico",
@@ -959,8 +959,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "cc149fdd008b785bc674df9f6cedcd686ffd0e8f",
-      "sha256": "29cd4cc14a000d15e6c0dc074f1e8f06bbdb2852ae5846c96953c82826d6cfa1"
+      "sha": "1e19cf2a665d635a78faa6d75f77770badebeadc",
+      "sha256": "4b36270e2bd1d4a893097ffcf8099002b3434a2897cd2b78c442cbadaf61fc19"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",

@@ -7846,7 +7846,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   }
 
   async function recreateProxyContextForClient(c, profile, tunnelInfo, reason = 'proxy-recover', opts = {}) {
-    if (!c || !c.profileId || !tunnelInfo || !tunnelInfo.proxyServerUrl) {
+    // goDirect moves the window OFF its proxy and onto this machine's own connection. There was no
+    // way to express that before: the guard below refused anything without a proxyServerUrl, so no
+    // code path anywhere could take an already-open window back to a direct connection. That is why
+    // the home-IP escape never changed anything — measured on จอ 22 and จอ 23, whose egress stayed
+    // on their proxies for the entire hold.
+    const goDirect = Boolean(tunnelInfo && tunnelInfo.__direct === true);
+    if (!c || !c.profileId || (!goDirect && (!tunnelInfo || !tunnelInfo.proxyServerUrl))) {
       return { ok: false, error: 'Missing client or tunnelInfo' };
     }
     const pid = c.profileId;
@@ -7893,11 +7899,15 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           : await cookiePromise;
         if (Array.isArray(cookieRes?.cookies)) savedCookies = cookieRes.cookies;
       } catch (_) {}
-      const ctxRes = await send('Target.createBrowserContext', {
-        disposeOnDetach: false,
-        proxyServer: tunnelInfo.proxyServerUrl,
-        proxyBypassList: 'localhost,127.0.0.1'
-      });
+      // A context created with no proxyServer uses the browser's own connection, which is the home
+      // IP. That is the whole of "going direct".
+      const ctxRes = await send('Target.createBrowserContext', goDirect
+        ? { disposeOnDetach: false }
+        : {
+          disposeOnDetach: false,
+          proxyServer: tunnelInfo.proxyServerUrl,
+          proxyBypassList: 'localhost,127.0.0.1'
+        });
       browserContextId = ctxRes?.browserContextId || null;
       if (!browserContextId) {
         throw new Error('CREATE_BROWSER_CONTEXT_FAILED');
@@ -7949,7 +7959,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       stopProxy(c);
       await new Promise(r => setTimeout(r, 80));
       const newClient = await attach(pid, newTargetId, false, browserContextId);
-      newClient.proxyServerUrl = tunnelInfo.proxyServerUrl;
+      newClient.proxyServerUrl = goDirect ? null : tunnelInfo.proxyServerUrl;
       newClient.proxyReloadFailStreak = 0;
       newClient.osWindowState = priorOsWindowState;
       newClient.lastNonMinimizedState = priorLastNonMinimizedState;
@@ -8463,8 +8473,25 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         const tunnelInfo = signupOnlyTunnel || await screenProxy.acquireForProfile(c.profileId, { debugPort: profile.debugPort });
         rebalanceDeviceGroups(c.profileId, true);
         if (tunnelInfo?.lease?.useHomeIp || tunnelInfo?.lease?.directHomeIp) {
-          updatedTunnels++;
-          details.push({ profileId: c.profileId, action: 'home-ip-direct' });
+          // Holding a home-IP lease is not the same as using one. This branch used to count the
+          // profile and move on, which is correct only if the window is already direct — and for an
+          // escape it never is, because the screen we are rescuing is running inside the very proxy
+          // context we are trying to get it off. The lease flipped, the config said home ring, the
+          // hold file said held, and the traffic kept leaving through the old proxy the whole time.
+          const inProxyCtx = Boolean(c.browserContextId
+            && (customContexts.has(c.browserContextId) || knownProxyContexts.get(c.targetId) === c.browserContextId));
+          if (inProxyCtx) {
+            const rec = await recreateProxyContextForClient(c, profile, { __direct: true }, 'home-ip-direct');
+            if (rec.ok) {
+              switched++;
+              details.push({ profileId: c.profileId, action: 'recreated-direct-home-ip' });
+            } else {
+              details.push({ profileId: c.profileId, action: 'error', error: rec.error });
+            }
+          } else {
+            updatedTunnels++;
+            details.push({ profileId: c.profileId, action: 'home-ip-direct' });
+          }
           continue;
         }
         const portMatches = !c.proxyServerUrl || !tunnelInfo?.proxyServerUrl || c.proxyServerUrl === tunnelInfo.proxyServerUrl;

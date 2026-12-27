@@ -357,6 +357,10 @@ let currentProfiles = [];
 let currentBandwidthSummary = null;
 let allWindowsHidden = true;
 let autoFocusZeroRender = true;
+let deepMinimized = false;
+let deepMinimizedCount = 0;
+let deepOpenWindowCount = 0;
+let lastSystemCpuPct = null;
 
 function updateZeroRenderToolbarBtn() {
   const btn = document.getElementById("btn-toggle-all-windows");
@@ -369,6 +373,72 @@ function updateZeroRenderToolbarBtn() {
     btn.style.border = active ? "1px solid rgba(56, 189, 248, 0.55)" : "1px solid rgba(148, 163, 184, 0.35)";
     btn.style.background = active ? "rgba(14, 165, 233, 0.16)" : "rgba(15, 23, 42, 0.45)";
     btn.style.color = active ? "#7dd3fc" : "#e2e8f0";
+  }
+}
+
+const MINIMIZE_DOWN_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;"><rect x="2" y="2.5" width="12" height="11" rx="2.2" stroke="#38bdf8" stroke-width="1.5"/><path d="M5 9.8H11" stroke="#7dd3fc" stroke-width="1.7" stroke-linecap="round"/><path d="M8 4.8V8.2M8 8.2L6.2 6.5M8 8.2L9.8 6.5" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const RESTORE_UP_ICON_SVG = '<span class="nc-min-pulse-dot" aria-hidden="true"></span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;"><rect x="2" y="3" width="12" height="10.5" rx="2.2" stroke="#34d399" stroke-width="1.5"/><path d="M5 6.2H11" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round"/><path d="M8 11.2V7.8M8 7.8L6.2 9.5M8 7.8L9.8 9.5" stroke="#34d399" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function updateMinimizeAllToolbarBtn() {
+  const btn = document.getElementById("btn-minimize-all-windows");
+  const iconEl = document.getElementById("icon-minimize-all-windows");
+  const lblEl = document.getElementById("lbl-minimize-all-windows");
+  const badgeEl = document.getElementById("badge-minimize-cpu");
+  if (!btn) return;
+
+  const hasCpu = typeof lastSystemCpuPct === "number" && Number.isFinite(lastSystemCpuPct);
+  const cpuPct = hasCpu ? Math.max(0, Math.min(100, Math.round(lastSystemCpuPct))) : null;
+  const cpuInline = hasCpu ? ` · CPU ${cpuPct}%` : "";
+  const isPartial = Boolean(deepOpenWindowCount > 0 && deepMinimizedCount > 0 && deepMinimizedCount < deepOpenWindowCount);
+  const isAllMinimized = Boolean(!isPartial && ((deepOpenWindowCount > 0 && deepMinimizedCount >= deepOpenWindowCount) || (deepOpenWindowCount <= 0 && (deepMinimized || deepMinimizedCount > 0))));
+
+  if (isPartial) {
+    btn.classList.remove("is-active");
+    if (iconEl) iconEl.innerHTML = MINIMIZE_DOWN_ICON_SVG;
+    if (lblEl) {
+      lblEl.textContent = `พับจอที่เหลือ (พับอยู่ ${deepMinimizedCount}/${deepOpenWindowCount} จอ${cpuInline})`;
+    }
+    if (badgeEl) {
+      badgeEl.textContent = "";
+      badgeEl.className = "nc-min-cpu-badge";
+    }
+    btn.title = `พับอยู่ ${deepMinimizedCount}/${deepOpenWindowCount} จอ · คลิกเพื่อพับหน้าจอที่เปิดค้างอยู่ทั้งหมดให้ครบทุกจอ`;
+  } else if (isAllMinimized) {
+    btn.classList.add("is-active");
+    if (iconEl) iconEl.innerHTML = RESTORE_UP_ICON_SVG;
+    let countText = "";
+    if (deepMinimizedCount > 0) {
+      countText = `${deepMinimizedCount} จอ`;
+    } else if (deepOpenWindowCount > 0) {
+      countText = `${deepOpenWindowCount} จอ`;
+    } else {
+      countText = "ทุกจอ";
+    }
+    if (lblEl) {
+      lblEl.textContent = `กางหน้าจอทุกจอ (พับอยู่ ${countText}${cpuInline})`;
+    }
+    if (badgeEl) {
+      badgeEl.textContent = "";
+      badgeEl.className = "nc-min-cpu-badge";
+    }
+    btn.title = "กำลังเปิดโหมดพับหน้าจอประหยัด CPU (Ultra-Low CPU) · บอท/ตี้/ตลาดทำงาน 100% · คลิกเพื่อกางทุกจอกลับมา หรือคลิกจอใน Taskbar เพื่อเปิดดูทีละจอได้ทันที";
+  } else {
+    btn.classList.remove("is-active");
+    if (iconEl) iconEl.innerHTML = MINIMIZE_DOWN_ICON_SVG;
+    if (lblEl) {
+      lblEl.textContent = "พับหน้าจอทุกจอ (ประหยัด CPU)";
+    }
+    if (badgeEl) {
+      if (hasCpu && deepOpenWindowCount > 0) {
+        badgeEl.textContent = `CPU ${cpuPct}%`;
+        const tierCls = cpuPct >= 85 ? "is-crit" : (cpuPct >= 70 ? "is-high" : "is-med");
+        badgeEl.className = `nc-min-cpu-badge ${tierCls}`;
+      } else {
+        badgeEl.textContent = "";
+        badgeEl.className = "nc-min-cpu-badge";
+      }
+    }
+    btn.title = "พับหน้าต่างเกมทุกจอลง Taskbar + เข้าโหมด Ultra-Low CPU (บอท/ตี้/ตลาดทำงาน 100% · คลิกจอไหนใน Taskbar จอนั้นเด้งภาพกลับมาทันที)";
   }
 }
 
@@ -422,9 +492,84 @@ let topHudZIndex = 10000;
 // INITIALIZATION & POLLING
 // ==========================================
 let fetchProfilesInFlight = null;
+let fetchProfilesSeq = 0;
 let hasSeededJailAutoCloseEvent = false;
 let seenJailAutoCloseEventId = null;
 let __ncProfilesFirstLoaded = false;
+const lastGoodLiveStateById = new Map(); // profileId -> { liveState, ts }
+const STICKY_LIVE_STATE_GRACE_MS = 30000;
+let __lastDeviceManagerSyncSig = '';
+
+function applyStickyLiveStateGrace(profiles) {
+  if (!Array.isArray(profiles)) return profiles;
+  const now = Date.now();
+  const seenIds = new Set();
+  for (let i = 0; i < profiles.length; i++) {
+    const p = profiles[i];
+    if (!p || !p.id) continue;
+    const pid = String(p.id);
+    seenIds.add(pid);
+    const explicitlyClosed =
+      (p.isOpen === false && !p.isRunning && !p.running) ||
+      (p.isRunning === false && p.isOpen !== true && !p.running);
+    if (explicitlyClosed) {
+      lastGoodLiveStateById.delete(pid);
+      continue;
+    }
+    const ls = p.liveState;
+    const isValidInGame = Boolean(
+      ls &&
+      typeof ls === 'object' &&
+      !ls._syntheticLoading &&
+      !ls.error &&
+      ls.screenPhase === 'in_game'
+    );
+    if (isValidInGame) {
+      const cleanSnap = { ...ls };
+      delete cleanSnap._stickyGrace;
+      delete cleanSnap._stickyAgeMs;
+      const prevCached = lastGoodLiveStateById.get(pid);
+      const nextTs = (ls._cachedFallback && prevCached) ? prevCached.ts : now;
+      lastGoodLiveStateById.set(pid, { liveState: cleanSnap, ts: nextTs });
+      continue;
+    }
+    const isTransientLoadingOrErr = Boolean(
+      !ls ||
+      ls._syntheticLoading ||
+      ls.screenPhase === 'loading' ||
+      ls.error
+    );
+    if (p.isOpen !== false && isTransientLoadingOrErr && lastGoodLiveStateById.has(pid)) {
+      const cached = lastGoodLiveStateById.get(pid);
+      const ageMs = Math.max(0, now - cached.ts);
+      if (ageMs < STICKY_LIVE_STATE_GRACE_MS) {
+        const merged = {
+          ...cached.liveState,
+          screenPhase: 'in_game',
+          _stickyGrace: true,
+          _stickyAgeMs: ageMs
+        };
+        delete merged._syntheticLoading;
+        delete merged.error;
+        if (ls && typeof ls.zeroRender === 'boolean') {
+          merged.zeroRender = ls.zeroRender;
+        }
+        if (ls && typeof ls._staleMs === 'number') {
+          merged._staleMs = Math.max(ls._staleMs, ageMs);
+        }
+        p.liveState = merged;
+      } else {
+        lastGoodLiveStateById.delete(pid);
+      }
+    }
+  }
+  for (const pid of Array.from(lastGoodLiveStateById.keys())) {
+    if (!seenIds.has(pid)) lastGoodLiveStateById.delete(pid);
+  }
+  return profiles;
+}
+window.__ncApplyStickyLiveStateGrace = applyStickyLiveStateGrace;
+window.__ncLastGoodLiveStateById = lastGoodLiveStateById;
 
 function __ncEnsureInitialSkeletons() {
   if (__ncProfilesFirstLoaded || !gridEl) return;
@@ -434,10 +579,12 @@ function __ncEnsureInitialSkeletons() {
   }
 }
 
-async function fetchProfiles() {
-  if (fetchProfilesInFlight) return fetchProfilesInFlight;
+async function fetchProfiles(opts = {}) {
+  const force = Boolean(opts && opts.force);
+  if (fetchProfilesInFlight && !force) return fetchProfilesInFlight;
   if (!__ncProfilesFirstLoaded) __ncEnsureInitialSkeletons();
-  fetchProfilesInFlight = (async () => {
+  const mySeq = ++fetchProfilesSeq;
+  const reqPromise = (async () => {
     try {
       const openHudIds = typeof activeWebHuds === 'object' && activeWebHuds
         ? Object.keys(activeWebHuds).filter(Boolean)
@@ -448,6 +595,7 @@ async function fetchProfiles() {
       const res = await fetch(profilesUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (mySeq < fetchProfilesSeq) return;
       if (data.success) {
         __ncProfilesFirstLoaded = true;
         if (window.PmConnectionBanner && typeof window.PmConnectionBanner.reportSuccess === 'function') {
@@ -456,12 +604,30 @@ async function fetchProfiles() {
         if (window.__pmBootSplashState && window.__pmBootSplashState.active && typeof window.__pmDismissBootSplash === 'function') {
           window.__pmDismissBootSplash(false);
         }
+        applyStickyLiveStateGrace(data.profiles);
         currentProfiles = data.profiles;
         window.currentProfiles = currentProfiles;
         window.profiles = currentProfiles;
         currentBandwidthSummary = data.bandwidthSummary || null;
         allWindowsHidden = !!data.allWindowsHidden;
         autoFocusZeroRender = typeof data.autoFocusZeroRender === "boolean" ? data.autoFocusZeroRender : allWindowsHidden;
+        const dms = data.deepMinimizeState && typeof data.deepMinimizeState === "object" ? data.deepMinimizeState : null;
+        deepMinimized = typeof data.deepMinimized === "boolean"
+          ? data.deepMinimized
+          : Boolean(dms && dms.active);
+        deepMinimizedCount = Number.isFinite(Number(data.minimizedCount))
+          ? Number(data.minimizedCount)
+          : (dms && Number.isFinite(Number(dms.minimizedCount)) ? Number(dms.minimizedCount) : 0);
+        deepOpenWindowCount = Number.isFinite(Number(data.openWindowCount))
+          ? Number(data.openWindowCount)
+          : (dms && Number.isFinite(Number(dms.openCount)) ? Number(dms.openCount) : 0);
+        if (typeof data.systemCpuPct === "number" && Number.isFinite(data.systemCpuPct)) {
+          lastSystemCpuPct = data.systemCpuPct;
+        } else if (dms && typeof dms.systemCpuPct === "number" && Number.isFinite(dms.systemCpuPct)) {
+          lastSystemCpuPct = dms.systemCpuPct;
+        } else if (data.systemCpuPct === null) {
+          lastSystemCpuPct = null;
+        }
         if (data.autoRenewSummary) {
           window.__autoRenewSummary = data.autoRenewSummary;
           if (typeof updateAutoRenewToolbarBadge === 'function') {
@@ -470,8 +636,17 @@ async function fetchProfiles() {
         }
         
         updateZeroRenderToolbarBtn();
+        updateMinimizeAllToolbarBtn();
 
-        if (typeof window.refreshPartyManagerData === 'function' && (Date.now() - (window.__lastPartyPollAt || 0) > 4000)) {
+        if (data.uiDisplayPrefs && typeof hydrateUiDisplayPrefsFromServer === 'function') {
+          hydrateUiDisplayPrefsFromServer(data.uiDisplayPrefs);
+        }
+
+        const isPartyDrawerOpen = Boolean(
+          document.body.classList.contains('pt-open') ||
+          document.getElementById('pm-drawer')?.classList.contains('open')
+        );
+        if (!document.hidden && (cardViewMode === 'party' || isPartyDrawerOpen) && typeof window.refreshPartyManagerData === 'function' && (Date.now() - (window.__lastPartyPollAt || 0) > 4000)) {
           window.__lastPartyPollAt = Date.now();
           window.refreshPartyManagerData();
         }
@@ -490,21 +665,40 @@ async function fetchProfiles() {
         if (typeof window.updateJailManagerFromProfiles === 'function') {
           window.updateJailManagerFromProfiles(currentProfiles);
         }
+        if (typeof updateClearAllCancerButton === 'function') {
+          updateClearAllCancerButton(currentProfiles);
+        }
         if (typeof window.updateDeviceManagerFromProfiles === 'function') {
-          window.updateDeviceManagerFromProfiles(
-            currentProfiles,
-            data.deviceGroups,
-            data.screenProxySummary ? data.screenProxySummary.maxScreensPerIp : undefined,
-            {
-              customIpConfig: data.customIpConfig,
-              customGroupLeases: data.customGroupLeases,
-              ipSurchargeConfig: data.ipSurchargeConfig || (data.screenProxySummary ? data.screenProxySummary.surchargeConfig : undefined),
-              screenProxySummary: data.screenProxySummary,
-              lastJailAutoCloseEvent: data.lastJailAutoCloseEvent,
-              delayLaunchConfig: data.delayLaunchConfig,
-              delayLaunchQueue: data.delayLaunchQueue
-            }
-          );
+          const isDvDrawerOpen = Boolean(document.body && document.body.classList.contains('dv-open'));
+          const dlq = data.delayLaunchQueue;
+          const isDelayQueueActive = Boolean(dlq && dlq.active);
+          const dvSig = [
+            currentProfiles.length,
+            Array.isArray(data.deviceGroups) ? data.deviceGroups.length : 0,
+            data.screenProxySummary ? data.screenProxySummary.maxScreensPerIp : '',
+            Array.isArray(data.customIpConfig?.ipGroups) ? data.customIpConfig.ipGroups.length : 0,
+            Array.isArray(data.customGroupLeases) ? data.customGroupLeases.length : 0,
+            isDelayQueueActive ? `${dlq.launchedCount}/${dlq.totalCount}/${dlq.nextRemainingSec || 0}` : '0',
+            data.delayLaunchConfig?.enabled ? 1 : 0,
+            data.lastJailAutoCloseEvent?.id || ''
+          ].join('|');
+          if (isDvDrawerOpen || isDelayQueueActive || dvSig !== __lastDeviceManagerSyncSig) {
+            __lastDeviceManagerSyncSig = dvSig;
+            window.updateDeviceManagerFromProfiles(
+              currentProfiles,
+              data.deviceGroups,
+              data.screenProxySummary ? data.screenProxySummary.maxScreensPerIp : undefined,
+              {
+                customIpConfig: data.customIpConfig,
+                customGroupLeases: data.customGroupLeases,
+                ipSurchargeConfig: data.ipSurchargeConfig || (data.screenProxySummary ? data.screenProxySummary.surchargeConfig : undefined),
+                screenProxySummary: data.screenProxySummary,
+                lastJailAutoCloseEvent: data.lastJailAutoCloseEvent,
+                delayLaunchConfig: data.delayLaunchConfig,
+                delayLaunchQueue: data.delayLaunchQueue
+              }
+            );
+          }
         }
         if (data.lastJailAutoCloseEvent && data.lastJailAutoCloseEvent.id) {
           if (!hasSeededJailAutoCloseEvent) {
@@ -548,15 +742,19 @@ async function fetchProfiles() {
         }
       }
     } catch (err) {
+      if (mySeq < fetchProfilesSeq) return;
       console.error("Failed to fetch profiles:", err);
       if (window.PmConnectionBanner && typeof window.PmConnectionBanner.reportError === 'function') {
         window.PmConnectionBanner.reportError(err);
       }
     } finally {
-      fetchProfilesInFlight = null;
+      if (fetchProfilesInFlight === reqPromise) {
+        fetchProfilesInFlight = null;
+      }
     }
   })();
-  return fetchProfilesInFlight;
+  fetchProfilesInFlight = reqPromise;
+  return reqPromise;
 }
 
 function playHumanCheckAlert() {
@@ -1196,7 +1394,7 @@ function renderUsageStatementModal(data) {
   const set=(id,value)=>{const node=document.getElementById(id);if(node)node.innerText=value;},balance=data.balanceUnits/100,today=data.estimatedUnits/100;
   set('us-stat-balance-icon',balance<0?'🚨':'🟢');set('us-stat-balance-title',balance<0?'ส่วนบุญติดลบ':'ส่วนบุญคงเหลือ');set('us-stat-balance-val',balance.toLocaleString());set('us-stat-balance-sub',balance<0?'ยอดส่วนบุญติดลบ':'ยอดส่วนบุญปัจจุบัน');
   set('us-stat-today-val',today.toLocaleString());set('us-stat-today-sub',`วันที่ ${data.bangkokDay} • ${data.billingMode==='shadow'?'ไม่มีการหักจริง':data.billingMode==='deferred'?'คิดตาม slot ที่ใช้จริง':'หักตามรอบ'}`);
-  set('us-daily-rate-banner',`📌 เก็บค่าส่วนบุญวันนี้ = ${data.rateUnits/100} บุญ ต่อจอ (ประจำวันที่ ${data.bangkokDay} • คิดเฉพาะจอที่เปิดใช้งานบอทจริง)`);
+  set('us-daily-rate-banner',`📌 เก็บค่าส่วนบุญวันนี้ = ${data.rateUnits/100} บุญ ต่อจอ (ประจำวันที่ ${data.bangkokDay} • จอที่โดนระงับไม่คิดส่วนบุญในวันนั้น และหากสร้าง/เปิดจอใหม่จะคิดแทนทันที)`);
   set('us-stat-slots-val',String(data.usedSlotsToday));set('us-stat-slots-sub',`เก็บค่าส่วนบุญวันนี้ = ${data.rateUnits/100} บุญ ต่อจอ • คิดจริง ${data.billableSlotsToday} slot • เรท ${data.rateUnits/100} ส่วนบุญ/slot/วัน`);
   set('us-stat-mode-val',data.billingMode==='shadow'?'โหมดทดลอง ไม่หักจริง':'คิดตามการใช้จริง');set('us-stat-mode-sub',Number.isSafeInteger(data.shadowEstimatedUnits)?`ตัวอย่างจาก slot ที่สังเกต ${data.shadowEstimatedUnits/100} ส่วนบุญ (แยกจากยอดรอสรุปจริง)`:'ยอดตาม slot ที่ใช้สคริปต์จริง');
   const balanceNode=document.getElementById('us-stat-balance-val');if(balanceNode)balanceNode.style.color=balance<0?'#f87171':'#34d399';
@@ -1219,7 +1417,7 @@ function renderDailyUsageTab(container,data,todayPoints,activeSlots,ratePoints) 
 function renderLedgerTab(container,data) {
   const labels={usage:'สรุปค่าบริการรายวัน',topup:'เติมส่วนบุญ',adjustment:'ปรับยอดโดยผู้ดูแล',proxy:'สมัครผ่าน Proxy',proxy_register:'สมัครผ่าน Proxy'};
   const entries=data.ledger.filter(row=>Number.isSafeInteger(row.delta_units));if(!entries.length){container.textContent='ยังไม่มีรายการเดินบัญชีส่วนบุญ';return;}
-  container.innerHTML=entries.map(row=>{const amount=row.delta_units/100,time=Number.isSafeInteger(row.created_ms)?new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'short',timeStyle:'short'}).format(new Date(row.created_ms)):'—';return `<div class="us-row-item"><div><strong>${escapeHTML(labels[row.kind]||'รายการเดินบัญชี')}</strong><div>${escapeHTML(row.bangkok_day||time)} ${row.slot_id?'• slot '+escapeHTML(row.slot_id):''}</div><small>${escapeHTML(row.reason||row.entry_key||'')}</small></div><div style="color:${amount<0?'#f87171':'#34d399'}">${amount>0?'+':''}${amount.toLocaleString()} ส่วนบุญ</div></div>`;}).join('');
+  container.innerHTML=entries.map(row=>{const ek=String(row.entry_key||'');const title=(ek.startsWith('nc_ban_waive:')||ek.startsWith('ban_waive:'))?'🚫 คืนส่วนบุญจอโดนระงับ':((ek.startsWith('nc_ban_recharge:')||ek.startsWith('ban_recharge:'))?'🔄 คิดส่วนบุญจอสร้าง/เปิดใหม่':(labels[row.kind]||'รายการเดินบัญชี'));const amount=row.delta_units/100,time=Number.isSafeInteger(row.created_ms)?new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'short',timeStyle:'short'}).format(new Date(row.created_ms)):'—';return `<div class="us-row-item"><div><strong>${escapeHTML(title)}</strong><div>${escapeHTML(row.bangkok_day||time)} ${row.slot_id?'• slot '+escapeHTML(row.slot_id):''}</div><small>${escapeHTML(row.reason||row.entry_key||'')}</small></div><div style="color:${amount<0?'#f87171':'#34d399'}">${amount>0?'+':''}${amount.toLocaleString()} ส่วนบุญ</div></div>`;}).join('');
 }
 
 window.updateUsageStatementDisplay=updateUsageStatementDisplay;
@@ -1437,7 +1635,12 @@ function updateMetrics() {
       window.PmMotion.flashDelta(onlineEl, __prevMetricOnline, onlineCount);
     }
   }
-  const farmingCount = currentProfiles.filter(p => p.liveState && p.liveState.isBotRunning && (!p.liveState.screenPhase || p.liveState.screenPhase === 'in_game')).length;
+  const farmingCount = currentProfiles.filter(p => {
+    if (!p || !p.isRunning || !p.liveState) return false;
+    if (p.liveState.screenPhase && p.liveState.screenPhase !== 'in_game') return false;
+    if (p.liveState.isBotRunning) return true;
+    return Boolean(typeof resolveProfileSystemTaskClient === 'function' && resolveProfileSystemTaskClient(p, p.liveState));
+  }).length;
   if (farmingEl) {
     farmingEl.innerText = farmingCount;
     if (__prevMetricFarming !== null && window.PmMotion && typeof window.PmMotion.flashDelta === 'function') {
@@ -1528,13 +1731,20 @@ function buildNightcampClassSvgDataUrl(clsName) {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 }
 
+function safeCachePortraitInStorage(pid, dataUrl) {
+  if (!pid || !dataUrl || !String(dataUrl).startsWith('data:image/')) return;
+  if (Array.isArray(currentProfiles) && currentProfiles.length > 12) return;
+  if (String(dataUrl).length > 35000) return;
+  try { localStorage.setItem('nc_portrait_' + pid, dataUrl); } catch (_) {}
+}
+
 function getPortraitSrc(p, state) {
   const pid = p?.id || '';
   const livePortrait = state?.portrait || p?.liveState?.portrait || '';
   if (livePortrait && (livePortrait.startsWith('data:image/') || livePortrait.startsWith('/api/profiles/'))) {
     if (pid && livePortrait.startsWith('data:image/')) {
       nightcampPortraitCache[pid] = livePortrait;
-      try { localStorage.setItem('nc_portrait_' + pid, livePortrait); } catch (_) {}
+      safeCachePortraitInStorage(pid, livePortrait);
     } else if (pid && livePortrait.startsWith('/api/profiles/')) {
       nightcampPortraitCache[pid] = livePortrait;
     }
@@ -1562,29 +1772,258 @@ window.getNightcampProfileAvatarUrl = function getNightcampProfileAvatarUrl(prof
   return getPortraitSrc(p, p?.liveState);
 };
 
+function resolveProfileSystemTaskClient(p, state) {
+  if (!p || typeof p !== 'object') return null;
+  const st = state !== undefined ? state : (p.isRunning ? p.liveState : null);
+  const direct = p.systemTask;
+  if (direct && typeof direct === 'object' && direct.label) {
+    const tone = direct.tone === 'dungeon' || direct.kind === 'dungeon' ? 'dungeon' : 'task';
+    return {
+      kind: String(direct.kind || (tone === 'dungeon' ? 'dungeon' : 'task')),
+      label: String(direct.label),
+      tone,
+      detail: String(direct.detail || ''),
+      floor: Number(direct.floor) || 0
+    };
+  }
+
+  const mapId = String(st?.mapId || '').trim();
+  const isInRootMap = mapId.startsWith('root_');
+  if (p.isDungeonRunning || isInRootMap || st?.dungeonActive) {
+    let floor = Number(st?.dungeonFloor) || 0;
+    if (!floor && isInRootMap) {
+      const m = /^root_(\d+)/i.exec(mapId);
+      if (m) floor = Number(m[1]) || 0;
+    }
+    return {
+      kind: 'dungeon',
+      label: floor > 0 ? `🏰 ลงดันอยู่ (ชั้น ${floor})` : '🏰 ลงดันอยู่',
+      tone: 'dungeon',
+      detail: String(p.dungeonStatusText || ''),
+      floor
+    };
+  }
+
+  // A screen held on Cloudflare's verify modal had no badge of its own. captcha_required was not
+  // mentioned anywhere in this file, so the card fell through to the generic pre-game line: the one
+  // state that blocks everything else was the one state the dashboard could not show. It goes above
+  // the task badges because nothing else on the screen can proceed while it is up.
+  if (st?.captchaModalOpen === true || st?.screenPhase === 'captcha_required') {
+    return { kind: 'captcha', label: '🛡️ กำลังยืนยันตัวตน', tone: 'warn', detail: '' };
+  }
+  if (st?.consolidationReceiverMode) {
+    return { kind: 'consolidation', label: '💰 กำลังรวมเงิน', tone: 'task', detail: '' };
+  }
+  if (st?.stealthMarketBusy) {
+    return { kind: 'stealth_consolidate', label: '🕶️ กำลังรวมเงินตลาด', tone: 'task', detail: '' };
+  }
+  if (st?.stockTradeProgressText) {
+    return { kind: 'stock_money', label: '💸 กำลังเทรดฝากขาย', tone: 'task', detail: String(st.stockTradeProgressText) };
+  }
+  if (p.isAutoFarmRunning) {
+    return { kind: 'autofarm', label: '💎 กำลังฟาร์มเพชร', tone: 'task', detail: '' };
+  }
+  if (p.renewState?.active) {
+    return { kind: 'renew', label: '🔄 กำลัง Renew', tone: 'task', detail: String(p.renewState.statusText || '') };
+  }
+  if (p.vaultWithdrawState?.active) {
+    return { kind: 'vault_withdraw', label: '📦 กำลังเบิกคลัง', tone: 'task', detail: String(p.vaultWithdrawState.statusText || '') };
+  }
+  return null;
+}
+
 function getActivityTone(text, screenPhase) {
   if (screenPhase && screenPhase !== 'in_game') {
     if (screenPhase === 'account_banned' || screenPhase === 'char_select_error' || screenPhase === 'login_error' || screenPhase === 'login_auth_error' || screenPhase === 'char_select_online' || screenPhase === 'disconnected') return 'danger';
-    if (screenPhase === 'char_select_limit' || screenPhase === 'loading' || screenPhase === 'char_select_loading' || screenPhase === 'register_queue') return 'warn';
+    if (screenPhase === 'captcha_required' || screenPhase === 'char_select_limit' || screenPhase === 'loading' || screenPhase === 'char_select_loading' || screenPhase === 'register_queue') return 'warn';
     if (screenPhase === 'login' || screenPhase === 'login_loading' || screenPhase === 'char_select' || screenPhase === 'char_create' || screenPhase === 'register') return 'travel';
   }
   const t = String(text || '');
   if (t.includes('ตาย') || t.includes('ชุบ') || t.includes('พลาด') || t.includes('ไม่ตอบ') || t.includes('ไม่ผ่าน') || t.includes('Error') || t.includes('HTTP 5') || t.includes('ค้างออนไลน์')) return 'danger';
+  if (t.includes('ลงดัน') || t.includes('เข้าดัน') || t.includes('ดันเจี้ยน') || t.includes('รากต้นไม้มืด')) return 'dungeon';
+  if (t.includes('รวมเงิน') || t.includes('ฝากขาย') || t.includes('ฟาร์มเพชร') || t.includes('เบิกคลัง') || t.includes('Renew') || t.includes('อัปเดตบอท') || t.includes('รอตี้') || t.includes('รอโอน') || t.includes('แชร์ของ') || t.includes('ช่วยตี้')) return 'task';
   if (t.includes('ซื้อ') || t.includes('ขาย') || t.includes('กำลังโหลด') || t.includes('จำกัด 2 จอ') || t.includes('จำกัด 3 จอ') || t.includes('รีเฟรช') || t.includes('รอคิวสมัคร') || t.includes('ถึงคิวสมัคร')) return 'warn';
   if (t.includes('เดิน') || t.includes('หน้า Login') || t.includes('เลือกตัวละคร') || t.includes('สมัครบัญชี') || t.includes('สร้างตัวละคร') || t.includes('กำลังเข้าสู่ระบบ')) return 'travel';
   if (t.includes('ฟาร์ม') || t.includes('Farm')) return 'farm';
-  if (t.includes('รอ') || t.includes('แสตนด์บาย') || t.includes('หยุด')) return 'idle';
+  if (t.includes('ยืนรอ') || t.includes('แสตนด์บาย') || t.includes('หยุด') || (t.includes('รอ') && !t.includes('รอตี้') && !t.includes('รอโอน'))) return 'idle';
   return 'farm';
 }
 
+function resolveProfileActivityStatus(p, state) {
+  const isOnline = Boolean(p && p.isRunning);
+  const st = state !== undefined ? state : (isOnline ? p?.liveState : null);
+  if (!isOnline) {
+    return { text: 'ออฟไลน์', tone: 'offline', isSystemTask: false, systemTask: null, isActiveWork: false };
+  }
+  const screenPhase = st?.screenPhase || 'in_game';
+  const isPreGameScreen = Boolean(st && screenPhase && screenPhase !== 'in_game');
+  if (isPreGameScreen) {
+    const text = st.screenPhaseLabel || st.botStatus || '⏳ กำลังโหลดเข้าเกม...';
+    return { text, tone: getActivityTone(text, screenPhase), isSystemTask: false, systemTask: null, isActiveWork: false };
+  }
+  // Evaluate active system tasks STRICTLY BEFORE state.botStatus (bot.js leaves "⏸️ ยืนรอ / แสตนด์บาย" when paused for dungeon/consolidation)
+  const systemTask = resolveProfileSystemTaskClient(p, st);
+  if (systemTask) {
+    return {
+      text: systemTask.label,
+      tone: systemTask.tone,
+      isSystemTask: true,
+      systemTask,
+      isActiveWork: true
+    };
+  }
+  const isBotRunning = Boolean(st && st.isBotRunning);
+  if (st) {
+    if (st.botStatus) {
+      return {
+        text: st.botStatus,
+        tone: getActivityTone(st.botStatus, screenPhase),
+        isSystemTask: false,
+        systemTask: null,
+        isActiveWork: isBotRunning
+      };
+    }
+    if (isBotRunning) {
+      return { text: '⚔️ Auto-Farm ทำงาน', tone: 'farm', isSystemTask: false, systemTask: null, isActiveWork: true };
+    }
+    return { text: '⏸️ ยืนรอ / แสตนด์บาย', tone: 'idle', isSystemTask: false, systemTask: null, isActiveWork: false };
+  }
+  return { text: '⏳ กำลังเชื่อมต่อ...', tone: 'warn', isSystemTask: false, systemTask: null, isActiveWork: false };
+}
+
+window.resolveProfileSystemTaskClient = resolveProfileSystemTaskClient;
+window.resolveProfileActivityStatus = resolveProfileActivityStatus;
+
 // State for top-right card dropdown menu & client-side Zeny rate fallback
 let openCardMenuProfileId = null;
+let __cardMenuDomDirty = false;
 const clientZenyTrackers = {};
 
-function syncCardMenuDomState() {
+function buildCardMenuDropdownInnerHtml(p, isOnline, isWindowHidden, bw, allBw) {
+  return `
+                  <div class="card-menu-header">⚙️ จัดการจอ: ${escapeHTML(p.name)}</div>
+                  <div class="card-menu-bw-box">
+                    <div class="cm-bw-head">
+                      <span>🌐 Bandwidth วันนี้ (จอนี้)</span>
+                      <button type="button" class="cm-bw-reset-btn" onclick="resetProfileBandwidth('${p.id}', event)" title="รีเซ็ตสถิติการใช้เน็ตของจอนี้">🔄 รีเซ็ต</button>
+                    </div>
+                    <div class="cm-bw-grid">
+                      <div class="cm-bw-item">
+                        <span class="cm-bw-lbl">ใช้จริงวันนี้</span>
+                        <span class="cm-bw-val">${formatBytes(bw.todayBytes)}</span>
+                        <span class="cm-bw-sub">↓${formatBytesShort(bw.todayRxBytes)} · ↑${formatBytesShort(bw.todayTxBytes)}</span>
+                      </div>
+                      <div class="cm-bw-item">
+                        <span class="cm-bw-lbl">คาดการณ์ 24 ชม.</span>
+                        <span class="cm-bw-val est">${bw.estDayBytes > 0 ? `~${formatBytes(bw.estDayBytes)}` : '--'}</span>
+                        <span class="cm-bw-sub">${isOnline ? `${formatBytesShort(bw.bps)}/s` : 'ออฟไลน์'} · ~${formatBytesShort(bw.bytesPerHour)}/ชม.</span>
+                      </div>
+                    </div>
+                    <div class="cm-bw-total-row" title="ปริมาณการใช้เน็ตรวมทุกจอวันนี้และคาดการณ์ 24 ชม. สำหรับคำนวณแพ็กเกจ Proxy / VPN">
+                      <span>🌍 รวมทุกจอ: <b>${formatBytes(allBw.todayBytes)}</b></span>
+                      <span>(~<b>${formatBytes(allBw.totalEstDayBytes)}</b>/วัน)</span>
+                    </div>
+                  </div>
+                  ${isOnline ? `
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); focusClientWindow('${p.id}', this)">
+                    <span class="cm-icon">🔝</span>
+                    <span>ดึงจอขึ้นบนสุด (Popup)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); reloadClientPage('${p.id}', event, this)">
+                    <span class="cm-icon">🔄</span>
+                    <span>รีเฟรชหน้าเกม (Reload)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); toggleClientWindow('${p.id}')">
+                    <span class="cm-icon">⚡</span>
+                    <span>${isWindowHidden ? 'แสดงภาพกราฟิกปกติ' : 'พักการ์ดจอ (Zero-Render)'}</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); resetClientScreenSleep('${p.id}', this)">
+                    <span class="cm-icon">🧹</span>
+                    <span>ล้างพักจอ / คืนหน้าจอ</span>
+                  </button>
+                  <button type="button" class="card-menu-item cm-warn" onclick="closeCardMenu(); stopClient('${p.id}')">
+                    <span class="cm-icon">⏹️</span>
+                    <span>ปิดจอเกมนี้</span>
+                  </button>
+                  <div class="card-menu-divider"></div>` : ''}
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openNightcampCharacterModal('${p.id}')">
+                    <span class="cm-icon">🎒</span>
+                    <span>ข้อมูลตัวละคร / สวมใส่ / กระเป๋า</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openWebBotHUD('${p.id}')">
+                    <span class="cm-icon">🎮</span>
+                    <span>เปิดเมนูบอท Nightcamp</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openScriptPlanModal('${p.id}')">
+                    <span class="cm-icon">📜</span>
+                    <span>ตั้งค่า Plan Script & Auto-Quest</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); rerollProfileBuildSeed('${p.id}')">
+                    <span class="cm-icon">🎲</span>
+                    <span>สุ่มผังสกิลใหม่ (Re-roll)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openProfileRenewModal('${p.id}')" style="color: #fef08a;">
+                    <span class="cm-icon">🕊️</span>
+                    <span>Renew ตัวละคร (สร้างใหม่ + ลบตัวเก่า)</span>
+                  </button>
+                  ${isOnline ? `
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openConfigCopyDialog('${p.id}')">
+                    <span class="cm-icon">📋</span>
+                    <span>คัดลอกการตั้งค่าไปจออื่น</span>
+                  </button>` : ''}
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'whitelist')">
+                    <span class="cm-icon">🛡️</span>
+                    <span>จัดการ Whitelist (ห้ามขาย)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'forceSell')">
+                    <span class="cm-icon">💰</span>
+                    <span>จัดการรายการบังคับขาย NPC</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'cmarket')">
+                    <span class="cm-icon">🏪</span>
+                    <span>จัดการ List ตลาดกลาง (Auto-Sell)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openSaveClientPresetModal('${p.id}')">
+                    <span class="cm-icon">💾</span>
+                    <span>บันทึกเข้า Save List (Preset)</span>
+                  </button>
+                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openEditModal('${p.id}')">
+                    <span class="cm-icon">⚙️</span>
+                    <span>แก้ไขการตั้งค่าโปรไฟล์</span>
+                  </button>
+                  <div class="card-menu-divider"></div>
+                  <button type="button" class="card-menu-item cm-danger" onclick="closeCardMenu(); deleteProfile('${p.id}')">
+                    <span class="cm-icon">🗑️</span>
+                    <span>ลบโปรไฟล์</span>
+                  </button>`;
+}
+
+function hydrateLazyCardMenuDropdown(profileId, dropdownEl) {
+  const pid = String(profileId || '');
+  if (!pid) return false;
+  const dropdown = dropdownEl || document.querySelector(`.card-menu-dropdown[data-lazy-menu="${CSS.escape(pid)}"]`) || document.querySelector(`#card-${CSS.escape(pid)} .card-menu-dropdown`);
+  if (!dropdown) return false;
+  const p = Array.isArray(currentProfiles) ? currentProfiles.find(x => x && String(x.id) === pid) : null;
+  if (!p) return false;
+  const isOnline = Boolean(p.isRunning);
+  const state = isOnline ? p.liveState : null;
+  const isZeroRender = Boolean(state && typeof state.zeroRender === 'boolean' ? state.zeroRender : p.windowState?.isHidden);
+  const isDeepMinimized = Boolean(p.deepMinimized || state?.deepMinimized || p.osWindowState === 'minimized');
+  const isWindowHidden = Boolean(isZeroRender || isDeepMinimized);
+  const bw = getProfileBandwidth(p);
+  const allBw = getAllBandwidthSummary();
+  dropdown.innerHTML = buildCardMenuDropdownInnerHtml(p, isOnline, isWindowHidden, bw, allBw);
+  dropdown.setAttribute('data-menu-hydrated', '1');
+  return true;
+}
+
+function syncCardMenuDomState(force = false) {
   const targetId = (openCardMenuProfileId !== null && openCardMenuProfileId !== undefined && openCardMenuProfileId !== '')
     ? String(openCardMenuProfileId)
     : null;
+  if (!targetId && !force && !__cardMenuDomDirty) {
+    return;
+  }
   let matchedOpenCard = false;
   const cards = document.querySelectorAll('.profile-card');
 
@@ -1594,7 +2033,12 @@ function syncCardMenuDomState() {
     const dropdown = card.querySelector('.card-menu-dropdown');
     const btn = card.querySelector('.btn-card-menu');
     const shouldOpen = Boolean(targetId && pid === targetId && topMenu && dropdown);
-    if (shouldOpen) matchedOpenCard = true;
+    if (shouldOpen) {
+      matchedOpenCard = true;
+      if (!dropdown.hasAttribute('data-menu-hydrated') || dropdown.childElementCount === 0) {
+        hydrateLazyCardMenuDropdown(pid, dropdown);
+      }
+    }
 
     card.classList.toggle('menu-open', shouldOpen);
     if (topMenu) topMenu.classList.toggle('is-open', shouldOpen);
@@ -1623,16 +2067,22 @@ function syncCardMenuDomState() {
 
   if (targetId && !matchedOpenCard) {
     openCardMenuProfileId = null;
+    __cardMenuDomDirty = false;
+  } else {
+    __cardMenuDomDirty = Boolean(targetId && matchedOpenCard);
   }
 }
 
 function closeAllCardMenus(opts) {
   const hadOpenState = openCardMenuProfileId !== null;
   const hadDomOpen = Boolean(
+    __cardMenuDomDirty ||
     document.querySelector('.profile-card.menu-open, .card-top-menu.is-open, .card-menu-dropdown.is-open, .card-menu-dropdown.open')
   );
   openCardMenuProfileId = null;
-  syncCardMenuDomState();
+  if (hadOpenState || hadDomOpen) {
+    syncCardMenuDomState(true);
+  }
   if ((hadOpenState || hadDomOpen) && !(opts && opts.skipFlush)) {
     if (window.PmUiGuard && typeof window.PmUiGuard.scheduleFlush === 'function') {
       window.PmUiGuard.scheduleFlush(20);
@@ -1657,7 +2107,11 @@ function toggleCardMenu(profileId, event) {
     return;
   }
   openCardMenuProfileId = nextId;
-  syncCardMenuDomState();
+  __cardMenuDomDirty = true;
+  if (nextId) {
+    hydrateLazyCardMenuDropdown(nextId);
+  }
+  syncCardMenuDomState(true);
 }
 
 window.toggleCardMenu = toggleCardMenu;
@@ -2017,7 +2471,7 @@ function refreshKnownSmailProEmailSet(force = false) {
     if (statusData && Array.isArray(statusData.accounts)) {
       for (const a of statusData.accounts) {
         const prov = String(a?.provider || '').trim().toLowerCase();
-        if (prov && !prov.startsWith('smailpro')) continue;
+        if (prov && !prov.startsWith('smailpro') && !prov.startsWith('icloud')) continue;
         const em = String(a?.email || a?.username || '').trim().toLowerCase();
         if (em && em.includes('@') && !knownSmailProEmailSet.has(em)) {
           knownSmailProEmailSet.add(em);
@@ -2031,7 +2485,7 @@ function refreshKnownSmailProEmailSet(force = false) {
         if (!ln || ln.startsWith('#')) continue;
         const parts = ln.split('|').map(x => x.trim());
         const prov = String(parts[3] || '').trim().toLowerCase();
-        if (prov && !prov.startsWith('smailpro')) continue;
+        if (prov && !prov.startsWith('smailpro') && !prov.startsWith('icloud')) continue;
         for (const cand of [parts[0], parts[2]]) {
           const em = String(cand || '').toLowerCase();
           if (em && em.includes('@') && !knownSmailProEmailSet.has(em)) {
@@ -2084,9 +2538,17 @@ function resolveProfileEmailVerifyInfo(p, state) {
     !p?.userOwnEmail && (
       p?.smailproManaged === true ||
       p?.emailVerifySource === 'smailpro' ||
+      p?.emailVerifySource === 'icloud' ||
       (emailLow && knownSmailProEmailSet.has(emailLow))
     )
   );
+  const isIcloudManaged = Boolean(
+    isKnownSmail && (
+      p?.emailVerifySource === 'icloud' ||
+      /@(icloud|me|mac)\.com$/i.test(emailLow)
+    )
+  );
+  const managedProviderName = isIcloudManaged ? 'iCloud+' : 'SmailPro';
   const isUserOwn = Boolean(
     p?.userOwnEmail === true ||
     p?.emailVerifySource === 'user_own' ||
@@ -2109,10 +2571,10 @@ function resolveProfileEmailVerifyInfo(p, state) {
     const chgLeft = (state && typeof state.emailChangeLeft === 'number') ? state.emailChangeLeft : 1;
     return {
       tone: 'unverified',
-      label: isKnownSmail ? '⏳ รอยืนยัน (SmailPro)' : '⏳ ยังไม่ยืนยันเมล',
+      label: isKnownSmail ? `⏳ รอยืนยัน (${managedProviderName})` : '⏳ ยังไม่ยืนยันเมล',
       title: isKnownSmail
-        ? `อีเมลจากระบบ SmailPro (${displayEmail}) ยังรอการยืนยันรหัส OTP ในเกม`
-        : `บัญชียังไม่ได้ยืนยันอีเมล OTP (เหลือสิทธิ์เปลี่ยนเมล ${chgLeft} ครั้ง — คลิกเพื่อตั้งค่าหรือดึงเมลใหม่จาก SmailPro)`,
+        ? `อีเมลจากระบบ ${managedProviderName} (${displayEmail}) ยังรอการยืนยันรหัส OTP ในเกม`
+        : `บัญชียังไม่ได้ยืนยันอีเมล OTP (เหลือสิทธิ์เปลี่ยนเมล ${chgLeft} ครั้ง — คลิกเพื่อตั้งค่าหรือดึงเมลใหม่)`,
       action: 'edit'
     };
   }
@@ -2121,15 +2583,15 @@ function resolveProfileEmailVerifyInfo(p, state) {
     if (isKnownSmail) {
       return {
         tone: 'smailpro',
-        label: '✓ SmailPro',
-        title: `ยืนยันอีเมลแล้วผ่านระบบ SmailPro (${displayEmail}) — ระบบรับรหัส OTP ให้อัตโนมัติ`,
+        label: `✓ ${managedProviderName}`,
+        title: `ยืนยันอีเมลแล้วผ่านระบบ ${managedProviderName} (${displayEmail}) — ระบบรับรหัส OTP ให้อัตโนมัติ`,
         action: 'edit'
       };
     }
     return {
       tone: 'user-own',
       label: '👤 ยืนยันเอง',
-      title: `ยืนยันอีเมลแล้วด้วยเมลส่วนตัวที่ไม่มีในระบบ SmailPro (${displayEmail}) — เวลาติด OTP ระบบจะแจ้งเตือนให้ผู้ใช้ยืนยันเอง`,
+      title: `ยืนยันอีเมลแล้วด้วยเมลส่วนตัวที่ไม่มีในระบบ (${displayEmail}) — เวลาติด OTP ระบบจะแจ้งเตือนให้ผู้ใช้ยืนยันเอง`,
       action: 'edit'
     };
   }
@@ -2138,8 +2600,8 @@ function resolveProfileEmailVerifyInfo(p, state) {
     if (isKnownSmail) {
       return {
         tone: 'smailpro',
-        label: '📧 SmailPro',
-        title: `อีเมลในระบบ SmailPro (${displayEmail}) — เปิดจอเข้าเกมเพื่อตรวจสอบสถานะยืนยัน`,
+        label: isIcloudManaged ? '🍎 iCloud+' : '📧 SmailPro',
+        title: `อีเมลในระบบ ${managedProviderName} (${displayEmail}) — เปิดจอเข้าเกมเพื่อตรวจสอบสถานะยืนยัน`,
         action: 'edit'
       };
     }
@@ -2155,12 +2617,35 @@ function resolveProfileEmailVerifyInfo(p, state) {
   return null;
 }
 
-function buildProfileCard(p) {
+function hashCardSigStr(str) {
+  let h1 = 2166136261 >>> 0;
+  let h2 = 33554467 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 16777619) >>> 0;
+    h2 ^= (c + i) & 0xff;
+    h2 = Math.imul(h2, 16777619) >>> 0;
+  }
+  return h1.toString(36) + '_' + h2.toString(36);
+}
+
+function buildProfileCard(p, expectedGroupId = '', cardOpts = {}) {
+  const isEco = Boolean(cardOpts && cardOpts.eco);
   const serverInfo = resolveProfileServerInfo(p);
   const isOnline = p.isRunning;
   const state = isOnline ? p.liveState : null;
   const emailVerifyInfo = resolveProfileEmailVerifyInfo(p, state);
-  const isWindowHidden = Boolean(state && typeof state.zeroRender === 'boolean' ? state.zeroRender : p.windowState?.isHidden);
+  const isZeroRender = Boolean(state && typeof state.zeroRender === 'boolean' ? state.zeroRender : p.windowState?.isHidden);
+  const isDeepMinimized = Boolean(p.deepMinimized || state?.deepMinimized || p.osWindowState === 'minimized');
+  const isWindowHidden = Boolean(isZeroRender || isDeepMinimized);
+  const renderChipTitle = isDeepMinimized && isZeroRender
+    ? 'โหมดพับจอประหยัด CPU (Deep-Minimize) + พักการ์ดจอ (Zero-Render) — บอททำงานปกติ 100% · คลิกเพื่อแสดงภาพ'
+    : isDeepMinimized
+      ? 'โหมดพับจอประหยัด CPU (Deep-Minimize — บอททำงานปกติ 100%) · คลิกเพื่อสลับพักการ์ดจอ หรือใช้เมนู 🧹 ล้างพักจอ'
+      : isZeroRender
+        ? 'โหมดพักการ์ดจอ (Zero-Render — บอททำงานปกติ 100%) · คลิกเพื่อแสดงภาพ'
+        : 'กำลังแสดงภาพปกติ · คลิกเพื่อพักการ์ดจอ (Zero-Render)';
   const isBotRunning = Boolean(state && state.isBotRunning);
   const isMenuOpen = openCardMenuProfileId !== null && String(openCardMenuProfileId) === String(p.id);
   const hasPremium = isProfilePremium(p);
@@ -2197,7 +2682,9 @@ function buildProfileCard(p) {
   };
   const charName = (isCleanCharName(state?.charName) ? String(state.charName).trim() : null)
     || (isCleanCharName(p.lastCharName) ? String(p.lastCharName).trim() : null);
-  const curClass = (state?.charClass && state.charClass !== 'Novice') ? state.charClass : (rawSavedClass || state?.charClass || 'Traveler');
+  const isPreGameClassLoading = Boolean(state?.screenPhase && state.screenPhase !== 'in_game');
+  const liveClassResolved = (!isPreGameClassLoading && state?.charClass && state.charClass !== 'Novice') ? state.charClass : '';
+  const curClass = liveClassResolved || rawSavedClass || state?.charClass || 'Traveler';
   const hue = getClassHue(curClass);
   const portraitSrc = getPortraitSrc(p, state);
   const initial = escapeHTML(String(charName || p.name || '?').trim().charAt(0).toUpperCase());
@@ -2224,8 +2711,8 @@ function buildProfileCard(p) {
   const zenyRate = getProfileZenyRate(p);
   const weightPct = state?.weight ? parseFloat(String(state.weight).replace(/[^\d.]/g, '')) : NaN;
   const weightTone = weightPct >= 80 ? 'bad' : weightPct >= 60 ? 'warn' : 'ok';
-  const bw = getProfileBandwidth(p);
-  const allBw = getAllBandwidthSummary();
+  const bw = isMenuOpen ? getProfileBandwidth(p) : null;
+  const allBw = isMenuOpen ? getAllBandwidthSummary() : null;
 
   // HP & SP
   const hpCur = state?.hp;
@@ -2244,7 +2731,11 @@ function buildProfileCard(p) {
   const screenPhase = state?.screenPhase || 'in_game';
   const isPreGameScreen = Boolean(isOnline && state && screenPhase && screenPhase !== 'in_game');
   const isErrorScreen = Boolean(isPreGameScreen && (screenPhase === 'account_banned' || screenPhase === 'char_select_error' || screenPhase === 'login_error' || screenPhase === 'login_auth_error' || screenPhase === 'char_select_online'));
+  const resolvedActivity = resolveProfileActivityStatus(p, state);
+  const activeSystemTask = resolvedActivity.systemTask;
   const isActivelyFarming = Boolean(isBotRunning && !isPreGameScreen && !isBanned);
+  const isSystemTaskActive = Boolean(activeSystemTask && !isPreGameScreen && !isBanned);
+  const isDungeonTaskActive = Boolean(isSystemTaskActive && activeSystemTask.tone === 'dungeon');
 
   // Bot Activity Status
   let activityText = "ออฟไลน์";
@@ -2262,24 +2753,8 @@ function buildProfileCard(p) {
     activityText = `🛑 ${postSellStopReason}`;
     activityTone = "danger";
   } else if (isOnline) {
-    if (isPreGameScreen) {
-      activityText = state.screenPhaseLabel || state.botStatus || "⏳ กำลังโหลดเข้าเกม...";
-      activityTone = getActivityTone(activityText, screenPhase);
-    } else if (state) {
-      if (state.botStatus) {
-        activityText = state.botStatus;
-        activityTone = getActivityTone(activityText, screenPhase);
-      } else if (isBotRunning) {
-        activityText = "⚔️ Auto-Farm ทำงาน";
-        activityTone = "farm";
-      } else {
-        activityText = "⏸️ ยืนรอ / แสตนด์บาย";
-        activityTone = "idle";
-      }
-    } else {
-      activityText = "⏳ กำลังเชื่อมต่อ...";
-      activityTone = "warn";
-    }
+    activityText = resolvedActivity.text;
+    activityTone = resolvedActivity.tone;
   }
 
   const gauge = (kind, label, pct, val) => {
@@ -2295,6 +2770,68 @@ function buildProfileCard(p) {
   const isCompact = profilesViewMode === 'compact';
 
   const isHighlightTarget = (captchaHighlightUntilMap.get(String(p.id)) || 0) > Date.now();
+  const partyRoleChipHtml = buildPartyRoleChip(p.id);
+  const cdSec = (isOnline && state?.pendingChannelSpread && Number(state?.channelCooldownLeftMs) > 5000)
+    ? Math.ceil(Number(state.channelCooldownLeftMs) / 1000)
+    : 0;
+  const hc = state?.humanCheck;
+  const hcSig = hc?.active
+    ? `1:${hc.autoSolved ? 1 : 0}:${hc.pausedByPolicy ? 1 : 0}:${hc.pauseReason || ''}:${hc.meta || ''}:${hc.prompt || ''}:${(hc.options || []).map(o => (typeof o === 'object' ? (o.index + ':' + (o.itemName || '') + ':' + (o.icon || '')) : o)).join(',')}`
+    : '0';
+  const renewSig = isAngelRenew
+    ? `1:${renewState?.active ? 1 : 0}:${renewState?.celebrating ? 1 : 0}:${renewState?.source || ''}:${renewState?.statusText || ''}:${renewState?.planName || ''}`
+    : '0';
+  const trashSig = isTrashMarked
+    ? `1:${trashState?.reason || ''}:${deathCountNow}:${deathThresholdNow}:${deathWindowNow}`
+    : '0';
+  const isSyncStale = Boolean(
+    isOnline && state && (Number(state._stickyAgeMs) > 15000 || Number(state._staleMs) > 15000)
+  );
+  const bwSig = (isMenuOpen && bw && allBw) ? `${bw.todayBytes}:${bw.todayRxBytes}:${bw.todayTxBytes}:${bw.estDayBytes}:${bw.bps}:${bw.bytesPerHour}:${allBw.todayBytes}:${allBw.totalEstDayBytes}` : 'closed';
+  const sigRaw = [
+    p.id, p.name, p.account, p.email, p.notes, p.debugPort, p.isMain ? 1 : 0, isOnline ? 1 : 0,
+    isBotRunning ? 1 : 0, state?.botRunMode || '', isZeroRender ? 1 : 0, isDeepMinimized ? 1 : 0, isWindowHidden ? 1 : 0, isSyncStale ? 1 : 0, isMenuOpen ? 1 : 0,
+    isSelected ? 1 : 0, isCompact ? 1 : 0, isEco ? 1 : 0, isHighlightTarget ? 1 : 0, hasPremium ? 1 : 0,
+    isBanned ? 1 : 0, banReason, p.bannedAt || 0, isIpDeviceBlocked ? 1 : 0,
+    p.ipDeviceBlockedByName || '', p.ipDeviceBlockedGroup || '', p.ipDeviceBlockedAt || 0,
+    isJailed ? 1 : 0, p.jailedMap || '', p.jailedAt || 0,
+    isPostSellOverweightStop ? 1 : 0, postSellStopReason, postSellStopDetail,
+    p.autoRegister ? 1 : 0, p.registerError || '', state?.registerQueueWaiting ? 1 : 0,
+    state?.screenPhasePostTrade || state?.isPostTradeLobbyHold ? 1 : 0,
+    state?.autoRefreshInSec || 0, state?.screenPhase || '', state?.screenDetail || '',
+    activityText, activityTone, charName || '', curClass, baseLv ?? '', jobLv ?? '',
+    p.isDungeonRunning ? 1 : 0, p.dungeonStatusText || '', p.isAutoFarmRunning ? 1 : 0,
+    p.vaultWithdrawState?.active ? 1 : 0, state?.mapId || '', state?.dungeonActive ? 1 : 0,
+    state?.consolidationReceiverMode ? 1 : 0, state?.stealthMarketBusy ? 1 : 0,
+    activeSystemTask ? `${activeSystemTask.kind}:${activeSystemTask.label}:${activeSystemTask.tone}:${activeSystemTask.detail || ''}` : '',
+    curMap, hpStr, hpPct, spStr, spPct, state?.baseExp || '', state?.jobExp || '',
+    state?.weight || '', curZeny, curVault || '',
+    isCompact ? '' : `${zenyRate.gpm}:${zenyRate.gph}:${zenyRate.totalGained}`,
+    state?.statPoints || 0, state?.skillPoints || 0, state?.durabilitySummary?.minPct ?? '',
+    cdSec, deathCountNow, deathThresholdNow, deathResetShort, deathLimitReachedNow ? 1 : 0,
+    serverInfo.key, serverInfo.tone, serverInfo.shortLabel, serverInfo.mismatch ? (serverInfo.liveMeta?.code || '1') : '0',
+    emailVerifyInfo ? `${emailVerifyInfo.tone}:${emailVerifyInfo.label}:${emailVerifyInfo.action}` : '',
+    partyRoleChipHtml,
+    p.screenProxy?.active ? `${p.screenProxy.proxyHost}:${p.screenProxy.proxyPort}:${p.screenProxy.slotIndex}:${p.screenProxy.maxScreensPerIp}:${p.screenProxy.degraded ? 1 : 0}:${p.screenProxy.subnetQuarantined ? 1 : 0}:${Number(p.screenProxy.consecutiveErrors) || 0}` : '',
+    p.ipIsolation?.isCustom ? `${p.ipIsolation.useHomeIp ? 1 : 0}:${p.ipIsolation.ipMode || ''}:${p.ipIsolation.ipGroupName || ''}:${p.ipIsolation.surchargePct || 0}` : '',
+    portraitSrc ? `${portraitSrc.length}:${portraitSrc.slice(0, 32)}:${portraitSrc.slice(-24)}` : '',
+    hcSig, renewSig, trashSig, bwSig
+  ].join('|');
+  const cardSig = hashCardSigStr(sigRaw);
+  if (expectedGroupId && gridEl) {
+    const existingCardEl = document.getElementById(`card-${p.id}`);
+    const expectedLayout = isEco ? 'eco' : 'full';
+    if (
+      existingCardEl &&
+      existingCardEl.getAttribute('data-card-sig') === cardSig &&
+      existingCardEl.getAttribute('data-card-layout') === expectedLayout &&
+      existingCardEl.parentElement &&
+      existingCardEl.parentElement.classList.contains('profile-group-grid') &&
+      existingCardEl.closest('.profile-group-section')?.getAttribute('data-group-id') === expectedGroupId
+    ) {
+      return `<article class="profile-card" id="card-${p.id}" data-profile-id="${p.id}" data-card-sig="${cardSig}" data-card-layout="${expectedLayout}" data-card-reuse="1"></article>`;
+    }
+  }
   const safeSvgUid = String(p.id || 'x').replace(/[^a-zA-Z0-9_-]/g, '');
   const featherGradId = `agFeatherGrad_${safeSvgUid}`;
   const wingGradLId = `wingGradL_${safeSvgUid}`;
@@ -2380,12 +2917,87 @@ function buildProfileCard(p) {
         </div>
       </div>` : '';
 
+  const mainActionButtonsHtml = `
+        <div class="card-action-row main-actions">
+          ${isOnline ? (isBotRunning ? `
+          <button class="btn btn-sm btn-bot-toggle is-stop" onclick="toggleBotExecution('${p.id}', false, this)" title="${p.liveState?.botRunMode === 'gather' ? 'หยุดโหมดเก็บเกี่ยว (Start Gath)' : 'หยุดการทำงานของบอท (เกมยังเปิดอยู่)'}">
+            <span>${p.liveState?.botRunMode === 'gather' ? '⛏️' : '⏸️'}</span> ${p.liveState?.botRunMode === 'gather' ? 'หยุด Gath' : 'หยุดบอท'}
+          </button>` : (isSystemTaskActive ? (isDungeonTaskActive ? `
+          <button class="btn btn-sm btn-bot-toggle is-dungeon-busy" onclick="if(window.PmDarkRootDungeon)window.PmDarkRootDungeon.open()" title="ตัวละครนี้กำลังลงดันเจี้ยน 100 ชั้น — คลิกเพื่อเปิดหน้าต่างจัดการดันเจี้ยน">
+            <span>🏰</span> ลงดันอยู่
+          </button>` : `
+          <button class="btn btn-sm btn-bot-toggle is-task-busy" disabled title="ระบบกำลังทำภารกิจอัตโนมัติ: ${escapeHTML(activeSystemTask.label)} — ป้องกันการกดเริ่ม Auto-Farm แทรก">
+            <span>⚙️</span> ติดภารกิจ
+          </button>`) : `
+          <button class="btn btn-sm btn-bot-toggle is-start" onclick="toggleBotExecution('${p.id}', true, this)" title="เริ่มการทำงานของบอททันที">
+            <span>▶️</span> เริ่มบอท
+          </button>`)) : `
+          <button class="btn btn-sm btn-launch" onclick="launchClient('${p.id}')" title="เปิดหน้าต่างเกมสำหรับโปรไฟล์นี้">
+            <span>▶️</span> เปิดจอเกม
+          </button>`}
+          <button class="btn btn-sm btn-bot-menu" onclick="openWebBotHUD('${p.id}')" title="เปิดหน้าต่างเมนูบอท (หน้าตาเหมือนในเกม) สำหรับ Session นี้">
+            <span>🎮</span> เมนู
+          </button>
+          <button class="btn btn-sm btn-ghost" onclick="openClientQuickPlanPicker('${p.id}')" title="คลิกเพื่อเลือก Plan มาใส่จอนี้ทันที (1-Click Quick Plan Picker)" style="border: 1px solid rgba(56, 189, 248, 0.38); background: rgba(56, 189, 248, 0.1); color: #7dd3fc; font-weight: 700; padding: 5px 5px;">
+            <span>📜</span> Plan
+          </button>
+          <button class="btn btn-sm btn-card-renew ${isAngelRenew ? 'is-renewing' : ''}" onclick="openProfileRenewModal('${p.id}', event)" ${!isOnline ? 'disabled' : ''} title="${isOnline ? 'Renew ตัวละคร: สร้างตัวใหม่ + ลบตัวเก่า และเลือก Plan ให้ตัวใหม่' : 'กรุณาเปิดจอเกมก่อนกด Renew'}">
+            <span>🕊️</span> Renew
+          </button>
+        </div>`;
+
+  if (isEco) {
+    return `
+    <article class="profile-card is-eco ${isOnline ? 'is-online' : 'is-offline'} ${p.isMain ? 'is-main' : ''} ${hasPremium ? 'is-premium' : ''} ${isActivelyFarming ? 'is-farming' : ''} ${isDungeonTaskActive ? 'is-dungeon' : (isSystemTaskActive ? 'is-system-task' : '')} ${isErrorScreen ? 'is-screen-error' : ''} ${(isJailed || isBanned || isIpDeviceBlocked) ? 'is-jailed' : ''} ${isTrashMarked ? 'is-trash-marked' : ''} ${isAngelRenew ? 'is-angel-renew' : ''} ${isMenuOpen ? 'menu-open' : ''} ${isHighlightTarget ? 'is-captcha-target-highlight' : ''} ${isSelected ? 'is-selected' : ''}" id="card-${p.id}" data-profile-id="${p.id}" data-card-sig="${cardSig}" data-card-layout="eco" style="--h: ${hue};">
+      <div class="eco-card-top">
+        <div class="eco-top-left">
+          <input type="checkbox" class="profile-select-cb eco-select-cb" data-select-id="${p.id}" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); window.__ncToggleProfileSelect && window.__ncToggleProfileSelect('${p.id}', event)" title="เลือกจอนี้เพื่อทำรายการแบบกลุ่ม (กด Shift+Click เพื่อเลือกเป็นช่วง)" aria-label="เลือกโปรไฟล์ ${escapeHTML(p.name)}">
+          <div class="avatar eco-avatar ${portraitSrc ? '' : 'no-img'}" onclick="openNightcampCharacterModal('${p.id}')" title="คลิกเพื่อดูข้อมูลตัวละคร / สเตตัส / อุปกรณ์ / กระเป๋า">
+            <span class="avatar-fallback">${initial}</span>
+            ${portraitSrc ? `<img src="${portraitSrc}" alt="${escapeHTML(curClass)}" draggable="false" onerror="onPortraitError(this)">` : ''}
+            ${baseLv !== null ? `<span class="avatar-lv" title="Base Level">${baseLv}</span>` : ''}
+            <span class="avatar-dot ${isOnline ? 'online' : ''}"></span>
+          </div>
+          <div class="eco-id-block">
+            <div class="eco-name-line" onclick="openNightcampCharacterModal('${p.id}')" title="${escapeHTML(`${p.name}${charName ? ' · ' + charName : ''}`)}">
+              <span class="eco-char-name">${escapeHTML(charName || p.name)}</span>
+              ${isBanned ? `<span class="eco-alert-tag" title="${escapeHTML(banReason || 'โดนระงับ')}">🚫</span>` : (isIpDeviceBlocked ? `<span class="eco-alert-tag" title="มะเร็ง">☣️</span>` : (isJailed ? `<span class="eco-alert-tag" title="ติดคุก">⛓️</span>` : ''))}
+              ${hasPremium ? `<span class="eco-vip-tag" title="Premium (VIP)">👑</span>` : ''}
+            </div>
+            <div class="eco-meta-line">
+              ${baseLv !== null ? `<span class="eco-lv-pill">Lv.${baseLv}</span>` : `<span class="eco-lv-pill is-empty">Lv.--</span>`}
+              ${charName ? `<span class="eco-screen-name">${escapeHTML(p.name)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="eco-top-right">
+          <span class="eco-zeny mono text-gold" title="เงินติดตัว: ${curZeny}${curVault ? ` · คลังร่วม: ${curVault}` : ''}">💰 ${curZeny}</span>
+          <div class="card-top-menu ${isMenuOpen ? 'is-open' : ''}">
+            <button type="button" class="btn-card-menu eco-menu-btn ${isMenuOpen ? 'active' : ''}" aria-expanded="${isMenuOpen ? 'true' : 'false'}" onclick="toggleCardMenu('${p.id}', event)" title="เมนูจัดการโปรไฟล์และการตั้งค่า">
+              <span class="card-menu-bars">☰</span>
+            </button>
+            ${isMenuOpen
+              ? `<div class="card-menu-dropdown is-open" data-lazy-menu="${p.id}" data-menu-hydrated="1" onclick="event.stopPropagation()">${buildCardMenuDropdownInnerHtml(p, isOnline, isWindowHidden, bw, allBw)}</div>`
+              : `<div class="card-menu-dropdown" data-lazy-menu="${p.id}" onclick="event.stopPropagation()"></div>`}
+          </div>
+        </div>
+      </div>
+      <div class="eco-card-status">
+        <span class="activity-pill tone-${activityTone}" title="${escapeHTML(activeSystemTask?.detail || state?.screenDetail || activityText)}"><i></i>${escapeHTML(activityText)}</span>
+        ${state?.humanCheck?.active ? `<button type="button" class="eco-quick-alert-btn is-danger" onclick="focusClientWindow('${p.id}', this)" title="เช็คผู้เล่น (Human Check) — คลิกเพื่อดึงจอขึ้นมาตอบ">🚨 แคปช่า</button>` : (isPreGameScreen ? `<button type="button" class="eco-quick-alert-btn" onclick="reloadClientPage('${p.id}', event, this)" title="รีเฟรชหน้าเว็บเกมของจอนี้">🔄</button>` : (isAngelRenew ? `<span class="eco-quick-renew-tag" title="${escapeHTML(renewState?.statusText || 'กำลัง Renew')}">🕊️ Renew</span>` : ''))}
+      </div>
+      <div class="card-footer-controls eco-card-actions">
+        ${mainActionButtonsHtml}
+      </div>
+    </article>`;
+  }
+
   return `
-    <article class="profile-card ${isOnline ? 'is-online' : 'is-offline'} ${p.isMain ? 'is-main' : ''} ${hasPremium ? 'is-premium' : ''} ${isActivelyFarming ? 'is-farming' : ''} ${isErrorScreen ? 'is-screen-error' : ''} ${(isJailed || isBanned || isIpDeviceBlocked) ? 'is-jailed' : ''} ${isTrashMarked ? 'is-trash-marked' : ''} ${isAngelRenew ? 'is-angel-renew' : ''} ${isMenuOpen ? 'menu-open' : ''} ${isHighlightTarget ? 'is-captcha-target-highlight' : ''} ${isSelected ? 'is-selected' : ''} ${isCompact ? 'is-compact' : ''}" id="card-${p.id}" data-profile-id="${p.id}" style="--h: ${hue};">
+    <article class="profile-card ${isOnline ? 'is-online' : 'is-offline'} ${p.isMain ? 'is-main' : ''} ${hasPremium ? 'is-premium' : ''} ${isActivelyFarming ? 'is-farming' : ''} ${isDungeonTaskActive ? 'is-dungeon' : (isSystemTaskActive ? 'is-system-task' : '')} ${isErrorScreen ? 'is-screen-error' : ''} ${(isJailed || isBanned || isIpDeviceBlocked) ? 'is-jailed' : ''} ${isTrashMarked ? 'is-trash-marked' : ''} ${isAngelRenew ? 'is-angel-renew' : ''} ${isMenuOpen ? 'menu-open' : ''} ${isHighlightTarget ? 'is-captcha-target-highlight' : ''} ${isSelected ? 'is-selected' : ''} ${isCompact ? 'is-compact' : ''}" id="card-${p.id}" data-profile-id="${p.id}" data-card-sig="${cardSig}" data-card-layout="full" style="--h: ${hue};">
       ${angelOverlayHtml}
       ${trashOverlayHtml}
       ${isBanned ? `
-      <div class="card-jail-cross-overlay" title="ตรวจพบบัญชีนี้ถูกระงับการใช้งาน ระบบได้บล็อค Proxy IP และสั่งปิดจอในวง Device/IP เดียวกันเรียบร้อยแล้ว">
+      <div class="card-jail-cross-overlay" title="ตรวจพบบัญชีนี้ถูกระงับการใช้งาน ระบบได้บล็อค Proxy IP และสั่งปิดเฉพาะจอที่โดนระงับเรียบร้อยแล้ว (ไม่ปิดจออื่นในวง)">
         <svg class="jail-cross-svg" viewBox="0 0 200 200" preserveAspectRatio="none" aria-hidden="true">
           <line x1="12" y1="12" x2="188" y2="188" />
           <line x1="188" y1="12" x2="12" y2="188" />
@@ -2397,7 +3009,7 @@ function buildProfileCard(p) {
           <button type="button" class="btn-clear-jail-badge" onclick="clearProfileBan('${p.id}', event)" title="ล้างสถานะโดนระงับของจอนี้">✓ ล้างสถานะระงับ</button>
         </div>
       </div>` : (isIpDeviceBlocked ? `
-      <div class="card-jail-cross-overlay" title="จอนี้ถูกสั่งปิดอัตโนมัติเนื่องจากอยู่ในวง Device หรือ IP เดียวกับจอที่โดนระงับ/ติดคุก (${escapeHTML(p.ipDeviceBlockedByName || '')})">
+      <div class="card-jail-cross-overlay" title="จอนี้อยู่ในวง Device หรือ IP เดียวกับจอที่โดนระงับ/ติดคุก (${escapeHTML(p.ipDeviceBlockedByName || '')}) — ระบบไม่ปิดจอนี้โดยอัตโนมัติ">
         <svg class="jail-cross-svg" viewBox="0 0 200 200" preserveAspectRatio="none" aria-hidden="true">
           <line x1="12" y1="12" x2="188" y2="188" />
           <line x1="188" y1="12" x2="12" y2="188" />
@@ -2405,7 +3017,7 @@ function buildProfileCard(p) {
         <div class="jail-cross-center-badge">
           <div class="jail-cross-icon">☣️</div>
           <div class="jail-cross-title" style="color:#ff4d4f;">มะเร็ง · ${isOnline ? 'เปิดจออยู่' : 'จอปิดอยู่'}</div>
-          <div class="jail-cross-sub" style="max-width: 240px; white-space: normal; line-height: 1.35;">${escapeHTML(p.ipDeviceBlockedGroup || 'วง IP / Device เดียวกัน')} · ปิดตาม ${escapeHTML(p.ipDeviceBlockedByName || 'จอในวงเดียวกัน')}${p.ipDeviceBlockedAt ? ` · ${formatThaiTime(p.ipDeviceBlockedAt)}` : ''}</div>
+          <div class="jail-cross-sub" style="max-width: 240px; white-space: normal; line-height: 1.35;">${escapeHTML(p.ipDeviceBlockedGroup || 'วง IP / Device เดียวกัน')} · ร่วมวงกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอในวงเดียวกัน')} (ไม่ปิดจอ)${p.ipDeviceBlockedAt ? ` · ${formatThaiTime(p.ipDeviceBlockedAt)}` : ''}</div>
           <button type="button" class="btn-clear-jail-badge" onclick="clearProfileBan('${p.id}', event)" title="ล้างสถานะมะเร็งของจอนี้">✓ ล้างสถานะมะเร็ง</button>
         </div>
       </div>` : (isJailed ? `
@@ -2436,108 +3048,23 @@ function buildProfileCard(p) {
               <input type="checkbox" class="profile-select-cb" data-select-id="${p.id}" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); window.__ncToggleProfileSelect && window.__ncToggleProfileSelect('${p.id}', event)" title="เลือกจอนี้เพื่อทำรายการแบบกลุ่ม (กด Shift+Click เพื่อเลือกเป็นช่วง)" aria-label="เลือกโปรไฟล์ ${escapeHTML(p.name)}">
               <h3 class="profile-title" onclick="openNightcampCharacterModal('${p.id}')" style="cursor:pointer;" title="คลิกเพื่อดูข้อมูลตัวละคร / อุปกรณ์ / กระเป๋า">${escapeHTML(p.name)}</h3>
               ${isBanned ? `<span class="jail-card-badge" title="${escapeHTML(banReason || 'บัญชีถูกระงับ')}">🚫 โดนระงับ</span>` : ''}
-              ${isIpDeviceBlocked ? `<span class="jail-card-badge" title="ปิดจออัตโนมัติเพราะอยู่ในวง IP/Device เดียวกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')}">☣️ มะเร็ง</span>` : ''}
+              ${isIpDeviceBlocked ? `<span class="jail-card-badge" title="อยู่ในวง IP/Device เดียวกับ ${escapeHTML(p.ipDeviceBlockedByName || 'จอที่โดนระงับ')} (ไม่ปิดจออัตโนมัติ)">☣️ มะเร็ง</span>` : ''}
               ${isJailed ? `<span class="jail-card-badge" title="ตัวละครนี้อยู่ในแมพคุก">⛓️ ติดคุก</span>` : ''}
               ${isPostSellOverweightStop ? `<span class="jail-card-badge" style="background:rgba(239,68,68,0.24);color:#fecaca;border-color:#ef4444;" title="${escapeHTML(postSellStopDetail)}">⚠️ ${escapeHTML(postSellStopReason)}</span>` : ''}
               ${hasPremium ? `<span class="premium-card-badge is-icon-only" title="ตัวละครนี้มีสถานะ Premium (VIP)">👑</span>` : ''}
               ${p.isMain ? `<span class="chip chip-main">★ MAIN</span>` : ''}
             </div>
             <div class="card-title-right">
-              ${isOnline ? `<span class="chip chip-render is-icon-only ${isWindowHidden ? 'chip-warn' : 'chip-ok'}" onclick="toggleClientWindow('${p.id}')" title="${isWindowHidden ? 'โหมดพักการ์ดจอ (Zero-Render — บอททำงานปกติ 100%) · คลิกเพื่อแสดงภาพ' : 'กำลังแสดงภาพปกติ · คลิกเพื่อพักการ์ดจอ (Zero-Render)'}">${isWindowHidden ? '⚡' : '🖥️'}</span>` : ''}
+              ${isOnline ? `<span class="chip chip-render is-icon-only ${isWindowHidden ? 'chip-warn' : 'chip-ok'}" onclick="toggleClientWindow('${p.id}')" title="${renderChipTitle}">${isWindowHidden ? '⚡' : '🖥️'}</span>` : ''}
               <span class="chip chip-port" title="Debug Port">:${p.debugPort || 48876}</span>
+              ${isSyncStale ? `<span class="chip chip-sync-stale" title="กำลังซิงก์สถานะล่าสุด..." style="background:rgba(245,158,11,0.18);color:#fcd34d;border:1px solid rgba(251,191,36,0.45);padding:1px 5px;font-size:10px;line-height:1.2;">🔄</span>` : ''}
               <div class="card-top-menu ${isMenuOpen ? 'is-open' : ''}">
                 <button type="button" class="btn-card-menu ${isMenuOpen ? 'active' : ''}" aria-expanded="${isMenuOpen ? 'true' : 'false'}" onclick="toggleCardMenu('${p.id}', event)" title="เมนูจัดการโปรไฟล์และการตั้งค่า">
                   <span class="card-menu-bars">☰</span>
                 </button>
-                <div class="card-menu-dropdown ${isMenuOpen ? 'is-open' : ''}" onclick="event.stopPropagation()">
-                  <div class="card-menu-header">⚙️ จัดการจอ: ${escapeHTML(p.name)}</div>
-                  <div class="card-menu-bw-box">
-                    <div class="cm-bw-head">
-                      <span>🌐 Bandwidth วันนี้ (จอนี้)</span>
-                      <button type="button" class="cm-bw-reset-btn" onclick="resetProfileBandwidth('${p.id}', event)" title="รีเซ็ตสถิติการใช้เน็ตของจอนี้">🔄 รีเซ็ต</button>
-                    </div>
-                    <div class="cm-bw-grid">
-                      <div class="cm-bw-item">
-                        <span class="cm-bw-lbl">ใช้จริงวันนี้</span>
-                        <span class="cm-bw-val">${formatBytes(bw.todayBytes)}</span>
-                        <span class="cm-bw-sub">↓${formatBytesShort(bw.todayRxBytes)} · ↑${formatBytesShort(bw.todayTxBytes)}</span>
-                      </div>
-                      <div class="cm-bw-item">
-                        <span class="cm-bw-lbl">คาดการณ์ 24 ชม.</span>
-                        <span class="cm-bw-val est">${bw.estDayBytes > 0 ? `~${formatBytes(bw.estDayBytes)}` : '--'}</span>
-                        <span class="cm-bw-sub">${isOnline ? `${formatBytesShort(bw.bps)}/s` : 'ออฟไลน์'} · ~${formatBytesShort(bw.bytesPerHour)}/ชม.</span>
-                      </div>
-                    </div>
-                    <div class="cm-bw-total-row" title="ปริมาณการใช้เน็ตรวมทุกจอวันนี้และคาดการณ์ 24 ชม. สำหรับคำนวณแพ็กเกจ Proxy / VPN">
-                      <span>🌍 รวมทุกจอ: <b>${formatBytes(allBw.todayBytes)}</b></span>
-                      <span>(~<b>${formatBytes(allBw.totalEstDayBytes)}</b>/วัน)</span>
-                    </div>
-                  </div>
-                  ${isOnline ? `
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); focusClientWindow('${p.id}', this)">
-                    <span class="cm-icon">🔝</span>
-                    <span>ดึงจอขึ้นบนสุด (Popup)</span>
-                  </button>
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); reloadClientPage('${p.id}', event, this)">
-                    <span class="cm-icon">🔄</span>
-                    <span>รีเฟรชหน้าเกม (Reload)</span>
-                  </button>
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); toggleClientWindow('${p.id}')">
-                    <span class="cm-icon">⚡</span>
-                    <span>${isWindowHidden ? 'แสดงภาพกราฟิกปกติ' : 'พักการ์ดจอ (Zero-Render)'}</span>
-                  </button>
-                  <button type="button" class="card-menu-item cm-warn" onclick="closeCardMenu(); stopClient('${p.id}')">
-                    <span class="cm-icon">⏹️</span>
-                    <span>ปิดจอเกมนี้</span>
-                  </button>
-                  <div class="card-menu-divider"></div>` : ''}
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openNightcampCharacterModal('${p.id}')">
-                    <span class="cm-icon">🎒</span>
-                    <span>ข้อมูลตัวละคร / สวมใส่ / กระเป๋า</span>
-                  </button>
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openWebBotHUD('${p.id}')">
-                    <span class="cm-icon">🎮</span>
-                    <span>เปิดเมนูบอท Nightcamp</span>
-                  </button>
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openScriptPlanModal('${p.id}')">
-                    <span class="cm-icon">📜</span>
-                    <span>ตั้งค่า Plan Script & Auto-Quest</span>
-                  </button>
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openProfileRenewModal('${p.id}')" style="color: #fef08a;">
-                    <span class="cm-icon">🕊️</span>
-                    <span>Renew ตัวละคร (สร้างใหม่ + ลบตัวเก่า)</span>
-                  </button>
-                  ${isOnline ? `
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openConfigCopyDialog('${p.id}')">
-                    <span class="cm-icon">📋</span>
-                    <span>คัดลอกการตั้งค่าไปจออื่น</span>
-                  </button>` : ''}
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'whitelist')">
-                    <span class="cm-icon">🛡️</span>
-                    <span>จัดการ Whitelist (ห้ามขาย)</span>
-                  </button>
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'forceSell')">
-                    <span class="cm-icon">💰</span>
-                    <span>จัดการรายการบังคับขาย NPC</span>
-                  </button>
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openCardWhitelistModal('${p.id}', 'cmarket')">
-                    <span class="cm-icon">🏪</span>
-                    <span>จัดการ List ตลาดกลาง (Auto-Sell)</span>
-                  </button>
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openSaveClientPresetModal('${p.id}')">
-                    <span class="cm-icon">💾</span>
-                    <span>บันทึกเข้า Save List (Preset)</span>
-                  </button>
-                  <button type="button" class="card-menu-item" onclick="closeCardMenu(); openEditModal('${p.id}')">
-                    <span class="cm-icon">⚙️</span>
-                    <span>แก้ไขการตั้งค่าโปรไฟล์</span>
-                  </button>
-                  <div class="card-menu-divider"></div>
-                  <button type="button" class="card-menu-item cm-danger" onclick="closeCardMenu(); deleteProfile('${p.id}')">
-                    <span class="cm-icon">🗑️</span>
-                    <span>ลบโปรไฟล์</span>
-                  </button>
-                </div>
+                ${isMenuOpen
+                  ? `<div class="card-menu-dropdown is-open" data-lazy-menu="${p.id}" data-menu-hydrated="1" onclick="event.stopPropagation()">${buildCardMenuDropdownInnerHtml(p, isOnline, isWindowHidden, bw, allBw)}</div>`
+                  : `<div class="card-menu-dropdown" data-lazy-menu="${p.id}" onclick="event.stopPropagation()"></div>`}
               </div>
             </div>
           </div>
@@ -2559,8 +3086,8 @@ function buildProfileCard(p) {
             ${baseLv !== null ? `<span class="chip chip-lv">Lv.<b>${baseLv}</b>${jobLv !== null ? ` <small>· J.${jobLv}</small>` : ''}</span>` : ''}
             <span class="chip chip-server srv-${serverInfo.tone}" onclick="event.stopPropagation(); openEditModal('${p.id}')" title="${escapeHTML(serverInfo.tooltip)}">${serverInfo.icon} ${escapeHTML(serverInfo.shortLabel)}${serverInfo.mismatch && serverInfo.liveMeta ? ` <small class="srv-mismatch-tag">(${escapeHTML(serverInfo.liveMeta.code)})</small>` : ''}</span>
             ${(isOnline || deathCountNow > 0 || deathLimitReachedNow) && !isTrashMarked && !isAngelRenew ? `<span class="chip death-warn-chip ${deathLimitReachedNow ? 'is-limit' : (deathCountNow > 0 ? '' : 'is-zero')}" onclick="event.stopPropagation(); if(window.openAutoRenewSettingsModal){window.openAutoRenewSettingsModal({focusDeathCount:true});}" title="${escapeHTML(trashState?.reason || `จำนวนการตาย ${deathCountNow}/${deathThresholdNow} รอบ ภายใน ${deathWindowNow} นาที${deathResetTxt ? ' · ' + deathResetTxt : ''} · คลิกเพื่อตั้งค่า Death Count`)}">${deathLimitReachedNow ? '🚨' : '💀'} ${deathCountNow}/${deathThresholdNow}${deathResetShort ? ` <small>· ${deathResetShort}</small>` : ''}${deathCountNow > 0 ? `<button type="button" class="btn-reset-death-chip" onclick="resetProfileDeathCount('${p.id}', event)" title="รีเซ็ตตัวนับตายของจอนี้เป็น 0">↺</button>` : ''}</span>` : ''}
-            ${buildPartyRoleChip(p.id)}
-            ${p.screenProxy && p.screenProxy.active && p.screenProxy.proxyHost ? `<span class="chip chip-proxy-ip" onclick="openScreenProxyModal()" title="จอนี้เชื่อมต่อผ่านคิวแยก IP: ${escapeHTML(p.screenProxy.proxyHost)}:${p.screenProxy.proxyPort || ''} (ช่อง ${p.screenProxy.slotIndex || 1}/${p.screenProxy.maxScreensPerIp || 6})">🛡️ ${escapeHTML(p.screenProxy.proxyHost)} <small>(${p.screenProxy.slotIndex || 1}/${p.screenProxy.maxScreensPerIp || 6})</small></span>` : ''}
+            ${partyRoleChipHtml}
+            ${renderCardScreenProxyChip(p)}
             ${p.ipIsolation && p.ipIsolation.isCustom ? (p.ipIsolation.useHomeIp || p.ipIsolation.ipMode === 'home'
               ? `<span class="chip" style="background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(52,211,153,0.45);font-size:0.68rem;cursor:pointer;" onclick="window.openDeviceDrawerTab && window.openDeviceDrawerTab('custom')" title="จอนี้แยก Device ใช้ IP บ้าน (เน็ตบ้านปกติ · ไม่ผ่าน Proxy · ไม่เก็บส่วนบุญเพิ่ม)">🏠 ${escapeHTML(p.ipIsolation.ipGroupName || 'IP บ้าน')}</span>`
               : `<span class="chip" style="background:rgba(245,158,11,0.18);color:#fde68a;border:1px solid rgba(251,191,36,0.48);font-size:0.68rem;cursor:pointer;" onclick="window.openDeviceDrawerTab && window.openDeviceDrawerTab('custom')" title="จอนี้ถูกจัดอยู่ในวงแยก IP / Device พิเศษ (${escapeHTML(p.ipIsolation.ipGroupName || 'Custom IP')} · ${escapeHTML(p.ipIsolation.deviceGroupName || 'Device')})">🎯 ${escapeHTML(p.ipIsolation.ipGroupName || 'แยกพิเศษ')}${Number(p.ipIsolation.surchargePct) > 0 ? ` (+${p.ipIsolation.surchargePct}%)` : ''}</span>`
@@ -2632,7 +3159,7 @@ function buildProfileCard(p) {
       </div>` : ''}
 
       <div class="card-status-row">
-        <span class="activity-pill tone-${activityTone}" title="${escapeHTML(state?.screenDetail || activityText)}"><i></i>${escapeHTML(activityText)}</span>
+        <span class="activity-pill tone-${activityTone}" title="${escapeHTML(activeSystemTask?.detail || state?.screenDetail || activityText)}"><i></i>${escapeHTML(activityText)}</span>
         <div class="points-chips">
           ${(state?.registerQueueWaiting || (state?.screenDetail && /รอคิวสมัคร/.test(state.screenDetail))) ? `<button type="button" class="btn-card-reload-inline" onclick="event.stopPropagation(); forceRegisterProfileNow('${p.id}', this)" style="background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:1px solid rgba(52,211,153,0.75);font-weight:800;box-shadow:0 2px 8px rgba(16,185,129,0.28);" title="สั่งบอทลัดคิวสมัครไอดีให้จอนี้ทันทีโดยไม่ต้องรอคิว">⚡ สมัครเลย</button>` : ''}
           ${(state?.screenPhase === 'post_trade_lobby_hold' || state?.isPostTradeLobbyHold) ? `<button type="button" class="btn-card-reload-inline" onclick="cancelPostTradeLobbyHold('${p.id}', event, this)" style="background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;border:1px solid rgba(56,189,248,0.75);font-weight:800;box-shadow:0 2px 8px rgba(14,165,233,0.28);" title="ข้ามการรอคูลดาวน์ 5 นาทีและสั่งกลับเข้าเกมทันที">⚡ เข้าเกมเลย</button>` : ''}
@@ -2696,27 +3223,7 @@ function buildProfileCard(p) {
       ${!isCompact && p.notes ? `<div class="card-notes" title="${escapeHTML(p.notes)}">📝 ${escapeHTML(p.notes)}</div>` : ''}
 
       <div class="card-footer-controls">
-        <div class="card-action-row main-actions">
-          ${isOnline ? (isBotRunning ? `
-          <button class="btn btn-sm btn-bot-toggle is-stop" onclick="toggleBotExecution('${p.id}', false, this)" title="${p.liveState?.botRunMode === 'gather' ? 'หยุดโหมดเก็บเกี่ยว (Start Gath)' : 'หยุดการทำงานของบอท (เกมยังเปิดอยู่)'}">
-            <span>${p.liveState?.botRunMode === 'gather' ? '⛏️' : '⏸️'}</span> ${p.liveState?.botRunMode === 'gather' ? 'หยุด Gath' : 'หยุดบอท'}
-          </button>` : `
-          <button class="btn btn-sm btn-bot-toggle is-start" onclick="toggleBotExecution('${p.id}', true, this)" title="เริ่มการทำงานของบอททันที">
-            <span>▶️</span> เริ่มบอท
-          </button>`) : `
-          <button class="btn btn-sm btn-launch" onclick="launchClient('${p.id}')" title="เปิดหน้าต่างเกมสำหรับโปรไฟล์นี้">
-            <span>▶️</span> เปิดจอเกม
-          </button>`}
-          <button class="btn btn-sm btn-bot-menu" onclick="openWebBotHUD('${p.id}')" title="เปิดหน้าต่างเมนูบอท (หน้าตาเหมือนในเกม) สำหรับ Session นี้">
-            <span>🎮</span> เมนู
-          </button>
-          <button class="btn btn-sm btn-ghost" onclick="openClientQuickPlanPicker('${p.id}')" title="คลิกเพื่อเลือก Plan มาใส่จอนี้ทันที (1-Click Quick Plan Picker)" style="border: 1px solid rgba(56, 189, 248, 0.38); background: rgba(56, 189, 248, 0.1); color: #7dd3fc; font-weight: 700; padding: 5px 5px;">
-            <span>📜</span> Plan
-          </button>
-          <button class="btn btn-sm btn-card-renew ${isAngelRenew ? 'is-renewing' : ''}" onclick="openProfileRenewModal('${p.id}', event)" ${!isOnline ? 'disabled' : ''} title="${isOnline ? 'Renew ตัวละคร: สร้างตัวใหม่ + ลบตัวเก่า และเลือก Plan ให้ตัวใหม่' : 'กรุณาเปิดจอเกมก่อนกด Renew'}">
-            <span>🕊️</span> Renew
-          </button>
-        </div>
+        ${mainActionButtonsHtml}
       </div>
     </article>`;
 }
@@ -2776,6 +3283,12 @@ function reconcileKeyedChildren(parentEl, newChildren) {
     if (k && existingByKey.has(k)) {
       const existing = existingByKey.get(k);
       let liveNode = existing;
+      const oldSig = existing.getAttribute('data-card-sig');
+      const newSig = nc.getAttribute('data-card-sig');
+      if (oldSig && newSig && oldSig === newSig) {
+        orderedNodes.push(existing);
+        continue;
+      }
       if (!(window.PmUiGuard && window.PmUiGuard.isInteracting(existing))) {
         const morphed = morphNode(existing, nc);
         if (morphed && morphed.nodeType === Node.ELEMENT_NODE) {
@@ -2829,7 +3342,18 @@ function reconcileKeyedChildren(parentEl, newChildren) {
 function morphNode(oldNode, newNode) {
   if (!oldNode) return newNode || null;
   if (!newNode) return oldNode;
-  if (oldNode.isEqualNode(newNode)) return oldNode;
+  if (oldNode.nodeType === Node.ELEMENT_NODE && newNode.nodeType === Node.ELEMENT_NODE) {
+    const oldSig = oldNode.getAttribute('data-card-sig');
+    const newSig = newNode.getAttribute('data-card-sig');
+    if (oldSig && newSig && oldSig === newSig) return oldNode;
+    if (oldNode.getAttribute('data-card-layout') !== newNode.getAttribute('data-card-layout')) {
+      if (typeof oldNode.replaceWith === 'function') oldNode.replaceWith(newNode);
+      return newNode;
+    }
+  }
+  const oldChildLen = oldNode.childNodes ? oldNode.childNodes.length : 0;
+  const newChildLen = newNode.childNodes ? newNode.childNodes.length : 0;
+  if (oldChildLen <= 6 && newChildLen <= 6 && oldNode.isEqualNode(newNode)) return oldNode;
   if (oldNode.nodeType !== newNode.nodeType || oldNode.nodeName !== newNode.nodeName) {
     if (typeof oldNode.replaceWith === 'function') oldNode.replaceWith(newNode);
     return newNode;
@@ -2910,9 +3434,95 @@ const VALID_CARD_SORTS = new Set(['default', 'alerts_first', 'zeny_desc', 'gph_d
 const VALID_VIEW_MODES = new Set(['compact', 'standard', 'table']);
 const VALID_STATUS_FILTERS = new Set(['all', 'farming', 'alert', 'stopped', 'online']);
 let __ncLiveCampMountedStage = null;
+let __ncUrlViewOverride = false;
+let __ncUiDisplayPrefsHydratedFromServer = false;
+let __ncUiDisplayPrefsUserDirty = false;
+
+function evictBloatedManagerLocalStorageCache() {
+  try {
+    const rmKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && /^(nc_portrait_|nc_cm_autosell_cfg_|pelican_[^_]+__cmarket_autosell_cfg|pm_global_inventory_cache)/.test(k)) {
+        rmKeys.push(k);
+      }
+    }
+    for (const k of rmKeys) {
+      try { localStorage.removeItem(k); } catch (_) {}
+    }
+  } catch (_) {}
+}
+
+function safeSetManagerPref(key, value) {
+  try {
+    localStorage.setItem(key, String(value));
+    return true;
+  } catch (_) {
+    evictBloatedManagerLocalStorageCache();
+    try {
+      localStorage.setItem(key, String(value));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+function persistUiDisplayPrefsToServer(patch) {
+  if (!patch || typeof patch !== 'object') return;
+  try {
+    fetch(`${API_BASE}/api/ui-display-prefs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+      keepalive: true
+    }).catch(() => {});
+  } catch (_) {}
+}
+
+function hydrateUiDisplayPrefsFromServer(prefs) {
+  if (!prefs || typeof prefs !== 'object' || __ncUiDisplayPrefsHydratedFromServer) return;
+  __ncUiDisplayPrefsHydratedFromServer = true;
+  if (__ncUiDisplayPrefsUserDirty) return;
+  const serverHasSaved = Number(prefs.updatedAt || 0) > 0;
+  if (serverHasSaved) {
+    if (!__ncUrlViewOverride && VALID_CARD_VIEW_MODES.has(prefs.cardViewMode)) {
+      cardViewMode = prefs.cardViewMode;
+      safeSetManagerPref('pelican_card_view_mode', cardViewMode);
+    }
+    if (VALID_CARD_SORTS.has(prefs.cardSortMode)) {
+      cardSortMode = prefs.cardSortMode;
+      safeSetManagerPref('pelican_card_sort_mode', cardSortMode);
+    }
+    if (VALID_VIEW_MODES.has(prefs.profilesViewMode)) {
+      profilesViewMode = prefs.profilesViewMode;
+      safeSetManagerPref('nc_profiles_view_mode', profilesViewMode);
+    }
+    if (Array.isArray(prefs.collapsedCardGroups) && typeof collapsedCardGroups !== 'undefined') {
+      collapsedCardGroups.clear();
+      for (const gk of prefs.collapsedCardGroups) {
+        const k = String(gk || '').trim();
+        if (k) collapsedCardGroups.add(k);
+      }
+      safeSetManagerPref('pelican_collapsed_card_groups', JSON.stringify(Array.from(collapsedCardGroups)));
+    }
+    syncViewModeControls();
+  } else if (cardViewMode !== 'default' || cardSortMode !== 'default' || profilesViewMode !== 'standard' || (typeof collapsedCardGroups !== 'undefined' && collapsedCardGroups.size > 0)) {
+    const migPatch = {
+      cardViewMode,
+      cardSortMode,
+      profilesViewMode
+    };
+    if (typeof collapsedCardGroups !== 'undefined' && collapsedCardGroups.size > 0) {
+      migPatch.collapsedCardGroups = Array.from(collapsedCardGroups);
+    }
+    persistUiDisplayPrefsToServer(migPatch);
+  }
+}
 
 try {
   const urlView = new URLSearchParams(window.location.search).get('view');
+  if (VALID_CARD_VIEW_MODES.has(urlView)) __ncUrlViewOverride = true;
   const savedCardView = localStorage.getItem('pelican_card_view_mode') || 'default';
   cardViewMode = VALID_CARD_VIEW_MODES.has(urlView)
     ? urlView
@@ -2922,7 +3532,23 @@ try {
   const savedDensity = localStorage.getItem('nc_profiles_view_mode') || 'standard';
   profilesViewMode = VALID_VIEW_MODES.has(savedDensity) ? savedDensity : 'standard';
 } catch (_) {}
+
 const collapsedCardGroups = new Set();
+try {
+  const savedCollapsed = JSON.parse(localStorage.getItem('pelican_collapsed_card_groups') || '[]');
+  if (Array.isArray(savedCollapsed)) {
+    for (const gk of savedCollapsed) {
+      const k = String(gk || '').trim();
+      if (k) collapsedCardGroups.add(k);
+    }
+  }
+} catch (_) {}
+
+function persistCollapsedCardGroups() {
+  const arr = Array.from(collapsedCardGroups);
+  safeSetManagerPref('pelican_collapsed_card_groups', JSON.stringify(arr));
+  persistUiDisplayPrefsToServer({ collapsedCardGroups: arr });
+}
 
 function isProfilesMainTabActive() {
   const pane = document.querySelector('.tab-pane[data-pane="profiles"]');
@@ -2979,8 +3605,10 @@ function syncViewModeControls() {
 
 function setCardViewMode(mode) {
   const prevMode = cardViewMode;
+  __ncUiDisplayPrefsUserDirty = true;
   cardViewMode = VALID_CARD_VIEW_MODES.has(mode) ? mode : 'default';
-  try { localStorage.setItem('pelican_card_view_mode', cardViewMode); } catch (_) {}
+  safeSetManagerPref('pelican_card_view_mode', cardViewMode);
+  persistUiDisplayPrefsToServer({ cardViewMode });
   syncViewModeControls();
   if (cardViewMode === 'party' && typeof window.refreshPartyManagerData === 'function') {
     window.refreshPartyManagerData();
@@ -2991,10 +3619,13 @@ function setCardViewMode(mode) {
     runWithUserLayoutTransition(() => renderProfiles());
   }
 }
+window.setCardViewMode = setCardViewMode;
 
 function setCardSortMode(sort) {
+  __ncUiDisplayPrefsUserDirty = true;
   cardSortMode = VALID_CARD_SORTS.has(sort) ? sort : 'default';
-  try { localStorage.setItem('pelican_card_sort_mode', cardSortMode); } catch (_) {}
+  safeSetManagerPref('pelican_card_sort_mode', cardSortMode);
+  persistUiDisplayPrefsToServer({ cardSortMode });
   syncViewModeControls();
   runWithUserLayoutTransition(() => renderProfiles());
 }
@@ -3002,8 +3633,10 @@ window.setCardSortMode = setCardSortMode;
 
 function setProfilesViewMode(mode) {
   const norm = VALID_VIEW_MODES.has(mode) ? mode : 'standard';
+  __ncUiDisplayPrefsUserDirty = true;
   profilesViewMode = norm;
-  try { localStorage.setItem('nc_profiles_view_mode', norm); } catch (_) {}
+  safeSetManagerPref('nc_profiles_view_mode', norm);
+  persistUiDisplayPrefsToServer({ profilesViewMode: norm });
   syncViewModeControls();
   runWithUserLayoutTransition(() => renderProfiles());
 }
@@ -3087,7 +3720,8 @@ function getProfileTotalZenyNum(p) {
 function matchesProfilesFilter(p) {
   if (!p) return false;
   const st = p.isRunning ? p.liveState : null;
-  const isActivelyFarming = Boolean(p.isRunning && st && st.isBotRunning && (!st.screenPhase || st.screenPhase === 'in_game') && !p.isBanned);
+  const isSystemBusy = Boolean(p.isRunning && st && (!st.screenPhase || st.screenPhase === 'in_game') && !p.isBanned && resolveProfileSystemTaskClient(p, st));
+  const isActivelyFarming = Boolean(p.isRunning && st && (st.isBotRunning || isSystemBusy) && (!st.screenPhase || st.screenPhase === 'in_game') && !p.isBanned);
 
   if (profilesStatusFilter === 'farming' && !isActivelyFarming) return false;
   if (profilesStatusFilter === 'alert' && !isProfileAlertState(p)) return false;
@@ -3125,7 +3759,8 @@ function updateProfileFilterCounts() {
     if (!p) continue;
     const st = p.isRunning ? p.liveState : null;
     if (p.isRunning) online++;
-    if (p.isRunning && st && st.isBotRunning && (!st.screenPhase || st.screenPhase === 'in_game') && !p.isBanned) farming++;
+    const isSystemBusy = Boolean(p.isRunning && st && (!st.screenPhase || st.screenPhase === 'in_game') && !p.isBanned && resolveProfileSystemTaskClient(p, st));
+    if (p.isRunning && st && (st.isBotRunning || isSystemBusy) && (!st.screenPhase || st.screenPhase === 'in_game') && !p.isBanned) farming++;
     if (isProfileAlertState(p)) alertCnt++;
     if (typeof isProfileBotStopped === 'function' && isProfileBotStopped(p)) stopped++;
   }
@@ -3199,7 +3834,8 @@ function buildProfileTableRow(p) {
   const isAlert = isProfileAlertState(p);
   const serverInfo = resolveProfileServerInfo(p);
   const charName = (state?.charName && String(state.charName).trim()) || p.lastCharName || '';
-  const curClass = (state?.charClass && state.charClass !== 'Novice') ? state.charClass : (p.lastCharClass || p.charClass || 'Traveler');
+  const liveClassResolved = (!isPreGameScreen && state?.charClass && state.charClass !== 'Novice') ? state.charClass : '';
+  const curClass = liveClassResolved || p.lastCharClass || p.charClass || state?.charClass || 'Traveler';
   const baseLv = getProfileBaseLevelNum(p);
   const curMap = (state && state.map && state.map !== 'ไม่ทราบแมพ') ? state.map : (p.targetMap || (isOnline ? 'Nightcamp World' : 'ออฟไลน์'));
   const hpCur = state?.hp;
@@ -3213,8 +3849,22 @@ function buildProfileTableRow(p) {
   const deathCountNow = Number(p.trashState?.deathCount) || 0;
   const deathThresholdNow = Number(p.trashState?.threshold) || 5;
   const isSelected = window.__ncSelectedProfileIds.has(String(p.id));
-  const dotCls = isBanned || isJailed || isAlert ? 'tone-danger' : (isOnline && isBotRunning && !isPreGameScreen ? 'tone-farm' : (isOnline ? 'tone-idle' : 'tone-offline'));
-  const statusLbl = isBanned ? 'โดนระงับ' : (isJailed ? 'ติดคุก' : (isAlert ? 'แจ้งเตือน' : (isOnline && isBotRunning ? 'ฟาร์ม' : (isOnline ? 'หยุดอยู่' : 'ออฟไลน์'))));
+  const tblActivity = resolveProfileActivityStatus(p, state);
+  const tblSysTask = tblActivity.systemTask;
+  const dotCls = isBanned || isJailed || isAlert
+    ? 'tone-danger'
+    : (tblSysTask
+      ? (tblSysTask.tone === 'dungeon' ? 'tone-dungeon' : 'tone-task')
+      : (isOnline && isBotRunning && !isPreGameScreen ? 'tone-farm' : (isOnline ? 'tone-idle' : 'tone-offline')));
+  const statusLbl = isBanned
+    ? 'โดนระงับ'
+    : (isJailed
+      ? 'ติดคุก'
+      : (isAlert
+        ? 'แจ้งเตือน'
+        : (tblSysTask
+          ? tblSysTask.label
+          : (isOnline && isBotRunning ? 'ฟาร์ม' : (isOnline ? 'หยุดอยู่' : 'ออฟไลน์')))));
 
   return `
     <tr class="profile-table-row ${isOnline ? 'is-online' : 'is-offline'} ${isAlert ? 'is-alert' : ''} ${isSelected ? 'is-selected' : ''}" data-profile-id="${p.id}">
@@ -3222,7 +3872,7 @@ function buildProfileTableRow(p) {
         <input type="checkbox" class="profile-select-cb" data-select-id="${p.id}" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); window.__ncToggleProfileSelect && window.__ncToggleProfileSelect('${p.id}', event)" aria-label="เลือกโปรไฟล์ ${escapeHTML(p.name)}">
       </td>
       <td class="pt-col-status">
-        <span class="pt-status-pill ${dotCls}"><i></i>${statusLbl}</span>
+        <span class="pt-status-pill ${dotCls}" title="${escapeHTML(tblSysTask?.detail || statusLbl)}"><i></i>${escapeHTML(statusLbl)}</span>
       </td>
       <td class="pt-col-name">
         <div class="pt-name-main" onclick="openNightcampCharacterModal('${p.id}')" title="คลิกเพื่อดูข้อมูลตัวละคร / กระเป๋า">
@@ -3254,7 +3904,11 @@ function buildProfileTableRow(p) {
         <div class="pt-action-btns">
           ${isOnline ? (isBotRunning
             ? `<button type="button" class="btn btn-sm btn-bot-toggle is-stop" onclick="toggleBotExecution('${p.id}', false, this)" title="หยุดบอท">⏸️</button>`
-            : `<button type="button" class="btn btn-sm btn-bot-toggle is-start" onclick="toggleBotExecution('${p.id}', true, this)" title="เริ่มบอท">▶️</button>`)
+            : (tblSysTask
+              ? (tblSysTask.tone === 'dungeon'
+                ? `<button type="button" class="btn btn-sm btn-bot-toggle is-dungeon-busy" onclick="if(window.PmDarkRootDungeon)window.PmDarkRootDungeon.open()" title="${escapeHTML(tblSysTask.label)} — คลิกเปิดหน้าต่างดันเจี้ยน">🏰</button>`
+                : `<button type="button" class="btn btn-sm btn-bot-toggle is-task-busy" disabled title="${escapeHTML(tblSysTask.label)}">⚙️</button>`)
+              : `<button type="button" class="btn btn-sm btn-bot-toggle is-start" onclick="toggleBotExecution('${p.id}', true, this)" title="เริ่มบอท">▶️</button>`))
             : `<button type="button" class="btn btn-sm btn-launch" onclick="launchClient('${p.id}')" title="เปิดจอเกม">🚀</button>`}
           ${isOnline ? `<button type="button" class="btn btn-sm btn-ghost" onclick="focusClientWindow('${p.id}', this)" title="ดึงจอเกมขึ้นมา">🔝</button>` : ''}
           <button type="button" class="btn btn-sm btn-ghost" onclick="openWebBotHUD('${p.id}')" title="เมนูบอท">🎮</button>
@@ -3344,13 +3998,34 @@ window.setChannelCheckMode = async function (mode) {
 
 function toggleCardGroupCollapse(groupKey, event) {
   if (event) event.stopPropagation();
+  __ncUiDisplayPrefsUserDirty = true;
   if (collapsedCardGroups.has(groupKey)) collapsedCardGroups.delete(groupKey);
   else collapsedCardGroups.add(groupKey);
+  persistCollapsedCardGroups();
   renderProfiles();
 }
+window.toggleCardGroupCollapse = toggleCardGroupCollapse;
 
-window.onPartyDataUpdated = function () {
-  if (currentProfiles && currentProfiles.length > 0) {
+let __lastPartyMembershipDigest = '';
+function computePartyMembershipDigest(pData) {
+  const d = pData || window.__partyManagerData;
+  if (!d) return '';
+  const parties = Array.isArray(d.parties) ? d.parties : [];
+  const inGame = Array.isArray(d.inGameParties) ? d.inGameParties : [];
+  const pStr = parties.map(p => {
+    const lid = p?.leader?.id || '';
+    const mids = Array.isArray(p?.members) ? p.members.map(m => `${m?.id || ''}:${m?.followMode || ''}:${m?.status || ''}`).join(',') : '';
+    return `${p?.id || ''}:${lid}:${mids}`;
+  }).join('|');
+  const igStr = inGame.map(ig => `${ig?.id || ''}:${ig?.leaderProfileId || ''}:${(ig?.managedProfileIds || []).join(',')}`).join('|');
+  return `${pStr}#${igStr}`;
+}
+
+window.onPartyDataUpdated = function (partyPayload) {
+  const digest = computePartyMembershipDigest(partyPayload);
+  const changed = digest !== __lastPartyMembershipDigest;
+  __lastPartyMembershipDigest = digest;
+  if (currentProfiles && currentProfiles.length > 0 && (cardViewMode === 'party' || changed)) {
     renderProfiles();
   }
 };
@@ -3499,7 +4174,7 @@ function summarizeGroupStats(profiles) {
     const rate = getProfileZenyRate(p);
     if (p.isRunning) {
       onlineCount++;
-      if (p.liveState && p.liveState.isBotRunning && (!p.liveState.screenPhase || p.liveState.screenPhase === 'in_game')) farmingCount++;
+      if (p.liveState && (!p.liveState.screenPhase || p.liveState.screenPhase === 'in_game') && (p.liveState.isBotRunning || resolveProfileSystemTaskClient(p, p.liveState))) farmingCount++;
       totalGpm += rate.gpm || 0;
       totalGph += rate.gph || 0;
       totalGained += rate.totalGained || 0;
@@ -3591,6 +4266,21 @@ function buildPartyVsSoloBanner(partyCount, partyStats, soloStats) {
     </div>`;
 }
 
+function renderGroupCardsGrid(profiles, groupId, isCollapsed, emptyHtml = '') {
+  const list = Array.isArray(profiles) ? profiles : [];
+  if (isCollapsed) {
+    if (list.length === 0) return '';
+    return `
+      <div class="profile-group-grid profiles-grid is-eco-grid" data-view-mode="${profilesViewMode}" data-eco="1">
+        ${list.map(p => buildProfileCard(p, groupId, { eco: true })).join('')}
+      </div>`;
+  }
+  return `
+      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
+        ${list.length > 0 ? list.map(p => buildProfileCard(p, groupId)).join('') : emptyHtml}
+      </div>`;
+}
+
 function buildPartyGroupSection(party, idx, profileById, roleMap, soloAvgGpm) {
   const pIndex = party.index || (idx + 1);
   const groupKey = `party:${party.id}`;
@@ -3640,8 +4330,9 @@ function buildPartyGroupSection(party, idx, profileById, roleMap, soloAvgGpm) {
     <section class="profile-group-section is-party-group ${isCollapsed ? 'is-collapsed' : ''}" data-group-id="group-party-${party.id}">
       <header class="profile-group-header" onclick="toggleCardGroupCollapse('${groupKey}', event)">
         <div class="pg-head-left">
-          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดในตี้นี้' : 'คลิกเพื่อพับเก็บการ์ดในตี้นี้'}">${isCollapsed ? '▶' : '▼'}</button>
+          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดเต็มในตี้นี้' : 'คลิกเพื่อย่อเป็นโหมด Eco (เห็นไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ)'}">${isCollapsed ? '▶' : '▼'}</button>
           <span class="pg-group-badge party">👑 ปาร์ตี้ #${pIndex}</span>
+          ${isCollapsed ? '<span class="pg-eco-pill" title="โหมด Eco: แสดงไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ — คลิกเพื่อขยายการ์ดเต็ม">🍃 Eco</span>' : ''}
           <div class="pg-title-block">
             <div class="pg-title-main">
               <span>หัวตี้: <b>${escapeHTML(leaderName)}</b></span>
@@ -3661,10 +4352,7 @@ function buildPartyGroupSection(party, idx, profileById, roleMap, soloAvgGpm) {
           </div>
         </div>
       </header>
-      ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
-        ${partyProfiles.map(buildProfileCard).join('')}
-      </div>`}
+      ${renderGroupCardsGrid(partyProfiles, `group-party-${party.id}`, isCollapsed)}
     </section>`;
 }
 
@@ -3685,8 +4373,9 @@ function buildInGamePartyGroupSection(ig, idx, profileById) {
     <section class="profile-group-section is-party-group is-ingame-party-group ${isCollapsed ? 'is-collapsed' : ''}" data-group-id="group-igparty-${escapeHTML(ig.id)}" style="border-color:rgba(56,189,248,0.38);">
       <header class="profile-group-header" onclick="toggleCardGroupCollapse('${escapeHTML(groupKey)}', event)">
         <div class="pg-head-left">
-          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดในตี้นี้' : 'คลิกเพื่อพับเก็บการ์ดในตี้นี้'}">${isCollapsed ? '▶' : '▼'}</button>
+          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดเต็มในตี้นี้' : 'คลิกเพื่อย่อเป็นโหมด Eco (เห็นไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ)'}">${isCollapsed ? '▶' : '▼'}</button>
           <span class="pg-group-badge party" style="background:rgba(14,165,233,0.22);border-color:rgba(56,189,248,0.55);color:#7dd3fc;">🎮 ตี้ตั้งเองในเกม #${pIndex}</span>
+          ${isCollapsed ? '<span class="pg-eco-pill" title="โหมด Eco: แสดงไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ — คลิกเพื่อขยายการ์ดเต็ม">🍃 Eco</span>' : ''}
           <div class="pg-title-block">
             <div class="pg-title-main">
               <span>หัวตี้: <b>${escapeHTML(ig.leaderName || 'หัวตี้')}</b>${ig.leaderIsManaged ? '' : ' <span style="font-size:11px;color:#94a3b8;">(ผู้เล่นภายนอก)</span>'}</span>
@@ -3705,10 +4394,7 @@ function buildInGamePartyGroupSection(ig, idx, profileById) {
           </div>
         </div>
       </header>
-      ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
-        ${partyProfiles.map(buildProfileCard).join('')}
-      </div>`}
+      ${renderGroupCardsGrid(partyProfiles, `group-igparty-${ig.id}`, isCollapsed)}
     </section>`;
 }
 
@@ -3722,9 +4408,22 @@ function isProfileProblemNotInGame(p) {
   return false;
 }
 
+const PROBLEM_ERR_PHASES = new Set(['account_banned', 'char_select_error', 'char_select_online', 'char_select_limit', 'login_error', 'login_auth_error']);
+const PROBLEM_AUTH_PHASES = new Set(['login', 'login_loading', 'char_select', 'char_select_loading', 'char_create', 'register', 'register_queue']);
+
+function classifyProblemProfile(p) {
+  if (!isProfileProblemNotInGame(p)) return null;
+  const st = p.liveState;
+  const sp = st?.screenPhase || '';
+  if (p.isBanned || st?.accountBanned || st?.error || PROBLEM_ERR_PHASES.has(sp)) return 'error';
+  if (PROBLEM_AUTH_PHASES.has(sp)) return 'auth_char';
+  return 'loading';
+}
+
 function isProfileBotStopped(p) {
   if (!p || isProfileProblemNotInGame(p)) return false;
   const state = p.isRunning ? p.liveState : null;
+  if (p.isRunning && resolveProfileSystemTaskClient(p, state)) return false;
   if (Boolean(state?.postSellOverweightStop || p.postSellOverweightStop)) return true;
   if (!p.isRunning || !state) return false;
   const screenPhase = state.screenPhase || 'in_game';
@@ -3797,34 +4496,66 @@ async function refreshAllProblemScreens(event, btnEl) {
 }
 window.refreshAllProblemScreens = refreshAllProblemScreens;
 
+async function stopAllProblemScreens(event, btnEl) {
+  if (event) event.stopPropagation();
+  const problemProfiles = currentProfiles.filter(p => isProfileProblemNotInGame(p));
+  if (problemProfiles.length === 0) {
+    if (typeof showToast === 'function') showToast('ไม่พบจอที่มีปัญหาหรือค้างนอกเกม', 'info');
+    return;
+  }
+  const origHtml = btnEl ? btnEl.innerHTML : '';
+  const loadingCount = problemProfiles.filter(p => classifyProblemProfile(p) === 'loading').length;
+  const authCharCount = problemProfiles.filter(p => classifyProblemProfile(p) === 'auth_char').length;
+  const errCount = problemProfiles.filter(p => classifyProblemProfile(p) === 'error').length;
+  const detailParts = [];
+  if (loadingCount > 0) detailParts.push(`กำลังโหลด/เชื่อมต่อ ${loadingCount} จอ`);
+  if (authCharCount > 0) detailParts.push(`ติดหน้าล็อกอิน/เลือกตัว ${authCharCount} จอ`);
+  if (errCount > 0) detailParts.push(`เออเร่อ/แบน ${errCount} จอ`);
+  const ok = await ncConfirm({
+    title: `ปิดจอที่มีปัญหา (${problemProfiles.length} จอ)`,
+    message: `ยืนยันปิดเฉพาะจอที่มีปัญหา/ค้างนอกเกมทั้งหมด ${problemProfiles.length} จอ?${detailParts.length ? `\n(${detailParts.join(' · ')})` : ''}`,
+    confirmText: `ปิด ${problemProfiles.length} จอนี้`,
+    cancelText: 'ยกเลิก',
+    tone: 'danger'
+  });
+  if (!ok) return;
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = `⏳ กำลังปิด ${problemProfiles.length} จอ...`;
+  }
+  try {
+    await executeStopProfiles(problemProfiles.map(p => String(p.id)), `จอที่มีปัญหา ${problemProfiles.length} จอ`, { skipConfirm: true });
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = origHtml || `⏹️ ปิดแถบนี้ (${problemProfiles.length} จอ)`;
+    }
+  }
+}
+window.stopAllProblemScreens = stopAllProblemScreens;
+
 function buildProblemGroupSection(problemProfiles) {
   const groupKey = 'problem';
   const isCollapsed = collapsedCardGroups.has(groupKey);
   const sortedProblem = sortProfileList(problemProfiles);
-  const errPhases = new Set(['account_banned', 'char_select_error', 'char_select_online', 'char_select_limit', 'login_error', 'login_auth_error']);
-  const authCharPhases = new Set(['login', 'login_loading', 'char_select', 'char_select_loading', 'char_create', 'register', 'register_queue']);
 
   let errCount = 0;
   let authCharCount = 0;
   let loadingCount = 0;
   for (const p of sortedProblem) {
-    const st = p.liveState;
-    const sp = st?.screenPhase || '';
-    if (p.isBanned || st?.accountBanned || st?.error || errPhases.has(sp)) {
-      errCount++;
-    } else if (authCharPhases.has(sp)) {
-      authCharCount++;
-    } else {
-      loadingCount++;
-    }
+    const cls = classifyProblemProfile(p);
+    if (cls === 'error') errCount++;
+    else if (cls === 'auth_char') authCharCount++;
+    else loadingCount++;
   }
 
   return `
     <section class="profile-group-section is-problem-group ${isCollapsed ? 'is-collapsed' : ''}" data-group-id="group-problem">
       <header class="profile-group-header" onclick="toggleCardGroupCollapse('${groupKey}', event)">
         <div class="pg-head-left">
-          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูจอที่มีปัญหา' : 'คลิกเพื่อพับเก็บจอที่มีปัญหา'}">${isCollapsed ? '▶' : '▼'}</button>
+          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดเต็มของจอที่มีปัญหา' : 'คลิกเพื่อย่อเป็นโหมด Eco (เห็นไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ)'}">${isCollapsed ? '▶' : '▼'}</button>
           <span class="pg-group-badge problem">⚠️ จอที่มีปัญหา / ไม่ได้อยู่ในเกม</span>
+          ${isCollapsed && sortedProblem.length > 0 ? '<span class="pg-eco-pill" title="โหมด Eco: แสดงไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ — คลิกเพื่อขยายการ์ดเต็ม">🍃 Eco</span>' : ''}
           <div class="pg-title-block">
             <div class="pg-title-main">
               <span>จอที่ติดปัญหา / ยังไม่ได้เข้าตัวเกม (${sortedProblem.length} จอ)</span>
@@ -3841,14 +4572,12 @@ function buildProblemGroupSection(problemProfiles) {
 
         <div class="pg-head-right" onclick="event.stopPropagation()">
           <div class="pg-head-actions">
+            ${sortedProblem.length > 0 ? `<button type="button" class="btn btn-sm pg-action-btn pg-problem-stop-btn has-items" onclick="stopAllProblemScreens(event, this)" title="สั่งปิดเฉพาะจอที่มีปัญหา/ค้างนอกเกมทั้งหมดในแถบนี้ทันที">⏹️ ปิดแถบนี้ (${sortedProblem.length} จอ)</button>` : ''}
             <button type="button" class="btn btn-sm pg-action-btn pg-problem-refresh-btn ${sortedProblem.length > 0 ? 'has-items' : ''}" onclick="refreshAllProblemScreens(event, this)" title="สั่งรีเฟรชหน้าเว็บเกม (Reload) ทุกจอในแถบนี้ทันที">🔄 ${sortedProblem.length > 0 ? `รีเฟรชแถบนี้ (${sortedProblem.length} จอ)` : 'รีเฟรชแถบนี้'}</button>
           </div>
         </div>
       </header>
-      ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
-        ${sortedProblem.length > 0 ? sortedProblem.map(buildProfileCard).join('') : `<div class="empty-state" style="padding: 20px;"><p style="margin:0;">ไม่มีจอที่ติดปัญหาหรือค้างนอกเกมในขณะนี้ (ทุกจอที่เปิดอยู่อยู่ในตัวเกมปกติ)</p></div>`}
-      </div>`}
+      ${renderGroupCardsGrid(sortedProblem, 'group-problem', isCollapsed, `<div class="empty-state" style="padding: 20px;"><p style="margin:0;">ไม่มีจอที่ติดปัญหาหรือค้างนอกเกมในขณะนี้ (ทุกจอที่เปิดอยู่อยู่ในตัวเกมปกติ)</p></div>`)}
     </section>`;
 }
 
@@ -3880,8 +4609,9 @@ function buildStoppedGroupSection(stoppedProfiles) {
     <section class="profile-group-section is-stopped-group ${isCollapsed ? 'is-collapsed' : ''}" data-group-id="group-stopped">
       <header class="profile-group-header" onclick="toggleCardGroupCollapse('${groupKey}', event)">
         <div class="pg-head-left">
-          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดบอทที่หยุดทำงาน' : 'คลิกเพื่อพับเก็บการ์ดบอทที่หยุดทำงาน'}">${isCollapsed ? '▶' : '▼'}</button>
+          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดเต็มบอทที่หยุดทำงาน' : 'คลิกเพื่อย่อเป็นโหมด Eco (เห็นไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ)'}">${isCollapsed ? '▶' : '▼'}</button>
           <span class="pg-group-badge stopped">🛑 บอทที่หยุดทำงาน (Stopped)</span>
+          ${isCollapsed && sortedStopped.length > 0 ? '<span class="pg-eco-pill" title="โหมด Eco: แสดงไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ — คลิกเพื่อขยายการ์ดเต็ม">🍃 Eco</span>' : ''}
           <div class="pg-title-block">
             <div class="pg-title-main">
               <span>จอที่บอทหยุดทำงาน (${sortedStopped.length} จอ)</span>
@@ -3901,10 +4631,7 @@ function buildStoppedGroupSection(stoppedProfiles) {
           </div>
         </div>
       </header>
-      ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
-        ${sortedStopped.length > 0 ? sortedStopped.map(buildProfileCard).join('') : `<div class="empty-state" style="padding: 20px;"><p style="margin:0;">ไม่มีบอทที่หยุดทำงานในขณะนี้ (บอททุกจอที่ออนไลน์กำลังทำงานปกติ)</p></div>`}
-      </div>`}
+      ${renderGroupCardsGrid(sortedStopped, 'group-stopped', isCollapsed, `<div class="empty-state" style="padding: 20px;"><p style="margin:0;">ไม่มีบอทที่หยุดทำงานในขณะนี้ (บอททุกจอที่ออนไลน์กำลังทำงานปกติ)</p></div>`)}
     </section>`;
 }
 
@@ -3918,8 +4645,9 @@ function buildSoloGroupSection(soloProfiles) {
     <section class="profile-group-section is-solo-group ${isCollapsed ? 'is-collapsed' : ''}" data-group-id="group-solo">
       <header class="profile-group-header" onclick="toggleCardGroupCollapse('${groupKey}', event)">
         <div class="pg-head-left">
-          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดฟาร์มเดี่ยว' : 'คลิกเพื่อพับเก็บการ์ดฟาร์มเดี่ยว'}">${isCollapsed ? '▶' : '▼'}</button>
+          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดเต็มฟาร์มเดี่ยว' : 'คลิกเพื่อย่อเป็นโหมด Eco (เห็นไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ)'}">${isCollapsed ? '▶' : '▼'}</button>
           <span class="pg-group-badge solo">⚔️ ฟาร์มเดี่ยว (Solo)</span>
+          ${isCollapsed && sortedSolo.length > 0 ? '<span class="pg-eco-pill" title="โหมด Eco: แสดงไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ — คลิกเพื่อขยายการ์ดเต็ม">🍃 Eco</span>' : ''}
           <div class="pg-title-block">
             <div class="pg-title-main">
               <span>ตัวละครที่ไม่ได้อยู่ในปาร์ตี้ (${stats.totalCount} จอ)</span>
@@ -3937,10 +4665,7 @@ function buildSoloGroupSection(soloProfiles) {
           </div>
         </div>
       </header>
-      ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
-        ${sortedSolo.length > 0 ? sortedSolo.map(buildProfileCard).join('') : `<div class="empty-state" style="padding: 24px;"><p style="margin:0;">ทุกโปรไฟล์ถูกจัดอยู่ในปาร์ตี้หรือหมวดบอทที่หยุดทำงานแล้ว</p></div>`}
-      </div>`}
+      ${renderGroupCardsGrid(sortedSolo, 'group-solo', isCollapsed, `<div class="empty-state" style="padding: 24px;"><p style="margin:0;">ทุกโปรไฟล์ถูกจัดอยู่ในปาร์ตี้หรือหมวดบอทที่หยุดทำงานแล้ว</p></div>`)}
     </section>`;
 }
 
@@ -3978,8 +4703,9 @@ function buildServerGroupSection(serverMeta, serverProfiles) {
     <section class="profile-group-section is-server-group srv-sec-${serverMeta.tone} ${isCollapsed ? 'is-collapsed' : ''}" data-group-id="group-server-${escapeHTML(serverMeta.key)}">
       <header class="profile-group-header" onclick="toggleCardGroupCollapse('${groupKey}', event)">
         <div class="pg-head-left">
-          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดในเซิร์ฟนี้' : 'คลิกเพื่อพับเก็บการ์ดในเซิร์ฟนี้'}">${isCollapsed ? '▶' : '▼'}</button>
+          <button type="button" class="pg-collapse-btn" title="${isCollapsed ? 'คลิกเพื่อขยายดูการ์ดเต็มในเซิร์ฟนี้' : 'คลิกเพื่อย่อเป็นโหมด Eco (เห็นไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ)'}">${isCollapsed ? '▶' : '▼'}</button>
           <span class="pg-group-badge server srv-${serverMeta.tone}">${serverMeta.icon} ${escapeHTML(serverMeta.label)}</span>
+          ${isCollapsed && sorted.length > 0 ? '<span class="pg-eco-pill" title="โหมด Eco: แสดงไอคอน เลเวล เงิน สถานะ และปุ่มสำคัญ — คลิกเพื่อขยายการ์ดเต็ม">🍃 Eco</span>' : ''}
           <div class="pg-title-block">
             <div class="pg-title-main">
               <span>${serverMeta.key === 'auto' ? 'จอที่ยังไม่ได้ระบุเซิร์ฟเวอร์' : `เซิร์ฟเวอร์ <b>${escapeHTML(serverMeta.name)}</b>`} (${stats.totalCount} จอ)</span>
@@ -3998,16 +4724,16 @@ function buildServerGroupSection(serverMeta, serverProfiles) {
           </div>
         </div>
       </header>
-      ${isCollapsed ? '' : `
-      <div class="profile-group-grid profiles-grid" data-view-mode="${profilesViewMode}">
-        ${sorted.map(buildProfileCard).join('')}
-      </div>`}
+      ${renderGroupCardsGrid(sorted, `group-server-${serverMeta.key}`, isCollapsed)}
     </section>`;
 }
 
 function renderProfiles() {
   syncViewModeControls();
   updateProfileFilterCounts();
+  if (typeof updateClearAllCancerButton === 'function') {
+    updateClearAllCancerButton(currentProfiles);
+  }
   if (!window.__notifiedUserOwnOtpSet) window.__notifiedUserOwnOtpSet = new Set();
   for (const p of currentProfiles) {
     if (!p || !p.id) continue;
@@ -4207,6 +4933,9 @@ function escapeHTML(str) {
 // BOT & WINDOW ACTIONS (PER-CARD)
 // ==========================================
 async function toggleBotExecution(id, start, btnEl) {
+  const prof = (currentProfiles || []).find(x => String(x.id) === String(id));
+  const prevHadLiveState = Boolean(prof && prof.liveState);
+  const prevRunning = prof?.liveState?.isBotRunning;
   try {
     if (btnEl) {
       btnEl.disabled = true;
@@ -4216,17 +4945,25 @@ async function toggleBotExecution(id, start, btnEl) {
     const res = await fetch(`${API_BASE}/api/profiles/${id}/toggle-bot?action=${action}`, { method: "POST" });
     const data = await res.json();
     if (data.success) {
-      await fetchProfiles();
+      if (prof) {
+        if (!prof.liveState) prof.liveState = {};
+        prof.liveState.isBotRunning = Boolean(start);
+        renderProfiles();
+        updateMetrics();
+      }
+      await fetchProfiles({ force: true });
     } else {
+      if (prof && prevHadLiveState) prof.liveState.isBotRunning = prevRunning;
       const err = String(data.error || "เกิดข้อผิดพลาด");
       alert(/ECONNREFUSED/.test(err)
         ? "❌ จอนี้ยังไม่เชื่อมต่อกับบอท\n\n• ถ้าเพิ่งเปิดจอ รอให้เกมโหลดเสร็จสักครู่แล้วลองใหม่\n• ถ้ายังไม่ได้ ไปที่ปุ่ม \"สคริปต์เกม\" ตรวจว่าโฟลเดอร์เกมถูกต้องแล้วกด \"ติดตั้ง\" จากนั้นปิด-เปิดจอเกมใหม่"
         : "❌ ไม่สามารถสั่งงานบอทได้: " + err);
-      await fetchProfiles();
+      await fetchProfiles({ force: true });
     }
   } catch (err) {
+    if (prof && prevHadLiveState) prof.liveState.isBotRunning = prevRunning;
     console.error("toggleBotExecution error:", err);
-    await fetchProfiles();
+    await fetchProfiles({ force: true });
   }
 }
 
@@ -4276,6 +5013,48 @@ async function toggleClientWindow(id) {
     console.error("toggleClientWindow error:", err);
   }
 }
+
+async function resetClientScreenSleep(id, btnEl = null) {
+  if (!id) return null;
+  if (btnEl && btnEl.dataset && btnEl.dataset.busy === "1") return null;
+  if (btnEl) {
+    if (btnEl.dataset) btnEl.dataset.busy = "1";
+    btnEl.disabled = true;
+  }
+  try {
+    const res = await fetch(`${API_BASE}/api/profiles/${id}/reset-screen-sleep`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restoreWindow: true, pin: false })
+    });
+    const data = await res.json().catch(() => null);
+    if (data && data.success) {
+      const dms = data.deepMinimizeState && typeof data.deepMinimizeState === "object" ? data.deepMinimizeState : null;
+      if (dms) {
+        deepMinimized = Boolean(dms.active);
+        if (Number.isFinite(Number(dms.minimizedCount))) deepMinimizedCount = Number(dms.minimizedCount);
+        if (Number.isFinite(Number(dms.openCount))) deepOpenWindowCount = Number(dms.openCount);
+        updateMinimizeAllToolbarBtn();
+      }
+      showToast("🧹 ล้างพักจอ / คืนหน้าจอให้แสดงภาพปกติแล้ว", "success");
+      fetchProfiles();
+      return data;
+    } else {
+      showToast("❌ ล้างพักจอไม่สำเร็จ: " + ((data && data.error) || "เกิดข้อผิดพลาด"), "error");
+      return data;
+    }
+  } catch (err) {
+    console.error("resetClientScreenSleep error:", err);
+    showToast("❌ ล้างพักจอไม่สำเร็จ: เชื่อมต่อเซิร์ฟเวอร์ไม่ได้", "error");
+    return null;
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      if (btnEl.dataset) delete btnEl.dataset.busy;
+    }
+  }
+}
+window.resetClientScreenSleep = resetClientScreenSleep;
 
 async function launchClient(id) {
   try {
@@ -4339,22 +5118,190 @@ if (fabPlanScriptBtn) {
   };
 }
 
+async function toggleAllWindows() {
+  try {
+    const res = await fetch(`${API_BASE}/api/toggle-all-windows`, { method: "POST" });
+    const data = await res.json();
+    if (data && data.success) {
+      allWindowsHidden = !!data.allWindowsHidden;
+      autoFocusZeroRender = typeof data.autoFocusZeroRender === "boolean" ? data.autoFocusZeroRender : allWindowsHidden;
+      updateZeroRenderToolbarBtn();
+      fetchProfiles();
+    }
+    return data;
+  } catch (e) {
+    console.error("toggleAllWindows error:", e);
+    return null;
+  }
+}
+window.toggleAllWindows = toggleAllWindows;
+
 const btnToggleAllWindows = document.getElementById("btn-toggle-all-windows");
 if (btnToggleAllWindows) {
   updateZeroRenderToolbarBtn();
-  btnToggleAllWindows.onclick = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/toggle-all-windows`, { method: "POST" });
-      const data = await res.json();
-      if (data.success) {
-        allWindowsHidden = !!data.allWindowsHidden;
-        autoFocusZeroRender = typeof data.autoFocusZeroRender === "boolean" ? data.autoFocusZeroRender : allWindowsHidden;
-        updateZeroRenderToolbarBtn();
-        fetchProfiles();
+  btnToggleAllWindows.onclick = () => toggleAllWindows();
+}
+
+async function minimizeAllGameWindows(triggerBtn = null, restore = false) {
+  if (triggerBtn && triggerBtn.dataset.busy === "1") return;
+  if (triggerBtn) {
+    triggerBtn.dataset.busy = "1";
+    triggerBtn.disabled = true;
+  }
+  try {
+    const endpoint = restore ? `${API_BASE}/api/restore-all-windows` : `${API_BASE}/api/minimize-all-windows`;
+    const res = await fetch(endpoint, { method: "POST" });
+    const data = await res.json().catch(() => null);
+    if (data && data.success) {
+      const count = Number(data.count || 0);
+      const total = Number(data.total || count || 0);
+      if (typeof data.deepMinimized === "boolean") {
+        deepMinimized = data.deepMinimized;
+      } else {
+        deepMinimized = !restore && count > 0;
       }
-    } catch(e) {
-      console.error(e);
+      if (Number.isFinite(Number(data.minimizedCount))) {
+        deepMinimizedCount = Number(data.minimizedCount);
+      } else {
+        deepMinimizedCount = restore ? 0 : count;
+      }
+      if (Number.isFinite(Number(data.openWindowCount))) {
+        deepOpenWindowCount = Number(data.openWindowCount);
+      } else if (total > 0) {
+        deepOpenWindowCount = total;
+      }
+      if (typeof data.systemCpuPct === "number" && Number.isFinite(data.systemCpuPct)) {
+        lastSystemCpuPct = data.systemCpuPct;
+      }
+      updateMinimizeAllToolbarBtn();
+      if (count > 0 || total > 0) {
+        const shownCount = count > 0 ? count : total;
+        showToast(
+          restore
+            ? `🪟 กางหน้าต่างเกมขึ้นแล้ว ${shownCount} จอ`
+            : `🔽 พับทุกจอเข้าโหมดประหยัด CPU แล้ว ${shownCount} จอ (บอททำงาน 100% · คลิกจอใน Taskbar เพื่อดูทีละจอได้ทันที)`,
+          "success"
+        );
+      } else {
+        showToast("⚠️ ยังไม่มีหน้าต่างเกมที่เปิดอยู่", "warning");
+      }
+      setTimeout(() => fetchProfiles(), 1200);
+    } else {
+      showToast(`⚠️ ${(data && data.error) || "ไม่สามารถจัดการหน้าต่างเกมได้"}`, "warning");
     }
+  } catch (e) {
+    showToast("⚠️ เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ", "error");
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      delete triggerBtn.dataset.busy;
+    }
+  }
+}
+
+const btnMinimizeAllWindows = document.getElementById("btn-minimize-all-windows");
+if (btnMinimizeAllWindows) {
+  updateMinimizeAllToolbarBtn();
+  btnMinimizeAllWindows.onclick = () => {
+    const isPartial = Boolean(deepOpenWindowCount > 0 && deepMinimizedCount > 0 && deepMinimizedCount < deepOpenWindowCount);
+    const shouldRestore = !isPartial && Boolean(
+      (deepOpenWindowCount > 0 && deepMinimizedCount >= deepOpenWindowCount) ||
+      (deepOpenWindowCount <= 0 && (deepMinimized || deepMinimizedCount > 0))
+    );
+    minimizeAllGameWindows(btnMinimizeAllWindows, shouldRestore);
+  };
+}
+const tileMinimizeAll = document.getElementById("tile-minimize-all");
+if (tileMinimizeAll) {
+  tileMinimizeAll.onclick = (e) => {
+    e.preventDefault();
+    minimizeAllGameWindows(btnMinimizeAllWindows, false);
+  };
+}
+const tileRestoreAll = document.getElementById("tile-restore-all");
+if (tileRestoreAll) {
+  tileRestoreAll.onclick = (e) => {
+    e.preventDefault();
+    minimizeAllGameWindows(btnMinimizeAllWindows, true);
+  };
+}
+
+async function resetAllScreenSleep(triggerBtn = null) {
+  const busyTarget = triggerBtn || document.getElementById("tile-reset-screen-sleep");
+  if (busyTarget && busyTarget.dataset.busy === "1") return null;
+  const origText = busyTarget ? busyTarget.textContent : "";
+  if (busyTarget) {
+    busyTarget.dataset.busy = "1";
+    if ("disabled" in busyTarget) busyTarget.disabled = true;
+    busyTarget.style.pointerEvents = "none";
+    busyTarget.style.opacity = "0.65";
+    if (busyTarget.id === "tile-reset-screen-sleep") {
+      busyTarget.textContent = "⏳ กำลังล้างพักจอทุกจอ...";
+    }
+  }
+  try {
+    const res = await fetch(`${API_BASE}/api/reset-screen-sleep`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restoreWindows: true, pin: false })
+    });
+    const data = await res.json().catch(() => null);
+    if (data && data.success) {
+      const dms = data.deepMinimizeState && typeof data.deepMinimizeState === "object" ? data.deepMinimizeState : null;
+      const resetCount = Number(data.resetCount ?? data.count ?? 0);
+      deepMinimized = typeof data.deepMinimized === "boolean"
+        ? data.deepMinimized
+        : Boolean(dms && dms.active);
+      deepMinimizedCount = Number.isFinite(Number(data.minimizedCount))
+        ? Number(data.minimizedCount)
+        : (dms && Number.isFinite(Number(dms.minimizedCount)) ? Number(dms.minimizedCount) : 0);
+      if (Number.isFinite(Number(data.openWindowCount))) {
+        deepOpenWindowCount = Number(data.openWindowCount);
+      } else if (dms && Number.isFinite(Number(dms.openCount))) {
+        deepOpenWindowCount = Number(dms.openCount);
+      }
+      if (typeof data.systemCpuPct === "number" && Number.isFinite(data.systemCpuPct)) {
+        lastSystemCpuPct = data.systemCpuPct;
+      } else if (dms && typeof dms.systemCpuPct === "number" && Number.isFinite(dms.systemCpuPct)) {
+        lastSystemCpuPct = dms.systemCpuPct;
+      }
+      updateMinimizeAllToolbarBtn();
+      showToast(
+        resetCount > 0
+          ? `🧹 ล้างพักจอ / คืนภาพแล้ว ${resetCount} จอ`
+          : "🧹 ล้างโหมดพักจอ / คืนภาพทุกจอเรียบร้อยแล้ว",
+        "success"
+      );
+      fetchProfiles();
+      setTimeout(() => fetchProfiles(), 900);
+      return data;
+    } else {
+      showToast(`⚠️ ${(data && data.error) || "ไม่สามารถล้างพักจอได้"}`, "warning");
+      return data;
+    }
+  } catch (e) {
+    console.error("resetAllScreenSleep error:", e);
+    showToast("⚠️ เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ", "error");
+    return null;
+  } finally {
+    if (busyTarget) {
+      if ("disabled" in busyTarget) busyTarget.disabled = false;
+      busyTarget.style.pointerEvents = "";
+      busyTarget.style.opacity = "";
+      if (busyTarget.id === "tile-reset-screen-sleep" && origText) {
+        busyTarget.textContent = origText;
+      }
+      delete busyTarget.dataset.busy;
+    }
+  }
+}
+window.resetAllScreenSleep = resetAllScreenSleep;
+
+const tileResetScreenSleep = document.getElementById("tile-reset-screen-sleep");
+if (tileResetScreenSleep) {
+  tileResetScreenSleep.onclick = (e) => {
+    e.preventDefault();
+    resetAllScreenSleep(tileResetScreenSleep);
   };
 }
 
@@ -4901,6 +5848,7 @@ function renderLaunchAllPopoverContent(pop) {
 }
 
 function openLaunchAllPopover(anchorBtn) {
+  if (typeof closeStopAllPopover === "function") closeStopAllPopover();
   closeLaunchAllPopover();
   resetLaunchChecklistFromFilters();
   launchPopoverState.open = true;
@@ -4943,6 +5891,349 @@ document.getElementById("btn-launch-all").onclick = (e) => {
     openLaunchAllPopover(e.currentTarget);
   }
 };
+
+// ==========================================
+// STOP ALL FILTER & SELECT POPOVER MENU
+// ==========================================
+const STOP_FILTER_STORAGE_KEY = "pm_stop_all_filters_v1";
+const VALID_STOP_STATUS_FILTERS = ["problem_all", "problem_loading", "problem_auth", "problem_error", "jailed_or_banned", "bot_stopped", "in_game", "all"];
+const stopPopoverState = {
+  open: false,
+  checklistExpanded: false,
+  customCheckedIds: new Set(),
+  filters: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STOP_FILTER_STORAGE_KEY) || "{}");
+      return {
+        status: VALID_STOP_STATUS_FILTERS.includes(saved.status) ? saved.status : "problem_all",
+        group: ["all", "solo", "party"].includes(saved.group) ? saved.group : "all"
+      };
+    } catch (_) {
+      return { status: "problem_all", group: "all" };
+    }
+  })()
+};
+
+function getFilteredProfilesForStop(filters) {
+  const roleMap = typeof getPartyRoleMap === "function" ? getPartyRoleMap() : new Map();
+  const f = filters || stopPopoverState.filters;
+  return currentProfiles.filter(p => {
+    if (!p || !p.isRunning) return false;
+    const probCls = classifyProblemProfile(p);
+    const { isBlocked } = getLaunchProfileFlags(p);
+    if (f.status === "problem_all" && !probCls) return false;
+    if (f.status === "problem_loading" && probCls !== "loading") return false;
+    if (f.status === "problem_auth" && probCls !== "auth_char") return false;
+    if (f.status === "problem_error" && probCls !== "error") return false;
+    if (f.status === "jailed_or_banned" && !isBlocked) return false;
+    if (f.status === "bot_stopped" && !isProfileBotStopped(p)) return false;
+    if (f.status === "in_game" && probCls) return false;
+    const inParty = roleMap.has(p.id);
+    if (f.group === "solo" && inParty) return false;
+    if (f.group === "party" && !inParty) return false;
+    return true;
+  });
+}
+
+function resetStopChecklistFromFilters() {
+  stopPopoverState.customCheckedIds.clear();
+  for (const p of getFilteredProfilesForStop()) {
+    stopPopoverState.customCheckedIds.add(String(p.id));
+  }
+}
+
+async function executeStopProfiles(profileIdsOrNull, labelForToast, opts = {}) {
+  const isFullAll = !Array.isArray(profileIdsOrNull);
+  const targetIds = isFullAll ? [] : Array.from(new Set(profileIdsOrNull.map(String))).filter(Boolean);
+  if (!isFullAll && targetIds.length === 0) {
+    showToast("ℹ️ ไม่มีจอที่ตรงตามเงื่อนไขที่เลือก", "info");
+    return false;
+  }
+  if (!opts.skipConfirm) {
+    const countTxt = isFullAll ? `ทุกจอ (${currentProfiles.filter(p => p.isRunning).length} จอที่เปิดอยู่)` : `${targetIds.length} จอ`;
+    const ok = await ncConfirm({
+      title: isFullAll ? "ปิดจอเกมทั้งหมด" : `ปิดจอที่เลือก (${targetIds.length} จอ)`,
+      message: isFullAll
+        ? "ยืนยันสั่งปิดจอเกมทั้งหมดทันที?"
+        : `ยืนยันสั่งปิดจอ ${labelForToast || countTxt} ทันที?\n(จอปกติอื่นๆ ที่ไม่ตรงเงื่อนไขจะยังทำงานต่อตามปกติ)`,
+      confirmText: isFullAll ? "ปิดทุกจอทันที" : `ปิด ${targetIds.length} จอทันที`,
+      cancelText: "ยกเลิก",
+      tone: "danger"
+    });
+    if (!ok) return false;
+  }
+
+  const label = labelForToast || (isFullAll ? "ทุกจอ" : `${targetIds.length} จอ`);
+  showToast(`⏹️ กำลังสั่งปิดจอ (${label})...`, "info");
+  try {
+    const fetchOpts = isFullAll
+      ? { method: "POST" }
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profileIds: targetIds })
+        };
+    const res = await fetch(`${API_BASE}/api/stop-all`, fetchOpts);
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.success === false) {
+      showToast("❌ ปิดจอไม่สำเร็จ: " + (data?.error || "เกิดข้อผิดพลาด"), "error");
+      return false;
+    }
+    const doneCount = isFullAll ? currentProfiles.filter(p => p.isRunning).length : Number(data.stoppedCount ?? targetIds.length);
+    showToast(`⏹️ ปิดจอแล้ว (${doneCount} จอ · ${label})`, "success");
+    fetchProfiles();
+    return true;
+  } catch (e) {
+    showToast("❌ ปิดจอไม่สำเร็จ: " + (e?.message || "เชื่อมต่อไม่ได้"), "error");
+    return false;
+  }
+}
+
+function closeStopAllPopover() {
+  stopPopoverState.open = false;
+  const pop = document.getElementById("stop-all-popover");
+  if (pop) pop.remove();
+  document.getElementById("btn-stop-all")?.classList.remove("is-popover-open");
+}
+
+function getStopRowStatusPill(p) {
+  const { isJailed, isBanned } = getLaunchProfileFlags(p);
+  if (isBanned) return `<span class="lf-pill bad">🚫 แบน</span>`;
+  if (isJailed) return `<span class="lf-pill warn">🚨 ติดคุก</span>`;
+  const probCls = classifyProblemProfile(p);
+  if (probCls === "error") return `<span class="lf-pill bad">🚨 เออเร่อ</span>`;
+  if (probCls === "auth_char") return `<span class="lf-pill warn">🔑 ล็อกอิน/เลือกตัว</span>`;
+  if (probCls === "loading") return `<span class="lf-pill loading">⏳ กำลังโหลด</span>`;
+  if (isProfileBotStopped(p)) return `<span class="lf-pill warn">⏸️ บอทหยุด</span>`;
+  return `<span class="lf-pill on">🟢 ในเกม</span>`;
+}
+
+function renderStopAllPopoverContent(pop) {
+  if (!pop) return;
+  const runningAll = currentProfiles.filter(p => p && p.isRunning);
+  const problemAll = runningAll.filter(p => isProfileProblemNotInGame(p));
+  const problemLoading = problemAll.filter(p => classifyProblemProfile(p) === "loading");
+  const problemAuth = problemAll.filter(p => classifyProblemProfile(p) === "auth_char");
+  const problemErr = problemAll.filter(p => classifyProblemProfile(p) === "error");
+  const errOrJailed = runningAll.filter(p => classifyProblemProfile(p) === "error" || getLaunchProfileFlags(p).isBlocked);
+  const botStopped = runningAll.filter(p => isProfileBotStopped(p));
+
+  const matched = getFilteredProfilesForStop();
+  const selectedToStop = matched.filter(p => stopPopoverState.customCheckedIds.has(String(p.id)));
+  const remainRunning = Math.max(0, runningAll.length - selectedToStop.length);
+
+  const probBreakdown = [];
+  if (problemLoading.length > 0) probBreakdown.push(`โหลดค้าง ${problemLoading.length}`);
+  if (problemAuth.length > 0) probBreakdown.push(`ล็อกอิน ${problemAuth.length}`);
+  if (problemErr.length > 0) probBreakdown.push(`เออเร่อ ${problemErr.length}`);
+
+  pop.innerHTML = `
+    <div class="lf-head">
+      <div class="lf-title">⏹️ เลือกเงื่อนไขปิดจอเกม</div>
+      <button type="button" class="lf-close-btn" id="btn-sf-close" title="ปิดเมนู">✕</button>
+    </div>
+
+    <div class="lf-sec-title">⚡ ปิดด่วนตามกลุ่มอาการ (ปิดเฉพาะกลุ่ม ไม่กระทบจออื่น)</div>
+    <div class="lf-presets">
+      <button type="button" class="lf-preset-btn is-problem-warn" data-sf-preset="problem_all">
+        <span class="lf-preset-label">
+          <span>⚠️ ปิดจอที่มีปัญหา / ค้างนอกเกมทั้งหมด${probBreakdown.length ? ` <span style="opacity:0.8;font-size:10.5px;">(${probBreakdown.join(' · ')})</span>` : ''}</span>
+          ${problemAll.length > 0 ? '<small class="lf-rec-tag">แนะนำ</small>' : ''}
+        </span>
+        <span class="lf-preset-badge">${problemAll.length} จอ</span>
+      </button>
+      <button type="button" class="lf-preset-btn is-problem-warn" data-sf-preset="problem_loading">
+        <span class="lf-preset-label">⏳ ปิดเฉพาะจอที่กำลังโหลด / เชื่อมต่อค้าง</span>
+        <span class="lf-preset-badge">${problemLoading.length} จอ</span>
+      </button>
+      <button type="button" class="lf-preset-btn" data-sf-preset="error_or_jailed">
+        <span class="lf-preset-label">🚨 ปิดเฉพาะจอเออเร่อ / โดนแบน / ติดคุก</span>
+        <span class="lf-preset-badge">${errOrJailed.length} จอ</span>
+      </button>
+      <button type="button" class="lf-preset-btn" data-sf-preset="bot_stopped">
+        <span class="lf-preset-label">⏸️ ปิดเฉพาะจอที่บอทหยุดทำงาน (ในเกม)</span>
+        <span class="lf-preset-badge">${botStopped.length} จอ</span>
+      </button>
+      <button type="button" class="lf-preset-btn is-danger-all" data-sf-preset="all">
+        <span class="lf-preset-label">⏹️ ปิดทุกจอทั้งหมดที่เปิดอยู่</span>
+        <span class="lf-preset-badge">${runningAll.length} จอ</span>
+      </button>
+    </div>
+
+    <div class="lf-divider"></div>
+    <div class="lf-sec-title">🎛️ กรองละเอียด & ติ๊กเลือกรายจอที่จะปิด</div>
+    <div class="lf-filter-grid">
+      <label class="lf-field">
+        <span>สถานะจอ</span>
+        <select id="sf-sel-status" class="lf-select">
+          <option value="problem_all"${stopPopoverState.filters.status === "problem_all" ? " selected" : ""}>⚠️ จอที่มีปัญหา / ค้างนอกเกม</option>
+          <option value="problem_loading"${stopPopoverState.filters.status === "problem_loading" ? " selected" : ""}>⏳ เฉพาะกำลังโหลด / เชื่อมต่อค้าง</option>
+          <option value="problem_auth"${stopPopoverState.filters.status === "problem_auth" ? " selected" : ""}>🔑 เฉพาะค้างหน้าล็อกอิน / เลือกตัว</option>
+          <option value="problem_error"${stopPopoverState.filters.status === "problem_error" ? " selected" : ""}>🚨 เฉพาะเออเร่อ / โดนแบน</option>
+          <option value="jailed_or_banned"${stopPopoverState.filters.status === "jailed_or_banned" ? " selected" : ""}>⛓️ เฉพาะติดคุก / โดนแบน</option>
+          <option value="bot_stopped"${stopPopoverState.filters.status === "bot_stopped" ? " selected" : ""}>⏸️ เฉพาะบอทหยุดทำงาน (ในเกม)</option>
+          <option value="in_game"${stopPopoverState.filters.status === "in_game" ? " selected" : ""}>🟢 จอที่อยู่ในเกมปกติ</option>
+          <option value="all"${stopPopoverState.filters.status === "all" ? " selected" : ""}>🌐 ทุกจอที่เปิดอยู่ทั้งหมด</option>
+        </select>
+      </label>
+      <label class="lf-field">
+        <span>กลุ่มปาร์ตี้</span>
+        <select id="sf-sel-group" class="lf-select">
+          <option value="all"${stopPopoverState.filters.group === "all" ? " selected" : ""}>🌐 ทุกกลุ่ม (ตี้ + โซโล่)</option>
+          <option value="solo"${stopPopoverState.filters.group === "solo" ? " selected" : ""}>⚔️ เฉพาะฟาร์มเดี่ยว (Solo)</option>
+          <option value="party"${stopPopoverState.filters.group === "party" ? " selected" : ""}>👑 เฉพาะสมาชิกในปาร์ตี้</option>
+        </select>
+      </label>
+    </div>
+
+    <button type="button" class="lf-toggle-list-btn" id="sf-toggle-custom-list">
+      <span>📋 เลือกติ๊กรายจอเอง (เลือกปิด <b>${selectedToStop.length}</b> / ${matched.length} จอที่ตรงเงื่อนไข)</span>
+      <span>${stopPopoverState.checklistExpanded ? "▲" : "▼"}</span>
+    </button>
+
+    ${stopPopoverState.checklistExpanded ? `
+    <div class="lf-custom-list-wrap" id="sf-custom-list-wrap">
+      <div class="lf-list-tools">
+        <button type="button" class="lf-mini-link" id="sf-chk-select-all">☑️ เลือกทั้งหมด (${matched.length})</button>
+        <button type="button" class="lf-mini-link" id="sf-chk-clear">⬜ ล้าง</button>
+      </div>
+      <div class="lf-custom-list" id="sf-custom-list">
+        ${matched.length === 0 ? `<div class="lf-empty">ไม่พบจอที่เปิดอยู่และตรงกับเงื่อนไขที่เลือก</div>` : matched.map(p => {
+          const pid = String(p.id);
+          const checked = stopPopoverState.customCheckedIds.has(pid);
+          const charLabel = p.liveState?.charName || p.lastCharName || "";
+          const disp = charLabel ? `${charLabel} (${p.name})` : p.name;
+          return `
+            <label class="lf-row">
+              <input type="checkbox" class="sf-row-cb" data-sf-pid="${escapeHTML(pid)}"${checked ? " checked" : ""}>
+              <span class="lf-row-name" title="${escapeHTML(disp)}">${escapeHTML(disp)}</span>
+              <span class="lf-row-badges">${getStopRowStatusPill(p)}</span>
+            </label>
+          `;
+        }).join("")}
+      </div>
+    </div>` : ""}
+
+    <div class="lf-footer">
+      <div class="lf-summary" id="sf-summary">
+        จะปิด <b>${selectedToStop.length}</b> จอ · เปิดทำงานต่อ <b>${remainRunning}</b> จอ
+      </div>
+      <button type="button" class="btn btn-danger lf-launch-btn" id="btn-sf-stop-selected"${selectedToStop.length === 0 ? " disabled" : ""}>
+        ⏹️ ปิดจอที่เลือก (${selectedToStop.length} จอ)
+      </button>
+    </div>
+  `;
+
+  pop.querySelector("#btn-sf-close")?.addEventListener("click", closeStopAllPopover);
+
+  pop.querySelectorAll("[data-sf-preset]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const kind = btn.getAttribute("data-sf-preset");
+      if (kind === "all") {
+        if (runningAll.length === 0) return showToast("ℹ️ ไม่มีจอที่กำลังเปิดทำงานอยู่", "info");
+        closeStopAllPopover();
+        return executeStopProfiles(null, `ทุกจอ ${runningAll.length} จอ`);
+      }
+      let targets = [];
+      let label = "";
+      if (kind === "problem_all") {
+        targets = problemAll;
+        label = `จอที่มีปัญหา/ค้างนอกเกม ${targets.length} จอ`;
+      } else if (kind === "problem_loading") {
+        targets = problemLoading;
+        label = `จอที่กำลังโหลด/เชื่อมต่อค้าง ${targets.length} จอ`;
+      } else if (kind === "error_or_jailed") {
+        targets = errOrJailed;
+        label = `จอเออเร่อ/แบน/ติดคุก ${targets.length} จอ`;
+      } else if (kind === "bot_stopped") {
+        targets = botStopped;
+        label = `จอบอทหยุดทำงาน ${targets.length} จอ`;
+      }
+      if (targets.length === 0) {
+        return showToast("ℹ️ ไม่มีจอที่เปิดอยู่และตรงกับเงื่อนไขนี้", "info");
+      }
+      closeStopAllPopover();
+      return executeStopProfiles(targets.map(p => String(p.id)), label);
+    });
+  });
+
+  const saveStopFiltersAndRefresh = () => {
+    try { localStorage.setItem(STOP_FILTER_STORAGE_KEY, JSON.stringify(stopPopoverState.filters)); } catch (_) {}
+    resetStopChecklistFromFilters();
+    renderStopAllPopoverContent(pop);
+  };
+
+  pop.querySelector("#sf-sel-status")?.addEventListener("change", e => {
+    stopPopoverState.filters.status = e.target.value;
+    saveStopFiltersAndRefresh();
+  });
+  pop.querySelector("#sf-sel-group")?.addEventListener("change", e => {
+    stopPopoverState.filters.group = e.target.value;
+    saveStopFiltersAndRefresh();
+  });
+  pop.querySelector("#sf-toggle-custom-list")?.addEventListener("click", () => {
+    stopPopoverState.checklistExpanded = !stopPopoverState.checklistExpanded;
+    renderStopAllPopoverContent(pop);
+  });
+  pop.querySelector("#sf-chk-select-all")?.addEventListener("click", () => {
+    for (const p of matched) stopPopoverState.customCheckedIds.add(String(p.id));
+    renderStopAllPopoverContent(pop);
+  });
+  pop.querySelector("#sf-chk-clear")?.addEventListener("click", () => {
+    for (const p of matched) stopPopoverState.customCheckedIds.delete(String(p.id));
+    renderStopAllPopoverContent(pop);
+  });
+  pop.querySelectorAll(".sf-row-cb").forEach(cb => {
+    cb.addEventListener("change", e => {
+      const pid = String(e.target.getAttribute("data-sf-pid") || "");
+      if (!pid) return;
+      if (e.target.checked) stopPopoverState.customCheckedIds.add(pid);
+      else stopPopoverState.customCheckedIds.delete(pid);
+      renderStopAllPopoverContent(pop);
+    });
+  });
+  pop.querySelector("#btn-sf-stop-selected")?.addEventListener("click", () => {
+    if (selectedToStop.length === 0) return;
+    const ids = selectedToStop.map(p => String(p.id));
+    closeStopAllPopover();
+    executeStopProfiles(ids, `ตามเงื่อนไขที่เลือก ${ids.length} จอ`);
+  });
+}
+
+function openStopAllPopover(anchorBtn) {
+  closeLaunchAllPopover();
+  closeStopAllPopover();
+  resetStopChecklistFromFilters();
+  stopPopoverState.open = true;
+  anchorBtn?.classList.add("is-popover-open");
+
+  const pop = document.createElement("div");
+  pop.id = "stop-all-popover";
+  pop.className = "launch-all-popover stop-all-popover";
+  pop.addEventListener("click", e => e.stopPropagation());
+  renderStopAllPopoverContent(pop);
+  document.body.appendChild(pop);
+  positionLaunchAllPopover(pop, anchorBtn);
+  requestAnimationFrame(() => pop.classList.add("is-visible"));
+}
+
+if (!window.__pmStopAllPopoverBound) {
+  window.__pmStopAllPopoverBound = true;
+  document.addEventListener("click", e => {
+    if (!stopPopoverState.open) return;
+    const pop = document.getElementById("stop-all-popover");
+    const btn = document.getElementById("btn-stop-all");
+    if ((pop && pop.contains(e.target)) || (btn && btn.contains(e.target))) return;
+    closeStopAllPopover();
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && stopPopoverState.open) closeStopAllPopover();
+  });
+  window.addEventListener("resize", () => {
+    if (!stopPopoverState.open) return;
+    positionLaunchAllPopover(document.getElementById("stop-all-popover"), document.getElementById("btn-stop-all"));
+  });
+}
 
 // Small notice in the corner — delegates to accessible window.PmToast stack when available
 function showToast(text, kind = "success", opts) {
@@ -5053,6 +6344,7 @@ let currentCaptchaSettings = {
   notifyPendingOnManager: true,
   soundAlertOnPending: false
 };
+let currentDiscordAutoBringToFront = false;
 
 function normalizeCaptchaSettingsLocal(input) {
   if (typeof input === "boolean") {
@@ -5106,6 +6398,7 @@ function applyCaptchaSettingsToModalDom(s) {
   const elTown = document.getElementById("cs-skip-in-town");
   const elNotify = document.getElementById("cs-notify-manager");
   const elSound = document.getElementById("cs-sound-alert");
+  const elAutoBringToFront = document.getElementById("discord-auto-bring-to-front");
   if (elAuto) elAuto.checked = cfg.autoAnswer !== false;
   if (elDelay) elDelay.value = cfg.answerDelayMs || 1800;
   if (elFarm) elFarm.checked = Boolean(cfg.skipWhenAutoInFarmMap);
@@ -5113,6 +6406,10 @@ function applyCaptchaSettingsToModalDom(s) {
   if (elTown) elTown.checked = Boolean(cfg.skipWhenInTown);
   if (elNotify) elNotify.checked = cfg.notifyPendingOnManager !== false;
   if (elSound) elSound.checked = Boolean(cfg.soundAlertOnPending);
+  if (s && typeof s === "object" && typeof s.autoBringToFront === "boolean") {
+    currentDiscordAutoBringToFront = s.autoBringToFront === true;
+  }
+  if (elAutoBringToFront) elAutoBringToFront.checked = currentDiscordAutoBringToFront === true;
 }
 
 function closeCaptchaSettingsModal() {
@@ -5129,7 +6426,15 @@ async function openCaptchaSettingsModal() {
   if (msgEl) msgEl.style.display = "none";
   modal.style.display = "flex";
   try {
-    const res = await fetch(`${API_BASE}/api/human-check/settings`).then(r => r.json());
+    const [res, discordRes] = await Promise.all([
+      fetch(`${API_BASE}/api/human-check/settings`).then(r => r.json()).catch(() => null),
+      fetch(`${API_BASE}/api/discord/settings`).then(r => r.json()).catch(() => null)
+    ]);
+    if (discordRes && discordRes.success && discordRes.settings) {
+      currentDiscordAutoBringToFront = discordRes.settings.autoBringToFront === true;
+      const elAutoBringToFront = document.getElementById("discord-auto-bring-to-front");
+      if (elAutoBringToFront) elAutoBringToFront.checked = currentDiscordAutoBringToFront;
+    }
     if (res && res.success && res.settings) {
       updateAutoAnswerToolbarBtn(res.settings);
       applyCaptchaSettingsToModalDom(res.settings);
@@ -5170,6 +6475,7 @@ function initCaptchaSettingsModal() {
         notifyPendingOnManager: document.getElementById("cs-notify-manager")?.checked !== false,
         soundAlertOnPending: Boolean(document.getElementById("cs-sound-alert")?.checked)
       };
+      const autoBringToFront = Boolean(document.getElementById("discord-auto-bring-to-front")?.checked);
       const origTxt = btnSave.textContent;
       btnSave.disabled = true;
       btnSave.textContent = "⏳ กำลังบันทึก...";
@@ -5181,6 +6487,20 @@ function initCaptchaSettingsModal() {
         }).then(r => r.json());
         if (res && res.success) {
           const saved = res.settings || payload;
+          const discordSaveRes = await fetch(`${API_BASE}/api/discord/settings`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              autoBringToFront,
+              autoAnswer: saved.autoAnswer !== false,
+              answerDelayMs: saved.answerDelayMs || payload.answerDelayMs || 1800
+            })
+          }).then(r => r.json()).catch(() => null);
+          if (discordSaveRes && discordSaveRes.success && discordSaveRes.settings) {
+            currentDiscordAutoBringToFront = discordSaveRes.settings.autoBringToFront === true;
+          } else {
+            currentDiscordAutoBringToFront = autoBringToFront;
+          }
           updateAutoAnswerToolbarBtn(saved);
           const hcGlobal = document.getElementById("hc-global-auto-answer");
           if (hcGlobal) hcGlobal.checked = saved.autoAnswer !== false;
@@ -5882,6 +7202,153 @@ function updateScreenProxyDynamicRatioLabels(maxScreensInput, poolCountInput, ac
   }
 }
 
+function formatProxyQuarantineCountdown(entry) {
+  if (!entry || typeof entry !== "object") return "";
+  let remSec = null;
+  if (Number.isFinite(Number(entry.remainingSec))) {
+    remSec = Math.max(0, Math.round(Number(entry.remainingSec)));
+  } else if (Number.isFinite(Number(entry.remainingMs))) {
+    remSec = Math.max(0, Math.round(Number(entry.remainingMs) / 1000));
+  } else if (Number.isFinite(Number(entry.quarantinedUntilMs)) && Number(entry.quarantinedUntilMs) > 0) {
+    remSec = Math.max(0, Math.round((Number(entry.quarantinedUntilMs) - Date.now()) / 1000));
+  }
+  if (remSec === null) return "";
+  if (remSec <= 0) return "กำลังกู้คืน";
+  const mins = Math.floor(remSec / 60);
+  const secs = remSec % 60;
+  if (mins > 0) return `เหลือ ${mins} นาที ${String(secs).padStart(2, "0")} วิ`;
+  return `เหลือ ${secs} วิ`;
+}
+
+function renderCardScreenProxyChip(p) {
+  const sp = p && p.screenProxy;
+  if (!sp || !sp.active || !sp.proxyHost) return "";
+  const slot = sp.slotIndex || 1;
+  const maxS = sp.maxScreensPerIp || 6;
+  const errCount = Number(sp.consecutiveErrors) || 0;
+  const isWarn = Boolean(sp.degraded || sp.subnetQuarantined || errCount >= 2);
+  const baseTip = `จอนี้เชื่อมต่อผ่านคิวแยก IP: ${sp.proxyHost}:${sp.proxyPort || ""} (ช่อง ${slot}/${maxS})`;
+  if (!isWarn) {
+    return `<span class="chip chip-proxy-ip" onclick="openScreenProxyModal()" title="${escapeHTML(baseTip)}">🛡️ ${escapeHTML(sp.proxyHost)} <small>(${slot}/${maxS})</small></span>`;
+  }
+  const warnDetail = sp.subnetQuarantined
+    ? "Subnet ถูกพักชั่วคราว"
+    : (sp.lastError ? `Error: ${sp.lastError}` : (errCount >= 2 ? `เชื่อมต่อพลาด ${errCount} ครั้ง` : "Proxy ช้า"));
+  const warnTip = `⚠️ Proxy ช้า/กำลังสลับหนีอัตโนมัติ (${warnDetail}) · ${baseTip}`;
+  return `<span class="chip chip-proxy-ip is-proxy-warn" onclick="openScreenProxyModal()" style="background: rgba(245, 158, 11, 0.22); color: #fde68a; border-color: rgba(251, 191, 36, 0.58);" title="${escapeHTML(warnTip)}">⚠️ ${escapeHTML(sp.proxyHost)} <small style="color:#fcd34d;">(${slot}/${maxS})</small></span>`;
+}
+
+function renderScreenProxyHealthPanel(statusData) {
+  const panelEl = document.getElementById("screen-proxy-health-panel");
+  if (!panelEl) return;
+
+  const hs = (statusData && statusData.healthSummary && typeof statusData.healthSummary === "object")
+    ? statusData.healthSummary
+    : {};
+  const ar = (statusData && statusData.autoRecovery && typeof statusData.autoRecovery === "object")
+    ? statusData.autoRecovery
+    : {};
+  const daemonRaw = statusData && statusData.daemonVersion;
+  const daemonVerText = daemonRaw != null && String(daemonRaw).trim() !== ""
+    ? `Tunnel ${String(daemonRaw).startsWith("v") ? daemonRaw : "v" + daemonRaw}`
+    : "Tunnel พร้อมใช้งาน";
+  const arEnabled = ar.enabled !== false;
+
+  const badgeEl = document.getElementById("sp-health-tunnel-badge");
+  if (badgeEl) {
+    if (arEnabled) {
+      badgeEl.textContent = `${daemonVerText} · กู้จอค้างอัตโนมัติ (ไม่แตะจอ in_game)`;
+      badgeEl.style.background = "rgba(16, 185, 129, 0.18)";
+      badgeEl.style.color = "#6ee7b7";
+      badgeEl.style.borderColor = "rgba(52, 211, 153, 0.45)";
+    } else {
+      badgeEl.textContent = `${daemonVerText} · กู้จอค้างอัตโนมัติ: ปิด`;
+      badgeEl.style.background = "rgba(148, 163, 184, 0.16)";
+      badgeEl.style.color = "#cbd5e1";
+      badgeEl.style.borderColor = "rgba(148, 163, 184, 0.35)";
+    }
+  }
+
+  const probeEl = document.getElementById("sp-health-probe-time");
+  if (probeEl) {
+    const lastProbe = Number(hs.lastProbeAt) || 0;
+    probeEl.textContent = lastProbe > 0
+      ? `ตรวจคิวล่าสุด: ${new Date(lastProbe).toLocaleTimeString("th-TH", { hour12: false })}`
+      : (daemonRaw ? "เฝ้าระวังสุขภาพคิวแบบเรียลไทม์" : "พร้อมตรวจสอบสุขภาพคิว");
+  }
+
+  const qSubnets = Array.isArray(hs.quarantinedSubnets) ? hs.quarantinedSubnets : [];
+  const dIps = Array.isArray(hs.degradedIps) ? hs.degradedIps : [];
+  const hasAlerts = qSubnets.length > 0 || dIps.length > 0;
+  panelEl.style.borderColor = hasAlerts ? "rgba(251, 191, 36, 0.48)" : "rgba(52, 211, 153, 0.32)";
+
+  const chipsEl = document.getElementById("sp-health-quarantine-chips");
+  if (chipsEl) {
+    if (!hasAlerts) {
+      chipsEl.innerHTML = `
+        <span style="font-size: 10.5px; padding: 2px 9px; border-radius: 99px; background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.45); font-weight: 700;">
+          ✅ คลัง Proxy ปกติทุก Subnet
+        </span>
+      `;
+    } else {
+      const subnetChips = qSubnets.map(item => {
+        const isObj = item && typeof item === "object";
+        const subnetName = isObj ? (item.subnet || item.prefix || "-") : String(item || "-");
+        const cdText = isObj ? formatProxyQuarantineCountdown(item) : "";
+        const reason = isObj ? (item.reason || item.lastError || "พบปัญหาต่อเนื่องใน Subnet") : "Subnet ถูกพักชั่วคราว";
+        return `<span style="font-size: 10.5px; padding: 2px 9px; border-radius: 99px; background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.48); font-weight: 700;" title="${escapeHTML(reason)}">🛑 Subnet ${escapeHTML(subnetName)}${cdText ? ` · ${escapeHTML(cdText)}` : ""}</span>`;
+      });
+      const ipChips = dIps.map(item => {
+        const isObj = item && typeof item === "object";
+        const ipLabel = isObj
+          ? (item.labelIp || (item.proxyHost ? `${item.proxyHost}${item.proxyPort ? ":" + item.proxyPort : ""}` : (item.ip || item.proxyId || "-")))
+          : String(item || "-");
+        const cdText = isObj ? formatProxyQuarantineCountdown(item) : "";
+        const errInfo = isObj ? (item.quarantineReason || item.lastError || (item.consecFails ? `พลาด ${item.consecFails} ครั้ง` : "IP ช้า/เสื่อม")) : "IP ช้า/เสื่อม";
+        return `<span style="font-size: 10.5px; padding: 2px 9px; border-radius: 99px; background: rgba(245, 158, 11, 0.18); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.48); font-weight: 700;" title="${escapeHTML(errInfo)}">⚠️ ${escapeHTML(ipLabel)}${cdText ? ` · ${escapeHTML(cdText)}` : ""}</span>`;
+      });
+      chipsEl.innerHTML = [...subnetChips, ...ipChips].join("");
+    }
+  }
+
+  const rawEvents = Array.isArray(ar.recentEvents) ? ar.recentEvents.slice() : [];
+  rawEvents.sort((a, b) => (Number(b?.ts || b?.at || b?.time || 0) - Number(a?.ts || a?.at || a?.time || 0)));
+  const recentEvents = rawEvents.slice(0, 5);
+  const countEl = document.getElementById("sp-health-recovery-count");
+  if (countEl) {
+    countEl.textContent = `${recentEvents.length} รายการ`;
+  }
+  const listEl = document.getElementById("sp-health-recovery-list");
+  if (listEl) {
+    if (recentEvents.length === 0) {
+      listEl.innerHTML = `<div style="color: #64748b; padding: 4px 2px;">ยังไม่มีประวัติการกู้จอค้างอัตโนมัติในรอบการทำงานนี้ (ไม่แตะจอที่อยู่ในเกม)</div>`;
+    } else {
+      const profById = new Map((Array.isArray(currentProfiles) ? currentProfiles : []).map(p => [p.id, p]));
+      listEl.innerHTML = recentEvents.map(ev => {
+        const prof = ev && ev.profileId ? profById.get(ev.profileId) : null;
+        const screenLabel = (ev && (ev.screenLabel || ev.profileName)) || (prof && prof.name) || (ev && ev.profileId) || "จอเกม";
+        const oldIp = (ev && (ev.oldIp || ev.previousIp)) || "-";
+        const newIp = (ev && (ev.newIp || ev.nextIp)) || "-";
+        const reason = (ev && (ev.reasonTh || ev.reason)) || "จอค้าง/Proxy มีปัญหา — สลับหนีอัตโนมัติ";
+        const tsVal = Number(ev && (ev.ts || ev.at || ev.time)) || 0;
+        const timeStr = tsVal > 0 ? new Date(tsVal).toLocaleTimeString("th-TH", { hour12: false }) : "";
+        return `
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 6px; padding: 4px 8px;">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;">
+              ${timeStr ? `<span style="color: #64748b; font-size: 10px; font-family: monospace;">${escapeHTML(timeStr)}</span>` : ""}
+              <strong style="color: #f8fafc;">${escapeHTML(screenLabel)}</strong>
+              <span style="font-family: 'JetBrains Mono', Consolas, monospace; font-size: 10px; color: #fca5a5;">${escapeHTML(oldIp)}</span>
+              <span style="color: #34d399; font-weight: 800;">➔</span>
+              <span style="font-family: 'JetBrains Mono', Consolas, monospace; font-size: 10px; color: #6ee7b7;">${escapeHTML(newIp)}</span>
+            </div>
+            <span style="color: #fde68a; font-size: 10px;">${escapeHTML(reason)}</span>
+          </div>
+        `;
+      }).join("");
+    }
+  }
+}
+
 function renderScreenProxyModal(statusData) {
   if (!statusData) return;
   if (statusData.settings) {
@@ -5943,6 +7410,7 @@ function renderScreenProxyModal(statusData) {
   if (freeSlotsEl) freeSlotsEl.textContent = `${s.freeSlots || 0} ช่อง`;
 
   updateScreenProxyDynamicRatioLabels(maxS, s.poolCount || 0, s.activeLeaseCount || 0);
+  renderScreenProxyHealthPanel(statusData);
 
   const modeOwner = document.getElementById("sp-mode-owner");
   const modeLocal = document.getElementById("sp-mode-local");
@@ -6075,8 +7543,14 @@ function renderScreenProxyModal(statusData) {
         const pTraffic = (tr.byProfile && tr.byProfile[l.profileId]) ? tr.byProfile[l.profileId].proxyTotalBytes : 0;
         const pBill = billByProf[l.profileId];
         const pMerit = pBill ? Number(pBill.meritPoints) || 0 : 0;
+        const errCount = Number(l.tunnelHealth?.consecutiveErrors ?? l.consecutiveErrors ?? 0);
+        const isLeaseWarn = Boolean(l.degraded || l.subnetQuarantined || errCount >= 2);
+        const leaseWarnLabel = l.subnetQuarantined
+          ? "⚠️ Subnet พักชั่วคราว"
+          : (l.degraded ? "⚠️ IP ช้า/เสื่อม" : `⚠️ Error x${errCount}`);
+        const leaseWarnTitle = l.quarantineReason || l.tunnelHealth?.lastError || l.lastError || "Proxy มีความล่าช้าหรือ Error ต่อเนื่อง ระบบจะสลับหนีอัตโนมัติหากจอค้าง";
         return `
-          <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; padding: 6px 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(2, 6, 23, 0.55); border: 1px solid ${isLeaseWarn ? 'rgba(251, 191, 36, 0.45)' : 'rgba(255,255,255,0.06)'}; border-radius: 6px; padding: 6px 10px;">
             <div style="display: flex; align-items: center; gap: 8px;">
               <span style="width: 8px; height: 8px; border-radius: 50%; background: ${isOnline ? '#34d399' : '#64748b'}; display: inline-block;"></span>
               <strong style="color: #f8fafc;">${escapeHTML(pName)}</strong>
@@ -6087,6 +7561,7 @@ function renderScreenProxyModal(statusData) {
               <span style="background: rgba(168, 85, 247, 0.2); color: #e9d5ff; border: 1px solid rgba(168, 85, 247, 0.4); border-radius: 99px; padding: 1px 8px; font-size: 10.5px; font-weight: 700;">
                 ช่อง ${l.slotIndex || 1}/${l.maxScreensPerIp || maxS}
               </span>
+              ${isLeaseWarn ? `<span style="background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.48); border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700;" title="${escapeHTML(leaseWarnTitle)}">${escapeHTML(leaseWarnLabel)}</span>` : ''}
               ${pTraffic > 0 ? `<span style="color: #7dd3fc; font-size: 10px; font-family: monospace;" title="เน็ตที่วิ่งผ่าน Proxy ของจอนี้">${formatProxyBytes(pTraffic)}</span>` : ''}
               ${pMerit > 0 ? `<span style="color: #fbbf24; font-size: 10px; font-weight: 700;" title="ส่วนบุญสะสมของจอนี้">+${pMerit.toFixed(3)} บุญ</span>` : ''}
               ${l.tunnelPort ? `<span style="color: #10b981; font-size: 10px;" title="Local Forwarder Port">127.0.0.1:${l.tunnelPort}</span>` : ''}
@@ -6826,9 +8301,75 @@ window.unblockScreenProxyIp = async function(key) {
   }
 };
 
+function updateClearAllCancerButton(profiles = currentProfiles) {
+  const list = Array.isArray(profiles) ? profiles : [];
+  const count = list.filter(p => p && !p.isBanned && p.isIpDeviceBlocked).length;
+  const btn = document.getElementById("btn-clear-all-cancer");
+  const badge = document.getElementById("clear-all-cancer-count");
+  if (badge) badge.textContent = String(count);
+  if (btn) {
+    btn.classList.toggle("has-cancer", count > 0);
+    btn.title = count > 0
+      ? `คลิกเพื่อล้างสถานะมะเร็ง (☣️) ทั้งหมด (${count} จอ) โดยไม่กระทบสถานะโดนระงับหรือติดคุกจริง`
+      : "ล้างสถานะมะเร็ง (☣️) ของทุกจอพร้อมกันในคลิกเดียว (ขณะนี้ไม่มีจอที่ติดมะเร็ง)";
+  }
+  return count;
+}
+window.updateClearAllCancerButton = updateClearAllCancerButton;
+
+window.clearAllCancerProfiles = async function(btnEl = null) {
+  const btn = btnEl || document.getElementById("btn-clear-all-cancer");
+  const prevDisabled = btn ? btn.disabled : false;
+  if (btn) btn.disabled = true;
+  try {
+    const localCount = Array.isArray(currentProfiles)
+      ? currentProfiles.filter(p => p && !p.isBanned && p.isIpDeviceBlocked).length
+      : 0;
+    const res = await fetch(`${API_BASE}/api/profiles/clear-ip-device-blocked`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }).then(r => r.json());
+    if (res && res.success) {
+      const clearedCount = Number(res.clearedCount || localCount || 0);
+      if (Array.isArray(currentProfiles)) {
+        for (const p of currentProfiles) {
+          if (!p) continue;
+          p.isIpDeviceBlocked = false;
+          delete p.ipDeviceBlockedAt;
+          delete p.ipDeviceBlockedByPid;
+          delete p.ipDeviceBlockedByName;
+          delete p.ipDeviceBlockedByChar;
+          delete p.ipDeviceBlockedGroup;
+          delete p.ipDeviceBlockedReason;
+        }
+      }
+      if (typeof renderProfiles === "function") renderProfiles();
+      if (typeof window.updateJailManagerFromProfiles === "function") {
+        window.updateJailManagerFromProfiles(currentProfiles);
+      }
+      fetchProfiles();
+      if (clearedCount > 0) {
+        showToast(`✅ เคลียร์สถานะมะเร็งทั้งหมด (${clearedCount} จอ) เรียบร้อยแล้ว`, "success");
+      } else {
+        showToast("ไม่มีจอที่ติดสถานะมะเร็งในขณะนี้", "info");
+      }
+    } else {
+      showToast("❌ เคลียร์สถานะมะเร็งไม่สำเร็จ: " + (res?.error || "Unknown"), "error");
+    }
+  } catch (e) {
+    showToast("❌ เกิดข้อผิดพลาด: " + e.message, "error");
+  } finally {
+    if (btn) btn.disabled = prevDisabled;
+  }
+};
+
 window.clearProfileBan = async function(profileId, event) {
   if (event && typeof event.stopPropagation === "function") event.stopPropagation();
   try {
+    const targetP = Array.isArray(currentProfiles) ? currentProfiles.find(x => String(x?.id) === String(profileId)) : null;
+    const wasCancerOnly = Boolean(targetP && !targetP.isBanned && targetP.isIpDeviceBlocked);
+    const label = targetP?.name || profileId;
     const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(profileId)}/clear-ban`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -6836,7 +8377,12 @@ window.clearProfileBan = async function(profileId, event) {
     }).then(r => r.json());
     if (res && res.success) {
       fetchProfiles();
-      showToast(`✅ ล้างสถานะระงับของจอ ${profileId} เรียบร้อยแล้ว`, "success");
+      showToast(
+        wasCancerOnly
+          ? `✅ ล้างสถานะมะเร็งของจอ ${label} เรียบร้อยแล้ว`
+          : `✅ ล้างสถานะระงับของจอ ${label} เรียบร้อยแล้ว`,
+        "success"
+      );
     } else {
       showToast("❌ ล้างสถานะไม่สำเร็จ: " + (res?.error || "Unknown"), "error");
     }
@@ -8422,18 +9968,21 @@ function initAccountAuthModal() {
 })();
 document.getElementById("btn-start-bot-all").onclick = e => setBotOnAllClients(true, e.currentTarget);
 document.getElementById("btn-stop-bot-all").onclick = e => setBotOnAllClients(false, e.currentTarget);
+const btnClearAllCancer = document.getElementById("btn-clear-all-cancer");
+if (btnClearAllCancer) {
+  btnClearAllCancer.onclick = e => {
+    e.preventDefault();
+    window.clearAllCancerProfiles(e.currentTarget);
+  };
+}
 
-document.getElementById("btn-stop-all").onclick = async () => {
-  const ok = await ncConfirm({
-    title: 'ปิดจอเกมทั้งหมด',
-    message: 'ยืนยันสั่งปิดจอเกมทั้งหมดทันที?',
-    confirmText: 'ปิดทุกจอทันที',
-    cancelText: 'ยกเลิก',
-    tone: 'danger'
-  });
-  if (ok) {
-    await fetch(`${API_BASE}/api/stop-all`, { method: "POST" });
-    fetchProfiles();
+document.getElementById("btn-stop-all").onclick = (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  if (stopPopoverState.open) {
+    closeStopAllPopover();
+  } else {
+    openStopAllPopover(e.currentTarget);
   }
 };
 
@@ -8928,6 +10477,11 @@ function patchZenyIpGroupCardEl(card, g, activeTasksByIp, sameIpOnly, activeRece
 }
 
 function updateZenyConsolidationView() {
+  // Skip filtering & DOM reconciliation immediately when Zeny tab pane is hidden
+  const zenyPane = document.querySelector('.tab-pane[data-pane="zeny"]');
+  if (zenyPane && !zenyPane.classList.contains("active")) {
+    return;
+  }
   const onlineProfiles = currentProfiles.filter(p => p.isRunning);
   const premiumProfiles = currentProfiles.filter(p => isProfileTradeEligible(p));
   const onlinePremiumProfiles = onlineProfiles.filter(p => isProfileTradeEligible(p));
@@ -8951,12 +10505,6 @@ function updateZenyConsolidationView() {
   if (!selectedReceiverProfileId || !curRecProfile || !isProfileTradeEligible(curRecProfile)) {
     const defaultRec = onlinePremiumProfiles.find(p => p.isMain) || onlinePremiumProfiles[0] || premiumProfiles.find(p => p.isMain) || premiumProfiles[0] || null;
     selectedReceiverProfileId = defaultRec ? defaultRec.id : "";
-  }
-
-  // Skip heavy DOM reconciliation if Zeny tab pane is hidden
-  const zenyPane = document.querySelector('.tab-pane[data-pane="zeny"]');
-  if (zenyPane && !zenyPane.classList.contains("active")) {
-    return;
   }
 
   const activeTasksList = (lastConsolidationState && lastConsolidationState.running && Array.isArray(lastConsolidationState.activeTasks))
@@ -9438,7 +10986,7 @@ window.switchMainTab = switchMainTab;
         sendWebHudAction("__central__", {
           type: "eval",
           code: `(typeof window.__setTrainerAccessUnlocked === 'function' ? window.__setTrainerAccessUnlocked(${nextTrainerUnlocked}) : (window.__trainerAccessUnlocked = ${nextTrainerUnlocked}))`
-        }).catch(() => {});
+        }, { silent: true }).catch(() => {});
       }
     }
 
@@ -10082,10 +11630,10 @@ window.switchMainTab = switchMainTab;
               </button>
             `) : ""}
             ${p.isRunning ? `
-              <button type="button" class="btn btn-secondary btn-sm" style="flex:1;padding:6px 8px;font-size:11.5px;" onclick="focusWindow('${escHtml(p.id)}')">
+              <button type="button" class="btn btn-secondary btn-sm" style="flex:1;padding:6px 8px;font-size:11.5px;" onclick="focusClientWindow('${escHtml(p.id)}')">
                 🖥️ แสดงภาพ
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:6px 8px;font-size:11.5px;" onclick="toggleWindow('${escHtml(p.id)}').then(()=>window.loadAutoFarmDashboard(true))">
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:6px 8px;font-size:11.5px;" onclick="toggleClientWindow('${escHtml(p.id)}').then(()=>window.loadAutoFarmDashboard(true))">
                 ${isZeroRender ? "⚡ เปิดกราฟิก" : "⚡ พักกราฟิก"}
               </button>
             ` : `
@@ -11513,7 +13061,9 @@ if (document.readyState === 'loading') {
 // ==========================================
 function formatNightcampLevelLine(state, profile) {
   const rawSavedClass = (profile?.charClass === 'Hunter' && !profile?.lastCharClass) ? '' : (profile?.lastCharClass || profile?.charClass || '');
-  const cls = (state?.charClass && state.charClass !== 'Novice') ? state.charClass : (rawSavedClass || state?.charClass || 'Traveler');
+  const isPreGameClassLoading = Boolean(state?.screenPhase && state.screenPhase !== 'in_game');
+  const liveClassResolved = (!isPreGameClassLoading && state?.charClass && state.charClass !== 'Novice') ? state.charClass : '';
+  const cls = liveClassResolved || rawSavedClass || state?.charClass || 'Traveler';
   const bLv = state?.baseLv ?? null;
   const jLv = state?.jobLv ?? null;
   if (bLv != null && jLv != null) return `${cls} · Lv ${bLv} / Job ${jLv}`;
@@ -11829,7 +13379,7 @@ function renderWebHudGatherChipsAndPicker(hudEl, gatherCfg, summary, isCentral, 
 function getNightcampHudTemplate(profileId, clientData, profile) {
   const isCentral = (profileId === '__central__');
   const onlineCount = currentProfiles.filter(p => p.isRunning).length;
-  const runningBots = currentProfiles.filter(p => p.isRunning && p.liveState?.isBotRunning).length;
+  const runningBots = currentProfiles.filter(p => p.isRunning && (p.liveState?.isBotRunning || resolveProfileSystemTaskClient(p, p.liveState))).length;
   const firstOnlineProf = currentProfiles.find(p => p.isRunning);
   const state = clientData?.state || (profile?.isRunning ? profile?.liveState : (isCentral ? firstOnlineProf?.liveState : null)) || {};
   const auth = clientData?.authConfig || state?.authConfig || {};
@@ -11875,6 +13425,15 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
   const spText = (typeof state?.sp === 'number')
     ? `${state.sp.toLocaleString()} / ${(state.spMax || state.sp).toLocaleString()}`
     : '-- / --';
+  const hudAct = isCentral ? null : resolveProfileActivityStatus(profile || { isRunning: isOnline }, state);
+  const hudActColor = !isOnline
+    ? '#94a3b8'
+    : (hudAct?.tone === 'dungeon'
+      ? '#c084fc'
+      : (hudAct?.tone === 'task'
+        ? '#38bdf8'
+        : (hudAct?.tone === 'danger' ? '#f87171' : (isBotRunning || hudAct?.tone === 'farm' ? '#4ade80' : '#facc15'))));
+  const hudActText = hudAct ? hudAct.text : (state?.botStatus || (isOnline ? (isBotRunning ? '⚔️ บอทกำลังทำงาน' : '⏸️ ยืนรอ / แสตนด์บาย') : '⚫ ออฟไลน์'));
   const authStatusText = state?.authStatus || (savedEnabled ? (savedServer && savedServer !== '__KEEP__' ? `Auto-Login: พร้อม (${savedServer})` : 'Auto-Login: พร้อมใช้งาน') : 'Auto-Login: ปิดใช้งาน');
   const sellWeightThreshold = Number(sc.weightThreshold || state?.autoSellWeightPct || 65);
   const smartQuestChecked = state?.smartAutoQuestEnabled === true;
@@ -11913,6 +13472,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
     <button type="button" id="p-nc-tab-sell" style="flex:1 1 auto; min-width:42px; padding:5px 3px; border:0; border-radius:5px; font-size:9.8px; font-weight:700; cursor:pointer; background:transparent; color:#94a3b8; white-space:nowrap;">🛒 ขาย</button>
     <button type="button" id="p-nc-tab-market" style="flex:1 1 auto; min-width:46px; padding:5px 3px; border:0; border-radius:5px; font-size:9.8px; font-weight:700; cursor:pointer; background:transparent; color:#5eead4; white-space:nowrap;">🏪 ตลาด</button>
     <button type="button" id="p-nc-tab-settings" style="flex:1 1 auto; min-width:50px; padding:5px 3px; border:0; border-radius:5px; font-size:9.8px; font-weight:700; cursor:pointer; background:transparent; color:#94a3b8; white-space:nowrap;">⚙️ ตั้งค่า</button>
+    <button type="button" id="p-nc-tab-life-beta" style="flex:1 1 auto; min-width:62px; padding:5px 4px; border:0; border-radius:5px; font-size:9.8px; font-weight:700; cursor:pointer; background:transparent; color:#fde68a; white-space:nowrap;" title="Smart ปรุงอาหาร · ทำฟาร์ม · ตกปลา · หาวัตถุดิบอัตโนมัติ">🍳 ครัว/ฟาร์ม</button>
     <button type="button" id="p-nc-tab-trainer" style="display:${(window.__secretTrainerUnlocked || state?.trainerAccessUnlocked) ? 'inline-block' : 'none'}; flex:1 1 auto; min-width:54px; padding:5px 3px; border:0; border-radius:5px; font-size:9.8px; font-weight:700; cursor:pointer; background:transparent; color:#fda4af; white-space:nowrap;" title="ระบบพิเศษสำหรับผู้ได้รับอนุมัติ Access">🧲 Trainer</button>
   </div>
 
@@ -11933,7 +13493,7 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
       </div>
       <div style="display:flex; justify-content:space-between; gap:6px;">
         <span style="color:#94a3b8;">สถานะบอท:</span>
-        <b id="p-char-state" style="color:${isBotRunning ? '#4ade80' : '#facc15'};">${escapeHTML(state?.botStatus || (isOnline ? (isBotRunning ? '⚔️ บอทกำลังทำงาน' : '⏸️ ยืนรอ / แสตนด์บาย') : '⚫ ออฟไลน์'))}</b>
+        <b id="p-char-state" style="color:${hudActColor};">${escapeHTML(hudActText)}</b>
       </div>
       <div style="display:flex; justify-content:space-between; gap:6px;">
         <span style="color:#94a3b8;">Auto-Login:</span>
@@ -11968,15 +13528,23 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         </label>
         <button type="button" id="p-btn-nc-toggle-upgrade-ai" title="ย่อ/ขยายเมนูย่อยของ Upgrade BOT AI" style="padding:2px 8px; border-radius:4px; border:1px solid rgba(56,189,248,0.48); background:rgba(2,6,23,0.65); color:#bae6fd; font-size:9.5px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;">${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? '▶ แสดง' : '▼ ซ่อน'}</button>
       </div>
-      <div id="p-nc-upgrade-ai-summary" style="display:${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? 'block' : 'none'}; font-size:9px; color:#93c5fd; padding-left:18px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">👑 Premium · 🎁 Event · 🛡️ หลบบอส · ⚰️ Respawn · ⚔️ Gear · 🔨 ซ่อม (กด "แสดง" เพื่อตั้งค่า)</div>
+      <div id="p-nc-upgrade-ai-summary" style="display:${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? 'block' : 'none'}; font-size:9px; color:#93c5fd; padding-left:18px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">👑 Premium · 🎁 Event · 🎲 เต๋า · 🛡️ หลบบอส · ⚰️ Respawn · ⚔️ Gear · 🔨 ซ่อม (กด "แสดง" เพื่อตั้งค่า)</div>
       <div id="p-nc-upgrade-ai-subpanel" style="display:${localStorage.getItem('pm_nc_upgrade_ai_collapsed') !== 'false' ? 'none' : 'flex'}; flex-direction:column; gap:6px;">
       <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#fde68a; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะกดใช้ไอเทมที่ได้ Premium ทั้งหมดในกระเป๋าอัตโนมัติ (ตั๋วบัตรกองไฟ 12 ชม./1/3/7/14/15/30 วัน และตั๋ว AUTO Premium รวมถึงแบบผูกตัว)">
         <input type="checkbox" id="p-nc-auto-use-premium-items" ${state?.autoUsePremiumItemsEnabled !== false ? 'checked' : ''} style="accent-color:#f59e0b;">
         <span>👑 ใช้ไอเทม Premium ในกระเป๋าทั้งหมดอัตโนมัติ</span>
       </label>
+      <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#fed7aa; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะกดใช้ตั๋วเช่าสัตว์เก็บของ (แมวหมึก 1/3/7/14/15/30 วัน รวมแบบผูกตัว) ทีละ 1 ใบอัตโนมัติเมื่อเวลาเช่าหมดและยังไม่มีสัตว์ระดับ Rare ขึ้นไป (ค่าเริ่มต้น: เปิด)">
+        <input type="checkbox" id="p-nc-auto-use-pet-rent-tickets" ${state?.autoUsePetRentTicketsEnabled !== false ? 'checked' : ''} style="accent-color:#fb923c;">
+        <span>🐱 ใช้ตั๋วเช่าสัตว์เก็บของออโต้ (แมวหมึกเมื่อหมดเวลา)</span>
+      </label>
       <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#86efac; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะกดรับรางวัลในหน้ากิจกรรม (Event) ทั้งหมดอัตโนมัติ: ลอยกระทง · เช็คอิน · งานรายวัน · หีบสัปดาห์ · ใบสั่งงาน · พาสฤดูกาล · จดหมายรางวัล">
         <input type="checkbox" id="p-nc-auto-claim-events" ${state?.autoClaimEventsEnabled !== false ? 'checked' : ''} style="accent-color:#22c55e;">
         <span>🎁 รับรางวัล Event / กิจกรรมทั้งหมดอัตโนมัติ</span>
+      </label>
+      <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#fde047; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะทอยลูกเต๋าในกระดานนับถอยหลังปีใหม่อัตโนมัติ (ใช้เฉพาะเต๋าฟรี · รับเต๋าย้อนหลัง · รับเควสหาเต๋าฟรี · รับหีบเป้าวันนี้และรางวัลรวมเซิร์ฟ · ไม่ซื้อเต๋าเสียเงิน · ค่าเริ่มต้น: เปิด)">
+        <input type="checkbox" id="p-nc-auto-roll-dice-enabled" ${state?.autoRollDiceEnabled !== false ? 'checked' : ''} style="accent-color:#facc15;">
+        <span>🎲 ทอยลูกเต๋าปีใหม่อัตโนมัติ (ใช้เฉพาะเต๋าฟรี · ไม่ซื้อเต๋าเสียเงิน)</span>
       </label>
       <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:600; color:#c4b5fd; cursor:pointer; padding-left:18px;" title="เมื่อเปิด Upgrade BOT AI จะเปิดกล่องสุ่มในกระเป๋าให้อัตโนมัติ (กล่องรูน · ถุงสุ่มรายวัน · กล่องหินออปชัน · ลังยา · ถุงแร่ · หีบธาตุ · ข้ามกล่องที่กดล็อกไว้และเช็คช่องกระเป๋ารูนก่อนเปิด · ค่าเริ่มต้น: ปิด)">
         <input type="checkbox" id="p-nc-auto-open-boxes" ${state?.autoOpenBoxesEnabled === true ? 'checked' : ''} style="accent-color:#8b5cf6;">
@@ -11986,6 +13554,18 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         <input type="checkbox" id="p-nc-avoid-boss-enabled" ${state?.avoidBossEnabled === true ? 'checked' : ''} style="accent-color:#06b6d4;">
         <span>🛡️ หลบบอสอัตโนมัติ (บอสเดินเข้าใกล้ ➔ ย้าย Channel)</span>
       </label>
+      <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:700; color:#fca5a5; cursor:pointer; padding-left:18px;" title="เปิดเพื่อโจมตีซานต้าต้องสาป (มอนสเตอร์กิจกรรมคริสต์มาส) เมื่อพบในระยะ AUTO · ค่าเริ่มต้น: ปิด (ไม่สนใจ)">
+        <input type="checkbox" id="p-nc-target-santa-enabled" ${state?.targetSantaEnabled === true ? 'checked' : ''} style="accent-color:#ef4444;">
+        <span>🎅 Target Santa (ล่าซานต้าต้องสาป · ปิด = ไม่สนใจ)</span>
+      </label>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:5px; padding-left:18px;" title="เลือกรูปแบบการเดินเก็บของดรอปในระบบ Auto ของเกม (ซิงค์อัตโนมัติ ไม่เด้งกลับเป็นตีก่อนแล้วเก็บ)">
+        <span style="font-size:9.8px; font-weight:700; color:#93c5fd; white-space:nowrap;">🎒 ของดรอป:</span>
+        <select id="p-nc-auto-loot-mode" style="flex:1; min-width:0; background:#090d16; border:1px solid rgba(56,189,248,0.5); color:#e0f2fe; border-radius:4px; font-size:10px; font-weight:700; padding:2px 5px; cursor:pointer;">
+          <option value="fight" ${(state?.autoLootMode || 'fight') === 'fight' ? 'selected' : ''}>⚔️ ตีก่อนแล้วเก็บ</option>
+          <option value="near" ${state?.autoLootMode === 'near' ? 'selected' : ''}>⚡ เก็บทันที</option>
+          <option value="off" ${state?.autoLootMode === 'off' ? 'selected' : ''}>🚫 ไม่เดินเก็บ</option>
+        </select>
+      </div>
       <div style="margin-left:16px; padding:5px 7px; border-radius:5px; background:rgba(15,23,42,0.55); border:1px solid rgba(56,189,248,0.28); display:flex; flex-direction:column; gap:3px;">
         <div style="font-size:9.6px; font-weight:700; color:#bae6fd;" title="ค่อยๆ กดใช้ใบคูณทีละ 1 ใบเมื่อบัพชนิดนั้นหมดลงแล้วเท่านั้น (ไม่กดรวดเดียวจนหมด · ปิดเป็นค่าเริ่มต้น)">✨ ใช้ใบคูณอัตโนมัติ (ทีละใบเมื่อบัพหมด)</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:3px 6px;">
@@ -12012,12 +13592,21 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         </div>
         <div id="p-nc-auto-boost-status" style="font-size:9px; color:#94a3b8; line-height:1.25;">${isCentral ? '🎛️ สั่งเปิด/ปิดทุกจอที่ออนไลน์พร้อมกัน (แต่ละจอค่อยๆ ใช้ทีละ 1 ใบเมื่อบัพหมด)' : formatManagerAutoBoostSummary(state?.autoBoostSummary)}</div>
       </div>
-      <label style="display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:700; color:#fda4af; cursor:pointer;" title="ตายแล้วกดกลับค่ายเกิดใหม่ทันที ไม่ต้องรอ 30 วินาที แล้วกลับไปทำเควส/แมพฟาร์มต่อ">
+      <label style="display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:700; color:#fda4af; cursor:pointer;" title="ตายแล้วสุ่มหน่วงเวลากดกลับค่ายเกิดใหม่แบบเนียนๆ (ค่าเริ่มต้น 10-20 วินาที ปรับได้) แล้วเติมยากลับไปลุยต่อ">
         <input type="checkbox" id="p-nc-autorespawn-enabled" ${state?.autoRespawnEnabled !== false ? 'checked' : ''} style="accent-color:#f43f5e;">
-        <span>⚰️ เปิด Auto-Respawn (ตายเกิดใหม่ทันที + ลุยต่อ)</span>
+        <span>⚰️ เปิด Auto-Respawn (สุ่มหน่วงเวลากดเกิด + ลุยต่อ)</span>
       </label>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:5px; padding-left:18px; font-size:9.5px; color:#fda4af;">
+        <span style="white-space:nowrap;">⏳ สุ่มหน่วงเวลากดเกิด:</span>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <input type="number" id="p-nc-autorespawn-min" min="0" max="60" value="${state?.autoRespawnDelayMinSec ?? 10}" style="width:44px; background:#090d16; border:1px solid rgba(244,63,94,0.45); color:#fda4af; font-weight:700; border-radius:4px; font-size:10px; padding:2px 4px; text-align:center;">
+          <span>-</span>
+          <input type="number" id="p-nc-autorespawn-max" min="0" max="60" value="${state?.autoRespawnDelayMaxSec ?? 20}" style="width:44px; background:#090d16; border:1px solid rgba(244,63,94,0.45); color:#fda4af; font-weight:700; border-radius:4px; font-size:10px; padding:2px 4px; text-align:center;">
+          <span style="color:#94a3b8;">วินาที</span>
+        </div>
+      </div>
       <label style="display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:700; color:#c084fc; cursor:pointer;" title="สวมใส่อาวุธ ชุดเกราะ หมวก และประดับในกระเป๋าที่ดีกว่าเดิมโดยคำนวณตามสายอาชีพและ Stats ของตัวละครอัตโนมัติทันทีที่ดรอป">
-        <input type="checkbox" id="p-nc-smartgear-enabled" ${state?.smartGearEnabled !== false ? 'checked' : ''} style="accent-color:#a855f7;">
+        <input type="checkbox" id="p-nc-smartgear-enabled" ${state?.smartGearEnabled === true ? 'checked' : ''} style="accent-color:#a855f7;">
         <span>⚔️ เปิด Smart Gear (สวมใส่อุปกรณ์ตามสายอาชีพ/Stats อัตโนมัติ)</span>
       </label>
       <div style="display:flex; align-items:center; justify-content:space-between; gap:5px; padding-left:18px;">
@@ -12160,6 +13749,15 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
             : '✅ ล็อกแมพฟาร์มประจำทำงานอยู่ (วาร์ป/เดินไปฟาร์ม + ตาย/ขายของเสร็จกลับมาแมพนี้)'}
         </div>
         `}
+        <div style="margin-top:2px; background:rgba(66,32,6,0.42); border:1px solid rgba(250,204,21,0.45); border-radius:5px; padding:4px 6px; display:flex; flex-direction:column; gap:2px;">
+          <label style="display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:700; color:#fef08a; cursor:pointer;" title="เลือกแมพที่ลุงโกโก้รับซื้อขยะแพง ×1.5 ประจำสัปดาห์ (ใหญ่กว่า Plan เฉพาะแมพเป้าหมาย · ไม่ทับแมพเดิม · ปิดแล้วกลับแมพ Plan หรือแมพเดิมทันที)">
+            <input type="checkbox" id="p-nc-farm-expensive-junk-enabled" ${state?.farmExpensiveJunkEnabled === true ? 'checked' : ''} style="accent-color:#f59e0b;">
+            <span>💰 ฟาร์มตามขยะแพง (ลุงโกโก้ ×1.5 · ใหญ่กว่า Plan · เฉลี่ยแมพที่ไหว)</span>
+          </label>
+          <div id="p-nc-farm-expensive-junk-status" style="font-size:9px; color:${state?.farmExpensiveJunkSummary?.active ? '#fde68a' : '#94a3b8'}; padding-left:18px; line-height:1.3;">
+            ${escapeHTML(state?.farmExpensiveJunkSummary?.statusText || '⏸️ ปิดอยู่ (ใช้แมพ Plan / แมพฟาร์มประจำที่ตั้งไว้)')}
+          </div>
+        </div>
       </div>
 
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; border-top:1px solid rgba(255,255,255,0.08); padding-top:5px;">
@@ -12202,16 +13800,16 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
             <span>❤️ HP (ยาแดง)</span>
           </label>
           <select id="p-nc-pot-hp-size" style="flex:1; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(248,113,113,0.45); color:#fecaca; border-radius:4px; font-size:10px; padding:3px 6px;">
-            <option value="red" ${(pc.hpSize || 'red') === 'red' ? 'selected' : ''}>ขวดเล็ก (HP+60 · ต้ม 75g / ซื้อ 150g)</option>
-            <option value="red_m" ${pc.hpSize === 'red_m' ? 'selected' : ''}>ขวดกลาง (HP+220 · ต้ม 240g / ซื้อ 480g)</option>
-            <option value="red_l" ${pc.hpSize === 'red_l' ? 'selected' : ''}>ขวดใหญ่ (HP+900 · ต้ม 725g / ซื้อ 1450g)</option>
-            <option value="auto" ${pc.hpSize === 'auto' ? 'selected' : ''}>อัตโนมัติตามเลเวลตัวละคร</option>
+            <option value="auto" ${(pc.hpSize || 'auto') === 'auto' ? 'selected' : ''}>⚡ อัตโนมัติตามเลเวล (คุ้มค่าสุด)</option>
+            <option value="red" ${pc.hpSize === 'red' ? 'selected' : ''}>ขวดเล็ก (HP+60 · ต้ม 2.5g / NPC 5g)</option>
+            <option value="red_m" ${pc.hpSize === 'red_m' ? 'selected' : ''}>ขวดกลาง (HP+220 · ต้ม 8g / NPC 16g)</option>
+            <option value="red_l" ${pc.hpSize === 'red_l' ? 'selected' : ''}>ขวดใหญ่ (HP+900 · ต้ม 19g / NPC 38g)</option>
           </select>
         </div>
         <div style="display:flex; align-items:center; justify-content:space-between; font-size:10px; color:#fecaca; gap:6px; min-width:0;">
           <span style="white-space:nowrap;">🍹 ดื่มยาแดงเมื่อ HP ต่ำกว่า:</span>
           <select id="p-nc-pot-hp-drink-pct" style="flex:1; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(248,113,113,0.45); color:#fff; border-radius:4px; font-size:10.5px; font-weight:700; padding:2px 6px;">
-            ${[0, 20, 30, 40, 50, 60, 70, 75, 80, 85, 90, 95].map(pct => `<option value="${pct}" ${Number(pc.hpDrinkPct ?? 60) === pct ? 'selected' : ''}>${pct === 0 ? '❌ ไม่กดดื่มอัตโนมัติ' : pct + '%'}</option>`).join('')}
+            ${[0, 20, 30, 35, 40, 45, 50, 60, 65, 70, 75, 80, 85, 90, 95].map(pct => `<option value="${pct}" ${Number(pc.hpDrinkPct ?? 60) === pct ? 'selected' : ''}>${pct === 0 ? '❌ ไม่กดดื่มอัตโนมัติ' : pct + '%'}</option>`).join('')}
           </select>
         </div>
         <div style="display:flex; align-items:center; justify-content:space-between; font-size:10px; color:#cbd5e1; gap:6px;">
@@ -12229,16 +13827,16 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
             <span>💙 Mana (ยาฟ้า)</span>
           </label>
           <select id="p-nc-pot-sp-size" style="flex:1; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(96,165,250,0.45); color:#bfdbfe; border-radius:4px; font-size:10px; padding:3px 6px;">
-            <option value="blue" ${(pc.spSize || 'blue') === 'blue' ? 'selected' : ''}>ขวดเล็ก (SP+60 · ต้ม 150g / ซื้อ 300g)</option>
-            <option value="blue_m" ${pc.spSize === 'blue_m' ? 'selected' : ''}>ขวดกลาง (SP+200 · ต้ม 425g / ซื้อ 850g)</option>
-            <option value="blue_l" ${pc.spSize === 'blue_l' ? 'selected' : ''}>ขวดใหญ่ (SP+390 · ต้ม 1100g / ซื้อ 2200g)</option>
-            <option value="auto" ${pc.spSize === 'auto' ? 'selected' : ''}>อัตโนมัติตามเลเวลตัวละคร</option>
+            <option value="auto" ${(pc.spSize || 'auto') === 'auto' ? 'selected' : ''}>⚡ อัตโนมัติตามเลเวล (คุ้มค่าสุด)</option>
+            <option value="blue" ${pc.spSize === 'blue' ? 'selected' : ''}>ขวดเล็ก (SP+60 · ต้ม 1.5g / NPC 3g)</option>
+            <option value="blue_m" ${pc.spSize === 'blue_m' ? 'selected' : ''}>ขวดกลาง (SP+200 · ต้ม 4.5g / NPC 9g · คุ้มสุด)</option>
+            <option value="blue_l" ${pc.spSize === 'blue_l' ? 'selected' : ''}>ขวดใหญ่ (SP+390 · ต้ม 11g / NPC 22g)</option>
           </select>
         </div>
         <div style="display:flex; align-items:center; justify-content:space-between; font-size:10px; color:#bfdbfe; gap:6px; min-width:0;">
           <span style="white-space:nowrap;">🍹 ดื่มยาฟ้าเมื่อ Mana ต่ำกว่า:</span>
           <select id="p-nc-pot-sp-drink-pct" style="flex:1; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(96,165,250,0.45); color:#fff; border-radius:4px; font-size:10.5px; font-weight:700; padding:2px 6px;">
-            ${[0, 20, 30, 40, 50, 60, 70, 75, 80, 85, 90, 95].map(pct => `<option value="${pct}" ${Number(pc.spDrinkPct ?? 40) === pct ? 'selected' : ''}>${pct === 0 ? '❌ ไม่กดดื่มอัตโนมัติ' : (pct === 80 || pct === 85 ? pct + '% (Archmage ร่ายไว)' : pct + '%')}</option>`).join('')}
+            ${[0, 20, 30, 35, 40, 45, 50, 60, 65, 70, 75, 80, 85, 90, 95].map(pct => `<option value="${pct}" ${Number(pc.spDrinkPct ?? 40) === pct ? 'selected' : ''}>${pct === 0 ? '❌ ไม่กดดื่มอัตโนมัติ' : (pct === 80 || pct === 85 ? pct + '% (Archmage ร่ายไว)' : pct + '%')}</option>`).join('')}
           </select>
         </div>
         <div style="display:flex; align-items:center; justify-content:space-between; font-size:10px; color:#cbd5e1; gap:6px;">
@@ -12253,6 +13851,19 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         <input type="checkbox" id="p-nc-pot-prefer-craft" ${pc.preferCraft !== false ? 'checked' : ''} style="accent-color:#10b981;">
         <span>⚗️ เอาขยะมอนไปต้มยาก่อน (ถูกกว่าซื้อ 50% · หากเงินติดตัวไม่พอจะเบิกเงินจากคลังร่วมให้อัตโนมัติ)</span>
       </label>
+
+      <label style="display:flex; align-items:flex-start; gap:5px; font-size:10.5px; color:#7dd3fc; cursor:pointer; line-height:1.35;">
+        <input type="checkbox" id="p-nc-pot-buy-market-cheaper" ${pc.buyFromMarketIfCheaper !== false ? 'checked' : ''} style="accent-color:#38bdf8; margin-top:2px; flex-shrink:0;">
+        <span>🏪 เช็กซื้อยาจากตลาดกลางที่ถูกกว่า NPC อัตโนมัติ (หลังคราฟท์ลุงโกโก้ · กันราคาหลอก)</span>
+      </label>
+
+      <div style="background:rgba(2,6,23,0.5); border:1px solid rgba(251,191,36,0.35); border-radius:6px; padding:7px; display:flex; flex-direction:column; gap:4px;">
+        <label style="display:flex; align-items:flex-start; gap:6px; font-size:10.5px; font-weight:700; color:#fde68a; cursor:pointer; line-height:1.35;">
+          <input type="checkbox" id="p-nc-pot-quick-buff-90" ${pc.quickBuff90 !== false ? 'checked' : ''} style="accent-color:#f59e0b; margin-top:2px; flex-shrink:0;">
+          <span>🍖 กดใช้ไอเทมบัพช่อง [9] และ [0] อัตโนมัติ (อาหารกินช่อง 9 หมดก่อน · ไม่กินทับซ้อน)</span>
+        </label>
+        <div id="p-nc-pot-quick-buff-90-status" style="font-size:9.5px; color:#cbd5e1; background:rgba(15,23,42,0.7); border:1px solid rgba(251,191,36,0.18); border-radius:4px; padding:3px 6px; line-height:1.35; display:${state?.quickBuff90Status ? 'block' : 'none'};">${state?.quickBuff90Status ? (isCentral ? `<span style="color:#fde68a;">📌 ${escapeHTML(state?.charName || firstOnlineProf?.name || '')}:</span> ${escapeHTML(String(state.quickBuff90Status))}` : escapeHTML(String(state.quickBuff90Status))) : ''}</div>
+      </div>
 
       <button type="button" class="p-btn" id="p-btn-nc-pot-restock-now" style="width:100%; background:#059669; border:1px solid #34d399; color:#fff; border-radius:6px; font-size:11px; font-weight:700; padding:7px; cursor:pointer;">
         ${isCentral ? '🧪 สั่งทุกจอกลับค่ายไปคราฟ/ซื้อยาทันที' : '🧪 สั่งกลับค่ายไปคราฟ/ซื้อยาทันที'}
@@ -12284,30 +13895,30 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
           <span style="color:#cbd5e1;">⚔️ อาวุธ:</span>
           <select id="p-nc-sell-weapon-grade" style="width:100%; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(56,189,248,0.4); color:#e2e8f0; border-radius:4px; font-size:10px; padding:3px 4px;">
             <option value="0" ${Number(sc.weaponMaxGrade ?? 3) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
-            <option value="1" ${Number(sc.weaponMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
-            <option value="2" ${Number(sc.weaponMaxGrade ?? 3) === 2 ? 'selected' : ''}>🔵 หายาก (Rare) ลงไป</option>
-            <option value="3" ${Number(sc.weaponMaxGrade ?? 3) === 3 ? 'selected' : ''}>🟣 มหากาพย์ (Epic) ลงไป</option>
-            <option value="4" ${Number(sc.weaponMaxGrade ?? 3) === 4 ? 'selected' : ''}>🟡 ตำนาน (Legend) ลงไป</option>
+            <option value="1" ${Number(sc.weaponMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ =&lt; ธรรมดา (Common)</option>
+            <option value="2" ${Number(sc.weaponMaxGrade ?? 3) === 2 ? 'selected' : ''}>🔵 =&lt; หายาก (Rare)</option>
+            <option value="3" ${Number(sc.weaponMaxGrade ?? 3) === 3 ? 'selected' : ''}>🟣 =&lt; มหากาพย์ (Epic)</option>
+            <option value="4" ${Number(sc.weaponMaxGrade ?? 3) === 4 ? 'selected' : ''}>🟡 =&lt; ตำนาน (Legend)</option>
           </select>
         </div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
           <span style="color:#cbd5e1;">🛡️ ชุดเกราะ/โล่:</span>
           <select id="p-nc-sell-armor-grade" style="width:100%; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(56,189,248,0.4); color:#e2e8f0; border-radius:4px; font-size:10px; padding:3px 4px;">
             <option value="0" ${Number(sc.armorMaxGrade ?? 3) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
-            <option value="1" ${Number(sc.armorMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
-            <option value="2" ${Number(sc.armorMaxGrade ?? 3) === 2 ? 'selected' : ''}>🔵 หายาก (Rare) ลงไป</option>
-            <option value="3" ${Number(sc.armorMaxGrade ?? 3) === 3 ? 'selected' : ''}>🟣 มหากาพย์ (Epic) ลงไป</option>
-            <option value="4" ${Number(sc.armorMaxGrade ?? 3) === 4 ? 'selected' : ''}>🟡 ตำนาน (Legend) ลงไป</option>
+            <option value="1" ${Number(sc.armorMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ =&lt; ธรรมดา (Common)</option>
+            <option value="2" ${Number(sc.armorMaxGrade ?? 3) === 2 ? 'selected' : ''}>🔵 =&lt; หายาก (Rare)</option>
+            <option value="3" ${Number(sc.armorMaxGrade ?? 3) === 3 ? 'selected' : ''}>🟣 =&lt; มหากาพย์ (Epic)</option>
+            <option value="4" ${Number(sc.armorMaxGrade ?? 3) === 4 ? 'selected' : ''}>🟡 =&lt; ตำนาน (Legend)</option>
           </select>
         </div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
           <span style="color:#cbd5e1;">💍 เครื่องประดับ/หมวก/แว่น:</span>
           <select id="p-nc-sell-acc-grade" style="width:100%; min-width:0; max-width:100%; background:#090d16; border:1px solid rgba(56,189,248,0.4); color:#e2e8f0; border-radius:4px; font-size:10px; padding:3px 4px;">
             <option value="0" ${Number(sc.accMaxGrade ?? 3) === 0 ? 'selected' : ''}>❌ ไม่ขาย</option>
-            <option value="1" ${Number(sc.accMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ ธรรมดา (Common)</option>
-            <option value="2" ${Number(sc.accMaxGrade ?? 3) === 2 ? 'selected' : ''}>🔵 หายาก (Rare) ลงไป</option>
-            <option value="3" ${Number(sc.accMaxGrade ?? 3) === 3 ? 'selected' : ''}>🟣 มหากาพย์ (Epic) ลงไป</option>
-            <option value="4" ${Number(sc.accMaxGrade ?? 3) === 4 ? 'selected' : ''}>🟡 ตำนาน (Legend) ลงไป</option>
+            <option value="1" ${Number(sc.accMaxGrade ?? 3) === 1 ? 'selected' : ''}>⚪ =&lt; ธรรมดา (Common)</option>
+            <option value="2" ${Number(sc.accMaxGrade ?? 3) === 2 ? 'selected' : ''}>🔵 =&lt; หายาก (Rare)</option>
+            <option value="3" ${Number(sc.accMaxGrade ?? 3) === 3 ? 'selected' : ''}>🟣 =&lt; มหากาพย์ (Epic)</option>
+            <option value="4" ${Number(sc.accMaxGrade ?? 3) === 4 ? 'selected' : ''}>🟡 =&lt; ตำนาน (Legend)</option>
           </select>
         </div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
@@ -12320,9 +13931,13 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
           </select>
         </div>
       </div>
-      <label style="display:flex; align-items:center; gap:5px; color:#fde047; font-weight:700; cursor:pointer; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.38); border-radius:5px; padding:4px 6px; margin-top:2px;" title="เมื่อแวะร้านลุงโกโก้ จะกดปุ่มสีเหลือง 'ขายวัสดุทั้งหมด' ให้อัตโนมัติ (ไม่ขายของล็อก/เมล็ด/รูน/การ์ด/หินออฟ/หินขัด/ของเควส/ของใน WL ตลาดกลาง)">
+      <label style="display:flex; align-items:center; gap:5px; color:#fde047; font-weight:700; cursor:pointer; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.38); border-radius:5px; padding:4px 6px; margin-top:2px;" title="เมื่อแวะร้านลุงโกโก้ จะกดปุ่มสีเหลือง 'ขายวัสดุทั้งหมด' ให้อัตโนมัติ (ไม่ขายของล็อก/ของบอส·ขยะบอส/เมล็ด/รูน/การ์ด/หินออฟ/หินขัด/ของเควส/ของใน WL ตลาดกลาง)">
         <input type="checkbox" id="p-nc-sell-all-mats-btn" ${sc.sellAllMatsBtn !== false ? 'checked' : ''} style="accent-color:#eab308;">
         <span>🟡 กดปุ่ม "ขายวัสดุทั้งหมด" ของลุงโกโก้อัตโนมัติ (ค่าเริ่มต้น: เปิด)</span>
+      </label>
+      <label style="display:flex; align-items:center; gap:5px; color:#86efac; font-weight:700; cursor:pointer; background:rgba(34,197,94,0.12); border:1px solid rgba(74,222,128,0.38); border-radius:5px; padding:4px 6px; margin-top:2px;" title="ขายถุงเมล็ดพันธุ์/ปุ๋ยฟาร์มทุกชนิดให้ลุงโกโก้อัตโนมัติ (ไม่ขายของล็อก/ของเควส/ของใน WL ตลาดกลาง และงดขายอัตโนมัติหากเปิดโหมดปลูกผักทำอาหาร)">
+        <input type="checkbox" id="p-nc-sell-seeds" ${sc.sellSeeds !== false ? 'checked' : ''} style="accent-color:#22c55e;">
+        <span>🌱 ขายถุงเมล็ดพันธุ์ / ปุ๋ยฟาร์มอัตโนมัติ (เมล็ดฟักทอง, แครอท, ข้าวสาลี ฯลฯ)</span>
       </label>
     </div>
 
@@ -12337,14 +13952,14 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
           <input type="checkbox" id="p-nc-sell-keep-refined" ${sc.keepRefined !== false ? 'checked' : ''} style="accent-color:#a855f7;">
           <span>🔨 ล็อกของตีบวก (+1↑)</span>
         </label>
-        <label style="display:flex; align-items:center; gap:5px; color:#f1f5f9; cursor:pointer;">
+        <label style="display:flex; align-items:center; gap:5px; color:#f1f5f9; cursor:pointer;" title="ไม่ขายอุปกรณ์บอสทุกชนิดและขยะ/ของมีค่าจากบอส (เช่น มงกุฎบอส สปอร์ เขี้ยว เปลวไฟ แก่นราก) — อุปกรณ์ตำนานทั่วไปที่ไม่ใช่ของบอสจะขายตามระดับ =< ด้านบนปกติ">
           <input type="checkbox" id="p-nc-sell-keep-boss" ${sc.keepBossGear !== false ? 'checked' : ''} style="accent-color:#a855f7;">
-          <span>👑 ล็อกของบอส/ตำนาน</span>
+          <span>👑 ล็อกของบอส / ขยะบอส</span>
         </label>
       </div>
       <label style="display:flex; align-items:center; gap:5px; color:#f1f5f9; cursor:pointer;">
         <input type="checkbox" id="p-nc-sell-keep-special" ${sc.keepSpecial !== false ? 'checked' : ''} style="accent-color:#a855f7;">
-        <span>✨ ล็อกของมีออปชัน 3–4 แถว / ประกายจันทร์ (✦)</span>
+        <span>✨ ล็อกของมีออปชัน 4 แถว / ประกายจันทร์ (✦)</span>
       </label>
       <div style="display:flex; align-items:center; gap:5px; color:#f1f5f9;">
         <span style="white-space:nowrap;">💎 เกรดขัด:</span>
@@ -12448,10 +14063,10 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
         </label>
       </div>
 
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:5px; background:rgba(127,29,29,0.28); border:1px solid rgba(248,113,113,0.42); border-radius:6px; padding:4px 6px; font-size:9.5px; color:#fecaca;" title="ทุกครั้งที่ตัวละครกลับค่าย (ไปเติมยา / ขายของน้ำหนักเกิน / ซ่อมของ) จะเช็คตลาดกลางไปด้วย หากรายการไหนเหลือเวลาน้อยกว่าที่ตั้งไว้ จะยกเลิกของแล้วนำมาตั้งราคาลงขายใหม่ตามเงื่อนไข Auto-Sell ทันที">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:5px; background:rgba(127,29,29,0.28); border:1px solid rgba(248,113,113,0.42); border-radius:6px; padding:4px 6px; font-size:9.5px; color:#fecaca;" title="ค่าส่วนกลางหลักสำหรับทุกจอ: ทุกครั้งที่ตัวละครกลับค่าย (ไปเติมยา / ขายของน้ำหนักเกิน / ซ่อมของ) จะเช็คตลาดกลางไปด้วย หากรายการไหนเหลือเวลาน้อยกว่าที่ตั้งไว้ จะยกเลิกของแล้วนำมาตั้งราคาลงขายใหม่ตามเงื่อนไข Auto-Sell ทันที">
         <label style="display:flex; align-items:center; gap:4px; cursor:pointer; font-weight:700;">
           <input type="checkbox" id="p-nc-cm-auto-cancel-early" ${state?.cmarketAutoSellConfig?.autoCancelEnabled ? 'checked' : ''} style="accent-color:#ef4444;">
-          <span>🚫 ยกเลิกก่อนเวลาเมื่อเหลือ &lt;</span>
+          <span>🚫 ยกเลิกก่อนเวลา (อิงค่าส่วนกลางทุกจอ) เมื่อเหลือ &lt;</span>
         </label>
         <div style="display:flex; align-items:center; gap:3px;">
           <input type="number" id="p-nc-cm-cancel-days" min="0" max="6" step="1" value="${Math.floor(Math.max(1, Math.min(167, Number(state?.cmarketAutoSellConfig?.cancelUnderHours) || 6)) / 24)}" style="width:34px; background:#090d16; border:1px solid rgba(248,113,113,0.55); color:#fca5a5; font-weight:800; border-radius:4px; font-size:9.5px; padding:1px 3px; text-align:center;">
@@ -12775,6 +14390,9 @@ function getNightcampHudTemplate(profileId, clientData, profile) {
       </button>
     </div>
   </div>
+
+  <!-- TAB 6: 🍳 Smart ปรุงอาหาร / ฟาร์ม / ตกปลา (Stable) -->
+  <div id="p-nc-pane-life-beta" style="display:none; flex-direction:column; gap:7px;"></div>
 </div>
 `;
 }
@@ -13032,6 +14650,7 @@ async function openWebBotHUD(profileId) {
   const tabMarketBtn = hudEl.querySelector('#p-nc-tab-market');
   const tabGatherBtn = hudEl.querySelector('#p-nc-tab-gather');
   const tabSetBtn = hudEl.querySelector('#p-nc-tab-settings');
+  const tabLifeBetaBtn = hudEl.querySelector('#p-nc-tab-life-beta');
   const tabTrainerBtn = hudEl.querySelector('#p-nc-tab-trainer');
   const paneBot = hudEl.querySelector('#p-nc-pane-bot');
   const panePot = hudEl.querySelector('#p-nc-pane-potions');
@@ -13039,6 +14658,7 @@ async function openWebBotHUD(profileId) {
   const paneMarket = hudEl.querySelector('#p-nc-pane-market');
   const paneGather = hudEl.querySelector('#p-nc-pane-gather');
   const paneSet = hudEl.querySelector('#p-nc-pane-settings');
+  const paneLifeBeta = hudEl.querySelector('#p-nc-pane-life-beta');
   const paneTrainer = hudEl.querySelector('#p-nc-pane-trainer');
   const switchTab = (tab) => {
     if (tab === 'trainer' && !window.__secretTrainerUnlocked) tab = 'bot';
@@ -13049,6 +14669,7 @@ async function openWebBotHUD(profileId) {
     if (paneMarket) paneMarket.style.display = tab === 'market' ? 'flex' : 'none';
     if (paneGather) paneGather.style.display = tab === 'gather' ? 'flex' : 'none';
     if (paneSet) paneSet.style.display = tab === 'settings' ? 'flex' : 'none';
+    if (paneLifeBeta) paneLifeBeta.style.display = tab === 'life-beta' ? 'flex' : 'none';
     if (paneTrainer) paneTrainer.style.display = tab === 'trainer' ? 'flex' : 'none';
     if (tabBotBtn) {
       tabBotBtn.style.background = tab === 'bot' ? '#0284c7' : 'transparent';
@@ -13074,9 +14695,16 @@ async function openWebBotHUD(profileId) {
       tabSetBtn.style.background = tab === 'settings' ? '#7c3aed' : 'transparent';
       tabSetBtn.style.color = tab === 'settings' ? '#fff' : '#94a3b8';
     }
+    if (tabLifeBetaBtn) {
+      tabLifeBetaBtn.style.background = tab === 'life-beta' ? '#b45309' : 'transparent';
+      tabLifeBetaBtn.style.color = tab === 'life-beta' ? '#fff' : '#fde68a';
+    }
     if (tabTrainerBtn) {
       tabTrainerBtn.style.background = tab === 'trainer' ? '#e11d48' : 'transparent';
       tabTrainerBtn.style.color = tab === 'trainer' ? '#fff' : '#fda4af';
+    }
+    if (tab === 'life-beta' && paneLifeBeta && window.BetaLifeStudio && typeof window.BetaLifeStudio.mountHudTab === 'function') {
+      window.BetaLifeStudio.mountHudTab(paneLifeBeta, profileId);
     }
   };
   if (tabBotBtn) tabBotBtn.onclick = () => switchTab('bot');
@@ -13085,6 +14713,7 @@ async function openWebBotHUD(profileId) {
   if (tabMarketBtn) tabMarketBtn.onclick = () => switchTab('market');
   if (tabGatherBtn) tabGatherBtn.onclick = () => switchTab('gather');
   if (tabSetBtn) tabSetBtn.onclick = () => switchTab('settings');
+  if (tabLifeBetaBtn) tabLifeBetaBtn.onclick = () => switchTab('life-beta');
   if (tabTrainerBtn) tabTrainerBtn.onclick = () => switchTab('trainer');
 
   // Central actions
@@ -13104,8 +14733,8 @@ async function openWebBotHUD(profileId) {
   if (centralStopBtn) centralStopBtn.onclick = () => setBotOnAllClients(false, centralStopBtn);
 
   const centralZeroBtn = hudEl.querySelector('#p-btn-central-zero-render');
-  if (centralZeroBtn && typeof toggleAllClientWindows === 'function') {
-    centralZeroBtn.onclick = () => toggleAllClientWindows();
+  if (centralZeroBtn) {
+    centralZeroBtn.onclick = () => toggleAllWindows();
   }
 
   const centralAuthEnCb = hudEl.querySelector('#p-central-auth-enabled');
@@ -13367,6 +14996,18 @@ async function openWebBotHUD(profileId) {
       } catch (_) {}
     };
   }
+  const petRentEnableCb = hudEl.querySelector('#p-nc-auto-use-pet-rent-tickets');
+  if (petRentEnableCb) {
+    petRentEnableCb.onchange = async () => {
+      markCentralControlEdited(petRentEnableCb);
+      try {
+        await sendWebHudAction(profileId, {
+          type: 'eval',
+          code: buildSimpleSetterEval('__setAutoUsePetRentTicketsEnabled', '__autoUsePetRentTicketsEnabled', 'pelican_auto_use_pet_rent_tickets_enabled', Boolean(petRentEnableCb.checked))
+        });
+      } catch (_) {}
+    };
+  }
 
   const claimEvEnableCb = hudEl.querySelector('#p-nc-auto-claim-events');
   if (claimEvEnableCb) {
@@ -13376,6 +15017,19 @@ async function openWebBotHUD(profileId) {
         await sendWebHudAction(profileId, {
           type: 'eval',
           code: buildSimpleSetterEval('__setAutoClaimEventsEnabled', '__autoClaimEventsEnabled', 'pelican_auto_claim_events_enabled', Boolean(claimEvEnableCb.checked))
+        });
+      } catch (_) {}
+    };
+  }
+
+  const autoRollDiceEnableCb = hudEl.querySelector('#p-nc-auto-roll-dice-enabled');
+  if (autoRollDiceEnableCb) {
+    autoRollDiceEnableCb.onchange = async () => {
+      markCentralControlEdited(autoRollDiceEnableCb);
+      try {
+        await sendWebHudAction(profileId, {
+          type: 'eval',
+          code: buildSimpleSetterEval('__setAutoRollDiceEnabled', '__autoRollDiceEnabled', 'pelican_auto_roll_dice_enabled', Boolean(autoRollDiceEnableCb.checked))
         });
       } catch (_) {}
     };
@@ -13402,6 +15056,34 @@ async function openWebBotHUD(profileId) {
         await sendWebHudAction(profileId, {
           type: 'eval',
           code: buildSimpleSetterEval('__setAvoidBossEnabled', '__avoidBossEnabled', 'pelican_avoid_boss_enabled', Boolean(avoidBossEnableCb.checked))
+        });
+      } catch (_) {}
+    };
+  }
+
+  const targetSantaEnableCb = hudEl.querySelector('#p-nc-target-santa-enabled');
+  if (targetSantaEnableCb) {
+    targetSantaEnableCb.onchange = async () => {
+      markCentralControlEdited(targetSantaEnableCb);
+      try {
+        await sendWebHudAction(profileId, {
+          type: 'eval',
+          code: buildSimpleSetterEval('__setTargetSantaEnabled', '__targetSantaEnabled', 'pelican_target_santa_enabled', Boolean(targetSantaEnableCb.checked))
+        });
+      } catch (_) {}
+    };
+  }
+
+  const autoLootModeSel = hudEl.querySelector('#p-nc-auto-loot-mode');
+  if (autoLootModeSel) {
+    autoLootModeSel.onchange = async () => {
+      if (autoLootModeSel.value === '__MIXED__') return;
+      markCentralControlEdited(autoLootModeSel);
+      try {
+        const lv = String(autoLootModeSel.value || 'fight');
+        await sendWebHudAction(profileId, {
+          type: 'eval',
+          code: buildSimpleSetterEval('__setAutoLootMode', '__autoLootMode', 'pelican_auto_loot_mode', lv)
         });
       } catch (_) {}
     };
@@ -13441,6 +15123,28 @@ async function openWebBotHUD(profileId) {
       } catch (_) {}
     };
   }
+  const respMinInput = hudEl.querySelector('#p-nc-autorespawn-min');
+  const respMaxInput = hudEl.querySelector('#p-nc-autorespawn-max');
+  const syncRespawnDelayChange = async () => {
+    const rawMin = respMinInput ? respMinInput.value : '';
+    const rawMax = respMaxInput ? respMaxInput.value : '';
+    const hasMin = rawMin !== '' && Number.isFinite(Number(rawMin));
+    const hasMax = rawMax !== '' && Number.isFinite(Number(rawMax));
+    const minVal = hasMin ? Math.max(0, Math.min(60, Math.round(Number(rawMin)))) : 10;
+    const maxVal = hasMax ? Math.max(minVal, Math.min(60, Math.round(Number(rawMax)))) : Math.max(minVal, 20);
+    if (respMinInput) respMinInput.value = String(minVal);
+    if (respMaxInput) respMaxInput.value = String(maxVal);
+    if (respMinInput) markCentralControlEdited(respMinInput);
+    if (respMaxInput) markCentralControlEdited(respMaxInput);
+    try {
+      await sendWebHudAction(profileId, {
+        type: 'eval',
+        code: `(function(){ try { if (typeof window.__setAutoRespawnDelay === 'function') return window.__setAutoRespawnDelay(${minVal}, ${maxVal}); window.__autoRespawnDelayMinSec = ${minVal}; window.__autoRespawnDelayMaxSec = ${maxVal}; localStorage.setItem('pelican_auto_respawn_delay_min_sec', '${minVal}'); localStorage.setItem('pelican_auto_respawn_delay_max_sec', '${maxVal}'); return { success: true }; } catch(e){ return { success: false, error: e.message }; } })()`
+      });
+    } catch (_) {}
+  };
+  if (respMinInput) respMinInput.onchange = syncRespawnDelayChange;
+  if (respMaxInput) respMaxInput.onchange = syncRespawnDelayChange;
 
   const sgEnableCb = hudEl.querySelector('#p-nc-smartgear-enabled');
   if (sgEnableCb) {
@@ -13645,6 +15349,31 @@ async function openWebBotHUD(profileId) {
     };
   }
 
+  const farmExpJunkCb = hudEl.querySelector('#p-nc-farm-expensive-junk-enabled');
+  if (farmExpJunkCb) {
+    farmExpJunkCb.onchange = async () => {
+      const on = Boolean(farmExpJunkCb.checked);
+      if (isCentral) {
+        const onlineCnt = currentProfiles.filter(p => p && p.isRunning).length;
+        const msg = on
+          ? `ยืนยัน "เปิดฟาร์มตามขยะแพง (ลุงโกโก้ ×1.5)" ให้ทุกจอที่ออนไลน์ (${onlineCnt} จอ)?\n\nแต่ละจอจะเฉลี่ยไปยังแมพขยะแพงที่เลเวลฟาร์มไหว (ใหญ่กว่าแมพใน Plan ชั่วคราว โดยไม่ทับแมพเดิม)`
+          : `ยืนยัน "ปิดฟาร์มตามขยะแพง (ลุงโกโก้ ×1.5)" ให้ทุกจอที่ออนไลน์ (${onlineCnt} จอ)?\n\nแต่ละจอจะกลับไปฟาร์มแมพใน Plan หรือแมพฟาร์มประจำเดิมทันที`;
+        if (!window.confirm(msg)) {
+          farmExpJunkCb.checked = !on;
+          syncCentralHudMixedStates(hudEl);
+          return;
+        }
+      }
+      markCentralControlEdited(farmExpJunkCb);
+      try {
+        await sendWebHudAction(profileId, {
+          type: 'eval',
+          code: buildSimpleSetterEval('__setFarmExpensiveJunkEnabled', '__farmExpensiveJunkEnabled', 'pelican_farm_expensive_junk_enabled', on)
+        });
+      } catch (_) {}
+    };
+  }
+
   const planEnableCb = hudEl.querySelector('#p-nc-plan-enabled');
   if (planEnableCb) {
     planEnableCb.onchange = async () => {
@@ -13708,7 +15437,9 @@ async function openWebBotHUD(profileId) {
     ['#p-nc-pot-sp-drink-pct', 'spDrinkPct', 'num'],
     ['#p-nc-pot-sp-min', 'spMin', 'num'],
     ['#p-nc-pot-sp-target', 'spTarget', 'num'],
-    ['#p-nc-pot-prefer-craft', 'preferCraft', 'bool']
+    ['#p-nc-pot-prefer-craft', 'preferCraft', 'bool'],
+    ['#p-nc-pot-buy-market-cheaper', 'buyFromMarketIfCheaper', 'bool'],
+    ['#p-nc-pot-quick-buff-90', 'quickBuff90', 'bool']
   ].forEach(([sel, key, kind]) => {
     const el = hudEl.querySelector(sel);
     if (!el) return;
@@ -13760,6 +15491,7 @@ async function openWebBotHUD(profileId) {
     ['#p-nc-sell-acc-grade', 'accMaxGrade', 'num'],
     ['#p-nc-sell-mat-mode', 'materialMode', 'str'],
     ['#p-nc-sell-all-mats-btn', 'sellAllMatsBtn', 'bool'],
+    ['#p-nc-sell-seeds', 'sellSeeds', 'bool'],
     ['#p-nc-sell-keep-best', 'keepBestCopy', 'bool'],
     ['#p-nc-sell-keep-refined', 'keepRefined', 'bool'],
     ['#p-nc-sell-keep-special', 'keepSpecial', 'bool'],
@@ -13876,7 +15608,19 @@ async function openWebBotHUD(profileId) {
     const totalH = Math.max(1, Math.min(167, d * 24 + h));
     if (cmCancelDaysInp) cmCancelDaysInp.value = String(Math.floor(totalH / 24));
     if (cmCancelHoursInp) cmCancelHoursInp.value = String(totalH % 24);
-    await sendCMarketPatch({ autoCancelEnabled: Boolean(cmEarlyCancelCb?.checked), cancelUnderHours: totalH });
+    const earlyOn = Boolean(cmEarlyCancelCb?.checked);
+    await sendCMarketPatch({ autoCancelEnabled: earlyOn, cancelUnderHours: totalH });
+    try {
+      await fetch('/api/market/overview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          op: 'set_global_settings',
+          autoCancelEnabled: earlyOn,
+          cancelUnderHours: totalH
+        })
+      });
+    } catch (_) {}
   };
   if (cmEarlyCancelCb) cmEarlyCancelCb.onchange = () => sendCmEarlyCancelPatch(cmEarlyCancelCb);
   if (cmCancelDaysInp) cmCancelDaysInp.onchange = () => sendCmEarlyCancelPatch(cmCancelDaysInp);
@@ -14037,7 +15781,9 @@ async function openWebBotHUD(profileId) {
         ? Boolean(el.checked)
         : (field === 'minQty'
             ? Math.max(1, Math.min(9999, Math.floor(Number(el.value) || 1)))
-            : (field === 'runeGrade' ? normalizeLocalCMRuneGrade(el.value) : String(el.value || 'all')));
+            : (field === 'priority'
+                ? normalizeLocalCMPriority(el.value)
+                : (field === 'runeGrade' ? normalizeLocalCMRuneGrade(el.value) : String(el.value || 'all'))));
       try {
         await sendWebHudAction(profileId, {
           type: 'eval',
@@ -14559,9 +16305,14 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-smart-autoquest-enabled', 'bool', st => st.smartAutoQuestEnabled === true],
   ['#p-nc-upgrade-ai-enabled', 'bool', st => Boolean(st.upgradeBotAiEnabled)],
   ['#p-nc-auto-use-premium-items', 'bool', st => st.autoUsePremiumItemsEnabled !== false],
+  ['#p-nc-auto-use-pet-rent-tickets', 'bool', st => st.autoUsePetRentTicketsEnabled !== false],
   ['#p-nc-auto-claim-events', 'bool', st => st.autoClaimEventsEnabled !== false],
+  ['#p-nc-auto-roll-dice-enabled', 'bool', st => st.autoRollDiceEnabled !== false],
+  ['#p-nc-farm-expensive-junk-enabled', 'bool', st => st.farmExpensiveJunkEnabled === true],
   ['#p-nc-auto-open-boxes', 'bool', st => st.autoOpenBoxesEnabled === true],
   ['#p-nc-avoid-boss-enabled', 'bool', st => st.avoidBossEnabled === true],
+  ['#p-nc-target-santa-enabled', 'bool', st => st.targetSantaEnabled === true],
+  ['#p-nc-auto-loot-mode', 'select', st => String(st.autoLootMode || 'fight')],
   ['#p-nc-auto-boost-exp', 'bool', st => st.autoUseBoostConfig?.exp === true],
   ['#p-nc-auto-boost-job', 'bool', st => st.autoUseBoostConfig?.job === true],
   ['#p-nc-auto-boost-drop', 'bool', st => st.autoUseBoostConfig?.drop === true],
@@ -14575,6 +16326,8 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-humanize-interval-max', 'text', st => String(st.humanizeConfig?.intervalMaxHours ?? 3)],
   ['#p-nc-humanize-random-task-enabled', 'bool', st => st.humanizeConfig?.randomTaskEnabled !== false],
   ['#p-nc-autorespawn-enabled', 'bool', st => Boolean(st.autoRespawnEnabled)],
+  ['#p-nc-autorespawn-min', 'text', st => String(st.autoRespawnDelayMinSec ?? 10)],
+  ['#p-nc-autorespawn-max', 'text', st => String(st.autoRespawnDelayMaxSec ?? 20)],
   ['#p-nc-smartgear-enabled', 'bool', st => Boolean(st.smartGearEnabled)],
   ['#p-nc-smartgear-wtype', 'select', st => String(st.smartGearWeaponType || 'auto')],
   ['#p-nc-auto-repair', 'bool', st => st.sellConfig?.autoRepair !== false && st.autoRepairEnabled !== false],
@@ -14582,16 +16335,18 @@ const CENTRAL_HUD_FIELD_SPECS = [
   // NOTE: Intentionally exclude #p-nc-target-farm-map & #p-nc-gather-target-map so Central Menu stays locked on __KEEP__!
   ['#p-nc-plan-enabled', 'bool', st => Boolean(st.planScriptEnabled)],
   ['#p-nc-pot-hp-en', 'bool', st => st.potionConfig?.hpEnabled !== false],
-  ['#p-nc-pot-hp-size', 'select', st => String(st.potionConfig?.hpSize || 'red')],
+  ['#p-nc-pot-hp-size', 'select', st => String(st.potionConfig?.hpSize || 'auto')],
   ['#p-nc-pot-hp-drink-pct', 'select', st => String(st.potionConfig?.hpDrinkPct ?? 60)],
   ['#p-nc-pot-hp-min', 'text', st => String(st.potionConfig?.hpMin ?? 15)],
   ['#p-nc-pot-hp-target', 'text', st => String(st.potionConfig?.hpTarget ?? 100)],
   ['#p-nc-pot-sp-en', 'bool', st => st.potionConfig?.spEnabled !== false],
-  ['#p-nc-pot-sp-size', 'select', st => String(st.potionConfig?.spSize || 'blue')],
+  ['#p-nc-pot-sp-size', 'select', st => String(st.potionConfig?.spSize || 'auto')],
   ['#p-nc-pot-sp-drink-pct', 'select', st => String(st.potionConfig?.spDrinkPct ?? 40)],
   ['#p-nc-pot-sp-min', 'text', st => String(st.potionConfig?.spMin ?? 10)],
   ['#p-nc-pot-sp-target', 'text', st => String(st.potionConfig?.spTarget ?? 60)],
   ['#p-nc-pot-prefer-craft', 'bool', st => st.potionConfig?.preferCraft !== false],
+  ['#p-nc-pot-buy-market-cheaper', 'bool', st => st.potionConfig?.buyFromMarketIfCheaper !== false],
+  ['#p-nc-pot-quick-buff-90', 'bool', st => st.potionConfig?.quickBuff90 !== false],
   ['#p-nc-autosell-enabled', 'bool', st => st.sellConfig?.enabled !== false && st.autoSellEnabled !== false],
   ['#p-nc-autosell-pct', 'select', st => String(st.sellConfig?.weightThreshold || st.autoSellWeightPct || 65)],
   ['#p-nc-sell-weapon-grade', 'select', st => String(st.sellConfig?.weaponMaxGrade ?? 3)],
@@ -14599,6 +16354,7 @@ const CENTRAL_HUD_FIELD_SPECS = [
   ['#p-nc-sell-acc-grade', 'select', st => String(st.sellConfig?.accMaxGrade ?? 3)],
   ['#p-nc-sell-mat-mode', 'select', st => String(st.sellConfig?.materialMode || 'common')],
   ['#p-nc-sell-all-mats-btn', 'bool', st => st.sellConfig?.sellAllMatsBtn !== false],
+  ['#p-nc-sell-seeds', 'bool', st => st.sellConfig?.sellSeeds !== false],
   ['#p-nc-sell-keep-best', 'bool', st => st.sellConfig?.keepBestCopy !== false],
   ['#p-nc-sell-keep-refined', 'bool', st => st.sellConfig?.keepRefined !== false],
   ['#p-nc-sell-keep-special', 'bool', st => st.sellConfig?.keepSpecial !== false],
@@ -14739,7 +16495,7 @@ function populateWebHudData(profileId, data) {
   const isCentral = (profileId === '__central__');
   const prof = currentProfiles.find(p => p.id === profileId) || hudObj.profile || {};
   const onlineCount = currentProfiles.filter(p => p.isRunning).length;
-  const runningBots = currentProfiles.filter(p => p.isRunning && p.liveState?.isBotRunning).length;
+  const runningBots = currentProfiles.filter(p => p.isRunning && (p.liveState?.isBotRunning || resolveProfileSystemTaskClient(p, p.liveState))).length;
 
   const titleEl = hud.querySelector('.p-header-title');
   const onlinePill = hud.querySelector('#p-nc-online-pill');
@@ -14755,6 +16511,17 @@ function populateWebHudData(profileId, data) {
       const potStockEl = hud.querySelector('#p-nc-pot-live-stock');
       if (potStockEl && firstOnline.liveState.potionStockHtml) {
         potStockEl.innerHTML = `<div style="font-size:9px;color:#fde68a;margin-bottom:2px;">📌 ตัวอย่างจากจอ: ${escapeHTML(firstOnline.liveState.charName || firstOnline.name)}</div>` + firstOnline.liveState.potionStockHtml;
+      }
+      const qbStatusEl = hud.querySelector('#p-nc-pot-quick-buff-90-status');
+      if (qbStatusEl) {
+        const qbTxt = firstOnline.liveState.quickBuff90Status;
+        if (qbTxt) {
+          qbStatusEl.innerHTML = `<span style="color:#fde68a;">📌 ${escapeHTML(firstOnline.liveState.charName || firstOnline.name)}:</span> ${escapeHTML(String(qbTxt))}`;
+          qbStatusEl.style.display = 'block';
+        } else {
+          qbStatusEl.textContent = '';
+          qbStatusEl.style.display = 'none';
+        }
       }
       const sellLiveEl = hud.querySelector('#p-nc-sell-live-weight');
       if (sellLiveEl && firstOnline.liveState.sellLiveHtml) {
@@ -14805,12 +16572,15 @@ function populateWebHudData(profileId, data) {
     if (!isOnline) {
       charStateEl.innerText = '⚫ ออฟไลน์';
       charStateEl.style.color = '#94a3b8';
-    } else if (st.botStatus) {
-      charStateEl.innerText = st.botStatus;
-      charStateEl.style.color = isBotRunning ? '#4ade80' : '#facc15';
     } else {
-      charStateEl.innerText = isBotRunning ? '⚔️ บอทกำลังทำงาน' : '⏸️ ยืนรอ / แสตนด์บาย';
-      charStateEl.style.color = isBotRunning ? '#4ade80' : '#facc15';
+      const mergedSt = Object.assign({}, prof.liveState || {}, st || {}, { isBotRunning });
+      const act = resolveProfileActivityStatus(prof, mergedSt);
+      charStateEl.innerText = act.text;
+      if (act.tone === 'dungeon') charStateEl.style.color = '#c084fc';
+      else if (act.tone === 'task') charStateEl.style.color = '#38bdf8';
+      else if (act.tone === 'danger') charStateEl.style.color = '#f87171';
+      else if (act.tone === 'farm' || isBotRunning) charStateEl.style.color = '#4ade80';
+      else charStateEl.style.color = '#facc15';
     }
   }
 
@@ -14865,9 +16635,13 @@ function populateWebHudData(profileId, data) {
   }
   if (typeof st.upgradeBotAiEnabled === 'boolean') setField('#p-nc-upgrade-ai-enabled', st.upgradeBotAiEnabled, true);
   if (typeof st.autoUsePremiumItemsEnabled === 'boolean') setField('#p-nc-auto-use-premium-items', st.autoUsePremiumItemsEnabled, true);
+  if (typeof st.autoUsePetRentTicketsEnabled === 'boolean') setField('#p-nc-auto-use-pet-rent-tickets', st.autoUsePetRentTicketsEnabled, true);
   if (typeof st.autoClaimEventsEnabled === 'boolean') setField('#p-nc-auto-claim-events', st.autoClaimEventsEnabled, true);
+  if (typeof st.autoRollDiceEnabled === 'boolean') setField('#p-nc-auto-roll-dice-enabled', st.autoRollDiceEnabled, true);
   if (typeof st.autoOpenBoxesEnabled === 'boolean') setField('#p-nc-auto-open-boxes', st.autoOpenBoxesEnabled, true);
   if (typeof st.avoidBossEnabled === 'boolean') setField('#p-nc-avoid-boss-enabled', st.avoidBossEnabled, true);
+  if (typeof st.targetSantaEnabled === 'boolean') setField('#p-nc-target-santa-enabled', st.targetSantaEnabled, true);
+  if (st.autoLootMode) setField('#p-nc-auto-loot-mode', st.autoLootMode, false);
   if (st.autoUseBoostConfig && typeof st.autoUseBoostConfig === 'object') {
     const abc = st.autoUseBoostConfig;
     setField('#p-nc-auto-boost-exp', abc.exp === true, true);
@@ -14905,24 +16679,45 @@ function populateWebHudData(profileId, data) {
     }
   }
   if (typeof st.autoRespawnEnabled === 'boolean') setField('#p-nc-autorespawn-enabled', st.autoRespawnEnabled, true);
+  if (st.autoRespawnDelayMinSec !== undefined) setField('#p-nc-autorespawn-min', st.autoRespawnDelayMinSec, false);
+  if (st.autoRespawnDelayMaxSec !== undefined) setField('#p-nc-autorespawn-max', st.autoRespawnDelayMaxSec, false);
   if (typeof st.smartGearEnabled === 'boolean') setField('#p-nc-smartgear-enabled', st.smartGearEnabled, true);
   if (st.smartGearWeaponType) setField('#p-nc-smartgear-wtype', st.smartGearWeaponType, false);
   if (st.targetFarmMap) setField('#p-nc-target-farm-map', st.targetFarmMap, false);
+  if (typeof st.farmExpensiveJunkEnabled === 'boolean') setField('#p-nc-farm-expensive-junk-enabled', st.farmExpensiveJunkEnabled, true);
+  const expJunkStatusEl = hud.querySelector('#p-nc-farm-expensive-junk-status');
+  if (expJunkStatusEl && st.farmExpensiveJunkSummary && typeof st.farmExpensiveJunkSummary === 'object') {
+    const ejSum = st.farmExpensiveJunkSummary;
+    expJunkStatusEl.textContent = ejSum.statusText || '⏸️ ปิดอยู่ (ใช้แมพ Plan / แมพฟาร์มประจำที่ตั้งไว้)';
+    expJunkStatusEl.style.color = ejSum.active ? '#fde68a' : (ejSum.enabled ? '#fca5a5' : '#94a3b8');
+  }
   if (typeof st.planScriptEnabled === 'boolean') setField('#p-nc-plan-enabled', st.planScriptEnabled, true);
 
   if (st.potionConfig && typeof st.potionConfig === 'object') {
     const pc = st.potionConfig;
     setField('#p-nc-pot-hp-en', pc.hpEnabled !== false, true);
-    setField('#p-nc-pot-hp-size', pc.hpSize || 'red', false);
+    setField('#p-nc-pot-hp-size', pc.hpSize || 'auto', false);
     setField('#p-nc-pot-hp-drink-pct', pc.hpDrinkPct ?? 60, false);
     setField('#p-nc-pot-hp-min', pc.hpMin ?? 15, false);
     setField('#p-nc-pot-hp-target', pc.hpTarget ?? 100, false);
     setField('#p-nc-pot-sp-en', pc.spEnabled !== false, true);
-    setField('#p-nc-pot-sp-size', pc.spSize || 'blue', false);
+    setField('#p-nc-pot-sp-size', pc.spSize || 'auto', false);
     setField('#p-nc-pot-sp-drink-pct', pc.spDrinkPct ?? 40, false);
     setField('#p-nc-pot-sp-min', pc.spMin ?? 10, false);
     setField('#p-nc-pot-sp-target', pc.spTarget ?? 60, false);
     setField('#p-nc-pot-prefer-craft', pc.preferCraft !== false, true);
+    setField('#p-nc-pot-buy-market-cheaper', pc.buyFromMarketIfCheaper !== false, true);
+    setField('#p-nc-pot-quick-buff-90', pc.quickBuff90 !== false, true);
+  }
+  const qbStatusEl = hud.querySelector('#p-nc-pot-quick-buff-90-status');
+  if (qbStatusEl) {
+    if (st.quickBuff90Status) {
+      qbStatusEl.innerHTML = escapeHTML(String(st.quickBuff90Status));
+      qbStatusEl.style.display = 'block';
+    } else {
+      qbStatusEl.textContent = '';
+      qbStatusEl.style.display = 'none';
+    }
   }
 
   if (st.sellConfig && typeof st.sellConfig === 'object') {
@@ -14934,6 +16729,7 @@ function populateWebHudData(profileId, data) {
     setField('#p-nc-sell-acc-grade', sc.accMaxGrade ?? 3, false);
     setField('#p-nc-sell-mat-mode', sc.materialMode || 'common', false);
     setField('#p-nc-sell-all-mats-btn', sc.sellAllMatsBtn !== false, true);
+    setField('#p-nc-sell-seeds', sc.sellSeeds !== false, true);
     setField('#p-nc-sell-keep-best', sc.keepBestCopy !== false, true);
     setField('#p-nc-sell-keep-refined', sc.keepRefined !== false, true);
     setField('#p-nc-sell-keep-special', sc.keepSpecial !== false, true);
@@ -14996,7 +16792,7 @@ function populateWebHudData(profileId, data) {
     const rawRules = Array.isArray(st.cmarketSummary?.ruleStates) && st.cmarketSummary.ruleStates.length > 0
       ? st.cmarketSummary.ruleStates
       : (Array.isArray(st.cmarketAutoSellConfig?.rules) ? st.cmarketAutoSellConfig.rules : []);
-    const sig = JSON.stringify(rawRules.map(r => [r.id, r.itemId, r.itemName, r.kind, r.isSingle, r.minQty, r.sellMode, r.runeGrade || 'inherit', Number(r.customPrice || 0), r.enabled, r.statusLabel]));
+    const sig = JSON.stringify(rawRules.map(r => [r.id, r.itemId, r.itemName, r.kind, r.isSingle, r.minQty, r.sellMode, r.runeGrade || 'inherit', Number(r.customPrice || 0), normalizeLocalCMPriority(r.priority), r.enabled, r.statusLabel]));
     if (cmListEl.dataset.sig !== sig) {
       const hudBodyEl = hud.querySelector('#pelican-content');
       const prevHudScroll = hudBodyEl ? hudBodyEl.scrollTop : 0;
@@ -15034,11 +16830,17 @@ function populateWebHudData(profileId, data) {
                   `<option value="single" ${r.sellMode === 'single' ? 'selected' : ''}>ขายทีละ 1 ชิ้น</option>` +
                 `</select>` +
               `</div>`;
+          const prioVal = normalizeLocalCMPriority(r.priority);
+          const prioColor = prioVal >= 8 ? '#fde047' : (prioVal <= 4 ? '#94a3b8' : '#7dd3fc');
+          const prioBorder = prioVal >= 8 ? 'rgba(250,204,21,0.6)' : 'rgba(148,163,184,0.35)';
           return `<div style="background:rgba(15,23,42,0.86); border:1px solid ${r.ready ? 'rgba(52,211,153,0.58)' : 'rgba(139,92,246,0.4)'}; border-radius:7px; padding:6px 7px; display:flex; flex-direction:column; gap:5px; opacity:${r.enabled !== false ? '1' : '0.58'};">` +
             `<div style="display:flex; align-items:center; gap:5px;">` +
               `<span style="font-size:10px; font-weight:800; color:#c084fc;">#${idx + 1}</span>` +
               `<input type="checkbox" data-wcm-field="enabled" data-wcm-id="${escapeHTML(r.id)}" ${r.enabled !== false ? 'checked' : ''} style="accent-color:#14b8a6; width:14px; height:14px; cursor:pointer;">` +
               `<div style="flex:1; min-width:0; font-size:10.5px; font-weight:800; color:#f8fafc; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(r.itemName || r.itemId)}</div>` +
+              `<select data-wcm-field="priority" data-wcm-id="${escapeHTML(r.id)}" title="ลำดับขาย 1–10 (เลขสูงขายก่อน)" style="background:#090d16; border:1px solid ${prioBorder}; color:${prioColor}; border-radius:4px; font-size:9px; font-weight:800; padding:1px 3px; cursor:pointer;">` +
+                [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(pv => `<option value="${pv}" ${prioVal === pv ? 'selected' : ''}>P${pv}</option>`).join('') +
+              `</select>` +
               `<button type="button" data-wcm-del="${escapeHTML(r.id)}" style="width:20px; height:20px; border:0; border-radius:4px; background:#ef4444; color:#fff; font-size:12px; font-weight:900; line-height:1; cursor:pointer;">−</button>` +
             `</div>` +
             ctrl +
@@ -15108,9 +16910,14 @@ function populateWebHudData(profileId, data) {
   if (uaiSumEl) {
     const parts = [];
     if (st.autoUsePremiumItemsEnabled !== false) parts.push('👑 Premium');
+    if (st.autoUsePetRentTicketsEnabled !== false) parts.push('🐱 สัตว์เก็บของ');
     if (st.autoClaimEventsEnabled !== false) parts.push('🎁 Event');
+    if (st.autoRollDiceEnabled !== false) parts.push('🎲 เต๋า');
     if (st.autoOpenBoxesEnabled === true) parts.push('📦 กล่อง');
     if (st.avoidBossEnabled === true) parts.push('🛡️ หลบบอส');
+    if (st.targetSantaEnabled === true) parts.push('🎅 ล่าซานต้า');
+    if (st.autoLootMode === 'off') parts.push('🚫 ไม่เดินเก็บ');
+    else if (st.autoLootMode === 'near') parts.push('⚡ เก็บทันที');
     const bOn = [];
     if (st.autoUseBoostConfig?.exp) bOn.push('EXP');
     if (st.autoUseBoostConfig?.job) bOn.push('Job');
@@ -15118,8 +16925,8 @@ function populateWebHudData(profileId, data) {
     if (st.autoUseBoostConfig?.warmth) bOn.push('×2');
     if (st.autoUseBoostConfig?.gather) bOn.push('ป่า');
     if (bOn.length) parts.push('✨ ' + bOn.join('/'));
-    if (st.autoRespawnEnabled !== false) parts.push('⚰️ Respawn');
-    if (st.smartGearEnabled !== false) parts.push('⚔️ Gear');
+    if (st.autoRespawnEnabled !== false) parts.push(`⚰️ Respawn (${st.autoRespawnDelayMinSec ?? 10}-${st.autoRespawnDelayMaxSec ?? 20}วิ)`);
+    if (st.smartGearEnabled === true) parts.push('⚔️ Gear');
     if ((st.sellConfig?.autoRepair ?? st.autoRepairEnabled) !== false) parts.push('🔨 ซ่อม');
     uaiSumEl.textContent = parts.length ? parts.join(' · ') : 'ซ่อนเมนูย่อยอยู่ (กด "แสดง" เพื่อตั้งค่า)';
   }
@@ -15217,14 +17024,22 @@ function populateWebHudData(profileId, data) {
     setField('#p-auth-resume', resolvedResume, true);
     setField('#p-auto-update-game', st.autoUpdateGame !== false, true);
   }
+
+  if (hudObj.activeTab === 'life-beta' && window.BetaLifeStudio && typeof window.BetaLifeStudio.updateHudTab === 'function') {
+    const paneLifeBeta = hud.querySelector('#p-nc-pane-life-beta');
+    if (paneLifeBeta && paneLifeBeta.style.display !== 'none') {
+      window.BetaLifeStudio.updateHudTab(paneLifeBeta, profileId, st);
+    }
+  }
 }
 
-async function sendWebHudAction(profileId, payload) {
+async function sendWebHudAction(profileId, payload, opts = {}) {
+  const silent = Boolean(opts && opts.silent);
   try {
     if (profileId === '__central__') {
       const online = currentProfiles.filter(p => p.isRunning);
       if (online.length === 0) {
-        showToast('⚠️ ไม่มีจอเกมที่กำลังออนไลน์ให้สั่งการ', 'warning');
+        if (!silent) showToast('⚠️ ไม่มีจอเกมที่กำลังออนไลน์ให้สั่งการ', 'warning');
         return { success: false, error: 'ไม่มีจอเกมที่กำลังออนไลน์' };
       }
       const centralPayload = Object.assign({}, payload, { targetProfileIds: online.map(p => p.id) });
@@ -15238,20 +17053,22 @@ async function sendWebHudAction(profileId, payload) {
         const okCount = j.updatedCount;
         const total = j.totalOnline || online.length;
         const failedList = Array.isArray(j.failedProfiles) ? j.failedProfiles : [];
-        if (okCount === total) {
-          showToast(`🎛️ เมนูส่วนกลาง: อัปเดตไปยัง ${okCount}/${total} จอเรียบร้อย`, 'success');
-        } else if (okCount > 0) {
-          const failPreview = failedList.slice(0, 3).map(f => f?.name || f?.id).filter(Boolean).join(', ');
-          showToast(`⚠️ เมนูส่วนกลาง: อัปเดตได้ ${okCount}/${total} จอ${failPreview ? ` (ยังไม่พร้อม: ${failPreview})` : ''}`, 'warning');
-        } else {
-          showToast(`❌ เมนูส่วนกลาง: อัปเดตไม่สำเร็จ (0/${total} จอ)`, 'error');
+        if (!silent) {
+          if (okCount === total) {
+            showToast(`🎛️ เมนูส่วนกลาง: อัปเดตไปยัง ${okCount}/${total} จอเรียบร้อย`, 'success');
+          } else if (okCount > 0) {
+            const failPreview = failedList.slice(0, 3).map(f => f?.name || f?.id).filter(Boolean).join(', ');
+            showToast(`⚠️ เมนูส่วนกลาง: อัปเดตได้ ${okCount}/${total} จอ${failPreview ? ` (ยังไม่พร้อม: ${failPreview})` : ''}`, 'warning');
+          } else {
+            showToast(`❌ เมนูส่วนกลาง: อัปเดตไม่สำเร็จ (0/${total} จอ)`, 'error');
+          }
+          setTimeout(async () => {
+            try {
+              if (typeof fetchProfiles === 'function') await fetchProfiles();
+            } catch (_) {}
+            updateActiveWebHuds();
+          }, 450);
         }
-        setTimeout(async () => {
-          try {
-            if (typeof fetchProfiles === 'function') await fetchProfiles();
-          } catch (_) {}
-          updateActiveWebHuds();
-        }, 450);
         return { success: okCount > 0, updatedCount: okCount, totalOnline: total, failedProfiles: failedList };
       }
       return { success: false, error: j.error || 'สั่งงานไม่สำเร็จ' };
@@ -15264,16 +17081,19 @@ async function sendWebHudAction(profileId, payload) {
     });
     let out;
     try { out = await resp.json(); } catch (e) { out = { success: false, error: 'HTTP ' + resp.status }; }
-    setTimeout(async () => {
-      try {
-        const res = await fetch(API_BASE + '/api/profiles/' + profileId + '/client-data');
-        const json = await res.json();
-        if (json.success && json.data && activeWebHuds[profileId]) {
-          activeWebHuds[profileId].data = json.data;
-          populateWebHudData(profileId, json.data);
-        }
-      } catch (_) {}
-    }, 250);
+    if (activeWebHuds[profileId]) {
+      setTimeout(async () => {
+        if (!activeWebHuds[profileId]) return;
+        try {
+          const res = await fetch(API_BASE + '/api/profiles/' + profileId + '/client-data');
+          const json = await res.json();
+          if (json.success && json.data && activeWebHuds[profileId]) {
+            activeWebHuds[profileId].data = json.data;
+            populateWebHudData(profileId, json.data);
+          }
+        } catch (_) {}
+      }, 250);
+    }
     return out;
   } catch (e) {
     console.error("sendWebHudAction error:", e);
@@ -15309,6 +17129,8 @@ async function updateActiveWebHuds() {
 // ==========================================
 let currentPlanProfiles = [];
 let currentPlanAssignments = {};
+let currentPlanSkillResetOverrides = {};
+let lastPlanLiveStateSnapshot = null;
 let activePlanClientProfileId = null;
 let activeEditingPlan = null;
 
@@ -16444,7 +18266,9 @@ async function openClientQuickPlanPicker(profileId) {
 
     listEl.innerHTML = list.map(pl => {
       const isPartyGrp = isPartyGroupPlan(pl);
-      const slotSubIds = isPartyGrp && Array.isArray(pl.partySlots) ? pl.partySlots : [];
+      const rawSlots = isPartyGrp && Array.isArray(pl.partySlots) ? pl.partySlots.filter(Boolean) : [];
+      const slotCount = isPartyGrp ? Math.max(2, Math.min(5, rawSlots.length || Number(pl.partySize) || 5)) : 0;
+      const slotSubIds = isPartyGrp && Array.isArray(pl.partySlots) ? pl.partySlots.slice(0, slotCount) : [];
       const matchedSlotIdx = isPartyGrp ? slotSubIds.indexOf(assignedPlanId) : -1;
       const isCurrent = (pl.id === assignedPlanId) || (matchedSlotIdx >= 0);
       const c1Label = planClassLabel(pl.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
@@ -16454,17 +18278,19 @@ async function openClientQuickPlanPicker(profileId) {
       (pl.triggers || []).forEach(t => actionsCount += (t.actions || []).length);
       const cm = getPlanCloudMeta(pl);
       const author = cm?.cloudUploader || pl.cloudUploader || '';
-      const slotBadgesHtml = isPartyGrp ? slotSubIds.slice(0, 5).map((sid, sIdx) => {
+      const slotBadgesHtml = isPartyGrp ? slotSubIds.slice(0, slotCount).map((sid, sIdx) => {
         const sp = currentPlanProfiles.find(x => x && x.id === sid);
         const sLbl = sp ? planClassLabel(sp.class2Target || sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : 'ว่าง';
         return `<span style="padding: 1px 6px; border-radius: 5px; background: ${sIdx === 0 ? 'rgba(245, 158, 11, 0.2)' : 'rgba(20, 184, 166, 0.16)'}; color: ${sIdx === 0 ? '#fde68a' : '#5eead4'}; border: 1px solid ${sIdx === 0 ? 'rgba(251, 191, 36, 0.4)' : 'rgba(45, 212, 191, 0.32)'}; font-weight: 700;">#${sIdx + 1} ${escapeHTML(sLbl)}</span>`;
       }).join('') : '';
+      const grpBadgeLabel = slotCount === 2 ? '⚔️ ตี้ 2 คน' : (slotCount === 3 ? '🔥 ตี้ 3 คน' : '👑 ระบบตี้ 5 คน');
+      const grpPickLabel = `👑 เลือกอีก ${Math.max(1, slotCount - 1)} จอเข้าตี้`;
 
       return `
         <div class="cqpp-item ${isCurrent ? 'is-current' : ''}" data-plan-id="${escapeHTML(pl.id)}" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 9px; cursor: pointer; transition: all 0.14s ease; background: ${isCurrent ? 'rgba(16, 185, 129, 0.13)' : (isPartyGrp ? 'linear-gradient(135deg, rgba(30, 27, 75, 0.85), rgba(15, 23, 42, 0.95))' : 'rgba(22, 31, 48, 0.9)')}; border: 1.5px solid ${isCurrent ? 'rgba(52, 211, 153, 0.6)' : (isPartyGrp ? 'rgba(251, 191, 36, 0.45)' : 'rgba(148, 163, 184, 0.18)')};">
           <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1;">
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-              ${isPartyGrp ? `<span style="font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.5);">👑 ระบบตี้ 5 คน</span>` : `<span style="font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">👤 Solo</span>`}
+              ${isPartyGrp ? `<span style="font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.5);">${grpBadgeLabel}</span>` : `<span style="font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">👤 Solo</span>`}
               <span style="font-size: 13.5px; font-weight: 800; color: #f8fafc;">${escapeHTML(pl.name)}</span>
               ${isCurrent ? `<span style="font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; background: rgba(34, 197, 94, 0.24); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.5);">✅ ใช้อยู่ตอนนี้${matchedSlotIdx >= 0 ? ` (ช่อง ${matchedSlotIdx + 1})` : ''}</span>` : ''}
               ${author ? `<span style="font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">☁️ โดย ${escapeHTML(author)}</span>` : ''}
@@ -16482,7 +18308,7 @@ async function openClientQuickPlanPicker(profileId) {
           </div>
           <div style="flex-shrink: 0; display: flex; align-items: center; gap: 6px;">
             <span class="cqpp-pick-badge" style="padding: 6px 11px; border-radius: 7px; font-size: 11.5px; font-weight: 800; background: ${isPartyGrp ? 'linear-gradient(135deg, #d97706, #b45309)' : (isCurrent ? 'rgba(16, 185, 129, 0.22)' : 'linear-gradient(135deg, #0284c7, #2563eb)')}; color: ${isPartyGrp ? '#fef3c7' : (isCurrent ? '#6ee7b7' : '#fff')}; border: 1px solid ${isPartyGrp ? 'rgba(251, 191, 36, 0.6)' : (isCurrent ? 'rgba(52, 211, 153, 0.5)' : 'rgba(56, 189, 248, 0.45)')}; white-space: nowrap;">
-              ${isPartyGrp ? '👑 เลือกอีก 4 จอเข้าตี้' : (isCurrent ? '⚡ ซิงก์ใช้ซ้ำ' : '⚡ เลือกใช้แผนนี้')}
+              ${isPartyGrp ? grpPickLabel : (isCurrent ? '⚡ ซิงก์ใช้ซ้ำ' : '⚡ เลือกใช้แผนนี้')}
             </span>
           </div>
         </div>
@@ -16562,8 +18388,9 @@ async function openClientQuickPlanPicker(profileId) {
 
       <!-- Current Plan & Quick On/Off Strip -->
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; background: rgba(30, 41, 59, 0.72); border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 9px; padding: 8px 11px; margin: 10px 0 8px;">
-        <div style="font-size: 11.5px; color: #cbd5e1;">
-          แผนปัจจุบัน: <b id="cqpp-cur-plan-name" style="color: ${assignedPlan ? '#4ade80' : '#94a3b8'};">${escapeHTML(assignedPlan ? assignedPlan.name : 'ยังไม่ได้เลือกแผน')}</b>
+        <div style="font-size: 11.5px; color: #cbd5e1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>แผนปัจจุบัน: <b id="cqpp-cur-plan-name" style="color: ${assignedPlan ? '#4ade80' : '#94a3b8'};">${escapeHTML(assignedPlan ? assignedPlan.name : 'ยังไม่ได้เลือกแผน')}</b></span>
+          <button type="button" id="cqpp-reroll-seed-btn" class="btn btn-ghost btn-sm" style="padding: 2px 8px; font-size: 10.5px; border: 1px solid rgba(56, 189, 248, 0.42); color: #7dd3fc; border-radius: 6px;" title="สุ่มลำดับอัปสเตตัส สกิล และปุ่มลัดใหม่เฉพาะตัวละครนี้ทันที">🎲 สุ่มผังสกิลใหม่</button>
         </div>
         <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: ${isPlanEnabled ? '#4ade80' : '#fca5a5'}; cursor: pointer;">
           <input type="checkbox" id="cqpp-plan-enable-cb" ${isPlanEnabled ? 'checked' : ''} style="accent-color: #22c55e; width: 15px; height: 15px;">
@@ -16595,6 +18422,10 @@ async function openClientQuickPlanPicker(profileId) {
     modal.classList.remove('active');
     openScriptPlanModal(profileId);
   };
+  const rerollBtn = modal.querySelector('#cqpp-reroll-seed-btn');
+  if (rerollBtn) {
+    rerollBtn.onclick = () => rerollProfileBuildSeed(profileId, rerollBtn);
+  }
 
   const searchInp = modal.querySelector('#cqpp-search-input');
   if (searchInp) {
@@ -16674,6 +18505,7 @@ window.isPartyGroupPlan = isPartyGroupPlan;
 async function openScriptPlanModal(profileId, opts = {}) {
   lastPlanModalOpenedFromFab = Boolean(opts?.fromFab);
   activePlanClientProfileId = profileId || (currentProfiles.find(p => p.isRunning) || currentProfiles[0])?.id || null;
+  lastPlanLiveStateSnapshot = null;
   const clientProfile = currentProfiles.find(p => p.id === activePlanClientProfileId);
 
   const targetNameEl = document.getElementById("plan-target-client-name");
@@ -16710,6 +18542,8 @@ async function openScriptPlanModal(profileId, opts = {}) {
   }
 
   await fetchAndRenderPlanProfiles();
+  if (typeof refreshPlanHumanizePill === 'function') refreshPlanHumanizePill();
+  if (typeof loadUserPlanSyncStatus === 'function') loadUserPlanSyncStatus();
   startPlanLiveStatus();
 }
 
@@ -16782,12 +18616,16 @@ async function fetchAndRenderPlanProfiles() {
     if (data.success) {
       currentPlanProfiles = data.profiles || [];
       currentPlanAssignments = data.assignments || {};
+      currentPlanSkillResetOverrides = (data.skillResetOverrides && typeof data.skillResetOverrides === 'object')
+        ? data.skillResetOverrides
+        : {};
     }
   } catch(e) {
     console.error("Failed to load plan profiles:", e);
   }
 
   renderPlanProfilesList();
+  renderPlanSkillRoundStrip(lastPlanLiveStateSnapshot);
 }
 
 // ---------------- Plan List Redesign (Compact 2-Column Grid + Cloud Social & Messenger) ----------------
@@ -17046,7 +18884,9 @@ function renderPlanProfilesList() {
 
   const renderPlanCard = (plan) => {
     const isPartyGrp = isPartyGroupPlan(plan);
-    const slotSubIds = isPartyGrp && Array.isArray(plan.partySlots) ? plan.partySlots : [];
+    const rawPartySlots = isPartyGrp && Array.isArray(plan.partySlots) ? plan.partySlots.filter(Boolean) : [];
+    const slotCount = isPartyGrp ? Math.max(2, Math.min(5, rawPartySlots.length || Number(plan.partySize) || 5)) : 0;
+    const slotSubIds = isPartyGrp && Array.isArray(plan.partySlots) ? plan.partySlots.slice(0, slotCount) : [];
     const matchedSlotIdx = isPartyGrp ? slotSubIds.indexOf(currentAssignedPlanId) : -1;
     const isAssigned = (plan.id === currentAssignedPlanId) || (matchedSlotIdx >= 0);
     let triggersCount = (plan.triggers || []).length;
@@ -17075,11 +18915,12 @@ function renderPlanProfilesList() {
     const authorName = String(cm?.cloudUploader || matchedCloud?.uploaderUsername || plan.cloudUploader || (isOwnShared ? getCurrentManagerUsername() : '')).trim();
     const soc = getEnrichedPlanSocialStats(socialPlanId, matchedCloud);
     const assignedScreensCount = Object.values(currentPlanAssignments || {}).filter(pid => pid === plan.id || (isPartyGrp && slotSubIds.includes(pid))).length;
-    const slotTagsHtml = isPartyGrp ? slotSubIds.slice(0, 5).map((sid, idx) => {
+    const slotTagsHtml = isPartyGrp ? slotSubIds.slice(0, slotCount).map((sid, idx) => {
       const sp = currentPlanProfiles.find(x => x && x.id === sid);
       const clsShort = sp ? planClassLabel(sp.class2Target || sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : 'ยังไม่เลือกแผน';
       return `<span class="pcc-tag" style="background: ${idx === 0 ? 'rgba(245, 158, 11, 0.18)' : 'rgba(20, 184, 166, 0.14)'}; color: ${idx === 0 ? '#fde68a' : '#5eead4'}; border: 1px solid ${idx === 0 ? 'rgba(251, 191, 36, 0.42)' : 'rgba(45, 212, 191, 0.32)'};" title="${escapeHTML(sp ? sp.name : 'ว่าง')}">${idx === 0 ? '👑 ช่อง 1 (หัวตี้): ' : `🤝 ช่อง ${idx + 1}: `}${escapeHTML(clsShort)}</span>`;
     }).join('') : '';
+    const partyGrpBadgeText = slotCount === 2 ? '⚔️ ตี้ 2 คน (Duo)' : (slotCount === 3 ? '🔥 ตี้ 3 คน (Trio)' : '👑 ระบบตี้ 5 ตำแหน่ง (Party Group)');
 
     const cardStyle = isCloudReadOnly
       ? 'border-color: rgba(56, 189, 248, 0.36); background: linear-gradient(135deg, rgba(12, 26, 48, 0.9), rgba(15, 23, 42, 0.94));'
@@ -17090,7 +18931,7 @@ function renderPlanProfilesList() {
         <div class="pcc-main" style="display: flex; flex-direction: column; gap: 5px;">
           <div class="pcc-head">
             <div class="pcc-title-wrap">
-              ${isPartyGrp ? `<span class="pcc-tag" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(217, 119, 6, 0.22)); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.55); font-weight: 800;">👑 ระบบตี้ 5 ตำแหน่ง (Party Group)</span>` : `<span class="pcc-tag" style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">👤 ระบบ Solo</span>`}
+              ${isPartyGrp ? `<span class="pcc-tag" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(217, 119, 6, 0.22)); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.55); font-weight: 800;">${partyGrpBadgeText}</span>` : `<span class="pcc-tag" style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">👤 ระบบ Solo</span>`}
               <span class="pcc-title" title="${escapeHTML(plan.name)}">${escapeHTML(plan.name)}</span>
               ${isAssigned ? `<span class="pcc-tag" style="background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45);">⚡ ใช้งานจอนี้${matchedSlotIdx >= 0 ? ` (ช่อง ${matchedSlotIdx + 1})` : ''}</span>` : ''}
               ${assignedScreensCount > 0 ? `<span class="pcc-tag" style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);">🖥️ ${assignedScreensCount} จอ</span>` : ''}
@@ -17113,10 +18954,15 @@ function renderPlanProfilesList() {
               ${plan.statBuild ? `<span class="pcc-tag" style="background: rgba(34, 197, 94, 0.13); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.28);">📊 Stat</span>` : ''}
               ${plan.partyConfig?.enabled ? `<span class="pcc-tag" style="background: rgba(20, 184, 166, 0.16); color: #5eead4; border: 1px solid rgba(45, 212, 191, 0.35);">🤝 ตี้ (${plan.partyConfig.role === 'support' ? 'พระซัพ' : plan.partyConfig.role === 'member' ? 'ลูกตี้' : 'หัวตี้'})</span>` : ''}
             `}
+            ${(plan.marketList && plan.marketList.enabled && Array.isArray(plan.marketList.rules) && plan.marketList.rules.length > 0) ? `
+              <span class="pcc-tag" style="background: rgba(20, 184, 166, 0.18); color: #5eead4; border: 1px solid rgba(45, 212, 191, 0.48); font-weight: 700;" title="เมื่อใช้งานแผนนี้จะแทนที่รายการขายตลาดกลางของจอนั้นทั้งชุด">
+                🏪 List ตลาดกลาง: ${escapeHTML(plan.marketList.name || 'ตลาดกลาง')} (${plan.marketList.rules.length}${plan.marketList.sourceType === 'cloud' ? ' · ☁️' : ''})
+              </span>
+            ` : ''}
           </div>
 
           <div class="pcc-meta-line">
-            ${isPartyGrp ? `<span>👑 <b>${slotSubIds.filter(Boolean).length}/5</b> ตำแหน่งในตี้</span>` : ''}
+            ${isPartyGrp ? `<span>👑 <b>${slotSubIds.filter(Boolean).length}/${slotCount}</b> ตำแหน่งในตี้</span>` : ''}
             <span>🎯 <b>${triggersCount}</b> เงื่อนไข</span>
             <span>⚡ <b>${actionsCount}</b> คำสั่ง</span>
             ${soc.totalDonatedMerit > 0 ? `<span style="color: #fde68a; font-weight: 700;">🙏 ได้รับ ${soc.totalDonatedMerit.toLocaleString()} บุญ</span>` : ''}
@@ -17147,16 +18993,16 @@ function renderPlanProfilesList() {
               <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; font-size: 11px; font-weight: 700; background: linear-gradient(135deg, #4f46e5, #0284c7); border-color: rgba(99, 102, 241, 0.55);" onclick="copyCloudPlanToEditableLocal('${escapeHTML(plan.id)}')" title="แผนนี้มาจาก Cloud (แก้ไขโดยตรงไม่ได้) — คลิกเพื่อคัดลอกเป็นแผนส่วนตัวแล้วแก้ไขได้ทันที">
                 📋 คัดลอกเพื่อแก้ไข
               </button>
-              <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px; ${isPartyGrp && !isAssigned ? 'background: linear-gradient(135deg, #d97706, #b45309); border-color: rgba(251, 191, 36, 0.55); color: #fef3c7;' : ''}" onclick="openPlanAssignPicker('${escapeHTML(plan.id)}')" title="${isPartyGrp ? 'เลือก 5 จอเพื่อยัดแผนปาร์ตี้ครบ 5 ตำแหน่งและสร้างตี้อัตโนมัติ' : 'เลือกจอเกมที่จะใช้แผนนี้'}">
-                ⚡ ${isPartyGrp ? 'ใช้งานตี้ (5 จอ)' : (isAssigned ? 'เลือกจอ' : 'ใช้งาน')}
+              <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px; ${isPartyGrp && !isAssigned ? 'background: linear-gradient(135deg, #d97706, #b45309); border-color: rgba(251, 191, 36, 0.55); color: #fef3c7;' : ''}" onclick="openPlanAssignPicker('${escapeHTML(plan.id)}')" title="${isPartyGrp ? `เลือก ${slotCount} จอเพื่อยัดแผนปาร์ตี้ครบ ${slotCount} ตำแหน่งและสร้างตี้อัตโนมัติ` : 'เลือกจอเกมที่จะใช้แผนนี้'}">
+                ⚡ ${isPartyGrp ? `ใช้งานตี้ (${slotCount} จอ)` : (isAssigned ? 'เลือกจอ' : 'ใช้งาน')}
               </button>
               <button type="button" class="btn btn-danger btn-sm btn-icon" style="padding: 3px 6px; font-size: 10.5px;" onclick="deletePlanProfile('${escapeHTML(plan.id)}')" title="ลบแผนนี้ออกจากเครื่อง">➖</button>
             ` : `
-              <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="openPlanWorkflowEditor('${escapeHTML(plan.id)}')" title="${isPartyGrp ? 'จัดกลุ่ม Plan ทั้ง 5 ตำแหน่งในปาร์ตี้นี้' : 'แก้ไขแผนนี้'}">
-                ✏️ ${isPartyGrp ? 'จัดตี้ 5 ช่อง' : 'แก้ไข'}
+              <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="openPlanWorkflowEditor('${escapeHTML(plan.id)}')" title="${isPartyGrp ? `จัดกลุ่ม Plan ทั้ง ${slotCount} ตำแหน่งในปาร์ตี้นี้` : 'แก้ไขแผนนี้'}">
+                ✏️ ${isPartyGrp ? `จัดตี้ ${slotCount} ช่อง` : 'แก้ไข'}
               </button>
-              <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px; ${isPartyGrp && !isAssigned ? 'background: linear-gradient(135deg, #d97706, #b45309); border-color: rgba(251, 191, 36, 0.55); color: #fef3c7;' : ''}" onclick="openPlanAssignPicker('${escapeHTML(plan.id)}')" title="${isPartyGrp ? 'เลือก 5 จอเพื่อยัดแผนปาร์ตี้ครบ 5 ตำแหน่งและสร้างตี้อัตโนมัติ' : 'เลือกจอเกมที่จะใช้แผนนี้'}">
-                ⚡ ${isPartyGrp ? 'ใช้งานตี้ (5 จอ)' : (isAssigned ? 'เลือกจอ' : 'ใช้งาน')}
+              <button type="button" class="btn ${isAssigned ? 'btn-secondary' : 'btn-success'} btn-sm" style="padding: 3px 8px; font-size: 11px; ${isPartyGrp && !isAssigned ? 'background: linear-gradient(135deg, #d97706, #b45309); border-color: rgba(251, 191, 36, 0.55); color: #fef3c7;' : ''}" onclick="openPlanAssignPicker('${escapeHTML(plan.id)}')" title="${isPartyGrp ? `เลือก ${slotCount} จอเพื่อยัดแผนปาร์ตี้ครบ ${slotCount} ตำแหน่งและสร้างตี้อัตโนมัติ` : 'เลือกจอเกมที่จะใช้แผนนี้'}">
+                ⚡ ${isPartyGrp ? `ใช้งานตี้ (${slotCount} จอ)` : (isAssigned ? 'เลือกจอ' : 'ใช้งาน')}
               </button>
               <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.14); color: #7dd3fc;" onclick="openUploadPlanToCloudDialog('${escapeHTML(plan.id)}')" title="แชร์แผนนี้ขึ้นคลัง Cloud (ตั้งค่าส่วนบุญในการดาวน์โหลดได้)">
                 ☁️ ${isOwnShared ? 'อัปเดต' : 'แชร์'}
@@ -17330,10 +19176,28 @@ function applyPlanCloudMeta(plan, metaPatch) {
   return plan;
 }
 
+function detachPlanFromCloudMeta(plan, opts = {}) {
+  if (!plan || typeof plan !== 'object') return plan;
+  for (const k of Object.keys(plan)) {
+    if (/^cloud/i.test(k) || k === 'downloadCostMerit') {
+      delete plan[k];
+    }
+  }
+  if (plan.skillBuild && typeof plan.skillBuild === 'object') {
+    delete plan.skillBuild._cloudMeta;
+  }
+  if (opts && opts.clearLocalLink === true && plan.id) {
+    writeLocalCloudPlanLink(plan.id, null);
+  }
+  plan.detachedFromCloud = true;
+  return plan;
+}
+
 function toggleCloudPlansPanel(forceOpen) {
   const cloudPanel = document.getElementById("plan-cloud-panel");
   const localContainer = document.getElementById("plan-profiles-list-container");
   const localFilterBar = document.getElementById("plan-local-filter-bar");
+  const userSyncBar = document.getElementById("plan-user-sync-bar");
   const btnToggle = document.getElementById("btn-toggle-cloud-plans");
   const btnTopBack = document.getElementById("plan-modal-back-cloud-btn");
   if (!cloudPanel || !localContainer) return;
@@ -17343,6 +19207,7 @@ function toggleCloudPlansPanel(forceOpen) {
     cloudPanel.style.display = 'flex';
     localContainer.style.display = 'none';
     if (localFilterBar) localFilterBar.style.display = 'none';
+    if (userSyncBar) userSyncBar.style.display = 'none';
     if (btnTopBack) btnTopBack.style.display = 'inline-flex';
     if (btnToggle) {
       btnToggle.innerHTML = '<span>📜</span> กลับไปแผนในเครื่อง';
@@ -17354,6 +19219,7 @@ function toggleCloudPlansPanel(forceOpen) {
     cloudPanel.style.display = 'none';
     localContainer.style.display = 'grid';
     if (localFilterBar) localFilterBar.style.display = 'flex';
+    if (userSyncBar) userSyncBar.style.display = 'flex';
     if (btnTopBack) btnTopBack.style.display = 'none';
     if (btnToggle) {
       btnToggle.innerHTML = '<span>☁️</span> คลังแผน Cloud (แชร์ผู้เล่น)';
@@ -17413,9 +19279,12 @@ async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
 
   cloudPlanAutoSyncInFlight = true;
   let anyUpdated = false;
+  let needsServerSync = false;
   try {
     for (const localPlan of currentPlanProfiles) {
       if (!localPlan || !localPlan.id) continue;
+      // Never silently re-bind a plan explicitly detached/copied from a Cloud Plan
+      if (localPlan.detachedFromCloud === true) continue;
       let cm = getPlanCloudMeta(localPlan);
       let matchedCp = null;
       if (cm && cm.cloudPlanId) {
@@ -17454,7 +19323,7 @@ async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
               body: JSON.stringify(localPlan)
             }).catch(() => {});
             break;
-          } else if (cleanLocalName === expectedSubName || (!cp.isMine && cleanLocalName === String(cp.name || '').trim())) {
+          } else if (localPlan.detachedFromCloud !== true && (cleanLocalName === expectedSubName || (!cp.isMine && cleanLocalName === String(cp.name || '').trim()))) {
             matchedCp = cp;
             cm = {
               cloudPlanId: cp.planId,
@@ -17465,6 +19334,11 @@ async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
               cloudAutoSync: true
             };
             applyPlanCloudMeta(localPlan, cm);
+            await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(localPlan.id)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(Object.assign({}, localPlan, { _cloudSyncUpdate: true }))
+            }).catch(() => {});
             break;
           }
         }
@@ -17480,60 +19354,35 @@ async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
       const cloudTs = Number(matchedCp.updatedAt) || 0;
       const localTs = Number(cm.cloudUpdatedAt) || 0;
       const isEditingThisPlanNow = Boolean(activeEditingPlan && activeEditingPlan.id === localPlan.id && planEditorDirty);
-      if (!cm.cloudIsAuthor && cloudTs > 0 && cloudTs > localTs && !isEditingThisPlanNow) {
-        try {
-          const dlRes = await fetch(`${API_BASE}/api/cloud-plans/download`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ planId: matchedCp.planId, confirmMeritPay: true })
-          });
-          const dlData = await dlRes.json();
-          if (dlRes.ok && dlData?.success && dlData?.cloudPlan?.plan) {
-            const cpFull = dlData.cloudPlan;
-            const rawRemote = cpFull.plan;
-            const mergedPlan = Object.assign({}, localPlan, {
-              name: formatCloudPlanLocalName(cpFull.name, cpFull.uploaderUsername),
-              description: cpFull.description || rawRemote.description || localPlan.description,
-              class1Target: rawRemote.class1Target || localPlan.class1Target,
-              class2Target: rawRemote.class2Target || localPlan.class2Target,
-              class3Target: rawRemote.class3Target || localPlan.class3Target,
-              class1JobLevel: rawRemote.class1JobLevel ?? localPlan.class1JobLevel,
-              class2JobLevel: rawRemote.class2JobLevel ?? localPlan.class2JobLevel,
-              autoQuestEnabled: rawRemote.autoQuestEnabled !== false,
-              autoJobChange: rawRemote.autoJobChange !== false,
-              autoStatSkillEnabled: rawRemote.autoStatSkillEnabled !== false,
-              autoUpgradeGems: rawRemote.autoUpgradeGems !== false,
-              eventPet: rawRemote.eventPet !== false,
-              skillBuild: rawRemote.skillBuild || localPlan.skillBuild,
-              statBuild: rawRemote.statBuild || localPlan.statBuild,
-              gearPlan: rawRemote.gearPlan !== undefined ? rawRemote.gearPlan : localPlan.gearPlan,
-              partyConfig: rawRemote.partyConfig !== undefined ? rawRemote.partyConfig : localPlan.partyConfig,
-              triggers: Array.isArray(rawRemote.triggers) ? rawRemote.triggers : localPlan.triggers
-            });
-            applyPlanCloudMeta(mergedPlan, {
-              cloudPlanId: cpFull.planId,
-              cloudUploader: cpFull.uploaderUsername,
-              cloudName: cpFull.name,
-              cloudIsAuthor: false,
-              cloudUpdatedAt: Number(cpFull.updatedAt || cloudTs) || Date.now(),
-              cloudAutoSync: true
-            });
-            const putRes = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(localPlan.id)}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(Object.assign({}, mergedPlan, { _cloudSyncUpdate: true }))
-            });
-            if (putRes.ok) {
-              Object.assign(localPlan, mergedPlan);
-              anyUpdated = true;
-              if (typeof showToast === 'function' && localTs > 0) {
-                showToast(`☁️🔄 ซิงก์อัปเดตแผน "${cpFull.name}" (โดย ${cpFull.uploaderUsername}) เวอร์ชันล่าสุดจาก Cloud อัตโนมัติแล้ว!`, 'info');
-              }
-            }
-          }
-        } catch (_) {}
+      if (cloudTs > 0 && cloudTs > localTs && !isEditingThisPlanNow) {
+        needsServerSync = true;
       }
     }
+
+    // Delegate actual Cloud Plan download & full-schema unpacking (Solo + Party Group + Market List + Merit safeguard) to server-side cloud_plan_sync
+    if (needsServerSync) {
+      try {
+        const syncRes = await fetch(`${API_BASE}/api/cloud-plans/sync-now`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ silent: Boolean(silent) })
+        });
+        const syncData = await syncRes.json().catch(() => null);
+        if (syncRes.ok && syncData && syncData.success && Number(syncData.updatedCount || 0) > 0) {
+          anyUpdated = true;
+          if (typeof showToast === 'function') {
+            const nameList = (Array.isArray(syncData.updatedNames) && syncData.updatedNames.length > 0)
+              ? syncData.updatedNames
+              : (Array.isArray(syncData.updatedPlans) ? syncData.updatedPlans.map(p => p && p.name).filter(Boolean) : []);
+            const names = nameList.length > 0
+              ? ` (${nameList.slice(0, 2).join(', ')}${nameList.length > 2 ? ` +${nameList.length - 2}` : ''})`
+              : '';
+            showToast(`☁️🔄 ซิงก์อัปเดตแผนจาก Cloud อัตโนมัติแล้ว ${syncData.updatedCount} แผน${names}!`, 'info');
+          }
+        }
+      } catch (_) {}
+    }
+
     if (anyUpdated) {
       await fetchAndRenderPlanProfiles();
     }
@@ -17543,6 +19392,7 @@ async function autoLinkAndSyncCloudPlansWithLocal(cloudList, silent = true) {
 }
 
 async function pollCloudPlanAutoUpdates() {
+  if (cloudPlanAutoSyncInFlight) return;
   try {
     const mRes = await fetch(`${API_BASE}/api/manager-update/status`).catch(() => null);
     if (mRes && mRes.ok) {
@@ -17551,12 +19401,24 @@ async function pollCloudPlanAutoUpdates() {
         return;
       }
     }
-    const res = await fetch(`${API_BASE}/api/cloud-plans`);
-    if (!res.ok) return;
-    const data = await res.json();
-    if (data && data.success && Array.isArray(data.plans)) {
-      cachedCloudPlansList = data.plans.filter(p => p && !String(p.name || '').startsWith('__nc_social_sync__:') && !String(p.name || '').startsWith('__nc_market_list__:'));
-      await autoLinkAndSyncCloudPlansWithLocal(cachedCloudPlansList, true);
+    const syncRes = await fetch(`${API_BASE}/api/cloud-plans/sync-now`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ silent: true })
+    }).catch(() => null);
+    if (!syncRes || !syncRes.ok) return;
+    const syncData = await syncRes.json().catch(() => null);
+    if (syncData && syncData.success && Number(syncData.updatedCount || 0) > 0) {
+      await fetchAndRenderPlanProfiles();
+      if (typeof showToast === 'function') {
+        const nameList = (Array.isArray(syncData.updatedNames) && syncData.updatedNames.length > 0)
+          ? syncData.updatedNames
+          : (Array.isArray(syncData.updatedPlans) ? syncData.updatedPlans.map(p => p && p.name).filter(Boolean) : []);
+        const names = nameList.length > 0
+          ? ` (${nameList.slice(0, 2).join(', ')}${nameList.length > 2 ? ` +${nameList.length - 2}` : ''})`
+          : '';
+        showToast(`☁️🔄 ซิงก์อัปเดตแผนจาก Cloud อัตโนมัติแล้ว ${syncData.updatedCount} แผน${names}!`, 'info');
+      }
     }
   } catch (_) {}
 }
@@ -17904,6 +19766,54 @@ function closeUploadPlanToCloudDialog() {
   if (box) box.style.display = 'none';
 }
 
+function buildCloudPlanUploadPayload(plan, allPlans) {
+  const cloned = JSON.parse(JSON.stringify(plan || {}));
+  if (cloned.marketList && cloned.marketList.enabled && Array.isArray(cloned.marketList.rules)) {
+    cloned.marketList = Object.assign({}, cloned.marketList, {
+      enabled: true,
+      rules: cloned.marketList.rules.map(r => (typeof normalizePlanMarketRuleClient === 'function' ? normalizePlanMarketRuleClient(r) : r)).filter(Boolean)
+    });
+  } else {
+    cloned.marketList = null;
+  }
+  const sourcePlans = Array.isArray(allPlans) ? allPlans : (Array.isArray(currentPlanProfiles) ? currentPlanProfiles : []);
+  if (typeof isPartyGroupPlan === 'function' && isPartyGroupPlan(cloned) && Array.isArray(cloned.partySlots)) {
+    const subPlans = [];
+    cloned.partySlots.forEach((sid, idx) => {
+      const cleanSid = String(sid || '').trim();
+      if (!cleanSid) return;
+      const found = sourcePlans.find(x => x && x.id === cleanSid);
+      if (!found) return;
+      const subClone = JSON.parse(JSON.stringify(found));
+      subClone.slotIndex = idx;
+      subClone.hiddenInMainList = true;
+      subPlans.push(subClone);
+    });
+    cloned.partySubPlans = subPlans;
+  }
+  return cloned;
+}
+
+function buildCloudPlanClassTag(plan, allPlans, costMerit = 0) {
+  let baseClassTag = '';
+  if (typeof isPartyGroupPlan === 'function' && isPartyGroupPlan(plan)) {
+    const sourcePlans = Array.isArray(allPlans) ? allPlans : (Array.isArray(currentPlanProfiles) ? currentPlanProfiles : []);
+    const slots = Array.isArray(plan.partySlots) ? plan.partySlots.filter(Boolean) : [];
+    const slotCount = Math.max(2, Math.min(5, slots.length || Number(plan.partySize) || 5));
+    const names = slots.slice(0, 5).map(sid => {
+      const sp = sourcePlans.find(x => x && x.id === sid);
+      return sp ? planClassLabel(sp.class2Target || sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : '';
+    }).filter(Boolean);
+    baseClassTag = names.length > 0 ? `👑 ปาร์ตี้ ${slotCount} จอ (${names.slice(0, 3).join(' · ')}${names.length > 3 ? '…' : ''})` : `👑 ปาร์ตี้ ${slotCount} จอ`;
+  } else {
+    const c1Label = planClassLabel(plan.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
+    const c2Label = planClassLabel(plan.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
+    baseClassTag = `${c1Label} ➔ ${c2Label}`;
+  }
+  const cleanCost = Math.max(0, Math.round(Number(costMerit) || 0));
+  return cleanCost > 0 ? `${baseClassTag}||COST:${cleanCost}` : baseClassTag;
+}
+
 async function confirmUploadPlanToCloud() {
   const planId = document.getElementById("cloud-upload-plan-id")?.value || '';
   const customName = String(document.getElementById("cloud-upload-plan-name")?.value || '').trim();
@@ -17920,13 +19830,11 @@ async function confirmUploadPlanToCloud() {
     return;
   }
 
-  const c1Label = planClassLabel(plan.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
-  const c2Label = planClassLabel(plan.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
-  const baseClassTag = `${c1Label} ➔ ${c2Label}`;
-  const classTag = costMerit > 0 ? `${baseClassTag}||COST:${costMerit}` : baseClassTag;
+  const classTag = buildCloudPlanClassTag(plan, currentPlanProfiles, costMerit);
   const existingCm = getPlanCloudMeta(plan);
 
   plan.downloadCostMerit = costMerit;
+  const bundledPlan = buildCloudPlanUploadPayload(plan, currentPlanProfiles);
 
   const btn = document.getElementById("btn-confirm-cloud-upload");
   const oldHtml = btn ? btn.innerHTML : '';
@@ -17944,7 +19852,7 @@ async function confirmUploadPlanToCloud() {
         description: customDesc,
         classTag,
         downloadCostMerit: costMerit,
-        plan
+        plan: bundledPlan
       })
     });
     const data = await res.json();
@@ -18049,13 +19957,7 @@ async function downloadCloudPlan(cloudPlanId, openAssignAfter = false) {
       return (cm && cm.cloudPlanId === cp.planId) || String(p?.name || '').trim() === targetName;
     });
 
-    const importedPayload = {
-      ...rawPlan,
-      id: existingLocal ? existingLocal.id : undefined,
-      name: targetName,
-      description: cp.description || rawPlan.description || `ดาวน์โหลดจากคลัง Cloud · ผู้อัปเดต: ${cp.uploaderUsername}`
-    };
-    applyPlanCloudMeta(importedPayload, {
+    const cloudMetaObj = {
       cloudPlanId: cp.planId,
       cloudUploader: cp.uploaderUsername,
       cloudName: cp.name,
@@ -18063,7 +19965,74 @@ async function downloadCloudPlan(cloudPlanId, openAssignAfter = false) {
       cloudUpdatedAt: Number(cp.updatedAt) || Date.now(),
       cloudAutoSync: true,
       downloadCostMerit: soc.downloadCostMerit
-    });
+    };
+
+    const importedPayload = {
+      ...rawPlan,
+      id: existingLocal ? existingLocal.id : undefined,
+      name: targetName,
+      description: cp.description || rawPlan.description || `ดาวน์โหลดจากคลัง Cloud · ผู้อัปเดต: ${cp.uploaderUsername}`,
+      marketList: (rawPlan.marketList && rawPlan.marketList.enabled && Array.isArray(rawPlan.marketList.rules))
+        ? JSON.parse(JSON.stringify(rawPlan.marketList))
+        : null
+    };
+    delete importedPayload.partySubPlans;
+
+    // Unpack bundled partySubPlans for Party Group Plans so all slots exist locally & remap partySlots cleanly
+    const createdSubPlanPayloads = [];
+    if (rawPlan.planType === 'party_group' && Array.isArray(rawPlan.partySubPlans) && rawPlan.partySubPlans.length > 0) {
+      const sortedSubs = rawPlan.partySubPlans.slice().sort((a, b) => (Number(a?.slotIndex ?? 99) - Number(b?.slotIndex ?? 99)));
+      const existingSlots = Array.isArray(existingLocal?.partySlots) ? existingLocal.partySlots : [];
+      const remappedSlots = [];
+      for (let i = 0; i < sortedSubs.length; i++) {
+        const rawSub = sortedSubs[i];
+        if (!rawSub || typeof rawSub !== 'object') {
+          remappedSlots.push('');
+          continue;
+        }
+        const slotIdx = Number.isInteger(Number(rawSub.slotIndex)) && Number(rawSub.slotIndex) >= 0 && Number(rawSub.slotIndex) < 5
+          ? Number(rawSub.slotIndex)
+          : i;
+        const prevSlotId = String(existingSlots[slotIdx] || '').trim();
+        const existingSub = prevSlotId ? currentPlanProfiles.find(x => x && x.id === prevSlotId) : null;
+        const subPayload = Object.assign({}, JSON.parse(JSON.stringify(rawSub)), {
+          id: existingSub ? existingSub.id : undefined,
+          planType: 'solo',
+          hiddenInMainList: true,
+          parentGroupId: existingLocal ? existingLocal.id : ''
+        });
+        delete subPayload.slotIndex;
+        applyPlanCloudMeta(subPayload, Object.assign({}, cloudMetaObj, {
+          cloudPlanId: '',
+          cloudName: subPayload.name || ''
+        }));
+        if (existingSub) {
+          const sPut = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(existingSub.id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(Object.assign({}, subPayload, { _cloudSyncUpdate: true }))
+          });
+          const sData = await sPut.json().catch(() => null);
+          remappedSlots[slotIdx] = (sPut.ok && sData?.success) ? existingSub.id : existingSub.id;
+        } else {
+          const sPost = await fetch(`${API_BASE}/api/plan-profiles`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(subPayload)
+          });
+          const sData = await sPost.json().catch(() => null);
+          if (sPost.ok && sData?.success && sData.profile?.id) {
+            remappedSlots[slotIdx] = sData.profile.id;
+            createdSubPlanPayloads.push({ id: sData.profile.id, payload: Object.assign({}, subPayload, { id: sData.profile.id }) });
+          } else {
+            remappedSlots[slotIdx] = '';
+          }
+        }
+      }
+      importedPayload.partySlots = remappedSlots.map(x => String(x || ''));
+    }
+
+    applyPlanCloudMeta(importedPayload, cloudMetaObj);
 
     let savedProfileId = existingLocal ? existingLocal.id : '';
     if (existingLocal) {
@@ -18089,12 +20058,25 @@ async function downloadCloudPlan(cloudPlanId, openAssignAfter = false) {
       }
       savedProfileId = saveData.profile.id;
       writeLocalCloudPlanLink(savedProfileId, getPlanCloudMeta(importedPayload));
+      // Stamp parentGroupId onto newly created hidden sub-plans
+      if (createdSubPlanPayloads.length > 0) {
+        await Promise.allSettled(createdSubPlanPayloads.map(item =>
+          fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(item.id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(Object.assign({}, item.payload, { parentGroupId: savedProfileId, _cloudSyncUpdate: true }))
+          }).catch(() => {})
+        ));
+      }
     }
 
     await fetchAndRenderPlanProfiles();
     toggleCloudPlansPanel(false);
     if (typeof showToast === 'function') {
-      showToast(`📥 ดาวน์โหลดแผน "${cp.name}" (โดย ${cp.uploaderUsername}) แล้ว · สามารถกด ❤️ ถูกใจ / 🙏 บริจาค / 💬 ทักผู้พัฒนา ได้จากหน้ารายการแผนของคุณทันที!`, 'success');
+      const mlNote = (importedPayload.marketList && importedPayload.marketList.enabled)
+        ? ` (พร้อม List ตลาดกลาง ${importedPayload.marketList.rules.length} รายการ)`
+        : '';
+      showToast(`📥 ดาวน์โหลดแผน "${cp.name}" (โดย ${cp.uploaderUsername}) แล้ว${mlNote} · สามารถกด ❤️ ถูกใจ / 🙏 บริจาค / 💬 ทักผู้พัฒนา ได้จากหน้ารายการแผนของคุณทันที!`, 'success');
     }
     if (openAssignAfter && savedProfileId) {
       openPlanAssignPicker(savedProfileId);
@@ -18748,7 +20730,8 @@ async function copyCloudPlanToEditableLocal(planId) {
     const cleanBase = stripCloudAuthorSuffix(plan.name).replace(/\s*\(ปรับแต่งเอง\)\s*$/i, '').trim() || plan.name;
     const newName = `${cleanBase} (ปรับแต่งเอง)`;
     const cloned = JSON.parse(JSON.stringify(plan));
-    applyPlanCloudMeta(cloned, null);
+    delete cloned.id;
+    detachPlanFromCloudMeta(cloned);
 
     // If copying a Cloud Party Group plan, also clone any Cloud read-only sub-plans so all 5 slots become editable
     if (isPartyGroupPlan(plan) && Array.isArray(plan.partySlots)) {
@@ -18761,7 +20744,8 @@ async function copyCloudPlanToEditableLocal(planId) {
           continue;
         }
         const subCloned = JSON.parse(JSON.stringify(subPlan));
-        applyPlanCloudMeta(subCloned, null);
+        delete subCloned.id;
+        detachPlanFromCloudMeta(subCloned);
         const subRes = await fetch(`${API_BASE}/api/plan-profiles`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -18769,6 +20753,7 @@ async function copyCloudPlanToEditableLocal(planId) {
             id: undefined,
             name: `${stripCloudAuthorSuffix(subPlan.name).replace(/\s*\(ปรับแต่งเอง\)\s*$/i, '')} (ปรับแต่งเอง)`,
             clearCloudMeta: true,
+            detachedFromCloud: true,
             autoJobChange: planAutoJobChangeOf(subPlan),
             autoQuestEnabled: subPlan.autoQuestEnabled !== false,
             autoStatSkillEnabled: subPlan.autoStatSkillEnabled !== false
@@ -18787,6 +20772,7 @@ async function copyCloudPlanToEditableLocal(planId) {
         id: undefined,
         name: newName,
         clearCloudMeta: true,
+        detachedFromCloud: true,
         autoJobChange: planAutoJobChangeOf(plan),
         autoQuestEnabled: plan.autoQuestEnabled !== false,
         autoStatSkillEnabled: plan.autoStatSkillEnabled !== false
@@ -18816,7 +20802,8 @@ async function duplicatePlanProfile(planId) {
 
   try {
     const cloned = JSON.parse(JSON.stringify(plan));
-    applyPlanCloudMeta(cloned, null);
+    delete cloned.id;
+    detachPlanFromCloudMeta(cloned);
     const cleanBase = stripCloudAuthorSuffix(plan.name);
     const res = await fetch(`${API_BASE}/api/plan-profiles`, {
       method: 'POST',
@@ -18825,6 +20812,7 @@ async function duplicatePlanProfile(planId) {
         id: undefined,
         name: cleanBase + " (Copy)",
         clearCloudMeta: true,
+        detachedFromCloud: true,
         autoJobChange: planAutoJobChangeOf(plan),
         autoQuestEnabled: plan.autoQuestEnabled !== false,
         autoStatSkillEnabled: plan.autoStatSkillEnabled !== false
@@ -18847,7 +20835,10 @@ function openPlanAssignPicker(planId, opts = {}) {
     const lockedFirst = opts.lockedFirstProfileId !== undefined
       ? opts.lockedFirstProfileId
       : ((!lastPlanModalOpenedFromFab && activePlanClientProfileId) ? activePlanClientProfileId : null);
-    return openPartyGroupAssignModal(planId, { lockedFirstProfileId: lockedFirst });
+    return openPartyGroupAssignModal(planId, {
+      lockedFirstProfileId: lockedFirst,
+      preselectedProfileIds: opts.preselectedProfileIds
+    });
   }
 
   let modal = document.getElementById('plan-assign-picker');
@@ -18860,11 +20851,20 @@ function openPlanAssignPicker(planId, opts = {}) {
     modal.addEventListener('click', e => { if (e.target === modal) modal.classList.remove('active'); });
   }
 
+  const preselectSet = (opts && opts.preselectedProfileIds && typeof opts.preselectedProfileIds[Symbol.iterator] === 'function')
+    ? new Set(Array.from(opts.preselectedProfileIds).map(x => String(x || '').trim()).filter(Boolean))
+    : null;
+  const globalSelectIds = (window.__ncSelectedProfileIds && window.__ncSelectedProfileIds.size > 0)
+    ? Array.from(window.__ncSelectedProfileIds).map(String)
+    : [];
+
   const planName = id => (currentPlanProfiles.find(p => p.id === id) || {}).name || '';
   const rows = currentProfiles.map(p => {
     const st = p.liveState || {};
     const assigned = currentPlanAssignments[p.id];
-    const checked = assigned === planId || (!Object.values(currentPlanAssignments).includes(planId) && p.id === activePlanClientProfileId);
+    const checked = preselectSet
+      ? preselectSet.has(String(p.id))
+      : (assigned === planId || (!Object.values(currentPlanAssignments).includes(planId) && p.id === activePlanClientProfileId));
     const charLabel = st.charName || p.lastCharName || '';
     const cls = st.charClass || p.lastCharClass || p.charClass || '';
     const other = assigned && assigned !== planId ? `<span class="pp-other">ตอนนี้ใช้: ${escapeHTML(planName(assigned) || assigned)}</span>` : '';
@@ -18889,8 +20889,10 @@ function openPlanAssignPicker(planId, opts = {}) {
         </div>
         <button type="button" class="pp-x" onclick="document.getElementById('plan-assign-picker').classList.remove('active')">✕</button>
       </div>
+      ${renderPlanMarketListAssignBadgeHtml(plan)}
       <div class="pp-tools">
         <button type="button" class="btn btn-secondary btn-sm" id="pp-all">เลือกทั้งหมด</button>
+        ${globalSelectIds.length > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="pp-use-selected">☑️ ใช้จอที่เลือกไว้ (${globalSelectIds.length})</button>` : ''}
         <button type="button" class="btn btn-secondary btn-sm" id="pp-none">ไม่เลือกเลย</button>
       </div>
       <div class="pp-list">${rows || '<div class="pp-empty">ยังไม่มีโปรไฟล์จอเกม</div>'}</div>
@@ -18903,6 +20905,13 @@ function openPlanAssignPicker(planId, opts = {}) {
 
   const boxes = () => Array.from(modal.querySelectorAll('.pp-list input[type=checkbox]'));
   modal.querySelector('#pp-all').onclick = () => boxes().forEach(b => { b.checked = true; });
+  const useSelectedBtn = modal.querySelector('#pp-use-selected');
+  if (useSelectedBtn) {
+    useSelectedBtn.onclick = () => {
+      const selSet = new Set(globalSelectIds);
+      boxes().forEach(b => { b.checked = selSet.has(String(b.value)); });
+    };
+  }
   modal.querySelector('#pp-none').onclick = () => boxes().forEach(b => { b.checked = false; });
   modal.querySelector('#pp-ok').onclick = async () => {
     const add = boxes().filter(b => b.checked).map(b => b.value);
@@ -18955,6 +20964,711 @@ async function assignPlanToActiveClient(planId) {
   }
 }
 
+// ============================================================================
+// 🏪 PLAN SCRIPT MARKET LIST PICKER (SOLO + PARTY GROUP)
+// ============================================================================
+function normalizePlanMarketRuleClient(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const itemId = String(raw.itemId || '').trim();
+  const itemName = String(raw.itemName || raw.name || itemId || '').trim();
+  if (!itemId && !itemName) return null;
+  const rawIdLow = itemId.toLowerCase();
+  const rawNmLow = itemName.toLowerCase();
+  const isRuneBox = rawIdLow === 'bl_runebox' || (!rawIdLow && rawNmLow === 'กล่องรูน');
+  const rawKind = String(raw.kind || 'auto').trim().toLowerCase();
+  let kind = 'auto';
+  if (isRuneBox || rawKind === 'card') kind = 'mat';
+  else if (rawKind === 'mat' || rawKind === 'pot' || rawKind === 'item' || rawKind === 'rune' || rawKind === 'auto') kind = rawKind;
+  const isSingleKind = (kind === 'item' || kind === 'rune');
+  const rawSellMode = String(raw.sellMode || 'all').trim().toLowerCase();
+  const sellMode = isSingleKind ? 'single' : ((rawSellMode === 'min' || rawSellMode === 'single' || rawSellMode === 'all') ? rawSellMode : 'all');
+  const minQty = Math.max(1, Math.min(isSingleKind ? 99 : 9999, Math.floor(Number(raw.minQty) || 1)));
+  const reserveQty = Math.max(0, Math.min(9999, Math.floor(Number(raw.reserveQty ?? raw.keepQty ?? 0) || 0)));
+  const customPrice = Math.max(0, Math.min(999999999, Math.floor(Number(raw.customPrice ?? raw.price ?? 0) || 0)));
+  const rawRg = String(raw.runeGrade || 'inherit').trim().toLowerCase();
+  const runeGrade = ['inherit', 'no_gold', 'grey', 'plain', 'gold', 'all'].includes(rawRg) ? rawRg : 'inherit';
+  return {
+    id: String(raw.id || '').trim() || ('cmrule_' + Math.random().toString(36).slice(2, 10)),
+    itemId,
+    itemName,
+    kind,
+    runeGrade,
+    minQty,
+    sellMode,
+    customPrice,
+    reserveQty,
+    priority: normalizeLocalCMPriority(raw.priority),
+    enabled: raw.enabled !== false
+  };
+}
+
+function formatPlanMarketSellModeLabel(sellMode) {
+  const m = String(sellMode || 'all').toLowerCase();
+  if (m === 'min') return 'เป็นชุด';
+  if (m === 'single') return 'ทีละ 1 ชิ้น';
+  return 'ขายหมดในตัว';
+}
+
+function formatPlanMarketListBadgeText(marketList) {
+  if (!marketList || !marketList.enabled || !Array.isArray(marketList.rules) || marketList.rules.length === 0) {
+    return 'ปิด';
+  }
+  const cnt = marketList.rules.length;
+  if (marketList.sourceType === 'cloud') return `${cnt} ชิ้น · ☁️ Cloud`;
+  if (marketList.sourceType === 'local') return `${cnt} ชิ้น`;
+  if (marketList.sourceType === 'snapshot') return `${cnt} ชิ้น`;
+  return `${cnt} ชิ้น`;
+}
+
+function renderPlanMarketListAssignBadgeHtml(plan) {
+  const ml = plan && plan.marketList;
+  if (!ml || !ml.enabled || !Array.isArray(ml.rules) || ml.rules.length === 0) return '';
+  const srcPill = ml.sourceType === 'cloud'
+    ? `<span style="font-size:10px;padding:1px 7px;border-radius:999px;background:rgba(14,165,233,0.22);border:1px solid rgba(56,189,248,0.45);color:#7dd3fc;font-weight:700;">☁️ ซิงก์ Cloud อัตโนมัติ</span>`
+    : (ml.sourceType === 'local'
+      ? `<span style="font-size:10px;padding:1px 7px;border-radius:999px;background:rgba(16,185,129,0.2);border:1px solid rgba(52,211,153,0.42);color:#6ee7b7;font-weight:700;">📋 List ในเครื่อง</span>`
+      : `<span style="font-size:10px;padding:1px 7px;border-radius:999px;background:rgba(245,158,11,0.2);border:1px solid rgba(251,191,36,0.42);color:#fde68a;font-weight:700;">🖥️ Copy จากจอเกม</span>`);
+  return `
+    <div class="plan-ml-assign-badge" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 11px;border-radius:9px;background:rgba(20,184,166,0.14);border:1px solid rgba(45,212,191,0.48);color:#99f6e4;font-size:11.5px;margin:6px 0 8px 0;">
+      <span style="font-weight:800;color:#5eead4;">🏪 แนบ List ตลาดกลาง: ${escapeHTML(ml.name || 'List ตลาดกลาง')} (${ml.rules.length} รายการ · แทนที่ทั้งชุด)</span>
+      ${srcPill}
+    </div>
+  `;
+}
+
+function updatePlanMarketListButtonBadge(planObj) {
+  const target = planObj || activeEditingPlan;
+  const badge = document.getElementById('plan-market-list-btn-badge');
+  const btn = document.getElementById('btn-plan-market-list');
+  const ml = target && target.marketList;
+  const active = Boolean(ml && ml.enabled && Array.isArray(ml.rules) && ml.rules.length > 0);
+  if (badge) {
+    badge.textContent = formatPlanMarketListBadgeText(ml);
+    badge.style.background = active ? 'rgba(16, 185, 129, 0.45)' : 'rgba(148, 163, 184, 0.25)';
+  }
+  if (btn) {
+    btn.style.borderColor = active ? 'rgba(45, 212, 191, 0.78)' : 'rgba(20, 184, 166, 0.45)';
+    btn.style.background = active ? 'rgba(20, 184, 166, 0.24)' : 'rgba(20, 184, 166, 0.12)';
+    btn.title = active
+      ? `แนบ List ตลาดกลาง "${ml.name || ''}" (${ml.rules.length} รายการ) — เมื่อใช้ Plan นี้จะแทนที่รายการขายตลาดกลางทั้งชุดทันที`
+      : 'แนบรายการขายตลาดกลาง (Central Market) เข้ากับ Plan นี้ — เมื่อใช้ Plan นี้จะแทนที่รายการขายตลาดกลางของจอนั้นทั้งชุดทันที';
+  }
+}
+window.updatePlanMarketListButtonBadge = updatePlanMarketListButtonBadge;
+
+async function openPlanMarketListModal(planObj, onSaved) {
+  if (!planObj || typeof planObj !== 'object') return;
+  let modal = document.getElementById('plan-market-list-picker-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'plan-market-list-picker-modal';
+    modal.className = 'modal-overlay';
+    modal.style.zIndex = '10000060';
+    document.body.appendChild(modal);
+    modal.addEventListener('mousedown', (e) => {
+      if (e.target === modal) modal.classList.remove('active');
+    });
+  }
+
+  const curMl = (planObj.marketList && planObj.marketList.enabled && Array.isArray(planObj.marketList.rules))
+    ? JSON.parse(JSON.stringify(planObj.marketList))
+    : null;
+
+  let mode = curMl ? (curMl.sourceType || 'local') : 'cloud';
+  if (!['cloud', 'local', 'snapshot', 'none'].includes(mode)) mode = 'local';
+  let localLists = [];
+  let cloudLists = [];
+  let cloudLoadError = '';
+  let loading = true;
+  let downloadingCloudId = '';
+
+  let selectedCloudId = (curMl && curMl.sourceType === 'cloud') ? String(curMl.cloudListId || '') : '';
+  let selectedLocalId = (curMl && curMl.sourceType === 'local') ? String(curMl.localListId || '') : '';
+  let selectedProfileId = (Array.isArray(currentProfiles) && currentProfiles.length > 0)
+    ? (currentProfiles.find(p => p && p.isRunning)?.id || currentProfiles[0].id)
+    : '';
+  let snapshotName = (curMl && curMl.sourceType === 'snapshot') ? String(curMl.name || '') : '';
+  let snapshotRules = (curMl && curMl.sourceType === 'snapshot' && Array.isArray(curMl.rules))
+    ? curMl.rules.map(normalizePlanMarketRuleClient).filter(Boolean)
+    : [];
+  let snapshotLoading = false;
+  let snapshotError = '';
+  let previewSearch = '';
+
+  // Map of cloudListId -> downloaded rules/meta (seeded from localLists and current plan marketList)
+  const cloudFullById = new Map();
+  if (curMl && curMl.sourceType === 'cloud' && curMl.cloudListId) {
+    cloudFullById.set(String(curMl.cloudListId), {
+      cloudListId: String(curMl.cloudListId),
+      localListId: String(curMl.localListId || ''),
+      name: curMl.name || 'Cloud Market List',
+      updatedAt: Number(curMl.updatedAt) || Date.now(),
+      contentHash: String(curMl.contentHash || ''),
+      rules: (curMl.rules || []).map(normalizePlanMarketRuleClient).filter(Boolean)
+    });
+  }
+
+  const getMergedCloudOptions = () => {
+    const byId = new Map();
+    for (const l of localLists) {
+      if (!l || !l.cloudListId) continue;
+      const cid = String(l.cloudListId);
+      const normRules = (Array.isArray(l.rules) ? l.rules : []).map(normalizePlanMarketRuleClient).filter(Boolean);
+      const entry = {
+        cloudListId: cid,
+        localListId: String(l.id || ''),
+        name: l.cloudName || l.name || 'Cloud List',
+        uploader: l.cloudUploader || '',
+        updatedAt: Number(l.cloudUpdatedAt || l.updatedAt || 0),
+        contentHash: String(l.contentHash || ''),
+        rulesCount: normRules.length,
+        hasLocalRules: true,
+        rules: normRules
+      };
+      byId.set(cid, entry);
+      cloudFullById.set(cid, entry);
+    }
+    for (const c of cloudLists) {
+      if (!c) continue;
+      const cid = String(c.listId || c.planId || c.cloudListId || '').trim();
+      if (!cid) continue;
+      const existing = byId.get(cid);
+      const cached = cloudFullById.get(cid);
+      if (existing) {
+        if (!existing.uploader && c.uploaderUsername) existing.uploader = c.uploaderUsername;
+        if (Number(c.updatedAt || 0) > existing.updatedAt) existing.remoteNewer = true;
+      } else {
+        byId.set(cid, {
+          cloudListId: cid,
+          localListId: cached?.localListId || '',
+          name: c.name || 'Cloud List',
+          uploader: c.uploaderUsername || '',
+          updatedAt: Number(c.updatedAt || 0),
+          contentHash: String(c.contentHash || cached?.contentHash || ''),
+          rulesCount: Number(c.stats?.t ?? c.rulesCount ?? cached?.rules?.length ?? 0),
+          hasLocalRules: Boolean(cached && Array.isArray(cached.rules)),
+          rules: cached?.rules || null
+        });
+      }
+    }
+    if (curMl && curMl.sourceType === 'cloud' && curMl.cloudListId && !byId.has(String(curMl.cloudListId))) {
+      const cid = String(curMl.cloudListId);
+      const normRules = (curMl.rules || []).map(normalizePlanMarketRuleClient).filter(Boolean);
+      byId.set(cid, {
+        cloudListId: cid,
+        localListId: String(curMl.localListId || ''),
+        name: curMl.name || 'Cloud List (ที่ผูกไว้เดิม)',
+        uploader: '',
+        updatedAt: Number(curMl.updatedAt || 0),
+        contentHash: String(curMl.contentHash || ''),
+        rulesCount: normRules.length,
+        hasLocalRules: true,
+        rules: normRules
+      });
+    }
+    return Array.from(byId.values());
+  };
+
+  const getCurrentPreviewDraft = () => {
+    if (mode === 'none') return null;
+    if (mode === 'cloud') {
+      const opts = getMergedCloudOptions();
+      const picked = opts.find(x => x.cloudListId === selectedCloudId) || null;
+      if (!picked) return null;
+      const full = cloudFullById.get(picked.cloudListId) || picked;
+      return {
+        enabled: true,
+        sourceType: 'cloud',
+        cloudListId: picked.cloudListId,
+        localListId: String(full.localListId || picked.localListId || ''),
+        name: full.name || picked.name,
+        updatedAt: Number(full.updatedAt || picked.updatedAt || Date.now()),
+        contentHash: String(full.contentHash || picked.contentHash || ''),
+        rules: Array.isArray(full.rules) ? full.rules : null,
+        rulesCount: Array.isArray(full.rules) ? full.rules.length : Number(picked.rulesCount || 0)
+      };
+    }
+    if (mode === 'local') {
+      const picked = localLists.find(l => l && String(l.id) === String(selectedLocalId)) || null;
+      if (!picked) {
+        if (curMl && curMl.sourceType === 'local' && String(curMl.localListId || '') === String(selectedLocalId)) {
+          return curMl;
+        }
+        return null;
+      }
+      const normRules = (Array.isArray(picked.rules) ? picked.rules : []).map(normalizePlanMarketRuleClient).filter(Boolean);
+      return {
+        enabled: true,
+        sourceType: 'local',
+        localListId: String(picked.id),
+        name: picked.name || 'List ตลาดกลางในเครื่อง',
+        updatedAt: Number(picked.updatedAt || Date.now()),
+        contentHash: String(picked.contentHash || ''),
+        rules: normRules,
+        rulesCount: normRules.length
+      };
+    }
+    if (mode === 'snapshot') {
+      if (!Array.isArray(snapshotRules) || snapshotRules.length === 0) return null;
+      const prof = (currentProfiles || []).find(p => p && String(p.id) === String(selectedProfileId));
+      const fallbackName = prof ? `Copy จาก ${prof.name || prof.id}` : 'Copy จากจอเกม';
+      return {
+        enabled: true,
+        sourceType: 'snapshot',
+        name: String(snapshotName || '').trim() || fallbackName,
+        updatedAt: Date.now(),
+        rules: snapshotRules,
+        rulesCount: snapshotRules.length
+      };
+    }
+    return null;
+  };
+
+  const ensureCloudRulesLoaded = async (cloudListId) => {
+    const cid = String(cloudListId || '').trim();
+    if (!cid) return null;
+    const existing = cloudFullById.get(cid);
+    if (existing && Array.isArray(existing.rules)) return existing;
+    downloadingCloudId = cid;
+    render();
+    try {
+      const res = await fetch(`${API_BASE}/api/cloud-market-lists/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ listId: cid })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data.list && Array.isArray(data.list.rules)) {
+        const l = data.list;
+        const normRules = l.rules.map(normalizePlanMarketRuleClient).filter(Boolean);
+        const full = {
+          cloudListId: cid,
+          localListId: String(l.id || ''),
+          name: l.cloudName || l.name || 'Cloud Market List',
+          updatedAt: Number(l.cloudUpdatedAt || l.updatedAt || Date.now()),
+          contentHash: String(l.contentHash || ''),
+          rules: normRules
+        };
+        cloudFullById.set(cid, full);
+        // Refresh localLists cache too
+        const idx = localLists.findIndex(x => x && String(x.id) === String(l.id));
+        if (idx >= 0) localLists[idx] = l;
+        else localLists.unshift(l);
+        return full;
+      }
+      cloudLoadError = data?.error || 'ดาวน์โหลดรายการจาก Cloud ไม่สำเร็จ';
+      return null;
+    } catch (e) {
+      cloudLoadError = e?.message || 'เชื่อมต่อ Cloud ไม่สำเร็จ';
+      return null;
+    } finally {
+      downloadingCloudId = '';
+      render();
+    }
+  };
+
+  const captureFromSelectedProfile = async () => {
+    const pid = String(selectedProfileId || '').trim();
+    if (!pid) {
+      snapshotError = 'กรุณาเลือกจอเกมต้นทางก่อน';
+      render();
+      return;
+    }
+    snapshotLoading = true;
+    snapshotError = '';
+    render();
+    try {
+      const prof = (currentProfiles || []).find(p => p && String(p.id) === pid);
+      let rawRules = null;
+      try {
+        const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(pid)}/whitelist`);
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success && Array.isArray(data.cmarketRules)) {
+          rawRules = data.cmarketRules;
+        }
+      } catch (_) {}
+      if (!Array.isArray(rawRules) && prof && Array.isArray(prof.cmarketAutoSellConfig?.rules)) {
+        rawRules = prof.cmarketAutoSellConfig.rules;
+      }
+      if (!Array.isArray(rawRules) || rawRules.length === 0) {
+        snapshotRules = [];
+        snapshotError = 'ไม่พบรายการขายตลาดกลางในจอที่เลือก (หรือจอยังไม่มีรายการตั้งขาย)';
+      } else {
+        snapshotRules = rawRules.map(normalizePlanMarketRuleClient).filter(Boolean);
+        if (!snapshotName || snapshotName.startsWith('Copy จาก ')) {
+          snapshotName = `Copy จาก ${prof ? (prof.name || prof.id) : pid}`;
+        }
+      }
+    } catch (e) {
+      snapshotError = e?.message || 'ดึงรายการจากจอเกมไม่สำเร็จ';
+    } finally {
+      snapshotLoading = false;
+      render();
+    }
+  };
+
+  const renderPreviewPanel = (draft) => {
+    if (mode === 'none') {
+      return `
+        <div style="padding:14px;border-radius:10px;background:rgba(15,23,42,0.72);border:1px dashed rgba(148,163,184,0.35);color:#cbd5e1;font-size:12px;text-align:center;">
+          🗑️ <b>ไม่แนบ List ตลาดกลาง</b> — เมื่อนำ Plan นี้ไปใช้งาน จอเกมจะคงรายการขายตลาดกลางเดิมของตัวเองไว้ตามปกติ
+        </div>`;
+    }
+    if (downloadingCloudId) {
+      return `<div style="padding:18px;text-align:center;color:#7dd3fc;font-size:12px;">⏳ กำลังโหลดรายละเอียดไอเทมจาก Cloud List...</div>`;
+    }
+    if (!draft) {
+      return `<div style="padding:14px;border-radius:10px;background:rgba(15,23,42,0.65);border:1px dashed rgba(148,163,184,0.28);color:#94a3b8;font-size:11.5px;text-align:center;">กรุณาเลือก List หรือดึงรายการจากจอเกมด้านบนเพื่อดูตัวอย่าง</div>`;
+    }
+    if (!Array.isArray(draft.rules)) {
+      return `
+        <div style="padding:14px;border-radius:10px;background:rgba(14,165,233,0.1);border:1px solid rgba(56,189,248,0.35);color:#bae6fd;font-size:11.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span>☁️ เลือก Cloud List "<b>${escapeHTML(draft.name)}</b>" (${draft.rulesCount} รายการ) — กดโหลดตัวอย่างหรือกดยืนยันเพื่อดึงรายการล่าสุดจาก Cloud ทันที</span>
+          <button type="button" class="btn btn-primary btn-sm" id="pml-load-cloud-preview" style="font-size:11px;padding:4px 10px;">📥 โหลดตัวอย่างรายการ</button>
+        </div>`;
+    }
+    const total = draft.rules.length;
+    const enabledCnt = draft.rules.filter(r => r && r.enabled !== false).length;
+    const disabledCnt = total - enabledCnt;
+    const { tbodyHtml, noteText } = buildPreviewTableContent(draft);
+
+    return `
+      <div style="border-radius:10px;background:rgba(2,6,23,0.68);border:1px solid rgba(45,212,191,0.32);padding:10px;display:flex;flex-direction:column;gap:7px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="font-size:12px;font-weight:800;color:#5eead4;">
+            📦 ตัวอย่างรายการ: ${escapeHTML(draft.name)}
+            <span style="font-size:11px;font-weight:700;color:#cbd5e1;margin-left:6px;">ทั้งหมด ${total} รายการ (✅ เปิดขาย ${enabledCnt} · ⛔ ปิด ${disabledCnt})</span>
+          </div>
+          <input type="text" id="pml-preview-search" class="form-input" value="${escapeHTML(previewSearch)}" placeholder="🔍 ค้นหาไอเทมตัวอย่าง..." style="width:170px;font-size:11px;padding:3px 8px;">
+        </div>
+        <div style="max-height:175px;overflow-y:auto;border:1px solid rgba(148,163,184,0.16);border-radius:7px;">
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead style="position:sticky;top:0;background:#0f172a;color:#94a3b8;font-size:10.5px;">
+              <tr>
+                <th style="padding:5px 6px;width:36px;">ขาย</th>
+                <th style="padding:5px 6px;text-align:left;">ชื่อไอเทม</th>
+                <th style="padding:5px 6px;width:54px;">ลำดับ</th>
+                <th style="padding:5px 6px;width:62px;">ขั้นต่ำ</th>
+                <th style="padding:5px 6px;width:54px;">สำรอง</th>
+                <th style="padding:5px 6px;width:96px;">โหมดขาย</th>
+                <th style="padding:5px 6px;width:72px;text-align:right;">ราคา</th>
+              </tr>
+            </thead>
+            <tbody id="pml-preview-tbody">
+              ${tbodyHtml}
+            </tbody>
+          </table>
+        </div>
+        <div id="pml-preview-limit-note" style="font-size:10.5px;color:#94a3b8;text-align:right;${noteText ? '' : 'display:none;'}">${escapeHTML(noteText)}</div>
+      </div>
+    `;
+  };
+
+  function buildPreviewTableContent(draft) {
+    if (!draft || !Array.isArray(draft.rules)) {
+      return {
+        tbodyHtml: `<tr><td colspan="7" style="padding:12px;text-align:center;color:#64748b;">ไม่พบไอเทมที่ค้นหา</td></tr>`,
+        noteText: ''
+      };
+    }
+    const total = draft.rules.length;
+    const q = String(previewSearch || '').trim().toLowerCase();
+    const filtered = q
+      ? draft.rules.filter(r => `${r.itemName || ''} ${r.itemId || ''}`.toLowerCase().includes(q))
+      : draft.rules;
+    const sample = filtered.slice(0, 25);
+    const rowsHtml = sample.map(r => {
+      const prio = normalizeLocalCMPriority(r.priority);
+      const prioCol = prio >= 8 ? '#fde047' : (prio <= 4 ? '#94a3b8' : '#7dd3fc');
+      return `
+      <tr style="border-bottom:1px solid rgba(148,163,184,0.1);">
+        <td style="padding:4px 6px;text-align:center;">${r.enabled !== false ? '✅' : '⛔'}</td>
+        <td style="padding:4px 6px;color:${r.enabled !== false ? '#f8fafc' : '#64748b'};font-weight:600;">${escapeHTML(r.itemName || r.itemId)}</td>
+        <td style="padding:4px 6px;text-align:center;color:${prioCol};font-weight:800;">P${prio}</td>
+        <td style="padding:4px 6px;text-align:center;color:#7dd3fc;">≥ ${Number(r.minQty) || 1}</td>
+        <td style="padding:4px 6px;text-align:center;color:#fde68a;">${Number(r.reserveQty) || 0}</td>
+        <td style="padding:4px 6px;text-align:center;color:#6ee7b7;">${escapeHTML(formatPlanMarketSellModeLabel(r.sellMode))}</td>
+        <td style="padding:4px 6px;text-align:right;color:#cbd5e1;">${Number(r.customPrice) > 0 ? Number(r.customPrice).toLocaleString() : 'Auto'}</td>
+      </tr>
+    `;
+    }).join('');
+    return {
+      tbodyHtml: rowsHtml || `<tr><td colspan="7" style="padding:12px;text-align:center;color:#64748b;">ไม่พบไอเทมที่ค้นหา</td></tr>`,
+      noteText: filtered.length > 25 ? `แสดงตัวอย่าง 25 จาก ${filtered.length} รายการ (เมื่อบันทึกจะแนบครบทั้ง ${total} รายการ)` : ''
+    };
+  }
+
+  const render = () => {
+    const cloudOpts = getMergedCloudOptions();
+    if (mode === 'cloud' && !selectedCloudId && cloudOpts.length > 0) {
+      selectedCloudId = cloudOpts[0].cloudListId;
+    }
+    if (mode === 'local' && !selectedLocalId && localLists.length > 0) {
+      selectedLocalId = String(localLists[0].id);
+    }
+    const draft = getCurrentPreviewDraft();
+    const tabBtnStyle = (active) => active
+      ? 'padding:7px 10px;border-radius:9px;border:1.5px solid rgba(45,212,191,0.75);background:rgba(20,184,166,0.22);color:#5eead4;font-weight:800;font-size:11.5px;cursor:pointer;text-align:left;'
+      : 'padding:7px 10px;border-radius:9px;border:1px solid rgba(148,163,184,0.22);background:rgba(15,23,42,0.72);color:#cbd5e1;font-weight:600;font-size:11.5px;cursor:pointer;text-align:left;';
+
+    let sourcePickerHtml = '';
+    if (loading) {
+      sourcePickerHtml = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">⏳ กำลังโหลดรายการ List ตลาดกลาง...</div>`;
+    } else if (mode === 'cloud') {
+      sourcePickerHtml = `
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          <div style="font-size:11.5px;color:#7dd3fc;">
+            ☁️ <b>ผูกกับ Cloud List ตลาดกลาง:</b> เมื่อเจ้าของ Cloud List หรือเจ้าของ Plan อัปเดต ระบบจะซิงก์ให้ทุกจอที่ใช้ Plan นี้อัตโนมัติ
+          </div>
+          ${cloudLoadError ? `<div style="font-size:11px;color:#fca5a5;">⚠️ ${escapeHTML(cloudLoadError)}</div>` : ''}
+          ${cloudOpts.length > 0 ? `
+            <select id="pml-cloud-select" class="form-select" style="width:100%;font-size:12px;padding:7px 10px;font-weight:700;">
+              ${cloudOpts.map(c => `
+                <option value="${escapeHTML(c.cloudListId)}" ${c.cloudListId === selectedCloudId ? 'selected' : ''}>
+                  ☁️ ${escapeHTML(c.name)}${c.uploader ? ` (โดย ${escapeHTML(c.uploader)})` : ''} · ${c.rulesCount} รายการ${c.hasLocalRules ? ' ✓' : ' (โหลดจาก Cloud)'}
+                </option>
+              `).join('')}
+            </select>
+          ` : `<div style="padding:10px;border-radius:8px;background:rgba(15,23,42,0.7);color:#94a3b8;font-size:11.5px;">ยังไม่มี Cloud List ตลาดกลางในคลัง — ลองเลือก "📋 ใช้ List ตลาดกลางในเครื่อง" หรือ "🖥️ Copy จากจอเกม"</div>`}
+        </div>`;
+    } else if (mode === 'local') {
+      sourcePickerHtml = `
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          <div style="font-size:11.5px;color:#6ee7b7;">
+            📋 <b>ใช้ List ตลาดกลางในเครื่อง:</b> แนบรายการจาก List ที่สร้างไว้ในเครื่องเข้ากับ Plan นี้ (แชร์ขึ้น Cloud Plan ได้ครบชุด)
+          </div>
+          ${localLists.length > 0 ? `
+            <select id="pml-local-select" class="form-select" style="width:100%;font-size:12px;padding:7px 10px;font-weight:700;">
+              ${localLists.map(l => {
+                const cnt = Array.isArray(l.rules) ? l.rules.length : Number(l.stats?.t || 0);
+                return `<option value="${escapeHTML(l.id)}" ${String(l.id) === String(selectedLocalId) ? 'selected' : ''}>📋 ${escapeHTML(l.name || l.id)} · ${cnt} รายการ${l.cloudListId ? ' (☁️ มีบน Cloud)' : ''}</option>`;
+              }).join('')}
+            </select>
+          ` : `<div style="padding:10px;border-radius:8px;background:rgba(15,23,42,0.7);color:#94a3b8;font-size:11.5px;">ยังไม่มี List ตลาดกลางในเครื่อง — กดเลือก "🖥️ Copy จากจอเกม" เพื่อดึงจากหน้าจอเกมได้ทันที</div>`}
+        </div>`;
+    } else if (mode === 'snapshot') {
+      const profs = Array.isArray(currentProfiles) ? currentProfiles : [];
+      sourcePickerHtml = `
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:11.5px;color:#fde68a;">
+            🖥️ <b>Copy จากจอเกม:</b> ดึงรายการขายตลาดกลางปัจจุบันจากจอเกมที่ตั้งค่าไว้เรียบร้อยแล้ว มาแนบเป็น Snapshot ใน Plan นี้
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="pml-profile-select" class="form-select" style="flex:1;min-width:210px;font-size:12px;padding:6px 10px;font-weight:700;">
+              ${profs.length > 0 ? profs.map(p => {
+                const charName = p.liveState?.charName || p.lastCharName || p.account || 'No char';
+                return `<option value="${escapeHTML(p.id)}" ${String(p.id) === String(selectedProfileId) ? 'selected' : ''}>${p.isRunning ? '🟢' : '⚪'} ${escapeHTML(p.name || p.id)} (${escapeHTML(charName)})</option>`;
+              }).join('') : '<option value="">— ยังไม่มีโปรไฟล์จอเกม —</option>'}
+            </select>
+            <button type="button" id="pml-capture-btn" class="btn btn-primary btn-sm" ${snapshotLoading || profs.length === 0 ? 'disabled' : ''} style="padding:6px 12px;font-size:11.5px;font-weight:700;">
+              ${snapshotLoading ? '⏳ กำลังดึง...' : '📥 ดึงรายการจากจอนี้'}
+            </button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <label style="font-size:11px;color:#94a3b8;white-space:nowrap;">ชื่อชุดรายการ:</label>
+            <input type="text" id="pml-snapshot-name" class="form-input" value="${escapeHTML(snapshotName)}" placeholder="เช่น รายการขายตลาดกลางสายฟาร์ม" style="flex:1;font-size:11.5px;padding:5px 9px;">
+          </div>
+          ${snapshotError ? `<div style="font-size:11px;color:#fca5a5;">⚠️ ${escapeHTML(snapshotError)}</div>` : ''}
+        </div>`;
+    }
+
+    const canConfirm = mode === 'none' || Boolean(draft && (Array.isArray(draft.rules) ? draft.rules.length > 0 : (mode === 'cloud' && draft.cloudListId)));
+    const confirmLabel = mode === 'none'
+      ? '🗑️ ยืนยันไม่แนบ List ตลาดกลาง'
+      : `💾 ยืนยันแนบ List นี้เข้ากับ Plan${draft && draft.rulesCount ? ` (${draft.rulesCount} รายการ)` : ''}`;
+
+    modal.innerHTML = `
+      <div class="modal-card" style="width:min(760px,95vw)!important;max-width:min(760px,95vw)!important;max-height:90vh;display:flex;flex-direction:column;gap:11px;background:#0f172a;border:1.5px solid rgba(45,212,191,0.55);border-radius:14px;padding:16px 20px;box-shadow:0 24px 64px rgba(0,0,0,0.85);color:#f8fafc;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-bottom:1px solid rgba(148,163,184,0.16);padding-bottom:9px;">
+          <div>
+            <h3 style="margin:0;font-size:15.5px;font-weight:800;color:#5eead4;">🏪 แนบ List ตลาดกลางเข้ากับ Plan: <span style="color:#f8fafc;">${escapeHTML(planObj.name || 'Plan')}</span></h3>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">เลือกชุดรายการขายตลาดกลางที่จะผูกไปกับ Plan นี้ (รองรับทั้ง Solo Plan และ Party Group Plan)</div>
+          </div>
+          <button type="button" class="modal-close" id="pml-close-x" style="font-size:22px;">&times;</button>
+        </div>
+
+        <div style="padding:8px 12px;border-radius:9px;background:rgba(245,158,11,0.13);border:1px solid rgba(251,191,36,0.45);color:#fde68a;font-size:11.5px;line-height:1.45;">
+          ⚠️ <b>เมื่อใช้งาน Plan นี้ จะแทนที่ (Replace) รายการขายตลาดกลางของจอนั้นทั้งชุดทันที</b>
+          <span style="color:#cbd5e1;"> (คงค่าตั้งต้นอื่นๆ ของจอ เช่น กลยุทธ์ราคา/เคลมจดหมายไว้ตามเดิม และถอดการผูก Cloud List เดิมของจอนั้นอัตโนมัติ)</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:7px;">
+          <button type="button" class="pml-mode-btn" data-mode="cloud" style="${tabBtnStyle(mode === 'cloud')}">
+            ☁️ ผูกกับ Cloud List ตลาดกลาง
+            <div style="font-size:10px;font-weight:500;color:#94a3b8;margin-top:2px;">ซิงก์อัปเดตอัตโนมัติ</div>
+          </button>
+          <button type="button" class="pml-mode-btn" data-mode="local" style="${tabBtnStyle(mode === 'local')}">
+            📋 ใช้ List ตลาดกลางในเครื่อง
+            <div style="font-size:10px;font-weight:500;color:#94a3b8;margin-top:2px;">เลือกจาก List ที่สร้างไว้</div>
+          </button>
+          <button type="button" class="pml-mode-btn" data-mode="snapshot" style="${tabBtnStyle(mode === 'snapshot')}">
+            🖥️ Copy จากจอเกม
+            <div style="font-size:10px;font-weight:500;color:#94a3b8;margin-top:2px;">ดึงรายการสดจากจอเกม</div>
+          </button>
+          <button type="button" class="pml-mode-btn" data-mode="none" style="${tabBtnStyle(mode === 'none')}">
+            🗑️ ไม่แนบ List ตลาดกลาง
+            <div style="font-size:10px;font-weight:500;color:#94a3b8;margin-top:2px;">ปล่อยว่าง (ไม่ทับรายการจอ)</div>
+          </button>
+        </div>
+
+        ${sourcePickerHtml}
+        ${renderPreviewPanel(draft)}
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.16);">
+          <button type="button" class="btn btn-secondary" id="pml-cancel">ยกเลิก</button>
+          <button type="button" class="btn ${mode === 'none' ? 'btn-danger' : 'btn-success'}" id="pml-confirm" ${!canConfirm || downloadingCloudId ? 'disabled' : ''} style="font-weight:800;padding:6px 16px;">
+            ${confirmLabel}
+          </button>
+        </div>
+      </div>
+    `;
+
+    modal.querySelector('#pml-close-x').onclick = () => modal.classList.remove('active');
+    modal.querySelector('#pml-cancel').onclick = () => modal.classList.remove('active');
+    modal.querySelectorAll('.pml-mode-btn').forEach(b => {
+      b.onclick = () => {
+        mode = b.getAttribute('data-mode') || 'cloud';
+        previewSearch = '';
+        render();
+        if (mode === 'snapshot' && snapshotRules.length === 0 && selectedProfileId && !snapshotLoading) {
+          captureFromSelectedProfile();
+        }
+      };
+    });
+
+    const cloudSel = modal.querySelector('#pml-cloud-select');
+    if (cloudSel) {
+      cloudSel.onchange = () => {
+        selectedCloudId = cloudSel.value;
+        previewSearch = '';
+        render();
+      };
+    }
+    const localSel = modal.querySelector('#pml-local-select');
+    if (localSel) {
+      localSel.onchange = () => {
+        selectedLocalId = localSel.value;
+        previewSearch = '';
+        render();
+      };
+    }
+    const profSel = modal.querySelector('#pml-profile-select');
+    if (profSel) {
+      profSel.onchange = () => {
+        selectedProfileId = profSel.value;
+      };
+    }
+    const capBtn = modal.querySelector('#pml-capture-btn');
+    if (capBtn) capBtn.onclick = () => captureFromSelectedProfile();
+    const snapNameInp = modal.querySelector('#pml-snapshot-name');
+    if (snapNameInp) {
+      snapNameInp.oninput = () => { snapshotName = snapNameInp.value; };
+    }
+    const previewSearchInp = modal.querySelector('#pml-preview-search');
+    if (previewSearchInp) {
+      previewSearchInp.oninput = () => {
+        previewSearch = previewSearchInp.value;
+        const tbody = modal.querySelector('#pml-preview-tbody');
+        const noteEl = modal.querySelector('#pml-preview-limit-note');
+        const draft = getCurrentPreviewDraft();
+        if (tbody && draft && Array.isArray(draft.rules)) {
+          const { tbodyHtml, noteText } = buildPreviewTableContent(draft);
+          tbody.innerHTML = tbodyHtml;
+          if (noteEl) {
+            noteEl.textContent = noteText;
+            noteEl.style.display = noteText ? '' : 'none';
+          }
+          return;
+        }
+        const pos = previewSearchInp.selectionStart || 0;
+        render();
+        const nextInp = modal.querySelector('#pml-preview-search');
+        if (nextInp) {
+          nextInp.focus();
+          try { nextInp.setSelectionRange(pos, pos); } catch (_) {}
+        }
+      };
+    }
+    const loadCloudPreviewBtn = modal.querySelector('#pml-load-cloud-preview');
+    if (loadCloudPreviewBtn && selectedCloudId) {
+      loadCloudPreviewBtn.onclick = () => ensureCloudRulesLoaded(selectedCloudId);
+    }
+
+    const confirmBtn = modal.querySelector('#pml-confirm');
+    if (confirmBtn) {
+      confirmBtn.onclick = async () => {
+        if (mode === 'none') {
+          planObj.marketList = null;
+          modal.classList.remove('active');
+          if (typeof onSaved === 'function') onSaved(null);
+          return;
+        }
+        let finalDraft = getCurrentPreviewDraft();
+        if (!finalDraft) return;
+        if (mode === 'cloud' && !Array.isArray(finalDraft.rules)) {
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = '⏳ กำลังโหลดจาก Cloud...';
+          const loaded = await ensureCloudRulesLoaded(finalDraft.cloudListId);
+          if (!loaded || !Array.isArray(loaded.rules) || loaded.rules.length === 0) {
+            alert('❌ ไม่สามารถโหลดรายการจาก Cloud List นี้ได้ กรุณาลองใหม่อีกครั้ง');
+            return;
+          }
+          finalDraft = getCurrentPreviewDraft();
+        }
+        if (!finalDraft || !Array.isArray(finalDraft.rules) || finalDraft.rules.length === 0) {
+          alert('⚠️ List ตลาดกลางที่เลือกยังไม่มีรายการไอเทม');
+          return;
+        }
+        const savedObj = {
+          enabled: true,
+          sourceType: finalDraft.sourceType,
+          name: finalDraft.name || 'List ตลาดกลาง',
+          updatedAt: Number(finalDraft.updatedAt) || Date.now(),
+          rules: finalDraft.rules.map(normalizePlanMarketRuleClient).filter(Boolean)
+        };
+        if (finalDraft.cloudListId) savedObj.cloudListId = String(finalDraft.cloudListId);
+        if (finalDraft.localListId) savedObj.localListId = String(finalDraft.localListId);
+        if (finalDraft.contentHash) savedObj.contentHash = String(finalDraft.contentHash);
+        planObj.marketList = savedObj;
+        modal.classList.remove('active');
+        if (typeof onSaved === 'function') onSaved(savedObj);
+      };
+    }
+  };
+
+  render();
+  modal.classList.add('active');
+
+  // Load local + cloud market lists in parallel
+  try {
+    const [localRes, cloudRes] = await Promise.all([
+      fetch(`${API_BASE}/api/market-lists`).then(r => r.json()).catch(() => null),
+      fetch(`${API_BASE}/api/cloud-market-lists`).then(r => r.json()).catch(() => null)
+    ]);
+    if (localRes && localRes.success && Array.isArray(localRes.lists)) {
+      localLists = localRes.lists;
+    }
+    if (cloudRes && cloudRes.success && Array.isArray(cloudRes.lists)) {
+      cloudLists = cloudRes.lists;
+    } else if (cloudRes && cloudRes.error && !localLists.some(l => l && l.cloudListId)) {
+      cloudLoadError = cloudRes.error;
+    }
+  } catch (_) {}
+  loading = false;
+  render();
+}
+window.openPlanMarketListModal = openPlanMarketListModal;
+
+document.addEventListener('click', (e) => {
+  if (e.target && e.target.closest('#btn-plan-market-list')) {
+    if (!activeEditingPlan) return;
+    openPlanMarketListModal(activeEditingPlan, () => {
+      updatePlanMarketListButtonBadge(activeEditingPlan);
+      if (typeof markPlanDirty === 'function') markPlanDirty(true);
+    });
+  }
+});
+
 // Open Visual Workflow Editor for a Plan (or 5-Slot Party Group Editor for party_group plans)
 function openPlanWorkflowEditor(planId, opts = {}) {
   const plan = currentPlanProfiles.find(p => p.id === planId);
@@ -18986,6 +21700,11 @@ function openPlanWorkflowEditor(planId, opts = {}) {
   const descInput = document.getElementById("plan-editor-desc");
   if (titleInput) titleInput.value = activeEditingPlan.name || "Untitled Plan";
   if (descInput) descInput.value = activeEditingPlan.description || "";
+  const humanizeModeSel = document.getElementById("plan-editor-humanize-mode");
+  if (humanizeModeSel) {
+    const mode = activeEditingPlan.buildHumanize?.mode;
+    humanizeModeSel.value = (mode === 'on' || mode === 'off') ? mode : 'inherit';
+  }
 
   if (typeof updateClassDropdownsInEditor === 'function') {
     updateClassDropdownsInEditor();
@@ -19001,6 +21720,7 @@ function openPlanWorkflowEditor(planId, opts = {}) {
   if (typeof window.updateGearBuilderBadge === 'function') {
     window.updateGearBuilderBadge();
   }
+  updatePlanMarketListButtonBadge(activeEditingPlan);
 
   sortPlanTriggers();
   renderPlanWorkflowCanvas();
@@ -19087,9 +21807,10 @@ function planActionSummary(act) {
     return `🎯 ล็อกอาวุธ: ${meta.icon} ${meta.name} (${meta.hand})`;
   }
   if (act.type === 'potion_config') {
-    const hpLbl = act.hpEnabled === false ? 'ปิด' : (act.hpSize === 'red_l' ? 'ขวดใหญ่' : act.hpSize === 'red_m' ? 'ขวดกลาง' : act.hpSize === 'auto' ? 'ตามเลเวล' : 'ขวดเล็ก');
-    const spLbl = act.spEnabled === false ? 'ปิด' : (act.spSize === 'blue_l' ? 'ขวดใหญ่' : act.spSize === 'blue_m' ? 'ขวดกลาง' : act.spSize === 'auto' ? 'ตามเลเวล' : 'ขวดเล็ก');
-    return `🧪 ปรับขวดยา: แดง(${hpLbl}${act.hpEnabled === false ? '' : ' <' + (act.hpDrinkPct ?? 60) + '%'}) · ฟ้า(${spLbl}${act.spEnabled === false ? '' : ' <' + (act.spDrinkPct ?? 40) + '%'})`;
+    const hpLbl = act.hpEnabled === false ? 'ปิด' : (act.hpSize === 'red_l' ? 'ขวดใหญ่' : act.hpSize === 'red_m' ? 'ขวดกลาง' : act.hpSize === 'auto' ? 'ตามเลเวล (คุ้มค่าสุด)' : 'ขวดเล็ก');
+    const spLbl = act.spEnabled === false ? 'ปิด' : (act.spSize === 'blue_l' ? 'ขวดใหญ่' : act.spSize === 'blue_m' ? 'ขวดกลาง' : act.spSize === 'auto' ? 'ตามเลเวล (คุ้มค่าสุด)' : 'ขวดเล็ก');
+    const mktTag = act.buyFromMarketIfCheaper === false ? '' : ' · 🏪เช็กตลาด';
+    return `🧪 ปรับขวดยา: แดง(${hpLbl}${act.hpEnabled === false ? '' : ' <' + (act.hpDrinkPct ?? 60) + '%'}) · ฟ้า(${spLbl}${act.spEnabled === false ? '' : ' <' + (act.spDrinkPct ?? 40) + '%'})${mktTag}`;
   }
   if (act.type === 'boost_config') {
     const mode = act.mode || 'enable';
@@ -19133,6 +21854,9 @@ function refreshAutoJobUi() {
 }
 
 function planClassTier(cls) {
+  if (typeof getExactPlanClassTier === 'function') {
+    return getExactPlanClassTier(cls, activeEditingPlan);
+  }
   const c = String(cls || '').toLowerCase();
   if (!c) return 9;
   if (c === 'novice' || c === 'traveler') return 0;
@@ -19832,8 +22556,8 @@ function renderActionNodeHtml(trigIdx, actIdx, act) {
   if (act.type === 'potion_config') {
     const hpEn = act.hpEnabled !== false;
     const spEn = act.spEnabled !== false;
-    const hpSz = act.hpSize || 'red';
-    const spSz = act.spSize || 'blue';
+    const hpSz = act.hpSize || 'auto';
+    const spSz = act.spSize || 'auto';
     const hpPct = Number(act.hpDrinkPct ?? 60);
     const spPct = Number(act.spDrinkPct ?? 40);
     const hpMin = Number(act.hpMin ?? 15);
@@ -19841,6 +22565,7 @@ function renderActionNodeHtml(trigIdx, actIdx, act) {
     const spMin = Number(act.spMin ?? 10);
     const spTarget = Number(act.spTarget ?? 100);
     const preferCraft = act.preferCraft !== false;
+    const buyFromMarketIfCheaper = act.buyFromMarketIfCheaper !== false;
     return `
       <div class="pe-action potion_config">
         <div class="pe-act-icon">🧪</div>
@@ -19855,15 +22580,15 @@ function renderActionNodeHtml(trigIdx, actIdx, act) {
             </label>
             <label>ขนาดขวดยาแดง (HP)
               <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'hpSize', this.value); planRerender(${trigIdx});" ${!hpEn ? 'disabled' : ''}>
-                <option value="red" ${hpSz === 'red' ? 'selected' : ''}>ขวดเล็ก (HP+60 · ต้ม 25g/ซื้อ 50g)</option>
-                <option value="red_m" ${hpSz === 'red_m' ? 'selected' : ''}>ขวดกลาง (HP+220 · ต้ม 80g/ซื้อ 160g)</option>
-                <option value="red_l" ${hpSz === 'red_l' ? 'selected' : ''}>ขวดใหญ่ (HP+900 · ต้ม 190g/ซื้อ 380g)</option>
-                <option value="auto" ${hpSz === 'auto' ? 'selected' : ''}>⚡ อัตโนมัติตามเลเวล</option>
+                <option value="auto" ${hpSz === 'auto' ? 'selected' : ''}>⚡ อัตโนมัติตามเลเวล (คุ้มค่าสุด)</option>
+                <option value="red" ${hpSz === 'red' ? 'selected' : ''}>ขวดเล็ก (HP+60 · ต้ม 2.5g / NPC 5g)</option>
+                <option value="red_m" ${hpSz === 'red_m' ? 'selected' : ''}>ขวดกลาง (HP+220 · ต้ม 8g / NPC 16g)</option>
+                <option value="red_l" ${hpSz === 'red_l' ? 'selected' : ''}>ขวดใหญ่ (HP+900 · ต้ม 19g / NPC 38g)</option>
               </select>
             </label>
             <label>ดื่มยาแดงเมื่อ HP ต่ำกว่า
               <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'hpDrinkPct', parseInt(this.value, 10) || 60)" ${!hpEn ? 'disabled' : ''}>
-                ${[30, 40, 50, 60, 70, 80, 90].map(v => `<option value="${v}" ${hpPct === v ? 'selected' : ''}>${v}%</option>`).join('')}
+                ${[30, 35, 40, 45, 50, 60, 65, 70, 75, 80, 85, 90].map(v => `<option value="${v}" ${hpPct === v ? 'selected' : ''}>${v}%</option>`).join('')}
               </select>
             </label>
           </div>
@@ -19888,15 +22613,15 @@ function renderActionNodeHtml(trigIdx, actIdx, act) {
             </label>
             <label>ขนาดขวดยาฟ้า (Mana)
               <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'spSize', this.value); planRerender(${trigIdx});" ${!spEn ? 'disabled' : ''}>
-                <option value="blue" ${spSz === 'blue' ? 'selected' : ''}>ขวดเล็ก (SP+60 · ต้ม 15g/ซื้อ 30g)</option>
-                <option value="blue_m" ${spSz === 'blue_m' ? 'selected' : ''}>ขวดกลาง (SP+180 · ต้ม 50g/ซื้อ 100g)</option>
-                <option value="blue_l" ${spSz === 'blue_l' ? 'selected' : ''}>ขวดใหญ่ (SP+600 · ต้ม 120g/ซื้อ 240g)</option>
-                <option value="auto" ${spSz === 'auto' ? 'selected' : ''}>⚡ อัตโนมัติตามเลเวล</option>
+                <option value="auto" ${spSz === 'auto' ? 'selected' : ''}>⚡ อัตโนมัติตามเลเวล (คุ้มค่าสุด)</option>
+                <option value="blue" ${spSz === 'blue' ? 'selected' : ''}>ขวดเล็ก (SP+60 · ต้ม 1.5g / NPC 3g)</option>
+                <option value="blue_m" ${spSz === 'blue_m' ? 'selected' : ''}>ขวดกลาง (SP+200 · ต้ม 4.5g / NPC 9g · คุ้มสุด)</option>
+                <option value="blue_l" ${spSz === 'blue_l' ? 'selected' : ''}>ขวดใหญ่ (SP+390 · ต้ม 11g / NPC 22g)</option>
               </select>
             </label>
             <label>ดื่มยาฟ้าเมื่อ Mana ต่ำกว่า
               <select class="form-select" onchange="updateActionField(${trigIdx}, ${actIdx}, 'spDrinkPct', parseInt(this.value, 10) || 40)" ${!spEn ? 'disabled' : ''}>
-                ${[10, 20, 30, 40, 50, 60, 70, 80].map(v => `<option value="${v}" ${spPct === v ? 'selected' : ''}>${v}%</option>`).join('')}
+                ${[10, 20, 30, 35, 40, 45, 50, 60, 65, 70, 75, 80, 85].map(v => `<option value="${v}" ${spPct === v ? 'selected' : ''}>${v}%</option>`).join('')}
               </select>
             </label>
           </div>
@@ -19907,8 +22632,12 @@ function renderActionNodeHtml(trigIdx, actIdx, act) {
             <label>จำนวนยาฟ้าที่ซื้อ/ต้มให้ครบ
               <input type="number" class="form-input" min="1" max="1000" value="${spTarget}" onchange="updateActionField(${trigIdx}, ${actIdx}, 'spTarget', Math.max(1, parseInt(this.value, 10) || 100))" ${!spEn ? 'disabled' : ''}>
             </label>
+            <label class="pe-check" style="align-self: end; padding-bottom: 6px;">
+              <input type="checkbox" ${buyFromMarketIfCheaper ? 'checked' : ''} onchange="updateActionField(${trigIdx}, ${actIdx}, 'buyFromMarketIfCheaper', this.checked); planRerender(${trigIdx});">
+              🏪 เช็กซื้อตลาดกลางถูกกว่า NPC (กันราคาหลอก)
+            </label>
           </div>
-          <small class="pe-hint">💡 เมื่อตัวละครถึงเลเวล/Job/เงินที่ตั้งไว้ บอทจะปรับขนาดขวดยาแดง/ยาฟ้า (ขวดเล็ก/กลาง/ใหญ่/ตามเลเวล), % การดื่ม และจำนวนซื้อ/ต้มในแท็บ "🧪 ยา" ให้อัตโนมัติทันที</small>
+          <small class="pe-hint">💡 เมื่อตัวละครถึงเลเวล/Job/เงินที่ตั้งไว้ บอทจะปรับขนาดขวดยาแดง/ยาฟ้า (เล็ก/กลาง/ใหญ่/อัตโนมัติคุ้มค่าสุด), % การดื่ม, โหมดคราฟท์ และเช็กซื้อยาตลาดกลางในแท็บ "🧪 ยา" ให้อัตโนมัติทันที</small>
         </div>
       </div>`;
   }
@@ -20027,19 +22756,29 @@ function addActionToTrigger(trigIdx, actionType) {
   } else if (actionType === 'sell_trip') {
     Object.assign(newAction, { sellMaterials: true, redQty: 30, blueQty: 15 });
   } else if (actionType === 'potion_config') {
-    const lv = parseInt(trig.targetLevel, 10) || 1;
+    const rawLv = parseInt(trig.targetLevel, 10) || 1;
+    let lv = rawLv;
+    if (trig.type === 'job_level') {
+      const tier = typeof getExactPlanClassTier === 'function' ? getExactPlanClassTier(trig.classId, activeEditingPlan) : planClassTier(trig.classId);
+      if (tier === 3) lv = 80;
+      else if (tier === 2) lv = 38 + Math.round(Math.max(0, rawLv - 1) * 0.8);
+      else if (tier === 1) lv = 11 + Math.round(Math.max(0, rawLv - 1) * 0.6);
+    } else if (trig.type === 'zeny') {
+      lv = 40;
+    }
     Object.assign(newAction, {
       hpEnabled: true,
-      hpSize: lv >= 55 ? 'red_l' : lv >= 28 ? 'red_m' : 'red',
-      hpDrinkPct: 60,
+      hpSize: lv >= 60 ? 'red_l' : lv >= 25 ? 'red_m' : 'red',
+      hpDrinkPct: lv >= 25 ? 65 : 60,
       hpMin: 15,
-      hpTarget: 100,
+      hpTarget: lv >= 60 ? 100 : 80,
       spEnabled: true,
-      spSize: lv >= 55 ? 'blue_l' : lv >= 28 ? 'blue_m' : 'blue',
-      spDrinkPct: 30,
+      spSize: lv >= 30 ? 'blue_m' : 'blue',
+      spDrinkPct: 40,
       spMin: 10,
-      spTarget: 100,
-      preferCraft: true
+      spTarget: lv >= 60 ? 80 : 60,
+      preferCraft: true,
+      buyFromMarketIfCheaper: true
     });
   } else if (actionType === 'equip_best') {
     Object.assign(newAction, { itemName: '' });
@@ -20137,6 +22876,19 @@ function closeWeaponTypePickerDialog() {
 function setWeaponTypePickerFilter(group, query) {
   if (group !== null && group !== undefined) wtPickerCtx.filterGroup = group;
   if (query !== null && query !== undefined) wtPickerCtx.query = String(query);
+  const dlg = document.getElementById('pe-wtype-dialog');
+  const bodyEl = dlg ? dlg.querySelector('.pe-wt-body') : null;
+  const searchEl = dlg ? dlg.querySelector('#pe-wt-search') : null;
+  if (dlg && bodyEl && searchEl) {
+    const trig = planTrigger(wtPickerCtx.trigIdx);
+    bodyEl.innerHTML = renderWeaponTypePickerBodyHtml(trig);
+    bodyEl.scrollTop = 0;
+    const grp = wtPickerCtx.filterGroup || 'all';
+    dlg.querySelectorAll('.pe-wt-tab').forEach(btn => {
+      btn.classList.toggle('on', btn.dataset.wtGroup === grp);
+    });
+    return;
+  }
   renderWeaponTypePickerDialog();
 }
 
@@ -20151,10 +22903,7 @@ function selectWeaponTypeFromPicker(wtypeId) {
   closeWeaponTypePickerDialog();
 }
 
-function renderWeaponTypePickerDialog() {
-  const dlg = document.getElementById('pe-wtype-dialog');
-  if (!dlg) return;
-  const trig = planTrigger(wtPickerCtx.trigIdx);
+function renderWeaponTypePickerBodyHtml(trig) {
   const act = trig && trig.actions ? trig.actions[wtPickerCtx.actIdx] : null;
   const curId = String(act?.weaponType || 'auto').toLowerCase();
   const recItems = getRecommendedWeaponTypesForPlan(activeEditingPlan, trig);
@@ -20191,16 +22940,6 @@ function renderWeaponTypePickerDialog() {
       </button>`;
   };
 
-  const tabs = [
-    { id: 'all', label: 'ทั้งหมด (30)' },
-    ...(recItems.length > 0 ? [{ id: 'recommended', label: `⭐ ตรงสายแผน (${recItems.length})` }] : []),
-    { id: 'knight', label: '⚔️ อัศวิน (8)' },
-    { id: 'rogue', label: '🗡️ โจร (7)' },
-    { id: 'archer', label: '🏹 นักธนู (6)' },
-    { id: 'mage', label: '🪄 จอมเวท (3)' },
-    { id: 'priest', label: '✨ พระ (6)' }
-  ];
-
   const filteredList = NIGHTCAMP_WEAPON_TYPE_CATALOG.filter(w => {
     if (!matchesQuery(w)) return false;
     if (grp === 'all') return true;
@@ -20212,6 +22951,38 @@ function renderWeaponTypePickerDialog() {
   });
 
   const showRecBanner = grp === 'all' && !q && recItems.length > 0;
+  return `
+    ${showRecBanner ? `
+      <div class="pe-wt-section-label">⭐ อาวุธที่ตรงกับอาชีพในแผน / เงื่อนไขนี้</div>
+      <div class="wt-picker-grid">
+        ${recItems.map(w => renderCard(w, true)).join('')}
+      </div>
+      <div class="pe-wt-section-label" style="margin-top:14px;">📦 ประเภทอาวุธทั้งหมดในเกม Nightcamp</div>
+    ` : ''}
+    <div class="wt-picker-grid">
+      ${filteredList.length > 0
+        ? filteredList.map(w => renderCard(w, recSet.has(w.id))).join('')
+        : '<div class="pe-wt-empty">ไม่พบประเภทอาวุธที่ตรงกับคำค้นหา</div>'}
+    </div>`;
+}
+
+function renderWeaponTypePickerDialog() {
+  const dlg = document.getElementById('pe-wtype-dialog');
+  if (!dlg) return;
+  const trig = planTrigger(wtPickerCtx.trigIdx);
+  const recItems = getRecommendedWeaponTypesForPlan(activeEditingPlan, trig);
+  const grp = wtPickerCtx.filterGroup || 'all';
+
+  const tabs = [
+    { id: 'all', label: 'ทั้งหมด (30)' },
+    ...(recItems.length > 0 ? [{ id: 'recommended', label: `⭐ ตรงสายแผน (${recItems.length})` }] : []),
+    { id: 'knight', label: '⚔️ อัศวิน (8)' },
+    { id: 'rogue', label: '🗡️ โจร (7)' },
+    { id: 'archer', label: '🏹 นักธนู (6)' },
+    { id: 'mage', label: '🪄 จอมเวท (3)' },
+    { id: 'priest', label: '✨ พระ (6)' }
+  ];
+
   const activeSearchVal = wtPickerCtx.query || '';
   const prevInput = dlg.querySelector('#pe-wt-search');
   const hadFocus = prevInput && document.activeElement === prevInput;
@@ -20229,22 +23000,11 @@ function renderWeaponTypePickerDialog() {
       <div class="pe-wt-toolbar">
         <input type="text" id="pe-wt-search" class="form-input" placeholder="🔍 ค้นหาชื่ออาวุธ / อาชีพ / สกิล เช่น ไม้เชิดหุ่น, คบเพลิง, คัมภีร์, puppet, wire, พระ..." value="${escapeHTML(activeSearchVal)}" oninput="setWeaponTypePickerFilter(null, this.value)">
         <div class="pe-wt-tabs">
-          ${tabs.map(tb => `<button type="button" class="pe-wt-tab ${grp === tb.id ? 'on' : ''}" onclick="setWeaponTypePickerFilter('${tb.id}', null)">${tb.label}</button>`).join('')}
+          ${tabs.map(tb => `<button type="button" data-wt-group="${tb.id}" class="pe-wt-tab ${grp === tb.id ? 'on' : ''}" onclick="setWeaponTypePickerFilter('${tb.id}', null)">${tb.label}</button>`).join('')}
         </div>
       </div>
       <div class="pe-wt-body">
-        ${showRecBanner ? `
-          <div class="pe-wt-section-label">⭐ อาวุธที่ตรงกับอาชีพในแผน / เงื่อนไขนี้</div>
-          <div class="wt-picker-grid">
-            ${recItems.map(w => renderCard(w, true)).join('')}
-          </div>
-          <div class="pe-wt-section-label" style="margin-top:14px;">📦 ประเภทอาวุธทั้งหมดในเกม Nightcamp</div>
-        ` : ''}
-        <div class="wt-picker-grid">
-          ${filteredList.length > 0
-            ? filteredList.map(w => renderCard(w, recSet.has(w.id))).join('')
-            : '<div class="pe-wt-empty">ไม่พบประเภทอาวุธที่ตรงกับคำค้นหา</div>'}
-        </div>
+        ${renderWeaponTypePickerBodyHtml(trig)}
       </div>
       <div class="pe-wt-foot">
         <span class="pe-wt-foot-hint">💡 โหมด <b>✨ อัตโนมัติตามอาชีพ/สกิล</b> จะคำนวณจากสกิลที่อัปจริง + คิวสกิลในแผน แต่ถ้าต้องการล็อกตายตัวตั้งแต่ Job 1 ให้เลือกอาวุธที่ต้องการได้เลย</span>
@@ -20290,12 +23050,24 @@ let planLiveStatusTimer = null;
 
 async function refreshPlanLiveStatus() {
   const box = document.getElementById('plan-live-status');
-  if (!box || !activePlanClientProfileId) return;
+  if (!box || !activePlanClientProfileId) {
+    renderPlanSkillRoundStrip(null);
+    return;
+  }
   let st = null;
   try {
     const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(activePlanClientProfileId)}/plan-state`);
     st = await res.json();
   } catch (e) {}
+  lastPlanLiveStateSnapshot = st || null;
+  if (st && Object.prototype.hasOwnProperty.call(st, 'manualSkillResetRound')) {
+    if (st.manualSkillResetRound === null || st.manualSkillResetRound === undefined) {
+      delete currentPlanSkillResetOverrides[activePlanClientProfileId];
+    } else {
+      currentPlanSkillResetOverrides[activePlanClientProfileId] = Number(st.manualSkillResetRound);
+    }
+  }
+  renderPlanSkillRoundStrip(st);
   if (window.PmUiGuard && window.PmUiGuard.deferIfInteracting('plan-live-status', box, refreshPlanLiveStatus)) return;
   if (!st || !st.success) {
     const offlineHtml = `<span class="pl-muted">⚪ จอนี้ออฟไลน์ — แผนที่ผูกไว้จะถูกส่งและเปิดใช้งานให้เองเมื่อเปิดจอ</span>`;
@@ -20339,6 +23111,178 @@ async function togglePlanScriptEnabled(enabled) {
   refreshPlanLiveStatus();
 }
 
+function getPlanResetRoundLabelList(assignedPlan, liveResetStatus) {
+  if (liveResetStatus && Array.isArray(liveResetStatus.rounds) && liveResetStatus.rounds.length > 0) {
+    return liveResetStatus.rounds.map((r, idx) => ({
+      roundNo: Number(r.roundNo || idx + 1),
+      label: String(r.label || `รีสกิล #${idx + 1}`)
+    }));
+  }
+  const raw = Array.isArray(assignedPlan?.skillBuild?.resetRounds) ? assignedPlan.skillBuild.resetRounds : [];
+  return raw.map((r, idx) => ({
+    roundNo: idx + 1,
+    label: String((r && r.label) || `รีสกิล #${idx + 1}`)
+  }));
+}
+
+function renderPlanSkillRoundStrip(liveState) {
+  const strip = document.getElementById('plan-skill-round-strip');
+  if (!strip) return;
+  if (!activePlanClientProfileId) {
+    strip.style.display = 'none';
+    return;
+  }
+  const assignedId = currentPlanAssignments[activePlanClientProfileId];
+  const assignedPlan = assignedId ? (currentPlanProfiles.find(p => p && p.id === assignedId) || null) : null;
+  const srs = (liveState && liveState.skillResetStatus) ? liveState.skillResetStatus : null;
+  const ldg = (liveState && liveState.skillResetLedger) || (srs && srs.ledger) || null;
+  const rounds = getPlanResetRoundLabelList(assignedPlan, srs);
+  const resetCount = Math.max(0, Number(ldg?.resetCount || 0));
+  const paidResetCount = Math.max(0, Number(ldg?.paidResetCount || 0));
+  const ldgChar = String(ldg?.charName || liveState?.charName || '').trim();
+  if (rounds.length === 0 && resetCount === 0 && !ldgChar) {
+    strip.style.display = 'none';
+    return;
+  }
+  strip.style.display = 'flex';
+  if (window.PmUiGuard && window.PmUiGuard.deferIfInteracting('plan-skill-round-strip', strip, () => renderPlanSkillRoundStrip(liveState))) {
+    return;
+  }
+
+  let savedOverride = Object.prototype.hasOwnProperty.call(currentPlanSkillResetOverrides || {}, activePlanClientProfileId)
+    ? currentPlanSkillResetOverrides[activePlanClientProfileId]
+    : undefined;
+  if (savedOverride === undefined && liveState && Object.prototype.hasOwnProperty.call(liveState, 'manualSkillResetRound')) {
+    savedOverride = liveState.manualSkillResetRound;
+  }
+  if (savedOverride === undefined && srs && srs.manualRound !== undefined && srs.manualRound !== null) {
+    savedOverride = srs.manualRound;
+  }
+  const hasManual = savedOverride !== undefined && savedOverride !== null && savedOverride !== '' && savedOverride !== 'auto';
+  const selectVal = hasManual ? String(Math.max(0, Math.min(rounds.length, Number(savedOverride) || 0))) : 'auto';
+  const activeRound = hasManual
+    ? Math.max(0, Math.min(rounds.length, Number(savedOverride) || 0))
+    : Math.max(0, Number(srs?.activeRound ?? ldg?.activeRound ?? 0));
+  const roundSource = hasManual ? 'manual' : String(srs?.roundSource || (activeRound >= 1 ? 'trigger' : 'initial'));
+
+  const roundLabel = activeRound === 0
+    ? '🟢 รอบเริ่มต้น (Build แรกก่อนรีสกิล)'
+    : `🔄 รีสกิล #${activeRound}${rounds[activeRound - 1]?.label ? ` (${rounds[activeRound - 1].label})` : ''}`;
+
+  let sourceBadge = '';
+  if (roundSource === 'manual') {
+    sourceBadge = `<span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(168,85,247,0.22);color:#e9d5ff;border:1px solid rgba(192,132,252,0.45);">🔒 กำหนดรอบเอง</span>`;
+  } else if (roundSource === 'auto_detected') {
+    const fitTxt = Number(srs?.autoDetectedFitPct) > 0 ? ` (${Number(srs.autoDetectedFitPct)}%)` : '';
+    sourceBadge = `<span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(52,211,153,0.42);">🤖 ตรวจจับอัตโนมัติจากสกิลจริง${fitTxt}</span>`;
+  } else if (roundSource === 'pending_reset' || roundSource === 'syncing') {
+    sourceBadge = `<span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,0.2);color:#fde68a;border:1px solid rgba(251,191,36,0.42);">⏳ รอรีสกิลที่ลุงโกโก้</span>`;
+  } else if (srs && liveState?.success) {
+    sourceBadge = `<span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,0.16);color:#bae6fd;border:1px solid rgba(56,189,248,0.34);">⚙️ ตามลำดับแผน</span>`;
+  } else {
+    sourceBadge = `<span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(148,163,184,0.16);color:#cbd5e1;border:1px solid rgba(148,163,184,0.3);">🤖 พร้อมตรวจจับอัตโนมัติเมื่อเข้าเกม</span>`;
+  }
+
+  const ldgTip = [
+    ldgChar ? `ตัวละคร: ${ldgChar}` : '',
+    `รีสกิลสะสม: ${resetCount} รอบ`,
+    paidResetCount > 0 ? `แบบใช้เหรียญ/ตั๋ว: ${paidResetCount} รอบ` : '',
+    Array.isArray(ldg?.completedRounds) && ldg.completedRounds.length ? `รอบที่สำเร็จแล้ว: #${ldg.completedRounds.join(', #')}` : ''
+  ].filter(Boolean).join(' · ');
+  const ledgerBadge = `
+    <span title="${escapeHTML(ldgTip)}" style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:${resetCount > 0 ? 'rgba(16,185,129,0.18)' : 'rgba(56,189,248,0.14)'};color:${resetCount > 0 ? '#6ee7b7' : '#7dd3fc'};border:1px solid ${resetCount > 0 ? 'rgba(52,211,153,0.45)' : 'rgba(56,189,248,0.35)'};">
+      🔄 รีสกิลแล้ว ${resetCount} รอบ${ldgChar ? ` (${escapeHTML(ldgChar)})` : ''}
+    </span>`;
+  const clearBtnHtml = ldgChar
+    ? `<button type="button" onclick="clearProfileSkillResetLedger(${JSON.stringify(ldgChar).replace(/"/g, '&quot;')})" title="ล้างตัวนับรีสกิลของตัวละครนี้กลับเป็น 0 (ใช้เมื่อต้องการให้เริ่มนับใหม่หรือรีสกิลซ้ำโดยตั้งใจ)" style="font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:6px;background:rgba(239,68,68,0.16);color:#fca5a5;border:1px solid rgba(248,113,113,0.42);cursor:pointer;">🧹 ล้างตัวนับ</button>`
+    : '';
+
+  const optHtml = [
+    `<option value="auto"${selectVal === 'auto' ? ' selected' : ''}>🤖 อัตโนมัติ (ตรวจจับจากสกิลจริง)</option>`,
+    `<option value="0"${selectVal === '0' ? ' selected' : ''}>🟢 รอบเริ่มต้น (ก่อนรีสกิล)</option>`,
+    ...rounds.map(r => `<option value="${r.roundNo}"${selectVal === String(r.roundNo) ? ' selected' : ''}>🔄 รีสกิล #${r.roundNo} (${escapeHTML(r.label)})</option>`)
+  ].join('');
+
+  const html = `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+      <span style="font-size:11px;font-weight:700;color:#d8b4fe;">🔄 ชุดสกิลที่จอนี้อัปอยู่:</span>
+      <span style="font-size:11.5px;font-weight:800;color:#f8fafc;">${escapeHTML(roundLabel)}</span>
+      ${sourceBadge}
+      ${ledgerBadge}
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      ${rounds.length > 0 ? `
+        <label for="plan-skill-round-select" style="font-size:11px;color:#cbd5e1;font-weight:600;margin:0;">สลับรอบชุดสกิล:</label>
+        <select id="plan-skill-round-select" onchange="setProfileSkillResetRound(this.value)" style="font-size:11px;font-weight:700;background:#0f172a;color:#f8fafc;border:1px solid rgba(192,132,252,0.48);border-radius:6px;padding:4px 8px;cursor:pointer;max-width:260px;">
+          ${optHtml}
+        </select>` : ''}
+      ${clearBtnHtml}
+    </div>
+  `;
+  if (window.PmUiGuard) window.PmUiGuard.setHtmlIfChanged(strip, html);
+  else strip.innerHTML = html;
+}
+
+window.clearProfileSkillResetLedger = async function clearProfileSkillResetLedger(charName) {
+  if (!activePlanClientProfileId) return;
+  const label = charName ? `ตัวละคร "${charName}"` : 'จอนี้';
+  if (!confirm(`ต้องการล้างประวัติและตัวนับการรีสกิลของ ${label} กลับเป็น 0 รอบใช่หรือไม่?\n(ใช้เมื่อต้องการเริ่มนับรอบรีสกิลใหม่หรือให้บอทรีสกิลรอบเดิมอีกครั้ง)`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(activePlanClientProfileId)}/plan-skill-reset-ledger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'clear', charName: charName || '' })
+    });
+    const data = await res.json();
+    if (!data || !data.success) {
+      if (typeof showToast === 'function') showToast((data && data.error) || 'ล้างตัวนับรีสกิลไม่สำเร็จ', 'error');
+      return;
+    }
+    if (typeof showToast === 'function') showToast(`🧹 ล้างตัวนับรีสกิลของ ${label} กลับเป็น 0 รอบเรียบร้อยแล้ว`, 'success');
+    await refreshPlanLiveStatus();
+  } catch (_) {
+    if (typeof showToast === 'function') showToast('เกิดข้อผิดพลาดในการล้างตัวนับรีสกิล', 'error');
+  }
+};
+
+window.setProfileSkillResetRound = async function setProfileSkillResetRound(rawVal) {
+  if (!activePlanClientProfileId) return;
+  const sel = document.getElementById('plan-skill-round-select');
+  if (sel) sel.disabled = true;
+  try {
+    const val = (rawVal === 'auto' || rawVal === '' || rawVal === null || rawVal === undefined) ? 'auto' : Number(rawVal);
+    const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(activePlanClientProfileId)}/plan-skill-round`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ round: val })
+    });
+    const data = await res.json();
+    if (!data || !data.success) {
+      if (typeof showToast === 'function') showToast((data && data.error) || 'สลับรอบชุดสกิลไม่สำเร็จ', 'error');
+      return;
+    }
+    if (data.manualSkillResetRound === null || data.manualSkillResetRound === undefined) {
+      delete currentPlanSkillResetOverrides[activePlanClientProfileId];
+    } else {
+      currentPlanSkillResetOverrides[activePlanClientProfileId] = Number(data.manualSkillResetRound);
+    }
+    if (typeof showToast === 'function') {
+      const msg = data.manualSkillResetRound === null
+        ? '🤖 สลับเป็นโหมดตรวจจับรอบรีสกิลอัตโนมัติจากสกิลจริงแล้ว'
+        : (data.manualSkillResetRound === 0
+            ? '🟢 บังคับใช้ชุดสกิล "รอบเริ่มต้น (ก่อนรีสกิล)" สำหรับจอนี้แล้ว'
+            : `🔄 บังคับใช้ชุดสกิล "รีสกิล #${data.manualSkillResetRound}" สำหรับจอนี้แล้ว`);
+      showToast(msg, 'success');
+    }
+    await refreshPlanLiveStatus();
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('เกิดข้อผิดพลาดในการสลับรอบชุดสกิล', 'error');
+  } finally {
+    const sel2 = document.getElementById('plan-skill-round-select');
+    if (sel2) sel2.disabled = false;
+  }
+};
+
 function startPlanLiveStatus() {
   clearInterval(planLiveStatusTimer);
   refreshPlanLiveStatus();
@@ -20346,6 +23290,7 @@ function startPlanLiveStatus() {
     const modal = document.getElementById('plan-modal');
     if (!modal || !modal.classList.contains('active')) { clearInterval(planLiveStatusTimer); return; }
     refreshPlanLiveStatus();
+    if (typeof loadUserPlanSyncStatus === 'function') loadUserPlanSyncStatus();
   }, 5000);
 }
 
@@ -20413,7 +23358,18 @@ async function saveActivePlan(applyLive = false) {
   if (autoCb) activeEditingPlan.autoJobChange = autoCb.checked;
   const statCb = document.getElementById("plan-editor-autostat");
   if (statCb) activeEditingPlan.autoStatSkillEnabled = statCb.checked;
+  const humanizeModeSel = document.getElementById("plan-editor-humanize-mode");
+  if (humanizeModeSel) {
+    const mode = (humanizeModeSel.value === 'on' || humanizeModeSel.value === 'off') ? humanizeModeSel.value : 'inherit';
+    activeEditingPlan.buildHumanize = Object.assign({}, activeEditingPlan.buildHumanize || {}, { mode });
+  }
   if (typeof readPartyConfigFromEditor === 'function') readPartyConfigFromEditor();
+  activeEditingPlan.marketList = (activeEditingPlan.marketList && activeEditingPlan.marketList.enabled && Array.isArray(activeEditingPlan.marketList.rules) && activeEditingPlan.marketList.rules.length > 0)
+    ? Object.assign({}, activeEditingPlan.marketList, {
+        enabled: true,
+        rules: activeEditingPlan.marketList.rules.map(normalizePlanMarketRuleClient).filter(Boolean)
+      })
+    : null;
 
   const validation = validatePlanForSave(activeEditingPlan);
   if (validation.errors.length > 0) {
@@ -20452,10 +23408,13 @@ async function saveActivePlan(applyLive = false) {
     const res = await fetch(`${API_BASE}/api/plan-profiles/${activeEditingPlan.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(activeEditingPlan)
+      body: JSON.stringify(Object.assign({}, activeEditingPlan, { marketList: activeEditingPlan.marketList || null }))
     });
     const result = await res.json();
     if (result.success) {
+      if (result.profile && result.profile.marketList !== undefined) {
+        activeEditingPlan.marketList = result.profile.marketList || null;
+      }
       markPlanDirty(false);
 
       // Re-enforce OFF state on any assigned screens where the user had disabled Plan Script
@@ -20475,7 +23434,7 @@ async function saveActivePlan(applyLive = false) {
 
       // Author Auto-Publish to Cloud: If this plan is shared on Cloud by this user, automatically push edits to Cloud!
       let cm = getPlanCloudMeta(activeEditingPlan);
-      if (!cm && Array.isArray(cachedCloudPlansList)) {
+      if (!cm && !activeEditingPlan?.detachedFromCloud && Array.isArray(cachedCloudPlansList)) {
         const matchedMine = cachedCloudPlansList.find(c => c && c.isMine && String(c.name || '').trim() === String(activeEditingPlan.name || '').trim());
         if (matchedMine) {
           cm = {
@@ -20492,9 +23451,8 @@ async function saveActivePlan(applyLive = false) {
       let cloudSyncedMsg = '';
       if (cm && cm.cloudPlanId && cm.cloudIsAuthor !== false) {
         try {
-          const c1Label = planClassLabel(activeEditingPlan.class1Target || 'archer').replace(/^\[Class \d\]\s*/, '');
-          const c2Label = planClassLabel(activeEditingPlan.class2Target || 'ranger').replace(/^\[Class \d\]\s*/, '');
-          const classTag = `${c1Label} ➔ ${c2Label}`;
+          const uploadPayload = buildCloudPlanUploadPayload(activeEditingPlan, currentPlanProfiles);
+          const classTag = buildCloudPlanClassTag(activeEditingPlan, currentPlanProfiles, Number(cm.downloadCostMerit || activeEditingPlan.downloadCostMerit || 0));
           const upRes = await fetch(`${API_BASE}/api/cloud-plans/upload`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -20504,7 +23462,7 @@ async function saveActivePlan(applyLive = false) {
               description: activeEditingPlan.description || '',
               classTag,
               downloadCostMerit: Number(cm.downloadCostMerit || activeEditingPlan.downloadCostMerit || 0),
-              plan: activeEditingPlan
+              plan: uploadPayload
             })
           });
           const upData = await upRes.json();
@@ -20567,22 +23525,77 @@ function handleImportPlansClick() {
 }
 
 function exportPlanProfiles(planIds) {
-  const list = currentPlanProfiles.filter(p => planIds.includes(p.id));
+  const requestedIds = Array.isArray(planIds) ? planIds.map(id => String(id || '').trim()).filter(Boolean) : [];
+  if (!requestedIds.length) return;
+
+  const exportMap = new Map();
+  let selectedPartyGroupCount = 0;
+  let bundledSubPlanCount = 0;
+  const primarySelections = [];
+
+  for (const pid of requestedIds) {
+    const plan = currentPlanProfiles.find(p => p && p.id === pid);
+    if (!plan) continue;
+    if (!exportMap.has(plan.id)) {
+      exportMap.set(plan.id, plan);
+      primarySelections.push(plan);
+    }
+    if (isPartyGroupPlan(plan) && Array.isArray(plan.partySlots)) {
+      selectedPartyGroupCount++;
+      for (const sid of plan.partySlots) {
+        const subId = String(sid || '').trim();
+        if (!subId || exportMap.has(subId)) continue;
+        const subPlan = currentPlanProfiles.find(x => x && x.id === subId);
+        if (subPlan) {
+          exportMap.set(subPlan.id, subPlan);
+          bundledSubPlanCount++;
+        }
+      }
+    }
+  }
+
+  const list = Array.from(exportMap.values());
   if (!list.length) return;
+
+  const exportedIdSet = new Set(list.map(p => p.id));
   const assignments = {};
-  Object.entries(currentPlanAssignments || {}).forEach(([cid, pid]) => { if (planIds.includes(pid)) assignments[cid] = pid; });
-  const text = JSON.stringify({ exportedAt: new Date().toISOString(), profiles: list, assignments }, null, 2);
+  Object.entries(currentPlanAssignments || {}).forEach(([cid, pid]) => {
+    if (exportedIdSet.has(pid)) assignments[cid] = pid;
+  });
+
+  const text = JSON.stringify({
+    exportSchemaVersion: 2,
+    exportedAt: new Date().toISOString(),
+    profiles: list,
+    assignments
+  }, null, 2);
   const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   const safe = s => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
-  a.download = list.length === 1 ? `nightcamp_plan_${safe(list[0].name)}_${Date.now()}.json` : `nightcamp_plan_scripts_${list.length}_${Date.now()}.json`;
+  const ts = Date.now();
+  if (primarySelections.length === 1 && isPartyGroupPlan(primarySelections[0])) {
+    a.download = `nightcamp_party_plan_${safe(primarySelections[0].name)}_${ts}.json`;
+  } else if (primarySelections.length === 1) {
+    a.download = `nightcamp_plan_${safe(primarySelections[0].name)}_${ts}.json`;
+  } else {
+    a.download = `nightcamp_plan_scripts_${primarySelections.length}_${ts}.json`;
+  }
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  if (typeof showToast === 'function') showToast(`📤 ส่งออก ${list.length === 1 ? 'แผน "' + list[0].name + '"' : list.length + ' แผน'} แล้ว`, 'success');
+
+  if (typeof showToast === 'function') {
+    if (primarySelections.length === 1 && isPartyGroupPlan(primarySelections[0])) {
+      showToast(`📤 ส่งออกกลุ่มปาร์ตี้ "${primarySelections[0].name}" (+ แผนย่อย ${bundledSubPlanCount} ช่องครบชุด) แล้ว`, 'success');
+    } else if (selectedPartyGroupCount > 0 && bundledSubPlanCount > 0) {
+      showToast(`📤 ส่งออก ${primarySelections.length} แผน (รวมแผนย่อยกลุ่มตี้ ${bundledSubPlanCount} ช่องครบชุด) แล้ว`, 'success');
+    } else {
+      showToast(`📤 ส่งออก ${primarySelections.length === 1 ? 'แผน "' + primarySelections[0].name + '"' : primarySelections.length + ' แผน'} แล้ว`, 'success');
+    }
+  }
 }
 
 function handleExportPlansClick() {
@@ -20599,45 +23612,93 @@ function handleExportPlansClick() {
     document.body.appendChild(modal);
     modal.addEventListener('click', e => { if (e.target === modal) modal.classList.remove('active'); });
   }
-  modal.innerHTML = `
-    <div class="modal-card" style="width: min(460px, 92vw);">
-      <div class="modal-header">
-        <h3 style="margin: 0;">📤 เลือกแผนที่จะส่งออก</h3>
-        <button class="modal-close" data-x="close">&times;</button>
-      </div>
-      <label style="display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,0.08); font-weight: 700; font-size: 12.5px; cursor: pointer;">
-        <input type="checkbox" class="pe-exp-all"> เลือกทั้งหมด (${currentPlanProfiles.length} แผน)
-      </label>
-      <div style="max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px 0;">
-        ${currentPlanProfiles.map(p => `
-          <label style="display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; cursor: pointer; font-size: 12.5px;">
-            <input type="checkbox" class="pe-exp-cb" value="${escapeHTML(p.id)}">
-            <span style="flex: 1; color: #f1f5f9;">${escapeHTML(p.name)}</span>
-            <small style="color: #94a3b8;">${escapeHTML(p.class1Target || '')} ➔ ${escapeHTML(p.class2Target || '')}</small>
-          </label>`).join('')}
-      </div>
-      <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px;">
-        <button type="button" class="btn btn-secondary" data-x="close">ยกเลิก</button>
-        <button type="button" class="btn btn-primary" data-x="go" disabled>📤 ส่งออก (0 แผน)</button>
-      </div>
-    </div>`;
-  const cbs = [...modal.querySelectorAll('.pe-exp-cb')];
-  const all = modal.querySelector('.pe-exp-all');
-  const go = modal.querySelector('[data-x="go"]');
-  const refresh = () => {
-    const n = cbs.filter(c => c.checked).length;
-    go.disabled = !n;
-    go.textContent = `📤 ส่งออก (${n} แผน)`;
-    all.checked = n === cbs.length;
-    all.indeterminate = n > 0 && n < cbs.length;
+
+  let showSubPlansInPicker = false;
+  const hiddenSubCount = currentPlanProfiles.filter(p => p && p.hiddenInMainList === true).length;
+
+  const renderPicker = () => {
+    const visiblePlans = currentPlanProfiles
+      .filter(p => p && (showSubPlansInPicker || p.hiddenInMainList !== true))
+      .slice()
+      .sort((a, b) => {
+        const aGrp = isPartyGroupPlan(a) ? 0 : (a.hiddenInMainList ? 2 : 1);
+        const bGrp = isPartyGroupPlan(b) ? 0 : (b.hiddenInMainList ? 2 : 1);
+        if (aGrp !== bGrp) return aGrp - bGrp;
+        return 0;
+      });
+
+    modal.innerHTML = `
+      <div class="modal-card" style="width: min(520px, 94vw);">
+        <div class="modal-header">
+          <h3 style="margin: 0;">📤 เลือกแผนที่จะส่งออก</h3>
+          <button class="modal-close" data-x="close">&times;</button>
+        </div>
+        <div style="font-size: 11px; color: #93c5fd; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 7px; padding: 6px 10px; margin-bottom: 8px;">
+          💡 เมื่อเลือกส่งออก <b>"👑 กลุ่มตี้"</b> ระบบจะแนบแผนย่อยทุกช่องลงในไฟล์เดียวให้อัตโนมัติ นำไป Import ใช้ได้ครบชุดทันที
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px; border-bottom: 1px solid rgba(255,255,255,0.08);">
+          <label style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 12.5px; cursor: pointer;">
+            <input type="checkbox" class="pe-exp-all"> เลือกทั้งหมด (${visiblePlans.length} แผน)
+          </label>
+          ${hiddenSubCount > 0 ? `
+            <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #94a3b8; cursor: pointer;">
+              <input type="checkbox" class="pe-exp-show-subs" ${showSubPlansInPicker ? 'checked' : ''} style="accent-color: #38bdf8;">
+              <span>แสดงแผนย่อยในกลุ่มตี้ด้วย (${hiddenSubCount})</span>
+            </label>
+          ` : ''}
+        </div>
+        <div style="max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding: 6px 0;">
+          ${visiblePlans.map(p => {
+            const isGrp = isPartyGroupPlan(p);
+            const slotCount = isGrp
+              ? Math.max(2, Math.min(5, (Array.isArray(p.partySlots) ? p.partySlots.filter(Boolean).length : 0) || Number(p.partySize) || 5))
+              : 0;
+            const metaText = isGrp
+              ? `<span style="font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(245, 158, 11, 0.18); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.42); white-space: nowrap;">👑 กลุ่มตี้ ${slotCount} ช่อง · แนบแผนย่อยอัตโนมัติ</span>`
+              : `<small style="color: #94a3b8; white-space: nowrap;">${escapeHTML(p.class1Target || '')} ➔ ${escapeHTML(p.class2Target || '')}</small>`;
+            return `
+              <label style="display: flex; align-items: center; gap: 8px; padding: 6px 6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; background: ${isGrp ? 'rgba(245, 158, 11, 0.06)' : 'transparent'};">
+                <input type="checkbox" class="pe-exp-cb" value="${escapeHTML(p.id)}">
+                <span style="flex: 1; min-width: 0; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(p.name)}</span>
+                ${metaText}
+              </label>`;
+          }).join('')}
+        </div>
+        <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px;">
+          <button type="button" class="btn btn-secondary" data-x="close">ยกเลิก</button>
+          <button type="button" class="btn btn-primary" data-x="go" disabled>📤 ส่งออก (0 แผน)</button>
+        </div>
+      </div>`;
+
+    const cbs = [...modal.querySelectorAll('.pe-exp-cb')];
+    const all = modal.querySelector('.pe-exp-all');
+    const go = modal.querySelector('[data-x="go"]');
+    const showSubsCb = modal.querySelector('.pe-exp-show-subs');
+    const refresh = () => {
+      const n = cbs.filter(c => c.checked).length;
+      go.disabled = !n;
+      go.textContent = `📤 ส่งออก (${n} แผน)`;
+      if (all) {
+        all.checked = cbs.length > 0 && n === cbs.length;
+        all.indeterminate = n > 0 && n < cbs.length;
+      }
+    };
+    cbs.forEach(c => c.onchange = refresh);
+    if (all) all.onchange = () => { cbs.forEach(c => c.checked = all.checked); refresh(); };
+    if (showSubsCb) {
+      showSubsCb.onchange = () => {
+        showSubPlansInPicker = Boolean(showSubsCb.checked);
+        renderPicker();
+      };
+    }
+    modal.querySelectorAll('[data-x="close"]').forEach(b => b.onclick = () => modal.classList.remove('active'));
+    go.onclick = () => {
+      exportPlanProfiles(cbs.filter(c => c.checked).map(c => c.value));
+      modal.classList.remove('active');
+    };
   };
-  cbs.forEach(c => c.onchange = refresh);
-  all.onchange = () => { cbs.forEach(c => c.checked = all.checked); refresh(); };
-  modal.querySelectorAll('[data-x="close"]').forEach(b => b.onclick = () => modal.classList.remove('active'));
-  go.onclick = () => {
-    exportPlanProfiles(cbs.filter(c => c.checked).map(c => c.value));
-    modal.classList.remove('active');
-  };
+
+  renderPicker();
   modal.classList.add('active');
 }
 
@@ -20702,6 +23763,9 @@ function setupPlanModalEventListeners() {
     while (draftSlots.length < 5) draftSlots.push('');
     let draftName = groupPlan.name || '';
     let draftDesc = groupPlan.description || '';
+    let draftMarketList = (groupPlan.marketList && groupPlan.marketList.enabled && Array.isArray(groupPlan.marketList.rules))
+      ? JSON.parse(JSON.stringify(groupPlan.marketList))
+      : null;
     let hideSubPlans = true;
 
     const selectablePlans = () => currentPlanProfiles.filter(p => p && p.id !== groupPlanId && !isPartyGroupPlan(p));
@@ -20762,7 +23826,7 @@ function setupPlanModalEventListeners() {
             <button type="button" class="modal-close" id="pgem-close-x" style="font-size: 22px;">&times;</button>
           </div>
 
-          <div style="display: grid; grid-template-columns: 1.1fr 1.3fr; gap: 10px; margin-bottom: 12px;">
+          <div style="display: grid; grid-template-columns: 1.1fr 1.3fr; gap: 10px; margin-bottom: 10px;">
             <div>
               <label style="font-size: 11px; font-weight: 700; color: #cbd5e1; display: block; margin-bottom: 4px;">ชื่อกลุ่มแผนปาร์ตี้ (Party Group Name):</label>
               <input type="text" id="pgem-group-name" class="form-input" value="${escapeHTML(draftName)}" style="width: 100%; font-size: 12.5px; padding: 6px 10px; font-weight: 800;">
@@ -20770,6 +23834,29 @@ function setupPlanModalEventListeners() {
             <div>
               <label style="font-size: 11px; font-weight: 700; color: #cbd5e1; display: block; margin-bottom: 4px;">คำอธิบายกลุ่มปาร์ตี้:</label>
               <input type="text" id="pgem-group-desc" class="form-input" value="${escapeHTML(draftDesc)}" style="width: 100%; font-size: 12px; padding: 6px 10px;">
+            </div>
+          </div>
+
+          <!-- 🏪 List ตลาดกลางของกลุ่มตี้ -->
+          <div id="pgem-market-list-bar" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 12px; margin-bottom: 10px; border-radius: 10px; background: ${draftMarketList?.enabled ? 'rgba(20, 184, 166, 0.16)' : 'rgba(15, 23, 42, 0.72)'}; border: 1px solid ${draftMarketList?.enabled ? 'rgba(45, 212, 191, 0.55)' : 'rgba(148, 163, 184, 0.24)'};">
+            <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1;">
+              <div style="font-size: 12px; font-weight: 800; color: #5eead4;">
+                🏪 List ตลาดกลางของกลุ่มตี้
+                <span style="margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; background: ${draftMarketList?.enabled ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.2)'}; color: ${draftMarketList?.enabled ? '#a7f3d0' : '#cbd5e1'};">
+                  ${escapeHTML(formatPlanMarketListBadgeText(draftMarketList))}
+                </span>
+              </div>
+              <div style="font-size: 11px; color: #cbd5e1;">
+                ${draftMarketList?.enabled
+                  ? `แนบชุด <b>"${escapeHTML(draftMarketList.name || 'List ตลาดกลาง')}"</b> (${draftMarketList.rules.length} รายการ${draftMarketList.sourceType === 'cloud' ? ' · ☁️ ผูก Cloud ซิงก์อัตโนมัติ' : ''}) — เมื่อใช้งานกลุ่มตี้นี้จะแทนที่ (Replace) รายการขายตลาดกลางทุกจอในตี้ทันที`
+                  : 'ยังไม่แนบ List ตลาดกลาง (แต่ละจอจะใช้รายการขายตลาดกลางเดิมของตัวเอง)'}
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+              <button type="button" class="btn btn-secondary btn-sm" id="pgem-market-list-btn" style="padding: 5px 11px; font-size: 11px; font-weight: 700; border-color: rgba(45, 212, 191, 0.55); background: rgba(20, 184, 166, 0.2); color: #5eead4;">
+                🏪 ${draftMarketList?.enabled ? 'เปลี่ยน List ตลาดกลาง' : 'แนบ List ตลาดกลาง'}
+              </button>
+              ${draftMarketList?.enabled ? `<button type="button" class="btn btn-danger btn-sm" id="pgem-market-list-clear" style="padding: 5px 8px; font-size: 10.5px;" title="ยกเลิกการแนบ List ตลาดกลาง">✕</button>` : ''}
             </div>
           </div>
 
@@ -20808,13 +23895,44 @@ function setupPlanModalEventListeners() {
         };
       });
 
+      const mlBtn = modal.querySelector('#pgem-market-list-btn');
+      if (mlBtn) {
+        mlBtn.onclick = () => {
+          const proxy = {
+            id: groupPlan.id,
+            name: String(draftName || '').trim() || groupPlan.name,
+            marketList: draftMarketList ? JSON.parse(JSON.stringify(draftMarketList)) : null
+          };
+          openPlanMarketListModal(proxy, (nextMl) => {
+            draftMarketList = nextMl ? JSON.parse(JSON.stringify(nextMl)) : null;
+            groupPlan.marketList = draftMarketList;
+            renderModal();
+          });
+        };
+      }
+      const mlClearBtn = modal.querySelector('#pgem-market-list-clear');
+      if (mlClearBtn) {
+        mlClearBtn.onclick = () => {
+          draftMarketList = null;
+          groupPlan.marketList = null;
+          renderModal();
+        };
+      }
+
       const saveGroupNow = async (openAssignAfter = false) => {
         const finalName = String(draftName || '').trim() || groupPlan.name;
+        const normalizedMl = (draftMarketList && draftMarketList.enabled && Array.isArray(draftMarketList.rules) && draftMarketList.rules.length > 0)
+          ? Object.assign({}, draftMarketList, {
+              enabled: true,
+              rules: draftMarketList.rules.map(normalizePlanMarketRuleClient).filter(Boolean)
+            })
+          : null;
         const updatedGroup = Object.assign({}, groupPlan, {
           name: finalName,
           description: String(draftDesc || '').trim(),
           planType: 'party_group',
-          partySlots: draftSlots.slice(0, 5)
+          partySlots: draftSlots.slice(0, 5),
+          marketList: normalizedMl
         });
         const res = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(groupPlan.id)}`, {
           method: 'PUT',
@@ -20825,6 +23943,10 @@ function setupPlanModalEventListeners() {
         if (!res.ok || !data.success) {
           alert('❌ ' + (data.error || 'บันทึกกลุ่มแผนปาร์ตี้ไม่สำเร็จ'));
           return false;
+        }
+        if (data.profile && data.profile.marketList !== undefined) {
+          updatedGroup.marketList = data.profile.marketList || null;
+          groupPlan.marketList = updatedGroup.marketList;
         }
         // Update hiddenInMainList on assigned sub-plans
         if (hideSubPlans) {
@@ -20842,10 +23964,71 @@ function setupPlanModalEventListeners() {
             }
           }
         }
+
+        // Author Auto-Publish to Cloud: If this Party Group Plan is shared on Cloud by this user, auto-upload bundled group + partySubPlans + marketList!
+        let cm = getPlanCloudMeta(updatedGroup);
+        if (!cm && !updatedGroup?.detachedFromCloud && Array.isArray(cachedCloudPlansList)) {
+          const matchedMine = cachedCloudPlansList.find(c => c && c.isMine && String(c.name || '').trim() === String(finalName).trim());
+          if (matchedMine) {
+            cm = {
+              cloudPlanId: matchedMine.planId,
+              cloudUploader: matchedMine.uploaderUsername,
+              cloudName: matchedMine.name,
+              cloudIsAuthor: true,
+              cloudUpdatedAt: Number(matchedMine.updatedAt) || Date.now(),
+              cloudAutoSync: true,
+              downloadCostMerit: Number(matchedMine.downloadCostMerit || 0)
+            };
+          }
+        }
+        let cloudUpdated = false;
+        if (cm && cm.cloudPlanId && cm.cloudIsAuthor !== false) {
+          try {
+            const bundledGroup = buildCloudPlanUploadPayload(updatedGroup, currentPlanProfiles);
+            const costMerit = Number(cm.downloadCostMerit || updatedGroup.downloadCostMerit || 0);
+            const classTag = buildCloudPlanClassTag(updatedGroup, currentPlanProfiles, costMerit);
+            const upRes = await fetch(`${API_BASE}/api/cloud-plans/upload`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                cloudPlanId: cm.cloudPlanId,
+                name: finalName,
+                description: updatedGroup.description || '',
+                classTag,
+                downloadCostMerit: costMerit,
+                plan: bundledGroup
+              })
+            });
+            const upData = await upRes.json().catch(() => null);
+            if (upRes.ok && upData?.success && upData?.plan) {
+              cloudUpdated = true;
+              applyPlanCloudMeta(updatedGroup, {
+                cloudPlanId: upData.plan.planId,
+                cloudUploader: upData.plan.uploaderUsername,
+                cloudName: finalName,
+                cloudIsAuthor: true,
+                cloudUpdatedAt: Number(upData.plan.updatedAt) || Date.now(),
+                cloudAutoSync: true,
+                downloadCostMerit: Number(upData.plan.downloadCostMerit ?? costMerit ?? 0)
+              });
+              await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(groupPlan.id)}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(updatedGroup)
+              }).catch(() => {});
+            }
+          } catch (_) {}
+        }
+
         await fetchAndRenderPlanProfiles();
         modal.classList.remove('active');
         if (typeof showToast === 'function') {
-          showToast(`💾 บันทึกกลุ่มแผนปาร์ตี้ "${finalName}" เรียบร้อยแล้ว!`, 'success');
+          showToast(
+            cloudUpdated
+              ? `💾 บันทึก & ☁️ อัปเดตกลุ่มแผนปาร์ตี้ "${finalName}" ขึ้นคลัง Cloud อัตโนมัติแล้ว!`
+              : `💾 บันทึกกลุ่มแผนปาร์ตี้ "${finalName}" เรียบร้อยแล้ว!`,
+            'success'
+          );
         }
         if (openAssignAfter) {
           openPlanAssignPicker(groupPlan.id);
@@ -20874,6 +24057,9 @@ function setupPlanModalEventListeners() {
           groupPlan.description = String(draftDesc || '').trim();
           groupPlan.planType = 'party_group';
           groupPlan.partySlots = draftSlots.slice(0, 5);
+          groupPlan.marketList = (draftMarketList && draftMarketList.enabled && Array.isArray(draftMarketList.rules) && draftMarketList.rules.length > 0)
+            ? draftMarketList
+            : null;
           await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(groupPlan.id)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
@@ -20981,13 +24167,14 @@ function setupPlanModalEventListeners() {
     return 0;
   }
 
-  function autoAssignProfilesTo5Slots(pickedProfileIds, slotSubPlans) {
-    const remainingIds = pickedProfileIds.slice(0, 5);
-    const result = [null, null, null, null, null];
+  function autoAssignProfilesTo5Slots(pickedProfileIds, slotSubPlans, slotCountOverride = null) {
+    const slotCount = Math.max(2, Math.min(5, Number(slotCountOverride) || (Array.isArray(slotSubPlans) && slotSubPlans.length ? slotSubPlans.length : 5)));
+    const remainingIds = pickedProfileIds.slice(0, slotCount);
+    const result = new Array(slotCount).fill(null);
     const usedIds = new Set();
 
     // Pass 1: exact / high-confidence class match (score >= 50)
-    for (let sIdx = 0; sIdx < 5; sIdx++) {
+    for (let sIdx = 0; sIdx < slotCount; sIdx++) {
       const sp = slotSubPlans[sIdx];
       if (!sp) continue;
       let bestId = null;
@@ -21007,8 +24194,8 @@ function setupPlanModalEventListeners() {
       }
     }
 
-    // Pass 2: fill remaining slots in order 1..5
-    for (let sIdx = 0; sIdx < 5; sIdx++) {
+    // Pass 2: fill remaining slots in order 1..slotCount
+    for (let sIdx = 0; sIdx < slotCount; sIdx++) {
       if (result[sIdx]) continue;
       const nextId = remainingIds.find(pid => !usedIds.has(pid)) || null;
       if (nextId) {
@@ -21022,6 +24209,9 @@ function setupPlanModalEventListeners() {
   async function openPartyGroupAssignModal(groupPlanId, opts = {}) {
     const groupPlan = currentPlanProfiles.find(p => p && p.id === groupPlanId);
     if (!groupPlan) return;
+
+    const rawSlots = Array.isArray(groupPlan.partySlots) ? groupPlan.partySlots.filter(Boolean) : [];
+    const slotCount = Math.max(2, Math.min(5, rawSlots.length || Number(groupPlan.partySize) || 5));
 
     const lockedFirstId = opts.lockedFirstProfileId && currentProfiles.some(p => p && p.id === opts.lockedFirstProfileId)
       ? String(opts.lockedFirstProfileId)
@@ -21040,8 +24230,8 @@ function setupPlanModalEventListeners() {
       });
     }
 
-    const slotSubIds = Array.isArray(groupPlan.partySlots) ? groupPlan.partySlots.slice(0, 5) : [];
-    while (slotSubIds.length < 5) slotSubIds.push('');
+    const slotSubIds = Array.isArray(groupPlan.partySlots) ? groupPlan.partySlots.slice(0, slotCount) : [];
+    while (slotSubIds.length < slotCount) slotSubIds.push('');
     const slotSubPlans = slotSubIds.map(sid => currentPlanProfiles.find(p => p && p.id === sid) || groupPlan);
 
     // Fetch live active parties so we NEVER accidentally pre-select or steal members from another existing party!
@@ -21073,20 +24263,60 @@ function setupPlanModalEventListeners() {
     } catch (_) {}
 
     const lockedPartyInfo = lockedFirstId ? existingPartyByProfileId.get(lockedFirstId) : null;
-    // Start ONLY with [lockedFirstId] when opened from a card (or empty [] when opened globally).
-    // NEVER pre-select profiles from other groups just because they use the same slot plan IDs!
+    const preselectedList = (opts && opts.preselectedProfileIds && typeof opts.preselectedProfileIds[Symbol.iterator] === 'function')
+      ? Array.from(new Set(Array.from(opts.preselectedProfileIds).map(x => String(x || '').trim()).filter(Boolean)))
+        .filter(pid => currentProfiles.some(p => p && String(p.id) === pid))
+      : [];
+    const globalSelectedList = (window.__ncSelectedProfileIds && window.__ncSelectedProfileIds.size > 0)
+      ? Array.from(window.__ncSelectedProfileIds).map(String).filter(pid => currentProfiles.some(p => p && String(p.id) === pid))
+      : [];
+
+    const unitWord = slotCount === 2 ? 'คู่' : 'ชุดตี้';
+    // Start ONLY with [lockedFirstId] when opened from a card, or ALL preselectedProfileIds from bulk bar.
+    // Users can select multiple parties at once (multiples of slotCount)!
     let selectedIds = lockedFirstId ? [lockedFirstId] : [];
-    // If lockedFirstId is already in an active party and the user opened the modal on that party's member, pre-fill only its own party teammates
-    if (lockedPartyInfo && lockedPartyInfo.partyId) {
+    let allowStealExistingParty = false;
+    if (!lockedFirstId && preselectedList.length > 0) {
+      selectedIds = preselectedList.slice();
+      if (selectedIds.some(pid => existingPartyByProfileId.has(pid))) {
+        allowStealExistingParty = true;
+      }
+      if (preselectedList.length % slotCount !== 0 && typeof showToast === 'function') {
+        const rem = preselectedList.length % slotCount;
+        showToast(`⚠️ เลือกอยู่ ${preselectedList.length} จอ (จัดได้ ${Math.floor(preselectedList.length / slotCount)} ${unitWord} เหลือเศษ ${rem} จอ — กรุณาเลือกเพิ่ม/เอาออกให้ครบ${unitWord})`, 'warning');
+      }
+    } else if (lockedPartyInfo && lockedPartyInfo.partyId) {
+      // If lockedFirstId is already in an active party and the user opened the modal on that party's member, pre-fill only its own party teammates
       for (const [pid, info] of existingPartyByProfileId.entries()) {
-        if (info.partyId === lockedPartyInfo.partyId && !selectedIds.includes(pid) && selectedIds.length < 5) {
+        if (info.partyId === lockedPartyInfo.partyId && !selectedIds.includes(pid) && selectedIds.length < slotCount) {
           selectedIds.push(pid);
         }
       }
     }
 
-    let allowStealExistingParty = false;
-    let slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
+    const buildPartyGroups = (ids, prevGroups = []) => {
+      const list = Array.isArray(ids) ? ids.filter(Boolean) : [];
+      if (list.length === 0) {
+        return [new Array(slotCount).fill(null)];
+      }
+      const groups = [];
+      const groupCount = Math.ceil(list.length / slotCount);
+      for (let g = 0; g < groupCount; g++) {
+        const chunk = list.slice(g * slotCount, (g + 1) * slotCount);
+        const prev = Array.isArray(prevGroups[g]) ? prevGroups[g] : null;
+        const chunkSet = new Set(chunk);
+        const prevIds = prev ? prev.filter(Boolean) : [];
+        if (prev && prevIds.length === chunk.length && prevIds.every(id => chunkSet.has(id)) && new Set(prevIds).size === chunk.length) {
+          groups.push(prev.slice(0, slotCount));
+        } else {
+          groups.push(autoAssignProfilesTo5Slots(chunk, slotSubPlans, slotCount));
+        }
+      }
+      return groups;
+    };
+
+    let applyMarketKeep = true;
+    let partyGroups = buildPartyGroups(selectedIds, []);
 
     const isProtectedByOtherParty = (pid) => {
       if (allowStealExistingParty) return false;
@@ -21104,200 +24334,491 @@ function setupPlanModalEventListeners() {
       return srvMeta ? srvMeta.short : (p.liveState?.serverName || p.serverName || '');
     };
 
-    const renderAssignModal = () => {
-      const needMore = Math.max(0, 5 - selectedIds.length);
-      const headerSubtitle = lockedProfile
-        ? `🎯 เริ่มจาก <b style="color:#38bdf8;">${escapeHTML(lockedProfile.name)} (${escapeHTML(lockedProfile.liveState?.charName || lockedProfile.lastCharName || '')})</b> — กรุณาติ๊กเลือกเพิ่มอีก <b style="color:#fde68a;">4 จอ</b> เพื่อให้ครบปาร์ตี้ 5 คน (เลือกแล้ว <b>${selectedIds.length}/5</b> จอ)`
-        : `กรุณาติ๊กเลือกจอเกม <b style="color:#fde68a;">5 จอ</b> สำหรับปาร์ตี้นี้ — ระบบจะจับคู่ยัด Plan ทั้ง 5 ตำแหน่งและสร้างปาร์ตี้ให้อัตโนมัติ (เลือกแล้ว <b>${selectedIds.length}/5</b> จอ)`;
+    const pickPositiveInt = (vals) => {
+      for (const v of vals) {
+        const n = Number(v);
+        if (Number.isFinite(n) && n > 0) return Math.floor(n);
+      }
+      return null;
+    };
 
-      const profileRowsHtml = currentProfiles.map(p => {
-        if (!p) return '';
-        const isLocked = p.id === lockedFirstId;
-        const isChecked = selectedIds.includes(p.id);
-        const partyInfo = existingPartyByProfileId.get(String(p.id));
-        const protectedOther = isProtectedByOtherParty(p.id);
-        const disableCheck = (!isChecked && selectedIds.length >= 5) || protectedOther;
-        const st = p.liveState || {};
-        const charName = st.charName || p.lastCharName || 'ยังไม่สร้างตัว/ออฟไลน์';
-        const cls = st.charClass || p.lastCharClass || p.charClass || '';
-        const lv = st.level || p.lastLevel || '';
-        const srvLbl = getProfileServerBadge(p);
-        const slotIdx = slotAssignedProfileIds.indexOf(p.id);
+    const getPartyAssignJobIcon = (raw) => {
+      const s = String(raw || '').toLowerCase();
+      if (/พาลาดิน|อัศวิน|ผู้พิทักษ์|knight|paladin|berserk|เบอร์เซิร์ก/.test(s)) return '🛡️';
+      if (/บิชอป|พระ|นักบุญ|ตะเกียง|ประภาคาร|priest|bishop|lightkeeper/.test(s)) return '✨';
+      if (/อาร์คเมจ|จอมเวท|ดาราจักร|วอร์ล็อก|ยมทูต|mage|archmage|warlock|reaper/.test(s)) return '🔮';
+      if (/นักธนู|นายพราน|ปืน|archer|hunter|outlaw/.test(s)) return '🏹';
+      if (/กวี|วาทยกร|bard|maestro/.test(s)) return '🎵';
+      if (/เชิดหุ่น|โรงหุ่น|puppet|showmaster/.test(s)) return '🎎';
+      if (/โจร|นินจา|นักฆ่า|rogue|shinobi|assassin/.test(s)) return '🗡️';
+      if (/หมัด|นักสู้|monk/.test(s)) return '👊';
+      return '🧭';
+    };
 
-        return `
-          <label class="pp-row" style="display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; cursor: ${disableCheck ? 'not-allowed' : 'pointer'}; opacity: ${disableCheck ? '0.52' : '1'}; background: ${isChecked ? 'rgba(245, 158, 11, 0.14)' : 'rgba(15, 23, 42, 0.7)'}; border: 1px solid ${isChecked ? 'rgba(251, 191, 36, 0.5)' : 'rgba(148, 163, 184, 0.16)'};">
-            <input type="checkbox" class="pgam-prof-cb" value="${escapeHTML(p.id)}" ${isChecked ? 'checked' : ''} ${isLocked || disableCheck ? 'disabled' : ''} style="accent-color: #f59e0b; width: 15px; height: 15px;">
-            <span class="pp-dot ${p.isRunning ? 'on' : ''}" title="${p.isRunning ? 'ออนไลน์' : 'ออฟไลน์'}"></span>
-            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
-              <span style="font-size: 12.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                ${escapeHTML(p.name || p.id)} <span style="color:#38bdf8;">[${escapeHTML(charName)}]</span>
-                ${isLocked ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45);">📌 จอตั้งต้น</span>` : ''}
-                ${srvLbl ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.15); color: #cbd5e1;">🌐 ${escapeHTML(srvLbl)}</span>` : ''}
-                ${partyInfo ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.4);">🔒 อยู่ตี้ ${escapeHTML(partyInfo.leaderName)}</span>` : ''}
-              </span>
-              <small style="font-size: 11px; color: #94a3b8;">${cls ? escapeHTML(cls) : 'นักเดินทาง'}${lv ? ' · Lv.' + escapeHTML(String(lv)) : ''} · Port ${escapeHTML(String(p.debugPort || '-'))}</small>
+    const getPartyAssignProfileMeta = (p) => {
+      const st = (p && p.liveState) || {};
+      const charName = st.charName || p?.lastCharName || 'ยังไม่สร้างตัว/ออฟไลน์';
+      let baseLv = pickPositiveInt([st.baseLv, st.lv, st.level, p?.lastBaseLv, p?.baseLv, p?.lastLevel]);
+      let jobLv = pickPositiveInt([st.jobLv, st.jobLevel, p?.lastJobLv, p?.jobLv]);
+      if ((baseLv === null || jobLv === null) && st.levels) {
+        const nums = String(st.levels).match(/\d+/g);
+        if (nums) {
+          if (baseLv === null && Number(nums[0]) > 0) baseLv = Math.floor(Number(nums[0]));
+          if (jobLv === null && Number(nums[1]) > 0) jobLv = Math.floor(Number(nums[1]));
+        }
+      }
+      if (baseLv === null && typeof getProfileBaseLevel === 'function') {
+        const fallbackLv = getProfileBaseLevel(p);
+        if (fallbackLv > 0) baseLv = fallbackLv;
+      }
+
+      let jobLabel = String(st.charClass || p?.lastCharClass || p?.charClass || '').trim();
+      if (/^(novice|traveler)$/i.test(jobLabel)) {
+        jobLabel = 'นักเดินทาง';
+      }
+      if (!jobLabel && st.jobId && typeof planClassLabel === 'function') {
+        const mapped = planClassLabel(st.jobId).replace(/^\[Class \d\]\s*/, '').split(' (')[0].trim();
+        if (mapped && mapped !== '-') jobLabel = mapped;
+      }
+      if (!jobLabel) jobLabel = 'นักเดินทาง';
+
+      const jobIcon = getPartyAssignJobIcon(`${jobLabel} ${st.jobId || ''}`);
+      return {
+        charName,
+        baseLv,
+        jobLv,
+        jobLabel,
+        jobIcon,
+        srvLbl: getProfileServerBadge(p)
+      };
+    };
+
+    const buildHeaderSubtitle = () => {
+      const rem = selectedIds.length % slotCount;
+      const groupsReady = Math.floor(selectedIds.length / slotCount);
+      const countText = selectedIds.length === 0
+        ? `ยังไม่ได้เลือก`
+        : (rem === 0
+          ? `<b style="color:#4ade80;">${selectedIds.length} จอ · ครบ ${groupsReady} ${unitWord}</b>`
+          : `<b style="color:#fb923c;">${selectedIds.length} จอ (${groupsReady} ${unitWord} เหลือเศษ ${rem} จอ)</b>`);
+      return lockedProfile
+        ? `🎯 เริ่มจาก <b style="color:#38bdf8;">${escapeHTML(lockedProfile.name)} (${escapeHTML(lockedProfile.liveState?.charName || lockedProfile.lastCharName || '')})</b> — ติ๊กเลือกทีละ <b style="color:#fde68a;">${slotCount} จอต่อ 1 ${unitWord}</b> (ตอนนี้ ${countText})`
+        : `ติ๊กเลือกทีละ <b style="color:#fde68a;">${slotCount} จอต่อ 1 ${unitWord}</b> (เลือกพร้อมกันหลาย${unitWord}ได้) — ระบบจะจับคู่ยัด Plan และสร้างปาร์ตี้ให้ทุก${unitWord}อัตโนมัติ (ตอนนี้ ${countText})`;
+    };
+
+    const profileRowsHtml = currentProfiles.map(p => {
+      if (!p) return '';
+      const isLocked = p.id === lockedFirstId;
+      const partyInfo = existingPartyByProfileId.get(String(p.id));
+      const { charName, baseLv, jobLv, jobLabel, jobIcon, srvLbl } = getPartyAssignProfileMeta(p);
+      const lvChipHtml = baseLv !== null
+        ? `<span style="font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.38);">Lv.${escapeHTML(String(baseLv))}${jobLv !== null ? ` <span style="color:#a7f3d0;">· J.${escapeHTML(String(jobLv))}</span>` : ''}</span>`
+        : `<span style="font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.24);">Lv.-</span>`;
+
+      return `
+        <label class="pp-row pgam-prof-row" data-pid="${escapeHTML(p.id)}" style="display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; cursor: pointer; opacity: 1; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(148, 163, 184, 0.16); transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;">
+          <input type="checkbox" class="pgam-prof-cb" value="${escapeHTML(p.id)}" ${isLocked ? 'checked disabled' : ''} style="accent-color: #f59e0b; width: 15px; height: 15px; flex-shrink: 0;">
+          <span class="pp-dot ${p.isRunning ? 'on' : ''}" title="${p.isRunning ? 'ออนไลน์' : 'ออฟไลน์'}"></span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;">
+            <span style="font-size: 12.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              ${escapeHTML(p.name || p.id)} <span style="color:#38bdf8;">[${escapeHTML(charName)}]</span>
+              ${isLocked ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45);">📌 จอตั้งต้น</span>` : ''}
+              ${srvLbl ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.15); color: #cbd5e1;">🌐 ${escapeHTML(srvLbl)}</span>` : ''}
+              ${partyInfo ? `<span style="font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.4);">🔒 อยู่ตี้ ${escapeHTML(partyInfo.leaderName)}</span>` : ''}
             </span>
-            ${slotIdx >= 0 ? `<span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${slotIdx === 0 ? 'rgba(245, 158, 11, 0.25)' : 'rgba(20, 184, 166, 0.2)'}; color: ${slotIdx === 0 ? '#fde68a' : '#5eead4'}; border: 1px solid ${slotIdx === 0 ? 'rgba(251, 191, 36, 0.5)' : 'rgba(45, 212, 191, 0.4)'};">${slotIdx === 0 ? '👑 ช่อง 1 (หัวตี้)' : `🤝 ช่องที่ ${slotIdx + 1}`}</span>` : ''}
-          </label>
+            <span style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+              <span style="font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.34);">${jobIcon} ${escapeHTML(jobLabel)}</span>
+              ${lvChipHtml}
+              <small style="font-size: 10.5px; color: #64748b;">· Port ${escapeHTML(String(p.debugPort || '-'))}</small>
+            </span>
+          </span>
+          <span class="pgam-slot-badge" style="display: none; font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;"></span>
+        </label>
+      `;
+    }).join('');
+
+    const renderPartyGroupSlotsHtml = (groupsList, totalSelectedCount) => {
+      const multi = groupsList.length > 1;
+      const hasRemainder = totalSelectedCount > 0 && (totalSelectedCount % slotCount !== 0);
+      return groupsList.map((grp, gIdx) => {
+        const filled = grp.filter(Boolean).length;
+        const isLastIncomplete = hasRemainder && gIdx === groupsList.length - 1 && filled < slotCount;
+        const boxBorder = isLastIncomplete ? 'rgba(251, 146, 60, 0.7)' : 'rgba(251, 191, 36, 0.28)';
+        const boxBg = isLastIncomplete ? 'rgba(124, 45, 18, 0.16)' : 'rgba(15, 23, 42, 0.55)';
+        const groupHeaderHtml = (multi || isLastIncomplete)
+          ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid rgba(148,163,184,0.14);">
+               <span style="font-size:11.5px;font-weight:800;color:${isLastIncomplete ? '#fdba74' : '#fde68a'};">👑 ปาร์ตี้${unitWord}ที่ ${gIdx + 1}</span>
+               <span style="font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:999px;background:${isLastIncomplete ? 'rgba(251,146,60,0.2)' : 'rgba(16,185,129,0.18)'};color:${isLastIncomplete ? '#fdba74' : '#6ee7b7'};border:1px solid ${isLastIncomplete ? 'rgba(251,146,60,0.5)' : 'rgba(52,211,153,0.4)'};">${isLastIncomplete ? `⚠️ เศษ (${filled}/${slotCount} จอ)` : `✅ ครบ ${slotCount} จอ`}</span>
+             </div>`
+          : '';
+        const innerSlots = PARTY_SLOT_ROLE_META.slice(0, slotCount).map((meta, sIdx) => {
+          const sp = slotSubPlans[sIdx];
+          const c1Short = sp ? planClassLabel(sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : '-';
+          const c2Short = sp ? planClassLabel(sp.class2Target || sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : '-';
+          return `
+            <div style="display: flex; flex-direction: column; gap: 5px; min-width: 0; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 8px; padding: 7px 10px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex-wrap: wrap;">
+                <span style="font-size: 11.5px; font-weight: 800; color: ${meta.badgeColor}; white-space: nowrap;">
+                  ${sIdx === 0 ? '👑 ช่อง 1 (หัวตี้)' : `🤝 ช่องที่ ${sIdx + 1} (ลูกตี้)`}
+                </span>
+                <span style="font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.75); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-weight: 700; white-space: nowrap;">
+                  ${escapeHTML(c1Short)} ➔ ${escapeHTML(c2Short)}
+                </span>
+              </div>
+              <div style="font-size: 11px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;" title="${escapeHTML(sp ? sp.name : '')}">
+                📜 ${escapeHTML(sp ? sp.name : '-')}
+              </div>
+              <select class="form-select pgam-slot-prof-select" data-group-idx="${gIdx}" data-slot-idx="${sIdx}" style="width: 100%; min-width: 0; font-size: 12px; padding: 5px 9px; font-weight: 700; background: rgba(15, 23, 42, 0.9); color: #f8fafc; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 6px;"></select>
+            </div>
+          `;
+        }).join('');
+        return `
+          <div style="border: 1px solid ${boxBorder}; background: ${boxBg}; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px;">
+            ${groupHeaderHtml}
+            ${innerSlots}
+          </div>
         `;
       }).join('');
+    };
 
-      const slotMappingHtml = PARTY_SLOT_ROLE_META.map((meta, sIdx) => {
-        const sp = slotSubPlans[sIdx];
-        const assignedPid = slotAssignedProfileIds[sIdx] || '';
-        const c1Short = sp ? planClassLabel(sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : '-';
-        const c2Short = sp ? planClassLabel(sp.class2Target || sp.class1Target || '').replace(/^\[Class \d\]\s*/, '').split(' (')[0] : '-';
-        return `
-          <div style="display: flex; flex-direction: column; gap: 5px; min-width: 0; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 8px; padding: 7px 10px;">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex-wrap: wrap;">
-              <span style="font-size: 11.5px; font-weight: 800; color: ${meta.badgeColor}; white-space: nowrap;">
-                ${sIdx === 0 ? '👑 ช่อง 1 (หัวตี้)' : `🤝 ช่องที่ ${sIdx + 1} (ลูกตี้)`}
-              </span>
-              <span style="font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.75); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-weight: 700; white-space: nowrap;">
-                ${escapeHTML(c1Short)} ➔ ${escapeHTML(c2Short)}
-              </span>
+    modal.innerHTML = `
+      <div class="modal-card" style="width: min(940px, 96vw) !important; max-width: min(940px, 96vw) !important; max-height: 92vh; display: flex; flex-direction: column; background: #0f172a; border: 1.5px solid rgba(251, 191, 36, 0.55); border-radius: 14px; padding: 16px 20px; box-shadow: 0 25px 65px rgba(0,0,0,0.85); color: #f8fafc; box-sizing: border-box;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 10px;">
+          <div style="min-width: 0; flex: 1;">
+            <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 3px;">
+              <span style="font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.5); white-space: nowrap;">👑 ใช้งานกลุ่มแผนปาร์ตี้ ${slotCount} ตำแหน่ง</span>
+              <h3 style="margin: 0; font-size: 15.5px; font-weight: 800; color: #f8fafc; line-height: 1.35;">${escapeHTML(groupPlan.name)}</h3>
             </div>
-            <div style="font-size: 11px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;" title="${escapeHTML(sp ? sp.name : '')}">
-              📜 ${escapeHTML(sp ? sp.name : '-')}
-            </div>
-            <select class="form-select pgam-slot-prof-select" data-slot-idx="${sIdx}" style="width: 100%; min-width: 0; font-size: 12px; padding: 5px 9px; font-weight: 700; background: rgba(15, 23, 42, 0.9); color: #f8fafc; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 6px;">
-              <option value="">— ยังไม่ได้เลือกจอสำหรับช่องที่ ${sIdx + 1} —</option>
-              ${selectedIds.map(pid => {
-                const pr = currentProfiles.find(x => x && x.id === pid);
-                const cname = pr?.liveState?.charName || pr?.lastCharName || '';
-                const cls = pr?.liveState?.charClass || pr?.lastCharClass || '';
-                const lv = pr?.liveState?.level || pr?.lastLevel || '';
-                return `<option value="${escapeHTML(pid)}" ${pid === assignedPid ? 'selected' : ''}>${escapeHTML(pr ? pr.name : pid)}${cname ? ` [${escapeHTML(cname)}]` : ''}${cls ? ` · ${escapeHTML(cls)}` : ''}${lv ? ` Lv.${escapeHTML(String(lv))}` : ''}</option>`;
-              }).join('')}
-            </select>
+            <div id="pgam-subtitle" style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px;"></div>
           </div>
-        `;
-      }).join('');
+          <button type="button" class="modal-close" id="pgam-close-x" style="font-size: 22px; flex-shrink: 0;">&times;</button>
+        </div>
 
-      modal.innerHTML = `
-        <div class="modal-card" style="width: min(940px, 96vw) !important; max-width: min(940px, 96vw) !important; max-height: 92vh; display: flex; flex-direction: column; background: #0f172a; border: 1.5px solid rgba(251, 191, 36, 0.55); border-radius: 14px; padding: 16px 20px; box-shadow: 0 25px 65px rgba(0,0,0,0.85); color: #f8fafc; box-sizing: border-box;">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 10px;">
-            <div style="min-width: 0; flex: 1;">
-              <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 3px;">
-                <span style="font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.5); white-space: nowrap;">👑 ใช้งานกลุ่มแผนปาร์ตี้ 5 ตำแหน่ง</span>
-                <h3 style="margin: 0; font-size: 15.5px; font-weight: 800; color: #f8fafc; line-height: 1.35;">${escapeHTML(groupPlan.name)}</h3>
-              </div>
-              <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px;">${headerSubtitle}</div>
-            </div>
-            <button type="button" class="modal-close" id="pgam-close-x" style="font-size: 22px; flex-shrink: 0;">&times;</button>
-          </div>
+        ${renderPlanMarketListAssignBadgeHtml(groupPlan)}
 
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
-            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-              <button type="button" class="btn btn-primary btn-sm" id="pgam-autopick-5" style="font-size: 11.5px; padding: 5px 11px; font-weight: 800; background: linear-gradient(135deg, #0284c7, #2563eb);">
-                ⚡ เลือกให้ครบ 5 จอว่างอัตโนมัติ (ไม่ดึงตี้เดิม)
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" id="pgam-clear-picks" style="font-size: 11px; padding: 5px 10px;">
-                ล้างที่เลือก${lockedFirstId ? ' (ยกเว้นจอตั้งต้น)' : ''}
-              </button>
-              ${existingPartyByProfileId.size > 0 ? `
-                <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: #94a3b8; cursor: pointer; margin-left: 4px;">
-                  <input type="checkbox" id="pgam-allow-steal-cb" ${allowStealExistingParty ? 'checked' : ''} style="accent-color: #f59e0b;">
-                  <span>ปลดล็อกจอที่มีตี้แล้ว</span>
-                </label>
-              ` : ''}
-            </div>
-            <span style="font-size: 11.5px; font-weight: 800; color: ${selectedIds.length === 5 ? '#4ade80' : '#fbbf24'};">
-              ${selectedIds.length === 5 ? '✅ เลือกครบ 5 จอแล้ว พร้อมยัดแผนและสร้างปาร์ตี้!' : `⏳ เลือกแล้ว ${selectedIds.length} / 5 จอ (ขาดอีก ${needMore} จอ)`}
-            </span>
-          </div>
-
-          <!-- 2-Column Layout: Left = Screen Checklist, Right = 5-Slot Auto Assignment -->
-          <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; flex: 1 1 auto; min-height: 0; overflow: hidden;">
-            <div style="display: flex; flex-direction: column; min-height: 0; min-width: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 10px; padding: 8px 10px;">
-              <div style="font-size: 11.5px; font-weight: 800; color: #38bdf8; margin-bottom: 6px;">
-                🖥️ 1. ติ๊กเลือกจอเกม (${lockedFirstId ? 'เลือกเพิ่มอีก 4 จอให้ครบ 5' : 'เลือก 5 จอ'})
-              </div>
-              <div style="flex: 1 1 auto; min-height: 0; max-height: 390px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 4px;">
-                ${profileRowsHtml}
-              </div>
-            </div>
-
-            <div style="display: flex; flex-direction: column; min-height: 0; min-width: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(251, 191, 36, 0.25); border-radius: 10px; padding: 8px 10px;">
-              <div style="font-size: 11.5px; font-weight: 800; color: #fde68a; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;">
-                <span>🎯 2. ตำแหน่ง Plan ปาร์ตี้ 1–5 (จัดให้อัตโนมัติ · สลับจอได้)</span>
-              </div>
-              <div style="flex: 1 1 auto; min-height: 0; max-height: 330px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; padding-right: 4px;">
-                ${slotMappingHtml}
-              </div>
-              <div style="margin-top: 8px; padding: 7px 9px; border-radius: 7px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(52, 211, 153, 0.28); font-size: 10.5px; color: #A7F3D0; line-height: 1.45;">
-                💡 <b>ระบบสร้างปาร์ตี้อัตโนมัติ (เฉพาะครั้งแรกที่ใส่ Plan):</b> เมื่อกดยืนยัน ระบบจะยัด Plan ให้ทั้ง 5 จอและสร้างปาร์ตี้โดยให้ <b>ช่องที่ 1 เป็นหัวตี้</b> ทันที · หากภายหลังผู้ใช้งานกดแยกปาร์ตี้หรือเตะคนในตี้ออกในเกมเอง ระบบจะไม่บังคับดึงกลับเข้าตี้ และตัวที่ออกตี้จะยังคงรันตาม Plan ปกติ
-              </div>
-            </div>
-          </div>
-
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.16);">
-            <button type="button" class="btn btn-secondary btn-sm" id="pgam-edit-group-btn" style="font-size: 11.5px;">
-              ✏️ แก้ไขการจัดวาง 5 แผนในกลุ่มนี้
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+          <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+            <button type="button" class="btn btn-primary btn-sm" id="pgam-autopick-5" style="font-size: 11.5px; padding: 5px 11px; font-weight: 800; background: linear-gradient(135deg, #0284c7, #2563eb);">
+              ⚡ เพิ่มให้ครบ${unitWord}ถัดไป (+${slotCount} จอ)
             </button>
-            <div style="display: flex; gap: 8px;">
-              <button type="button" class="btn btn-secondary" id="pgam-cancel">ยกเลิก</button>
-              <button type="button" class="btn btn-success" id="pgam-confirm" ${selectedIds.length === 0 ? 'disabled' : ''} style="font-weight: 800; padding: 7px 16px; background: linear-gradient(135deg, #10b981, #059669);">
-                🚀 ยืนยันยัด Plan (${selectedIds.length}/5 จอ) &amp; สร้างปาร์ตี้อัตโนมัติ
+            <button type="button" class="btn btn-primary btn-sm" id="pgam-autopick-all-pairs" style="font-size: 11.5px; padding: 5px 10px; font-weight: 800; background: linear-gradient(135deg, #059669, #0d9488);">
+              ⚡ เลือกจอว่างครบทุก${unitWord}
+            </button>
+            ${!lockedFirstId && preselectedList.length === 0 && globalSelectedList.length > 0 ? `
+              <button type="button" class="btn btn-secondary btn-sm" id="pgam-use-selected" style="font-size: 11px; padding: 5px 10px; border-color: rgba(56,189,248,0.45); color: #7dd3fc;">
+                ☑️ ใช้จอที่เลือกไว้ (${globalSelectedList.length} จอ)
               </button>
+            ` : ''}
+            <button type="button" class="btn btn-secondary btn-sm" id="pgam-clear-picks" style="font-size: 11px; padding: 5px 10px;">
+              ล้างที่เลือก${lockedFirstId ? ' (ยกเว้นจอตั้งต้น)' : ''}
+            </button>
+            ${existingPartyByProfileId.size > 0 ? `
+              <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: #94a3b8; cursor: pointer; margin-left: 4px;">
+                <input type="checkbox" id="pgam-allow-steal-cb" ${allowStealExistingParty ? 'checked' : ''} style="accent-color: #f59e0b;">
+                <span>ปลดล็อกจอที่มีตี้แล้ว</span>
+              </label>
+            ` : ''}
+            ${(!groupPlan.marketList?.enabled && Array.isArray(groupPlan.marketKeepRules) && groupPlan.marketKeepRules.length > 0) ? `
+              <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: #6ee7b7; cursor: pointer; margin-left: 4px;">
+                <input type="checkbox" id="pgam-market-keep-cb" ${applyMarketKeep ? 'checked' : ''} style="accent-color: #10b981;">
+                <span>🛡️ กันขายของแพงอัตโนมัติ (${groupPlan.marketKeepRules.length})</span>
+              </label>
+            ` : ''}
+          </div>
+          <span id="pgam-status-badge" style="font-size: 11.5px; font-weight: 800;"></span>
+        </div>
+
+        <!-- 2-Column Layout: Left = Screen Checklist, Right = Slot Auto Assignment -->
+        <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; flex: 1 1 auto; min-height: 0; overflow: hidden;">
+          <div style="display: flex; flex-direction: column; min-height: 0; min-width: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 10px; padding: 8px 10px;">
+            <div style="font-size: 11.5px; font-weight: 800; color: #38bdf8; margin-bottom: 6px;">
+              🖥️ 1. ติ๊กเลือกจอเกม (${lockedFirstId ? `เพิ่มให้ครบ${unitWord} ทีละ ${slotCount} จอ` : `เลือกทีละ ${slotCount} จอต่อ 1 ${unitWord}`})
+            </div>
+            <div id="pgam-profile-list" style="flex: 1 1 auto; min-height: 0; max-height: 390px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 4px;">
+              ${profileRowsHtml}
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; min-height: 0; min-width: 0; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(251, 191, 36, 0.25); border-radius: 10px; padding: 8px 10px;">
+            <div style="font-size: 11.5px; font-weight: 800; color: #fde68a; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;">
+              <span>🎯 2. ตำแหน่ง Plan ปาร์ตี้ 1–${slotCount} (จัดให้อัตโนมัติ · สลับจอได้)</span>
+            </div>
+            <div id="pgam-slot-list" style="flex: 1 1 auto; min-height: 0; max-height: 330px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding-right: 4px;">
+              ${renderPartyGroupSlotsHtml(partyGroups, selectedIds.length)}
+            </div>
+            <div style="margin-top: 8px; padding: 7px 9px; border-radius: 7px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(52, 211, 153, 0.28); font-size: 10.5px; color: #A7F3D0; line-height: 1.45;">
+              💡 <b>ระบบสร้างปาร์ตี้อัตโนมัติ (เลือกได้หลาย${unitWord}พร้อมกัน):</b> เลือกครบชุดละ ${slotCount} จอแล้วกดยืนยัน ระบบจะจัดปาร์ตี้ให้ครบทุก${unitWord}ทันที · หากเลือกเหลือเศษไม่ครบ${unitWord} ระบบจะแจ้งเตือนให้เลือกให้ครบก่อนกดใช้งาน
             </div>
           </div>
         </div>
-      `;
 
-      modal.querySelector('#pgam-close-x').onclick = () => modal.classList.remove('active');
-      modal.querySelector('#pgam-cancel').onclick = () => modal.classList.remove('active');
-      modal.querySelector('#pgam-edit-group-btn').onclick = () => {
-        modal.classList.remove('active');
-        openPartyGroupPlanEditor(groupPlan.id);
-      };
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.16);">
+          <button type="button" class="btn btn-secondary btn-sm" id="pgam-edit-group-btn" style="font-size: 11.5px;">
+            ✏️ แก้ไขการจัดวางแผนในกลุ่มนี้
+          </button>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-secondary" id="pgam-cancel">ยกเลิก</button>
+            <button type="button" class="btn btn-success" id="pgam-confirm" style="font-weight: 800; padding: 7px 16px; background: linear-gradient(135deg, #10b981, #059669);"></button>
+          </div>
+        </div>
+      </div>
+    `;
 
-      modal.querySelectorAll('.pgam-prof-cb').forEach(cb => {
-        cb.onchange = () => {
-          const pid = cb.value;
-          if (cb.checked) {
-            if (!selectedIds.includes(pid) && selectedIds.length < 5) {
-              selectedIds.push(pid);
-            }
-          } else if (pid !== lockedFirstId) {
-            selectedIds = selectedIds.filter(x => x !== pid);
-          }
-          slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
-          renderAssignModal();
-        };
-      });
-
-      modal.querySelectorAll('.pgam-slot-prof-select').forEach(sel => {
-        sel.onchange = () => {
-          const sIdx = Number(sel.getAttribute('data-slot-idx')) || 0;
-          const newPid = sel.value || null;
-          const oldPid = slotAssignedProfileIds[sIdx];
-          if (newPid) {
-            const otherIdx = slotAssignedProfileIds.indexOf(newPid);
-            if (otherIdx >= 0 && otherIdx !== sIdx) {
-              slotAssignedProfileIds[otherIdx] = oldPid;
-            }
-          }
-          slotAssignedProfileIds[sIdx] = newPid;
-          renderAssignModal();
-        };
-      });
-
-      const allowStealCb = modal.querySelector('#pgam-allow-steal-cb');
-      if (allowStealCb) {
-        allowStealCb.onchange = () => {
-          allowStealExistingParty = Boolean(allowStealCb.checked);
-          renderAssignModal();
-        };
+    const subtitleEl = modal.querySelector('#pgam-subtitle');
+    const statusBadgeEl = modal.querySelector('#pgam-status-badge');
+    const profileListEl = modal.querySelector('#pgam-profile-list');
+    const slotListEl = modal.querySelector('#pgam-slot-list');
+    const confirmBtnEl = modal.querySelector('#pgam-confirm');
+    const rowByPid = new Map();
+    profileListEl.querySelectorAll('.pgam-prof-row').forEach(row => {
+      const pid = row.getAttribute('data-pid');
+      if (pid) {
+        rowByPid.set(pid, {
+          row,
+          cb: row.querySelector('.pgam-prof-cb'),
+          slotBadge: row.querySelector('.pgam-slot-badge')
+        });
+      }
+    });
+    // In-place DOM state sync for left profile list + dynamic grouped slot cards on right
+    const syncAssignModalState = () => {
+      const rem = selectedIds.length % slotCount;
+      const fullGroups = Math.floor(selectedIds.length / slotCount);
+      const isComplete = selectedIds.length > 0 && rem === 0;
+      const needMore = rem === 0 ? 0 : (slotCount - rem);
+      if (subtitleEl) subtitleEl.innerHTML = buildHeaderSubtitle();
+      if (statusBadgeEl) {
+        if (selectedIds.length === 0) {
+          statusBadgeEl.style.color = '#fbbf24';
+          statusBadgeEl.textContent = `⏳ เลือกอย่างน้อย ${slotCount} จอ (ทีละ ${slotCount} จอต่อ 1 ${unitWord})`;
+        } else if (isComplete) {
+          statusBadgeEl.style.color = '#4ade80';
+          statusBadgeEl.textContent = `✅ เลือกครบ ${fullGroups} ${unitWord} (${selectedIds.length} จอ) พร้อมยัดแผนและสร้างปาร์ตี้!`;
+        } else {
+          statusBadgeEl.style.color = '#fb923c';
+          statusBadgeEl.textContent = `⚠️ เลือกอยู่ ${selectedIds.length} จอ (เหลือเศษ ${rem} จอ — ขาดอีก ${needMore} จอให้ครบ${unitWord})`;
+        }
       }
 
-      modal.querySelector('#pgam-clear-picks').onclick = () => {
-        selectedIds = lockedFirstId ? [lockedFirstId] : [];
-        slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
-        renderAssignModal();
-      };
+      const slotPlacementByPid = new Map();
+      partyGroups.forEach((grp, gIdx) => {
+        const grpHasIncomplete = !isComplete && gIdx === partyGroups.length - 1;
+        grp.forEach((pid, sIdx) => {
+          if (pid) slotPlacementByPid.set(pid, { gIdx, sIdx, grpHasIncomplete });
+        });
+      });
 
-      modal.querySelector('#pgam-autopick-5').onclick = () => {
+      for (const [pid, refs] of rowByPid.entries()) {
+        const isLocked = pid === lockedFirstId;
+        const isChecked = selectedIds.includes(pid);
+        const protectedOther = isProtectedByOtherParty(pid);
+        const disableCheck = protectedOther;
+        const placement = slotPlacementByPid.get(pid) || null;
+
+        if (refs.cb) {
+          refs.cb.checked = isChecked;
+          refs.cb.disabled = isLocked || disableCheck;
+        }
+        refs.row.style.cursor = disableCheck ? 'not-allowed' : 'pointer';
+        refs.row.style.opacity = disableCheck ? '0.52' : '1';
+        refs.row.style.background = placement?.grpHasIncomplete
+          ? 'rgba(251, 146, 60, 0.14)'
+          : (isChecked ? 'rgba(245, 158, 11, 0.14)' : 'rgba(15, 23, 42, 0.7)');
+        refs.row.style.borderColor = placement?.grpHasIncomplete
+          ? 'rgba(251, 146, 60, 0.65)'
+          : (isChecked ? 'rgba(251, 191, 36, 0.5)' : 'rgba(148, 163, 184, 0.16)');
+
+        if (refs.slotBadge) {
+          if (placement) {
+            const { gIdx, sIdx, grpHasIncomplete } = placement;
+            refs.slotBadge.style.display = 'inline-flex';
+            if (grpHasIncomplete) {
+              refs.slotBadge.style.background = 'rgba(251, 146, 60, 0.24)';
+              refs.slotBadge.style.color = '#fdba74';
+              refs.slotBadge.style.border = '1px solid rgba(251, 146, 60, 0.55)';
+              refs.slotBadge.textContent = partyGroups.length > 1
+                ? `⚠️ เศษตี้ #${gIdx + 1} · ช่อง ${sIdx + 1}`
+                : `⚠️ เศษ · ช่อง ${sIdx + 1}`;
+            } else {
+              refs.slotBadge.style.background = sIdx === 0 ? 'rgba(245, 158, 11, 0.25)' : 'rgba(20, 184, 166, 0.2)';
+              refs.slotBadge.style.color = sIdx === 0 ? '#fde68a' : '#5eead4';
+              refs.slotBadge.style.border = `1px solid ${sIdx === 0 ? 'rgba(251, 191, 36, 0.5)' : 'rgba(45, 212, 191, 0.4)'}`;
+              refs.slotBadge.textContent = partyGroups.length > 1
+                ? `${sIdx === 0 ? '👑' : '🤝'} ตี้ #${gIdx + 1} · ${sIdx === 0 ? 'หัวตี้' : `ช่อง ${sIdx + 1}`}`
+                : (sIdx === 0 ? '👑 ช่อง 1 (หัวตี้)' : `🤝 ช่องที่ ${sIdx + 1}`);
+            }
+          } else {
+            refs.slotBadge.style.display = 'none';
+            refs.slotBadge.textContent = '';
+          }
+        }
+      }
+
+      const selectOptionsBase = selectedIds.map(pid => {
+        const pr = currentProfiles.find(x => x && x.id === pid);
+        const meta = getPartyAssignProfileMeta(pr);
+        const lvTxt = meta.baseLv !== null
+          ? ` · Lv.${meta.baseLv}${meta.jobLv !== null ? ` (J.${meta.jobLv})` : ''}`
+          : '';
+        return {
+          pid,
+          label: `${pr ? pr.name : pid} [${meta.charName}] · ${meta.jobLabel}${lvTxt}`
+        };
+      });
+
+      const prevSlotScroll = slotListEl.scrollTop;
+      slotListEl.innerHTML = renderPartyGroupSlotsHtml(partyGroups, selectedIds.length);
+      slotListEl.querySelectorAll('.pgam-slot-prof-select').forEach(sel => {
+        const gIdx = Number(sel.getAttribute('data-group-idx')) || 0;
+        const sIdx = Number(sel.getAttribute('data-slot-idx')) || 0;
+        const assignedPid = partyGroups[gIdx]?.[sIdx] || '';
+        sel.innerHTML = [
+          `<option value="">— ยังไม่ได้เลือกจอสำหรับช่องที่ ${sIdx + 1} —</option>`,
+          ...selectOptionsBase.map(opt =>
+            `<option value="${escapeHTML(opt.pid)}" ${opt.pid === assignedPid ? 'selected' : ''}>${escapeHTML(opt.label)}</option>`
+          )
+        ].join('');
+        sel.value = assignedPid;
+      });
+      slotListEl.scrollTop = prevSlotScroll;
+
+      if (confirmBtnEl) {
+        confirmBtnEl.disabled = selectedIds.length === 0;
+        if (selectedIds.length === 0) {
+          confirmBtnEl.textContent = `🚀 ยืนยันยัด Plan (0/${slotCount} จอ) & สร้างปาร์ตี้อัตโนมัติ`;
+        } else if (isComplete) {
+          confirmBtnEl.textContent = `🚀 ยืนยันยัด Plan (${fullGroups} ${unitWord} · ${selectedIds.length} จอ) & สร้างปาร์ตี้อัตโนมัติ`;
+        } else {
+          confirmBtnEl.textContent = `⚠️ เลือกอยู่ ${selectedIds.length} จอ (เหลือเศษ ${rem} จอ · กรุณาเลือกให้ครบ${unitWord})`;
+        }
+      }
+    };
+
+    modal.querySelector('#pgam-close-x').onclick = () => modal.classList.remove('active');
+    modal.querySelector('#pgam-cancel').onclick = () => modal.classList.remove('active');
+    modal.querySelector('#pgam-edit-group-btn').onclick = () => {
+      modal.classList.remove('active');
+      openPartyGroupPlanEditor(groupPlan.id);
+    };
+
+    profileListEl.addEventListener('change', (e) => {
+      const cb = e.target && e.target.closest('.pgam-prof-cb');
+      if (!cb) return;
+      const pid = cb.value;
+      if (cb.checked) {
+        if (!selectedIds.includes(pid)) {
+          selectedIds.push(pid);
+        }
+      } else if (pid !== lockedFirstId) {
+        selectedIds = selectedIds.filter(x => x !== pid);
+      }
+      partyGroups = buildPartyGroups(selectedIds, partyGroups);
+      syncAssignModalState();
+    });
+
+    slotListEl.addEventListener('change', (e) => {
+      const sel = e.target && e.target.closest('.pgam-slot-prof-select');
+      if (!sel) return;
+      const gIdx = Number(sel.getAttribute('data-group-idx')) || 0;
+      const sIdx = Number(sel.getAttribute('data-slot-idx')) || 0;
+      const newPid = sel.value || null;
+      const grp = partyGroups[gIdx];
+      if (!grp) return;
+      const oldPid = grp[sIdx];
+      if (newPid) {
+        for (let og = 0; og < partyGroups.length; og++) {
+          const oi = partyGroups[og].indexOf(newPid);
+          if (oi >= 0 && !(og === gIdx && oi === sIdx)) {
+            partyGroups[og][oi] = oldPid;
+            break;
+          }
+        }
+      }
+      grp[sIdx] = newPid;
+      syncAssignModalState();
+    });
+
+    const allowStealCb = modal.querySelector('#pgam-allow-steal-cb');
+    if (allowStealCb) {
+      allowStealCb.onchange = () => {
+        allowStealExistingParty = Boolean(allowStealCb.checked);
+        syncAssignModalState();
+      };
+    }
+    const marketKeepCb = modal.querySelector('#pgam-market-keep-cb');
+    if (marketKeepCb) {
+      marketKeepCb.onchange = () => {
+        applyMarketKeep = Boolean(marketKeepCb.checked);
+      };
+    }
+
+    modal.querySelector('#pgam-clear-picks').onclick = () => {
+      selectedIds = lockedFirstId ? [lockedFirstId] : [];
+      partyGroups = buildPartyGroups(selectedIds, []);
+      syncAssignModalState();
+    };
+
+    const pgamUseSelectedBtn = modal.querySelector('#pgam-use-selected');
+    if (pgamUseSelectedBtn) {
+      pgamUseSelectedBtn.onclick = () => {
+        selectedIds = globalSelectedList.slice();
+        if (selectedIds.some(pid => existingPartyByProfileId.has(pid))) {
+          allowStealExistingParty = true;
+          const stealEl = modal.querySelector('#pgam-allow-steal-cb');
+          if (stealEl) stealEl.checked = true;
+        }
+        partyGroups = buildPartyGroups(selectedIds, []);
+        syncAssignModalState();
+      };
+    }
+
+    modal.querySelector('#pgam-autopick-5').onclick = () => {
+      const remNow = selectedIds.length % slotCount;
+      const targetLen = selectedIds.length === 0 ? slotCount : (remNow === 0 ? selectedIds.length + slotCount : selectedIds.length + (slotCount - remNow));
+      const anchorProf = (lockedFirstId && currentProfiles.find(p => p && p.id === lockedFirstId))
+        || (selectedIds[0] && currentProfiles.find(p => p && p.id === selectedIds[0]))
+        || currentProfiles.find(p => p && p.isRunning && !isProtectedByOtherParty(p.id))
+        || currentProfiles[0];
+      const anchorSrv = (anchorProf && typeof getProfileEffectiveServerKey === 'function')
+        ? getProfileEffectiveServerKey(anchorProf)
+        : '';
+      const anchorIdx = anchorProf ? currentProfiles.findIndex(p => p && p.id === anchorProf.id) : 0;
+
+      const rotated = [
+        ...currentProfiles.slice(Math.max(0, anchorIdx)),
+        ...currentProfiles.slice(0, Math.max(0, anchorIdx))
+      ];
+
+      // Pass 1: online, NOT in another party, same server
+      for (const c of rotated) {
+        if (selectedIds.length >= targetLen) break;
+        if (!c || selectedIds.includes(c.id)) continue;
+        if (isProtectedByOtherParty(c.id)) continue;
+        if (!c.isRunning) continue;
+        if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
+          const cSrv = getProfileEffectiveServerKey(c);
+          if (cSrv && cSrv !== anchorSrv) continue;
+        }
+        selectedIds.push(c.id);
+      }
+      // Pass 2: any free profile (not in another party) on same server
+      for (const c of rotated) {
+        if (selectedIds.length >= targetLen) break;
+        if (!c || selectedIds.includes(c.id)) continue;
+        if (isProtectedByOtherParty(c.id)) continue;
+        if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
+          const cSrv = getProfileEffectiveServerKey(c);
+          if (cSrv && cSrv !== anchorSrv) continue;
+        }
+        selectedIds.push(c.id);
+      }
+      partyGroups = buildPartyGroups(selectedIds, partyGroups);
+      syncAssignModalState();
+    };
+
+    const autopickAllBtn = modal.querySelector('#pgam-autopick-all-pairs');
+    if (autopickAllBtn) {
+      autopickAllBtn.onclick = () => {
         const anchorProf = (lockedFirstId && currentProfiles.find(p => p && p.id === lockedFirstId))
           || (selectedIds[0] && currentProfiles.find(p => p && p.id === selectedIds[0]))
           || currentProfiles.find(p => p && p.isRunning && !isProtectedByOtherParty(p.id))
@@ -21305,95 +24826,113 @@ function setupPlanModalEventListeners() {
         const anchorSrv = (anchorProf && typeof getProfileEffectiveServerKey === 'function')
           ? getProfileEffectiveServerKey(anchorProf)
           : '';
-        const anchorIdx = anchorProf ? currentProfiles.findIndex(p => p && p.id === anchorProf.id) : 0;
-
-        // Order candidates starting from anchorIdx forward so adjacent profiles in the same 5-screen group (e.g. จอที่ 26..30) are picked together!
-        const rotated = [
-          ...currentProfiles.slice(Math.max(0, anchorIdx)),
-          ...currentProfiles.slice(0, Math.max(0, anchorIdx))
+        const freePool = currentProfiles.filter(c => {
+          if (!c) return false;
+          if (c.id !== lockedFirstId && isProtectedByOtherParty(c.id)) return false;
+          if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
+            const cSrv = getProfileEffectiveServerKey(c);
+            if (cSrv && cSrv !== anchorSrv) return false;
+          }
+          return true;
+        });
+        const onlineFirst = [
+          ...freePool.filter(c => c.id === lockedFirstId),
+          ...freePool.filter(c => c.id !== lockedFirstId && c.isRunning),
+          ...freePool.filter(c => c.id !== lockedFirstId && !c.isRunning)
         ];
-
-        // Pass 1: online, NOT in another party, not already using a party slot plan in another group, same server
-        for (const c of rotated) {
-          if (selectedIds.length >= 5) break;
-          if (!c || selectedIds.includes(c.id)) continue;
-          if (isProtectedByOtherParty(c.id)) continue;
-          if (!c.isRunning) continue;
-          if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
-            const cSrv = getProfileEffectiveServerKey(c);
-            if (cSrv && cSrv !== anchorSrv) continue;
+        const maxComplete = Math.floor(onlineFirst.length / slotCount) * slotCount;
+        if (maxComplete < slotCount) {
+          if (typeof showToast === 'function') {
+            showToast(`⚠️ จอว่างในเซิร์ฟเวอร์นี้มี ${onlineFirst.length} จอ ยังไม่พอจัด 1 ${unitWord} (${slotCount} จอ)`, 'warning');
           }
-          selectedIds.push(c.id);
+          return;
         }
-        // Pass 2: any free profile (not in another party) on same server
-        for (const c of rotated) {
-          if (selectedIds.length >= 5) break;
-          if (!c || selectedIds.includes(c.id)) continue;
-          if (isProtectedByOtherParty(c.id)) continue;
-          if (anchorSrv && typeof getProfileEffectiveServerKey === 'function') {
-            const cSrv = getProfileEffectiveServerKey(c);
-            if (cSrv && cSrv !== anchorSrv) continue;
-          }
-          selectedIds.push(c.id);
-        }
-        slotAssignedProfileIds = autoAssignProfilesTo5Slots(selectedIds, slotSubPlans);
-        renderAssignModal();
+        selectedIds = onlineFirst.slice(0, maxComplete).map(c => c.id);
+        partyGroups = buildPartyGroups(selectedIds, []);
+        syncAssignModalState();
       };
+    }
 
-      modal.querySelector('#pgam-confirm').onclick = async () => {
+    confirmBtnEl.onclick = async () => {
+      const nSel = selectedIds.length;
+      if (nSel === 0) {
+        alert(`กรุณาเลือกจอเกมอย่างน้อย ${slotCount} จอ`);
+        return;
+      }
+      const rem = nSel % slotCount;
+      if (rem !== 0) {
+        const fullGroups = Math.floor(nSel / slotCount);
+        const warnMsg = `⚠️ กรุณาเลือกจอให้ครบ${unitWord}!\n\nกลุ่มแผน "${groupPlan.name}" ใช้ตี้ละ ${slotCount} จอ\nตอนนี้คุณเลือกอยู่ ${nSel} จอ (จัดได้ ${fullGroups} ${unitWord} เหลือเศษ ${rem} จอ)\n\nกรุณาเลือกเพิ่มอีก ${slotCount - rem} จอ หรือเอาออก ${rem} จอ เพื่อให้ครบ${unitWord}ก่อนกดใช้แผนครับ`;
+        if (typeof showToast === 'function') {
+          showToast(`⚠️ เลือกอยู่ ${nSel} จอ เหลือเศษ ${rem} จอ — กรุณาเลือกให้ครบ${unitWord}ก่อนกดใช้ Plan`, 'warning');
+        }
+        alert(warnMsg);
+        return;
+      }
+
+      const payloadGroups = [];
+      const seenConfirmIds = new Set();
+      for (let gIdx = 0; gIdx < partyGroups.length; gIdx++) {
+        const grp = partyGroups[gIdx];
         const activeMappings = [];
-        for (let sIdx = 0; sIdx < 5; sIdx++) {
-          const cid = slotAssignedProfileIds[sIdx];
-          if (!cid) continue;
+        for (let sIdx = 0; sIdx < slotCount; sIdx++) {
+          const cid = grp[sIdx];
+          if (!cid) {
+            alert(`⚠️ ปาร์ตี้${unitWord}ที่ ${gIdx + 1} ช่องที่ ${sIdx + 1} ยังไม่ได้เลือกจอเกม กรุณาจัดให้ครบทุกช่อง`);
+            return;
+          }
+          if (seenConfirmIds.has(cid)) {
+            alert(`⚠️ พบจอซ้ำกันในรายการปาร์ตี้ กรุณาตรวจสอบช่องปาร์ตี้ให้ไม่ซ้ำกัน`);
+            return;
+          }
+          seenConfirmIds.add(cid);
           activeMappings.push({
             slotIndex: sIdx,
             clientProfileId: cid,
             subPlanId: slotSubPlans[sIdx]?.id || groupPlan.id
           });
         }
-        if (activeMappings.length === 0) {
-          alert('กรุณาเลือกจอเกมอย่างน้อย 1 จอ');
-          return;
-        }
-        if (activeMappings.length < 5 && !confirm(`คุณเลือกไว้ ${activeMappings.length} / 5 จอ — ต้องการยัด Plan และสร้างปาร์ตี้เฉพาะ ${activeMappings.length} จอนี้เลยหรือไม่?`)) {
-          return;
-        }
+        payloadGroups.push({ slotAssignments: activeMappings });
+      }
 
-        const btn = modal.querySelector('#pgam-confirm');
-        btn.disabled = true;
-        btn.textContent = '⏳ กำลังยัด Plan ทั้ง 5 จอ & สร้างปาร์ตี้...';
-        try {
-          const res = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(groupPlan.id)}/assign-party-group`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              slotAssignments: activeMappings,
-              createAutoParty: true
-            })
-          });
-          const result = await res.json();
-          if (res.ok && result.success) {
-            modal.classList.remove('active');
-            await fetchAndRenderPlanProfiles();
-            if (typeof refreshPlanLiveStatus === 'function') refreshPlanLiveStatus();
-            if (typeof renderProfiles === 'function') renderProfiles();
-            if (typeof showToast === 'function') {
-              showToast(`👑 ยัด Plan ปาร์ตี้ครบ ${activeMappings.length} จอ & สร้างปาร์ตี้อัตโนมัติเรียบร้อยแล้ว!`, 'success');
-            }
-            alert(`👑 ${result.message}`);
-          } else {
-            alert('❌ ' + (result.error || 'ไม่สามารถยัดแผนกลุ่มปาร์ตี้ได้'));
+      confirmBtnEl.disabled = true;
+      confirmBtnEl.textContent = `⏳ กำลังยัด Plan ทั้ง ${payloadGroups.length} ${unitWord} (${nSel} จอ) & สร้างปาร์ตี้...`;
+      try {
+        const res = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(groupPlan.id)}/assign-party-group`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            partyGroups: payloadGroups,
+            strictFullGroups: true,
+            createAutoParty: true,
+            teamTactic: groupPlan.recommendedTactic || groupPlan.partyTactic || undefined,
+            tankSlotIndex: groupPlan.recommendedTankSlotIndex,
+            applyMarketKeep
+          })
+        });
+        const result = await res.json();
+        if (res.ok && result.success) {
+          modal.classList.remove('active');
+          await fetchAndRenderPlanProfiles();
+          if (typeof refreshPlanLiveStatus === 'function') refreshPlanLiveStatus();
+          if (typeof renderProfiles === 'function') renderProfiles();
+          if (typeof window.refreshPartyManagerData === 'function') window.refreshPartyManagerData();
+          if (typeof showToast === 'function') {
+            showToast(`👑 ยัด Plan ปาร์ตี้ครบ ${payloadGroups.length} ${unitWord} (${nSel} จอ) & สร้างปาร์ตี้อัตโนมัติเรียบร้อยแล้ว!`, 'success');
           }
-        } catch (err) {
-          alert('❌ เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
-        } finally {
-          btn.disabled = false;
-          btn.textContent = `🚀 ยืนยันยัด Plan (${selectedIds.length}/5 จอ) & สร้างปาร์ตี้อัตโนมัติ`;
+          alert(`👑 ${result.message}`);
+        } else {
+          alert('❌ ' + (result.error || 'ไม่สามารถยัดแผนกลุ่มปาร์ตี้ได้'));
         }
-      };
+      } catch (err) {
+        alert('❌ เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+      } finally {
+        confirmBtnEl.disabled = false;
+        syncAssignModalState();
+      }
     };
 
-    renderAssignModal();
+    syncAssignModalState();
     modal.classList.add('active');
   }
   window.openPartyGroupAssignModal = openPartyGroupAssignModal;
@@ -21401,6 +24940,8 @@ function setupPlanModalEventListeners() {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', () => markPlanDirty());
   });
+  const humanizeModeSel = document.getElementById('plan-editor-humanize-mode');
+  if (humanizeModeSel) humanizeModeSel.addEventListener('change', () => markPlanDirty());
 
   const btnCreate = document.getElementById("btn-create-new-plan");
   if (btnCreate) btnCreate.onclick = createNewPlanProfile;
@@ -21451,7 +24992,325 @@ function setupPlanModalEventListeners() {
 
   const btnExport = document.getElementById("btn-export-plans");
   if (btnExport) btnExport.onclick = handleExportPlansClick;
+
+  setupUserPlanSyncControls();
 }
+
+// ==========================================
+// CROSS-MACHINE INSTANT AUTOMATIC PLAN PROFILE SYNC UI
+// ==========================================
+let userPlanSyncStatusInFlight = false;
+let userPlanSyncManualInFlight = false;
+let lastUserPlanSyncStatus = null;
+
+function formatUserPlanSyncClock(ts) {
+  const ms = Number(ts) || 0;
+  if (ms <= 0) return '';
+  try {
+    return new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false });
+  } catch (_) {
+    return '';
+  }
+}
+
+function renderUserPlanSyncBar(st) {
+  lastUserPlanSyncStatus = st || null;
+  const toggleEl = document.getElementById('plan-user-sync-toggle');
+  const pillEl = document.getElementById('plan-user-sync-status-pill');
+  const btnNow = document.getElementById('btn-plan-user-sync-now');
+  if (!toggleEl && !pillEl && !btnNow) return;
+
+  const authenticated = Boolean(st && st.authenticated);
+  const enabled = Boolean(st && st.enabled);
+  const syncing = Boolean((st && st.syncing) || userPlanSyncManualInFlight);
+  const lastError = String(st?.lastError || '').trim();
+  const syncedCount = Math.max(0, Number(st?.syncedPlanCount) || 0);
+  const pendingCount = Math.max(0, Number(st?.pendingCount) || 0);
+  const devName = String(st?.lastUpdatedByDeviceName || '').trim();
+  const timeStr = formatUserPlanSyncClock(st?.lastSyncAt);
+
+  if (toggleEl) {
+    toggleEl.checked = enabled;
+    toggleEl.disabled = !st || !authenticated;
+  }
+
+  if (btnNow) {
+    btnNow.disabled = !st || !authenticated || syncing;
+    btnNow.innerHTML = syncing
+      ? '<span>⏳</span> กำลังซิงก์...'
+      : '<span>🔄</span> ซิงก์ตอนนี้';
+    btnNow.style.opacity = btnNow.disabled ? '0.6' : '1';
+    btnNow.style.cursor = btnNow.disabled ? 'not-allowed' : 'pointer';
+  }
+
+  if (!pillEl) return;
+
+  const setPillStyle = (bg, color, border) => {
+    pillEl.style.background = bg;
+    pillEl.style.color = color;
+    pillEl.style.borderColor = border;
+  };
+
+  if (!st) {
+    setPillStyle('rgba(30, 41, 59, 0.85)', '#94a3b8', 'rgba(148, 163, 184, 0.28)');
+    pillEl.title = 'ยังไม่สามารถอ่านสถานะซิงก์ข้ามเครื่องได้';
+    pillEl.innerHTML = '⚪ ไม่สามารถอ่านสถานะซิงก์ได้';
+    return;
+  }
+
+  if (!authenticated) {
+    setPillStyle('rgba(245, 158, 11, 0.14)', '#fcd34d', 'rgba(245, 158, 11, 0.42)');
+    pillEl.title = 'กรุณาเข้าสู่ระบบบัญชี Manager เพื่อเปิดใช้งานซิงก์โปรไฟล์ Plan ข้ามเครื่อง';
+    pillEl.innerHTML = '🔒 เข้าสู่ระบบบัญชี Manager เพื่อซิงก์ข้ามเครื่อง';
+    return;
+  }
+
+  if (syncing) {
+    setPillStyle('rgba(14, 165, 233, 0.18)', '#7dd3fc', 'rgba(56, 189, 248, 0.48)');
+    pillEl.title = 'กำลังซิงก์โปรไฟล์ Plan กับบัญชี Manager ของคุณ...';
+    pillEl.innerHTML = '🔄 กำลังซิงก์...';
+    return;
+  }
+
+  if (!enabled) {
+    setPillStyle('rgba(51, 65, 85, 0.72)', '#cbd5e1', 'rgba(148, 163, 184, 0.35)');
+    pillEl.title = 'ปิดซิงก์โปรไฟล์ Plan อัตโนมัติอยู่ — เปิดสวิตช์ด้านซ้ายหรือกด "ซิงก์ตอนนี้" เพื่ออัปเดตด้วยตนเอง';
+    pillEl.innerHTML = '⏸️ ปิดซิงก์อัตโนมัติ';
+    return;
+  }
+
+  if (lastError) {
+    const shortErr = lastError.length > 44 ? (lastError.slice(0, 41) + '...') : lastError;
+    const pendingTxt = pendingCount > 0 ? ` · รอส่ง ${pendingCount}` : '';
+    setPillStyle('rgba(244, 63, 94, 0.16)', '#fda4af', 'rgba(244, 63, 94, 0.45)');
+    pillEl.title = `ซิงก์ขัดข้อง: ${lastError}`;
+    pillEl.innerHTML = `⚠️ ซิงก์ขัดข้อง: ${escapeHTML(shortErr)}${escapeHTML(pendingTxt)}`;
+    return;
+  }
+
+  setPillStyle('rgba(16, 185, 129, 0.15)', '#6ee7b7', 'rgba(52, 211, 153, 0.42)');
+  const prefix = timeStr ? `☁️ ซิงก์แล้ว ${escapeHTML(timeStr)}` : '☁️ พร้อมซิงก์อัตโนมัติ';
+  const countPart = ` · ${syncedCount} แผน`;
+  const devPart = devName ? ` · อัปเดตจาก ${escapeHTML(devName)}` : '';
+  const pendingPart = pendingCount > 0 ? ` · รอส่ง ${pendingCount}` : '';
+  pillEl.title = `ซิงก์โปรไฟล์ Plan อัตโนมัติ (Rev #${Number(st.lastSyncedRev) || 0} · ${syncedCount} แผน${devName ? ` · ล่าสุดจาก ${devName}` : ''})`;
+  pillEl.innerHTML = `${prefix}${countPart}${devPart}${pendingPart}`;
+}
+
+async function refreshPlansBackingStoreSilently() {
+  try {
+    const prRes = await fetch(`${API_BASE}/api/plan-profiles`);
+    const prData = await prRes.json();
+    if (prData && prData.success) {
+      currentPlanProfiles = prData.profiles || [];
+      currentPlanAssignments = prData.assignments || {};
+    }
+  } catch (_) {}
+}
+
+async function handleIncomingUserPlanSyncUpdate(st, opts = {}) {
+  const changedIds = Array.isArray(st?.lastChangedPlanIds) ? st.lastChangedPlanIds.map(String).filter(Boolean) : [];
+  const deletedIds = Array.isArray(st?.lastDeletedPlanIds) ? st.lastDeletedPlanIds.map(String).filter(Boolean) : [];
+  const devLabel = String(st?.lastUpdatedByDeviceName || '').trim() || 'อีกเครื่อง';
+
+  const modal = document.getElementById('plan-modal');
+  const isModalOpen = Boolean(modal && modal.classList.contains('active'));
+  const listView = document.getElementById('plan-view-list');
+  const editorView = document.getElementById('plan-view-editor');
+  const isListVisible = Boolean(isModalOpen && listView && listView.style.display !== 'none');
+  const isEditorVisible = Boolean(isModalOpen && editorView && editorView.style.display !== 'none');
+  const editingId = activeEditingPlan && activeEditingPlan.id ? String(activeEditingPlan.id) : '';
+  const isEditingChangedPlan = Boolean(isEditorVisible && editingId && changedIds.includes(editingId));
+  const isEditingDeletedPlan = Boolean(isEditorVisible && editingId && deletedIds.includes(editingId));
+
+  // Unsaved Editor Protection: never overwrite unsaved user edits in the active editor
+  if ((isEditingChangedPlan || isEditingDeletedPlan) && planEditorDirty === true) {
+    await refreshPlansBackingStoreSilently();
+    if (typeof showToast === 'function') {
+      const warnMsg = isEditingDeletedPlan
+        ? `⚠️ แผนนี้ถูกลบจากเครื่อง ${devLabel} — กรุณาบันทึกเป็นแผนใหม่หรือปิดหน้าต่างแก้ไข`
+        : `⚠️ มีการอัปเดตแผนนี้จากเครื่อง ${devLabel} — กรุณาบันทึกหรือโหลดใหม่`;
+      showToast(warnMsg, 'warning', { duration: 6000 });
+    }
+    return { protectedDirtyEditor: true };
+  }
+
+  if (isListVisible) {
+    await fetchAndRenderPlanProfiles();
+  } else {
+    await refreshPlansBackingStoreSilently();
+  }
+
+  if (!opts.suppressSuccessToast && typeof showToast === 'function') {
+    showToast(`☁️🔄 ซิงก์อัปเดตแผนจากเครื่อง ${devLabel} อัตโนมัติแล้ว`, 'success');
+  }
+  return { protectedDirtyEditor: false };
+}
+
+async function loadUserPlanSyncStatus(opts = {}) {
+  if (userPlanSyncStatusInFlight) return lastUserPlanSyncStatus;
+  userPlanSyncStatusInFlight = true;
+  try {
+    const res = await fetch(`${API_BASE}/api/plans/user-sync/status`);
+    if (!res.ok) {
+      if (!opts.background) renderUserPlanSyncBar(null);
+      return null;
+    }
+    const st = await res.json();
+    if (!st || st.ok === false) {
+      if (!opts.background) renderUserPlanSyncBar(null);
+      return null;
+    }
+
+    renderUserPlanSyncBar(st);
+
+    const curRev = Math.max(0, Number(st.lastSyncedRev) || 0);
+    const hasPrevRev = typeof window.__lastSeenUserPlanSyncRev === 'number';
+    const prevRev = hasPrevRev ? window.__lastSeenUserPlanSyncRev : null;
+    window.__lastSeenUserPlanSyncRev = curRev;
+
+    if (hasPrevRev && curRev > prevRev && !opts.suppressRemoteToast) {
+      const changedIds = Array.isArray(st.lastChangedPlanIds) ? st.lastChangedPlanIds.filter(Boolean) : [];
+      const deletedIds = Array.isArray(st.lastDeletedPlanIds) ? st.lastDeletedPlanIds.filter(Boolean) : [];
+      const byMachineKey = String(st.lastUpdatedByMachineKey || '').trim();
+      const myMachineKey = String(
+        st.machineKey ||
+        st.selfMachineKey ||
+        (typeof lastKnownMachineMerit !== 'undefined' && lastKnownMachineMerit?.currentMachine?.machineKey) ||
+        ''
+      ).trim();
+      const isSameMachine = Boolean(myMachineKey && byMachineKey && myMachineKey === byMachineKey);
+      const isFromOtherMachine = Boolean(byMachineKey && (!myMachineKey || byMachineKey !== myMachineKey));
+      const hasRemoteDelta = changedIds.length > 0 || deletedIds.length > 0;
+
+      if (!isSameMachine && (isFromOtherMachine || hasRemoteDelta)) {
+        await handleIncomingUserPlanSyncUpdate(st);
+      }
+    }
+    return st;
+  } catch (_) {
+    if (!opts.background) renderUserPlanSyncBar(null);
+    return null;
+  } finally {
+    userPlanSyncStatusInFlight = false;
+  }
+}
+
+function setupUserPlanSyncControls() {
+  const toggleEl = document.getElementById('plan-user-sync-toggle');
+  if (toggleEl && !toggleEl.dataset.userSyncBound) {
+    toggleEl.dataset.userSyncBound = '1';
+    toggleEl.addEventListener('change', async () => {
+      const nextEnabled = Boolean(toggleEl.checked);
+      toggleEl.disabled = true;
+      try {
+        const res = await fetch(`${API_BASE}/api/plans/user-sync/settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: nextEnabled })
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || data.ok === false) {
+          throw new Error(data?.error || 'บันทึกการตั้งค่าซิงก์ไม่สำเร็จ');
+        }
+        if (data.status) {
+          if (typeof data.status.lastSyncedRev === 'number') {
+            window.__lastSeenUserPlanSyncRev = Math.max(0, Number(data.status.lastSyncedRev) || 0);
+          }
+          renderUserPlanSyncBar(data.status);
+        } else {
+          await loadUserPlanSyncStatus({ suppressRemoteToast: true });
+        }
+        if (typeof showToast === 'function') {
+          showToast(
+            nextEnabled
+              ? '🔄 เปิดซิงก์โปรไฟล์ Plan อัตโนมัติข้ามเครื่องแล้ว'
+              : '⏸️ ปิดซิงก์โปรไฟล์ Plan อัตโนมัติชั่วคราวแล้ว',
+            nextEnabled ? 'success' : 'info'
+          );
+        }
+      } catch (err) {
+        toggleEl.checked = !nextEnabled;
+        if (typeof showToast === 'function') {
+          showToast(`⚠️ ${err?.message || 'ไม่สามารถเปลี่ยนสถานะซิงก์ได้'}`, 'error');
+        }
+      } finally {
+        toggleEl.disabled = !lastUserPlanSyncStatus?.authenticated;
+      }
+    });
+  }
+
+  const btnNow = document.getElementById('btn-plan-user-sync-now');
+  if (btnNow && !btnNow.dataset.userSyncBound) {
+    btnNow.dataset.userSyncBound = '1';
+    btnNow.addEventListener('click', async () => {
+      if (userPlanSyncManualInFlight) return;
+      userPlanSyncManualInFlight = true;
+      renderUserPlanSyncBar(lastUserPlanSyncStatus ? Object.assign({}, lastUserPlanSyncStatus, { syncing: true }) : null);
+      try {
+        const res = await fetch(`${API_BASE}/api/plans/user-sync/sync-now`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || data.ok === false) {
+          throw new Error(data?.error || 'ซิงก์โปรไฟล์ Plan ไม่สำเร็จ');
+        }
+        const st = data.status || lastUserPlanSyncStatus;
+        if (st && typeof st.lastSyncedRev === 'number') {
+          window.__lastSeenUserPlanSyncRev = Math.max(0, Number(st.lastSyncedRev) || 0);
+        }
+        const pulled = Math.max(0, Number(data.pulled) || 0);
+        const pushed = Math.max(0, Number(data.pushed) || 0);
+        const deleted = Math.max(0, Number(data.deleted) || 0);
+
+        userPlanSyncManualInFlight = false;
+        if (st) renderUserPlanSyncBar(st);
+
+        if (pulled > 0 || deleted > 0) {
+          const resApply = await handleIncomingUserPlanSyncUpdate(st || {}, { suppressSuccessToast: true });
+          if (!resApply?.protectedDirtyEditor && typeof showToast === 'function') {
+            const parts = [];
+            if (pulled > 0) parts.push(`รับอัปเดต ${pulled}`);
+            if (pushed > 0) parts.push(`ส่งขึ้น ${pushed}`);
+            if (deleted > 0) parts.push(`ลบ ${deleted}`);
+            showToast(`☁️🔄 ซิงก์โปรไฟล์ Plan สำเร็จ (${parts.join(' · ')})`, 'success');
+          }
+        } else if (pushed > 0) {
+          if (typeof showToast === 'function') {
+            showToast(`☁️✓ อัปโหลดโปรไฟล์ Plan ขึ้นบัญชีแล้ว (${pushed} แผน)`, 'success');
+          }
+        } else {
+          if (typeof showToast === 'function') {
+            showToast('☁️✓ โปรไฟล์ Plan ของคุณเป็นเวอร์ชันล่าสุดแล้ว', 'success');
+          }
+        }
+      } catch (err) {
+        userPlanSyncManualInFlight = false;
+        if (lastUserPlanSyncStatus) renderUserPlanSyncBar(lastUserPlanSyncStatus);
+        if (typeof showToast === 'function') {
+          showToast(`⚠️ ${err?.message || 'ซิงก์โปรไฟล์ Plan ไม่สำเร็จ'}`, 'error');
+        }
+      } finally {
+        userPlanSyncManualInFlight = false;
+        if (lastUserPlanSyncStatus) renderUserPlanSyncBar(lastUserPlanSyncStatus);
+      }
+    });
+  }
+
+  if (!window.__userPlanSyncBgTimer) {
+    window.__userPlanSyncBgTimer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      const modal = document.getElementById('plan-modal');
+      if (modal && modal.classList.contains('active')) return;
+      loadUserPlanSyncStatus({ background: true });
+    }, 15000);
+  }
+}
+
+window.loadUserPlanSyncStatus = loadUserPlanSyncStatus;
+window.renderUserPlanSyncBar = renderUserPlanSyncBar;
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', setupPlanModalEventListeners);
@@ -21604,7 +25463,8 @@ function openEditModal(id) {
     formEmail.value = inferredEmail;
   }
   updateFormEmailOwnershipBadge(profile);
-  formClass.value = (profile.charClass && profile.charClass !== "Hunter") ? profile.charClass : "Traveler";
+  const resolvedFormClass = profile.liveState?.charClass || profile.lastCharClass || ((profile.charClass && profile.charClass !== "Hunter") ? profile.charClass : "");
+  formClass.value = resolvedFormClass || "Traveler";
   formMap.value = (profile.targetMap && profile.targetMap !== "ถนนต้นหลิว") ? profile.targetMap : "";
   formPort.value = profile.debugPort || 48876;
   formNotes.value = profile.notes || "";
@@ -21819,12 +25679,25 @@ async function deleteProfile(id) {
     tone: 'danger'
   });
   if (!ok) return;
+  const prevProfiles = Array.isArray(currentProfiles) ? currentProfiles.slice() : [];
+  currentProfiles = prevProfiles.filter(x => String(x.id) !== String(id));
+  window.currentProfiles = currentProfiles;
+  window.profiles = currentProfiles;
+  if (window.__ncSelectedProfileIds) window.__ncSelectedProfileIds.delete(String(id));
+  renderProfiles();
+  updateMetrics();
   try {
-    await fetch(`${API_BASE}/api/profiles/${id}`, { method: "DELETE" });
-    if (window.__ncSelectedProfileIds) window.__ncSelectedProfileIds.delete(String(id));
+    const res = await fetch(`${API_BASE}/api/profiles/${id}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     showToast(`🗑️ ลบโปรไฟล์ "${label}" แล้ว`, "success");
-    fetchProfiles();
+    fetchProfiles({ force: true });
+    if (typeof window.refreshPartyManagerData === 'function') window.refreshPartyManagerData();
   } catch (err) {
+    currentProfiles = prevProfiles;
+    window.currentProfiles = currentProfiles;
+    window.profiles = currentProfiles;
+    renderProfiles();
+    updateMetrics();
     showToast("❌ ลบโปรไฟล์ไม่สำเร็จ", "error");
   }
 }
@@ -22027,11 +25900,25 @@ function renderBulkDeleteProfileList(force = true) {
   });
 }
 
-function openBulkDeleteProfilesModal() {
+function resolveDashboardPreselectIds(preselectIds) {
+  const isDomEvent = preselectIds && typeof preselectIds === 'object' && ('preventDefault' in preselectIds || 'target' in preselectIds);
+  if (!isDomEvent && preselectIds && typeof preselectIds !== 'string' && typeof preselectIds[Symbol.iterator] === 'function') {
+    return Array.from(preselectIds).map(sid => String(sid || '').trim()).filter(Boolean);
+  }
+  if (window.__ncSelectedProfileIds && typeof window.__ncSelectedProfileIds[Symbol.iterator] === 'function' && window.__ncSelectedProfileIds.size > 0) {
+    return Array.from(window.__ncSelectedProfileIds).map(sid => String(sid || '').trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function openBulkDeleteProfilesModal(preselectIds) {
   bindBulkDeleteModalEvents();
   const modal = document.getElementById("modal-bulk-delete-profiles");
   if (!modal) return;
   bdpSelectedIds.clear();
+  for (const sid of resolveDashboardPreselectIds(preselectIds)) {
+    bdpSelectedIds.add(sid);
+  }
   bdpLastClickedIdx = -1;
   const searchEl = document.getElementById("bdp-search-input");
   if (searchEl) searchEl.value = "";
@@ -22148,6 +26035,7 @@ function bindBulkDeleteModalEvents() {
         if (data && data.success) {
           bdpSelectedIds.clear();
           await fetchProfiles();
+          if (typeof window.refreshPartyManagerData === 'function') window.refreshPartyManagerData();
           if (!currentProfiles || currentProfiles.length === 0) {
             closeBulkDeleteProfilesModal();
           } else {
@@ -22181,6 +26069,7 @@ function bindBulkDeleteModalEvents() {
           bdpSelectedIds.clear();
           closeBulkDeleteProfilesModal();
           await fetchProfiles();
+          if (typeof window.refreshPartyManagerData === 'function') window.refreshPartyManagerData();
         } else {
           alert("ลบโปรไฟล์ทั้งหมดไม่สำเร็จ: " + ((data && data.error) || "ไม่ทราบสาเหตุ"));
         }
@@ -22409,10 +26298,8 @@ function openBulkServerProfilesModal(preselectIds) {
   const modal = document.getElementById("modal-bulk-server-profiles");
   if (!modal) return;
   bspSelectedIds.clear();
-  if (preselectIds && typeof preselectIds[Symbol.iterator] === "function") {
-    for (const sid of preselectIds) {
-      if (sid) bspSelectedIds.add(String(sid));
-    }
+  for (const sid of resolveDashboardPreselectIds(preselectIds)) {
+    bspSelectedIds.add(sid);
   }
   bspLastClickedIdx = -1;
   const searchEl = document.getElementById("bsp-search-input");
@@ -22701,7 +26588,8 @@ function scheduleNextProfilePoll(immediate = false) {
     clearTimeout(profilePollTimer);
     profilePollTimer = null;
   }
-  const delayMs = immediate ? 0 : (document.hidden ? 8000 : 3000);
+  const baseDelayMs = document.hidden ? 8000 : 3000;
+  const delayMs = immediate ? 0 : (deepMinimized && !document.hidden ? 4500 : baseDelayMs);
   profilePollTimer = setTimeout(async () => {
     await fetchProfiles();
     scheduleNextProfilePoll(false);
@@ -22819,6 +26707,9 @@ function openCopyToModal(presetId) {
   const preset = currentPresets.find(p => p.id === presetId);
   if (!preset) return;
 
+  const presetReplaceRadio = document.querySelector('input[name="preset-cm-copy-mode"][value="replace"]');
+  if (presetReplaceRadio) presetReplaceRadio.checked = true;
+
   const titleEl = document.getElementById('copy-to-preset-title');
   if (titleEl) {
     titleEl.innerText = `Preset: "${preset.name}" — คงแมพฟาร์ม/แมพเก็บ/แผน Plan/Auto-Quest และ ID/รหัส/ชื่อตัว/เซิร์ฟเดิมของทุกจอ`;
@@ -22841,7 +26732,7 @@ function openCopyToModal(presetId) {
             <span style="font-weight: 600; color: #f8fafc; font-size: 12px;">${escapeHTML(p.name)}</span>
             ${(p.liveState && p.liveState.charName) || p.lastCharName ? `<span style="font-size: 11.5px; font-weight: 700; color: #fcd34d;">👤 ${escapeHTML((p.liveState && p.liveState.charName) || p.lastCharName)}</span>` : ''}
             ${srvTag}
-            <span style="font-size: 11px; color: #94a3b8;">(${escapeHTML((p.liveState && p.liveState.charClass) || p.charClass || 'Traveler')})</span>
+            <span style="font-size: 11px; color: #94a3b8;">(${escapeHTML(p.liveState?.charClass || p.lastCharClass || p.charClass || 'Traveler')})</span>
             <span style="font-size: 10px; color: #64748b;">Port: ${p.debugPort || '--'}</span>
           </div>
           <span style="font-size: 10px; padding: 2px 7px; border-radius: 4px; font-weight: 600; white-space: nowrap; ${p.isRunning ? 'background: rgba(34,197,94,0.18); color: #4ade80; border: 1px solid rgba(34,197,94,0.3);' : 'background: rgba(148,163,184,0.12); color: #94a3b8; border: 1px solid rgba(148,163,184,0.2);'}">
@@ -22892,7 +26783,7 @@ async function confirmApplyCopyTo() {
     confirmBtn.innerHTML = '⏳ กำลังคัดลอกและอัปเดต...';
   }
 
-  const cmarketCopyMode = document.querySelector('input[name="preset-cm-copy-mode"]:checked')?.value === 'replace' ? 'replace' : 'merge';
+  const cmarketCopyMode = document.querySelector('input[name="preset-cm-copy-mode"]:checked')?.value === 'merge' ? 'merge' : 'replace';
 
   try {
     const res = await fetch(`${API_BASE}/api/presets/${activeCopyToPresetId}/apply`, {
@@ -23043,7 +26934,7 @@ function openSaveClientPresetModal(preferredProfileId = null) {
     const charTxt = (p.liveState && p.liveState.charName) || p.lastCharName ? ` · ${(p.liveState && p.liveState.charName) || p.lastCharName}` : '';
     return `
     <option value="${p.id}" ${p.id === preferredProfileId ? 'selected' : ''}>
-      ${escapeHTML(p.name)}${escapeHTML(charTxt)}${escapeHTML(srvTxt)} (${escapeHTML((p.liveState && p.liveState.charClass) || p.charClass || 'Traveler')}) - พอร์ต ${p.debugPort || '--'} ${p.isRunning ? '🟢 ออนไลน์' : '⚪ ออฟไลน์'}
+      ${escapeHTML(p.name)}${escapeHTML(charTxt)}${escapeHTML(srvTxt)} (${escapeHTML(p.liveState?.charClass || p.lastCharClass || p.charClass || 'Traveler')}) - พอร์ต ${p.debugPort || '--'} ${p.isRunning ? '🟢 ออนไลน์' : '⚪ ออฟไลน์'}
     </option>
   `;
   }).join('');
@@ -23340,7 +27231,7 @@ function parseCredentialsTxtToBackup(rawText) {
           autoLoginEnabled: true,
           autoRegister: !password,
           lastCharName: charName && charName !== '-' ? charName : (match?.lastCharName || ''),
-          charClass: charClass && charClass !== '-' ? charClass : (match?.charClass || 'Traveler'),
+          charClass: charClass && charClass !== '-' ? charClass : (match?.liveState?.charClass || match?.lastCharClass || match?.charClass || 'Traveler'),
           ...(port ? { debugPort: port } : {})
         }
       });
@@ -23387,7 +27278,7 @@ function parseCredentialsTxtToBackup(rawText) {
           autoLoginEnabled: true,
           autoRegister: !password,
           ...(charName ? { lastCharName: charName } : {}),
-          charClass: match?.charClass || 'Traveler'
+          charClass: match?.liveState?.charClass || match?.lastCharClass || match?.charClass || 'Traveler'
         }
       });
     }
@@ -23574,6 +27465,12 @@ let activeWLTabMode = 'whitelist'; // 'whitelist' | 'forceSell' | 'cmarket'
 let activeWLViewMode = 'chips'; // 'chips' or 'text'
 
 const VALID_CM_RUNE_GRADES = ['inherit', 'no_gold', 'grey', 'plain', 'gold', 'all'];
+function normalizeLocalCMPriority(val) {
+  if (val === undefined || val === null || val === '') return 5;
+  const n = Math.floor(Number(val));
+  if (!Number.isFinite(n)) return 5;
+  return Math.max(1, Math.min(10, n));
+}
 function normalizeLocalCMRuneGrade(val) {
   const s = String(val || '').trim().toLowerCase();
   if (s === 'normal' || s === 'non_gold' || s === 'nogold') return 'no_gold';
@@ -23608,6 +27505,7 @@ function normalizeLocalCMRule(entry, idx = 0) {
       runeGrade: isRuneName ? 'no_gold' : 'inherit',
       customPrice: 0,
       reserveQty: 0,
+      priority: 5,
       enabled: true
     };
   }
@@ -23632,6 +27530,7 @@ function normalizeLocalCMRule(entry, idx = 0) {
     runeGrade: isRune ? normalizeLocalCMRuneGrade(entry.runeGrade) : 'inherit',
     customPrice: Math.max(0, Math.floor(Number(entry.customPrice) || 0)),
     reserveQty: Math.max(0, Math.min(9999, Math.floor(Number(entry.reserveQty) || 0))),
+    priority: normalizeLocalCMPriority(entry.priority),
     enabled: entry.enabled !== false
   };
 }
@@ -23956,20 +27855,20 @@ const DEFAULT_CMARKET_AUTOSELL_RULES_UI = [
   { id: 'cmrule_def_tk_egg', itemId: 'tk_egg', itemName: 'ตั๋วไข่', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
   { id: 'cmrule_def_tk_stat_reset', itemId: 'tk_stat_reset', itemName: 'ตั๋วรีสเตตัส', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
   { id: 'cmrule_def_tk_skill_reset', itemId: 'tk_skill_reset', itemName: 'ตั๋วรีสกิล', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_drill_stone', itemId: 'mat_drill_stone', itemName: 'หินเจาะออฟ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_bl_runebox', itemId: 'bl_runebox', itemName: 'กล่องรูน', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_opt_stone', itemId: 'mat_opt_stone', itemName: 'หินออฟ', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_polish', itemId: 'mat_polish', itemName: 'หินขัดเกรด', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_night_core', itemId: 'mat_night_core', itemName: 'แก่นราตรี', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_grade_seal', itemId: 'mat_grade_seal', itemName: 'ตราผนึกเกรด', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_cm_reroll', itemId: 'mat_cm_reroll', itemName: 'หินเปลี่ยนแถว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_cm_tierup', itemId: 'mat_cm_tierup', itemName: 'หินยกขั้นแถว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_cm_pin', itemId: 'mat_cm_pin', itemName: 'หมุดตรึงแถว', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_cm_dust', itemId: 'mat_cm_dust', itemName: 'ผงบ่มค่า', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_safety', itemId: 'mat_safety', itemName: 'หินคงขั้น G4', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_mat_break_guard', itemId: 'mat_break_guard', itemName: 'หินกันแตก', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_bl_dark_sap', itemId: 'bl_dark_sap', itemName: 'ยางไม้มืด', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true },
-  { id: 'cmrule_def_bl_moon_dew', itemId: 'bl_moon_dew', itemName: 'น้ำค้างจันทร์', kind: 'mat', minQty: 1, sellMode: 'single', customPrice: 0, reserveQty: 0, enabled: true }
+  { id: 'cmrule_def_mat_drill_stone', itemId: 'mat_drill_stone', itemName: 'หินเจาะออฟ', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_runebox', itemId: 'bl_runebox', itemName: 'กล่องรูน', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_opt_stone', itemId: 'mat_opt_stone', itemName: 'หินออฟ', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_polish', itemId: 'mat_polish', itemName: 'หินขัดเกรด', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_night_core', itemId: 'mat_night_core', itemName: 'แก่นราตรี', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_grade_seal', itemId: 'mat_grade_seal', itemName: 'ตราผนึกเกรด', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_cm_reroll', itemId: 'mat_cm_reroll', itemName: 'หินเปลี่ยนแถว', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_cm_tierup', itemId: 'mat_cm_tierup', itemName: 'หินยกขั้นแถว', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_cm_pin', itemId: 'mat_cm_pin', itemName: 'หมุดตรึงแถว', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_cm_dust', itemId: 'mat_cm_dust', itemName: 'ผงบ่มค่า', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_safety', itemId: 'mat_safety', itemName: 'หินคงขั้น G4', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_mat_break_guard', itemId: 'mat_break_guard', itemName: 'หินกันแตก', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_dark_sap', itemId: 'bl_dark_sap', itemName: 'ยางไม้มืด', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true },
+  { id: 'cmrule_def_bl_moon_dew', itemId: 'bl_moon_dew', itemName: 'น้ำค้างจันทร์', kind: 'mat', minQty: 1, sellMode: 'all', customPrice: 0, reserveQty: 0, enabled: true }
 ];
 
 async function openCardWhitelistModal(profileId, initialTab = 'whitelist', autoOpenCopyPanel = false) {
@@ -24132,6 +28031,8 @@ function renderCardWhitelistChips() {
       const isRune = rule.kind === 'rune' || /^bl_rune_/i.test(String(rule.itemId || ''));
       const rgMeta = isRune ? getCMRuneGradeMeta(rule.runeGrade) : null;
       const badges = [];
+      const prio = normalizeLocalCMPriority(rule.priority);
+      if (prio !== 5) badges.push(`P${prio}`);
       if (rgMeta && rgMeta.key !== 'inherit') badges.push(rgMeta.short);
       if (Number(rule.minQty) > 1) badges.push(`≥${Number(rule.minQty)}`);
       if (Number(rule.customPrice) > 0) badges.push(`${Number(rule.customPrice).toLocaleString()}g`);
@@ -24310,6 +28211,8 @@ function toggleCardWhitelistCopyPanel() {
   if (!panel) return;
   const isHidden = panel.style.display === 'none' || !panel.style.display;
   if (isHidden) {
+    const wlReplaceRadio = document.querySelector('input[name="card-wl-cm-copy-mode"][value="replace"]');
+    if (wlReplaceRadio) wlReplaceRadio.checked = true;
     populateWLCopyTargetList();
     panel.style.display = 'block';
   } else {
@@ -24338,7 +28241,7 @@ function populateWLCopyTargetList() {
         <input type="checkbox" class="wl-target-checkbox" value="${p.id}" checked style="width: 14px; height: 14px; cursor: pointer;">
         <span style="font-size: 12px; font-weight: 600; color: #f8fafc;">${escapeHTML(p.name)}</span>
         ${srvTag}
-        <span style="font-size: 11px; color: #94a3b8;">(${escapeHTML((p.liveState && p.liveState.charClass) || p.charClass || 'Traveler')})</span>
+        <span style="font-size: 11px; color: #94a3b8;">(${escapeHTML(p.liveState?.charClass || p.lastCharClass || p.charClass || 'Traveler')})</span>
         <span style="font-size: 10px; color: #64748b;">Port: ${p.debugPort || '--'}</span>
       </div>
       <span style="font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 600; white-space: nowrap; ${p.isRunning ? 'background: rgba(34,197,94,0.18); color: #4ade80; border: 1px solid rgba(34,197,94,0.3);' : 'background: rgba(148,163,184,0.12); color: #94a3b8; border: 1px solid rgba(148,163,184,0.2);'}">
@@ -24370,7 +28273,7 @@ async function executeCardWhitelistCopyToTargets() {
 
   const isFs = activeWLTabMode === 'forceSell';
   const isCm = activeWLTabMode === 'cmarket';
-  const cmarketCopyMode = document.querySelector('input[name="card-wl-cm-copy-mode"]:checked')?.value === 'replace' ? 'replace' : 'merge';
+  const cmarketCopyMode = document.querySelector('input[name="card-wl-cm-copy-mode"]:checked')?.value === 'merge' ? 'merge' : 'replace';
   const reqBody = isCm
     ? { mode: 'cmarket', cmarketRules: activeCMRules, cmarketCopyMode, targets: targetIds }
     : (isFs
@@ -25999,7 +29902,7 @@ function ensureNightcampCharacterModalDom() {
 
   modal = document.createElement('div');
   modal.id = 'nc-char-inspector-modal';
-  modal.style.cssText = 'display:none; position:fixed; inset:0; z-index:100020; background:rgba(2, 6, 23, 0.86); backdrop-filter:blur(7px); align-items:center; justify-content:center; padding:10px; font-family:"IBM Plex Sans Thai","Plus Jakarta Sans",sans-serif; color:#f8fafc;';
+  modal.style.cssText = 'display:none; position:fixed; inset:0; z-index:100020; background:rgba(6, 10, 20, 0.82); align-items:center; justify-content:center; padding:10px; font-family:"IBM Plex Sans Thai","Plus Jakarta Sans",sans-serif; color:#f8fafc;';
   modal.innerHTML = `
     <div id="nc-char-modal-shell" style="width:1440px; max-width:98vw; height:91vh; max-height:890px; display:flex; align-items:stretch; gap:10px;">
       <!-- LEFT MAIN WORKSPACE (Aetheria-style: Tab 1 Equipment & Stats / Tab 2 Camp Storage / Tab 3 Central Market & Auto-Sell) -->
@@ -26042,9 +29945,10 @@ async function fetchNightcampCharacterInspectData(profileId, opts = null) {
     return { success: false, error: 'จอเกมนี้ยังไม่ได้เปิดออนไลน์ (กรุณาเปิดจอเกมก่อนดูข้อมูลตัวละครและกระเป๋า)' };
   }
   const wantCatalog = Boolean((opts && opts.includeCatalog) || (!Array.isArray(ncSharedCMarketCatalogCache) || ncSharedCMarketCatalogCache.length === 0));
+  const forceMine = Boolean(opts && opts.forceMine);
   const res = await sendWebHudAction(profileId, {
     type: 'eval',
-    code: `(typeof window.__getNightcampCharacterInspect === 'function' ? window.__getNightcampCharacterInspect({ includeCatalog: ${wantCatalog ? 'true' : 'false'} }) : { success: false, error: 'กำลังโหลดสคริปต์ในเกม กรุณารอสักครู่' })`
+    code: `(typeof window.__getNightcampCharacterInspectAsync === 'function' ? window.__getNightcampCharacterInspectAsync({ includeCatalog: ${wantCatalog ? 'true' : 'false'}, forceMine: ${forceMine ? 'true' : 'false'} }) : (typeof window.__getNightcampCharacterInspect === 'function' ? window.__getNightcampCharacterInspect({ includeCatalog: ${wantCatalog ? 'true' : 'false'} }) : { success: false, error: 'กำลังโหลดสคริปต์ในเกม กรุณารอสักครู่' }))`
   });
   const data = res?.result?.result || res?.result || res || { success: false, error: 'ไม่สามารถดึงข้อมูลจากจอเกมได้' };
   if (data && data.success && data.cmarket) {
@@ -26098,11 +30002,11 @@ async function openNightcampCharacterModal(profileId, initialTab = 'bag', initia
 window.openNightcampCharacterModal = openNightcampCharacterModal;
 window.openCharacterModal = openNightcampCharacterModal;
 
-async function refreshNightcampCharacterModal() {
+async function refreshNightcampCharacterModal(opts = null) {
   const pid = ncCharModalState.profileId;
   if (!pid) return;
   const prof = currentProfiles.find(x => String(x.id) === String(pid));
-  const data = await fetchNightcampCharacterInspectData(pid);
+  const data = await fetchNightcampCharacterInspectData(pid, opts);
   if (!data || !data.success) {
     // Offline fallback: if user opened the Central Market & Auto-Sell tab (`cmarket`), allow editing & copying Auto-Sell rules offline!
     if (ncCharModalState.activeTab === 'cmarket') {
@@ -26112,7 +30016,7 @@ async function refreshNightcampCharacterModal() {
         isOfflineFallback: true,
         charName: prof?.liveState?.charName || prof?.lastCharName || prof?.name || 'จอออฟไลน์',
         jobId: 'traveler',
-        jobName: prof?.charClass || 'นักเดินทาง (ออฟไลน์)',
+        jobName: prof?.liveState?.charClass || prof?.lastCharClass || prof?.charClass || 'นักเดินทาง (ออฟไลน์)',
         baseLv: prof?.liveState?.baseLv || 1,
         jobLv: prof?.liveState?.jobLv || 1,
         hp: 100,
@@ -26209,7 +30113,7 @@ async function refreshNightcampCharacterModal() {
   }
   if (data.portraitUrl && data.portraitUrl.startsWith('data:image/')) {
     nightcampPortraitCache[pid] = data.portraitUrl;
-    try { localStorage.setItem('nc_portrait_' + pid, data.portraitUrl); } catch (_) {}
+    safeCachePortraitInStorage(pid, data.portraitUrl);
   }
   // Sync local mirror with online client's cmarketAutoSellConfig
   if (data.cmarket?.autoSellConfig) {
@@ -26258,7 +30162,7 @@ async function runNightcampCharacterAction(actionPayload) {
       ncCharModalState.data = out.data;
       if (out.data.portraitUrl && out.data.portraitUrl.startsWith('data:image/')) {
         nightcampPortraitCache[pid] = out.data.portraitUrl;
-        try { localStorage.setItem('nc_portrait_' + pid, out.data.portraitUrl); } catch (_) {}
+        safeCachePortraitInStorage(pid, out.data.portraitUrl);
       }
       renderNightcampCharacterModal();
     } else {
@@ -26344,13 +30248,22 @@ function onNightcampBagSearchInput(val) {
   ncCharModalState.searchQuery = String(val || '');
   renderNightcampBagSidebarOnly({ keepSearchFocus: true });
   if (ncCharModalState.activeTab === 'storage' || (ncCharModalState.activeTab === 'cmarket' && ncCharModalState.marketSubTab === 'sell')) {
-    renderNightcampRightPaneOnly();
+    renderNightcampRightPaneOnly({ skipBagSidebar: true });
   }
 }
 window.onNightcampBagSearchInput = onNightcampBagSearchInput;
 
 function onNightcampCMRuleSearchInput(val) {
   ncCharModalState.cmRuleSearch = String(val || '');
+  const listEl = document.getElementById('nc-cm-rules-list');
+  const countEl = document.getElementById('nc-cm-rules-count');
+  const d = ncCharModalState.data;
+  if (d && listEl) {
+    const { filteredRules } = getNightcampCMarketRuleFilterSummary(d);
+    listEl.innerHTML = renderNightcampCMarketRulesListInnerHtml(filteredRules);
+    if (countEl) countEl.innerHTML = `แสดง <b>${filteredRules.length}</b> รายการ`;
+    return;
+  }
   renderNightcampRightPaneOnly({ keepRuleSearchFocus: true });
 }
 window.onNightcampCMRuleSearchInput = onNightcampCMRuleSearchInput;
@@ -26378,6 +30291,12 @@ function switchNightcampCMarketSubTab(subTab) {
     if ((!cm.shelfCards || cm.shelfCards.length === 0) && (!cm.sheetListings || cm.sheetListings.length === 0)) {
       searchNightcampCMarketNow('');
     }
+  } else if (subTab === 'active' && ncCharModalState.data && !ncCharModalState.data.isOfflineFallback) {
+    const cm = ncCharModalState.data.cmarket || {};
+    if ((!cm.mineListings || cm.mineListings.length === 0) && Date.now() - (ncCharModalState._lastActiveAutoRefreshAt || 0) > 4000) {
+      ncCharModalState._lastActiveAutoRefreshAt = Date.now();
+      refreshNightcampCharacterModal({ forceMine: true });
+    }
   }
 }
 window.switchNightcampCMarketSubTab = switchNightcampCMarketSubTab;
@@ -26403,16 +30322,76 @@ function selectNightcampCMarketCopyTargets(mode) {
 }
 window.selectNightcampCMarketCopyTargets = selectNightcampCMarketCopyTargets;
 
-async function persistAndSyncNightcampCMarketConfig(nextCfg, mergeRules = false) {
+async function syncNightcampCMarketRulesToServerAndParty(pid, fullCfg, targetRules, opts = {}) {
+  if (!pid) return null;
+  try {
+    const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(pid)}/cmarket-rules/upsert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rules: Array.isArray(targetRules) ? targetRules : [],
+        fullConfig: fullCfg || null,
+        syncParty: opts.syncParty !== false,
+        syncPartyMates: opts.syncParty !== false,
+        updateExistingOnMates: Boolean(opts.updateExistingOnMates),
+        skipSourceLivePush: Boolean(opts.skipSourceLivePush)
+      })
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && data.success) {
+      if (data.mateConfigs && typeof data.mateConfigs === 'object') {
+        for (const [mateId, mateCfg] of Object.entries(data.mateConfigs)) {
+          if (!mateId || !mateCfg || typeof mateCfg !== 'object') continue;
+          saveLocalNightcampCMarketCfg(mateId, mateCfg);
+          try {
+            localStorage.setItem(`pelican_${mateId}__cmarket_autosell_cfg`, JSON.stringify(mateCfg));
+          } catch (_) {}
+          const mateProf = Array.isArray(currentProfiles)
+            ? currentProfiles.find(x => x && String(x.id) === String(mateId))
+            : null;
+          if (mateProf) mateProf.cmarketAutoSellConfig = mateCfg;
+        }
+      }
+      return data;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function buildNightcampPartySyncToastSuffix(syncResp) {
+  if (!syncResp) return '';
+  const syncedCount = Number(
+    syncResp.partySyncedCount ??
+    (Array.isArray(syncResp.syncedMateIds) ? syncResp.syncedMateIds.length : 0)
+  );
+  if (!(syncedCount > 0)) return '';
+  const onlineSynced = Number(syncResp.partyOnlineSynced ?? syncedCount);
+  const offlineSaved = Number(syncResp.partyOfflineSaved ?? Math.max(0, syncedCount - onlineSynced));
+  const detailParts = [];
+  if (onlineSynced > 0) detailParts.push(`ออนไลน์ ${onlineSynced}`);
+  if (offlineSaved > 0) detailParts.push(`ออฟไลน์ ${offlineSaved}`);
+  return ` · ซิงก์ให้เพื่อนในตี้อีก ${syncedCount} จอ${detailParts.length ? ` (${detailParts.join(' · ')})` : ''}`;
+}
+
+async function persistAndSyncNightcampCMarketConfig(nextCfg, mergeRules = false, opts = {}) {
   const pid = ncCharModalState.profileId;
   if (!pid) return;
   saveLocalNightcampCMarketCfg(pid, nextCfg);
+  try {
+    localStorage.setItem(`pelican_${pid}__cmarket_autosell_cfg`, JSON.stringify(nextCfg));
+  } catch (_) {}
   const prof = currentProfiles.find(x => String(x.id) === String(pid));
-  if (prof && prof.isRunning && !ncCharModalState.data?.isOfflineFallback) {
+  if (prof) prof.cmarketAutoSellConfig = nextCfg;
+  if (ncCharModalState.data?.cmarket) {
+    ncCharModalState.data.cmarket.autoSellConfig = nextCfg;
+  }
+  const isOnline = Boolean(prof && prof.isRunning && !ncCharModalState.data?.isOfflineFallback);
+  if (isOnline) {
     await runNightcampCharacterAction({
       action: 'cmarket_save_autosell',
       config: nextCfg,
-      mergeRules
+      mergeRules,
+      silentToast: Boolean(opts.silentToast)
     });
   } else {
     if (ncCharModalState.data?.cmarket) {
@@ -26426,6 +30405,7 @@ async function persistAndSyncNightcampCMarketConfig(nextCfg, mergeRules = false)
         sellMode: r.sellMode || 'all',
         customPrice: r.customPrice || 0,
         reserveQty: r.reserveQty || 0,
+        runeGrade: r.runeGrade || 'inherit',
         enabled: r.enabled !== false,
         icon: '',
         bagQty: 0,
@@ -26442,9 +30422,12 @@ async function persistAndSyncNightcampCMarketConfig(nextCfg, mergeRules = false)
         ready: false
       }));
     }
-    showToast('💾 บันทึกรายการ Auto-Sell ตลาดกลางไว้ในโปรไฟล์นี้แล้ว', 'success');
-    renderNightcampRightPaneOnly();
+    if (!opts.silentToast) {
+      showToast('💾 บันทึกรายการ Auto-Sell ตลาดกลางไว้ในโปรไฟล์นี้แล้ว', 'success');
+    }
+    renderNightcampCharacterModal();
   }
+  return isOnline;
 }
 
 async function updateNightcampCMarketMasterSetting(field, val) {
@@ -26452,7 +30435,11 @@ async function updateNightcampCMarketMasterSetting(field, val) {
   if (!pid) return;
   const cur = JSON.parse(JSON.stringify(ncCharModalState.data?.cmarket?.autoSellConfig || loadLocalNightcampCMarketCfg(pid)));
   cur[field] = val;
-  await persistAndSyncNightcampCMarketConfig(cur, false);
+  const isOnline = await persistAndSyncNightcampCMarketConfig(cur, false);
+  await syncNightcampCMarketRulesToServerAndParty(pid, cur, [], {
+    syncParty: false,
+    skipSourceLivePush: isOnline
+  });
 }
 window.updateNightcampCMarketMasterSetting = updateNightcampCMarketMasterSetting;
 
@@ -26467,20 +30454,25 @@ async function quickAddNightcampCMarketRule(itemId, itemName, kind = 'mat', defa
   const isRune = kind === 'rune' || /^bl_rune_/i.test(cleanId) || /^รูน/i.test(cleanName);
   const defRuneGrade = isRune ? 'no_gold' : 'inherit';
 
-  const existsIdx = cur.rules.findIndex(r => {
-    const idOrNameMatch =
-      (cleanId && String(r.itemId || '').toLowerCase() === cleanId.toLowerCase()) ||
-      (cleanName && String(r.itemName || '').toLowerCase() === cleanName.toLowerCase());
-    if (!idOrNameMatch) return false;
-    if (!isRune) return true;
-    const rg = normalizeLocalCMRuneGrade(r.runeGrade);
-    return rg === defRuneGrade || rg === 'inherit';
-  });
-  if (existsIdx >= 0) {
-    cur.rules[existsIdx].enabled = true;
-    showToast(`ℹ️ "${cleanName}" อยู่ในรายการ Auto-Sell ตลาดกลางแล้ว`, 'info');
-  } else {
-    cur.rules.unshift({
+  const existingMatch = findNightcampCMarketRuleForItem(cleanId, cleanName, '', cur.rules);
+  let targetRule = null;
+  let wasReenabled = false;
+  let alreadyActive = false;
+
+  if (existingMatch && existingMatch.rule) {
+    const idx = cur.rules.indexOf(existingMatch.rule);
+    if (idx >= 0) {
+      if (cur.rules[idx].enabled === false) {
+        cur.rules[idx].enabled = true;
+        wasReenabled = true;
+      } else {
+        alreadyActive = true;
+      }
+      targetRule = cur.rules[idx];
+    }
+  }
+  if (!targetRule) {
+    targetRule = {
       id: 'cmrule_' + Date.now() + '_' + Math.floor(Math.random() * 999),
       itemId: cleanId,
       itemName: cleanName,
@@ -26490,25 +30482,97 @@ async function quickAddNightcampCMarketRule(itemId, itemName, kind = 'mat', defa
       runeGrade: defRuneGrade,
       customPrice: 0,
       reserveQty: 0,
+      priority: 5,
       enabled: true
-    });
-    cur.enabled = true;
-    showToast(`✅ เพิ่ม "${cleanName}" เข้า Auto-Sell ตลาดกลางแล้ว${isRune ? ' (ค่าเริ่มต้น: ไม่ขายรูนทอง +5%+)' : ''}`, 'success');
+    };
+    cur.rules.unshift(targetRule);
   }
-  await persistAndSyncNightcampCMarketConfig(cur, false);
+  cur.enabled = true;
+
+  const isOnline = await persistAndSyncNightcampCMarketConfig(cur, false, { silentToast: true });
+  const syncResp = await syncNightcampCMarketRulesToServerAndParty(pid, cur, [targetRule], {
+    syncParty: true,
+    updateExistingOnMates: false,
+    skipSourceLivePush: isOnline
+  });
+  const partySuffix = buildNightcampPartySyncToastSuffix(syncResp);
+  if (alreadyActive) {
+    showToast(`✅ "${cleanName}" มีใน Auto-Sell ตลาดกลางแล้ว${partySuffix}`, partySuffix ? 'success' : 'info');
+  } else if (wasReenabled) {
+    showToast(`▶️ เปิดใช้งาน "${cleanName}" ใน Auto-Sell ตลาดกลางอีกครั้งแล้ว${partySuffix}`, 'success');
+  } else {
+    showToast(`✅ เพิ่ม "${cleanName}" เข้า Auto-Sell ตลาดกลางแล้ว${isRune ? ' (ค่าเริ่มต้น: ไม่ขายรูนทอง +5%+)' : ''}${partySuffix}`, 'success');
+  }
+  renderNightcampCharacterModal();
 }
 window.quickAddNightcampCMarketRule = quickAddNightcampCMarketRule;
 
-function isItemInNightcampCMarketRules(itemId, itemName) {
-  const rules = ncCharModalState.data?.cmarket?.autoSellConfig?.rules;
-  if (!Array.isArray(rules) || rules.length === 0) return false;
-  const idLow = String(itemId || '').trim().toLowerCase();
-  const nmLow = String(itemName || '').trim().toLowerCase();
-  return rules.some(r => r && r.enabled !== false && (
-    (idLow && String(r.itemId || '').trim().toLowerCase() === idLow) ||
-    (nmLow && String(r.itemName || '').trim().toLowerCase() === nmLow)
-  ));
+function normalizeNcRuleMatchName(val) {
+  return String(val || '')
+    .trim()
+    .replace(/^\+\d+\s+/, '')
+    .replace(/\s+[+−-]\d+(?:\.\d+)?%$/, '')
+    .replace(/\s*\(G\d+\)\s*$/i, '')
+    .replace(/\s*★+\s*$/, '')
+    .trim()
+    .toLowerCase();
 }
+
+function findNightcampCMarketRuleForItem(itemId, itemName, altName = '', rulesOverride = null) {
+  const pid = ncCharModalState.profileId;
+  const rules = Array.isArray(rulesOverride)
+    ? rulesOverride
+    : (Array.isArray(ncCharModalState.data?.cmarket?.autoSellConfig?.rules)
+        ? ncCharModalState.data.cmarket.autoSellConfig.rules
+        : (pid ? (loadLocalNightcampCMarketCfg(pid)?.rules || []) : []));
+  if (!Array.isArray(rules) || rules.length === 0) return null;
+
+  const idLow = String(itemId || '').trim().toLowerCase().replace(/^(item|mat|pot|rune):/, '');
+  const idNoTier = /^bl_rune_.+_[123]$/.test(idLow) ? idLow.replace(/_[123]$/, '') : (/^bl_rune_/.test(idLow) ? idLow : '');
+  const nmCandidates = [itemName, altName]
+    .map(normalizeNcRuleMatchName)
+    .filter(Boolean);
+
+  let disabledMatch = null;
+  for (const r of rules) {
+    if (!r || typeof r !== 'object') continue;
+    const rId = String(r.itemId || '').trim().toLowerCase().replace(/^(item|mat|pot|rune):/, '');
+    const rNm = normalizeNcRuleMatchName(r.itemName);
+    const rAltNm = normalizeNcRuleMatchName(r.baseName || r.marketItemName || '');
+    let matched = false;
+    if (idLow && rId) {
+      if (rId === idLow || rId === 'fc_' + idLow || 'fc_' + rId === idLow) {
+        matched = true;
+      } else if (idNoTier && /^bl_rune_/.test(rId) && rId.replace(/_[123]$/, '') === idNoTier) {
+        matched = true;
+      }
+    }
+    if (!matched && rNm && nmCandidates.some(n => n === rNm)) matched = true;
+    if (!matched && rAltNm && nmCandidates.some(n => n === rAltNm)) matched = true;
+    if (!matched && rId && nmCandidates.some(n => n === rId)) matched = true;
+    if (!matched && rNm && idLow && rNm === idLow) matched = true;
+    if (!matched) continue;
+    if (r.enabled !== false) return { rule: r, enabled: true };
+    if (!disabledMatch) disabledMatch = { rule: r, enabled: false };
+  }
+  return disabledMatch;
+}
+window.findNightcampCMarketRuleForItem = findNightcampCMarketRuleForItem;
+
+function isItemInNightcampCMarketRules(itemId, itemName, altName = '') {
+  return Boolean(findNightcampCMarketRuleForItem(itemId, itemName, altName)?.enabled);
+}
+window.isItemInNightcampCMarketRules = isItemInNightcampCMarketRules;
+
+function openNightcampCMarketEditForRule(query) {
+  ncCharModalState.activeTab = 'cmarket';
+  ncCharModalState.marketSubTab = 'autosell';
+  ncCharModalState.cmRuleFilter = 'all';
+  ncCharModalState.cmRuleSearch = String(query || '').trim();
+  ncCharModalState.cmHighlightRuleQuery = ncCharModalState.cmRuleSearch;
+  renderNightcampCharacterModal({ resetRightScroll: true });
+}
+window.openNightcampCMarketEditForRule = openNightcampCMarketEditForRule;
 
 // === Floating Item Info Hover Card & Searchable Catalog Picker for Central Market Auto-Sell ===
 function hideNightcampCatalogHoverCard() {
@@ -26789,6 +30853,7 @@ async function addNightcampCMarketAutoSellRuleFromForm() {
   const sellMode = ['all', 'min', 'single'].includes(rawMode) ? rawMode : 'all';
   const customPrice = Math.max(0, Math.floor(Number(document.getElementById('nc-cm-add-price')?.value) || 0));
   const reserveQty = Math.max(0, Math.floor(Number(document.getElementById('nc-cm-add-reserve')?.value) || 0));
+  const priority = normalizeLocalCMPriority(document.getElementById('nc-cm-add-priority')?.value);
   if (!rawInput) {
     showToast('⚠️ กรุณาระบุชื่อไอเทม หรือเลือกจากรายการในกระเป๋า', 'warning');
     return;
@@ -26846,6 +30911,7 @@ async function addNightcampCMarketAutoSellRuleFromForm() {
     runeGrade,
     customPrice,
     reserveQty,
+    priority,
     enabled: true
   };
   if (existingIdx >= 0) {
@@ -26854,7 +30920,15 @@ async function addNightcampCMarketAutoSellRuleFromForm() {
     cur.rules.unshift(newRule);
   }
   cur.enabled = true;
-  await persistAndSyncNightcampCMarketConfig(cur, false);
+  const isOnline = await persistAndSyncNightcampCMarketConfig(cur, false, { silentToast: true });
+  const syncResp = await syncNightcampCMarketRulesToServerAndParty(pid, cur, [newRule], {
+    syncParty: true,
+    updateExistingOnMates: false,
+    skipSourceLivePush: isOnline
+  });
+  const partySuffix = buildNightcampPartySyncToastSuffix(syncResp);
+  showToast(`✅ เพิ่ม "${itemName}" เข้า Auto-Sell ตลาดกลางแล้ว${partySuffix}`, 'success');
+  renderNightcampCharacterModal();
 }
 window.addNightcampCMarketAutoSellRuleFromForm = addNightcampCMarketAutoSellRuleFromForm;
 
@@ -26870,8 +30944,19 @@ async function updateNightcampCMarketRuleField(ruleId, field, rawVal) {
   else if (field === 'reserveQty') rule.reserveQty = Math.max(0, Math.min(9999, Math.floor(Number(rawVal) || 0)));
   else if (field === 'customPrice') rule.customPrice = Math.max(0, Math.floor(Number(rawVal) || 0));
   else if (field === 'sellMode') rule.sellMode = ['all', 'min', 'single'].includes(rawVal) ? rawVal : 'all';
+  else if (field === 'priority') rule.priority = normalizeLocalCMPriority(rawVal);
   else if (field === 'runeGrade') rule.runeGrade = normalizeLocalCMRuneGrade(rawVal);
-  await persistAndSyncNightcampCMarketConfig(cur, false);
+
+  const shouldSyncParty = (field !== 'enabled' || Boolean(rawVal) === true);
+  const isOnline = await persistAndSyncNightcampCMarketConfig(cur, false, { silentToast: true });
+  const syncResp = await syncNightcampCMarketRulesToServerAndParty(pid, cur, shouldSyncParty ? [rule] : [], {
+    syncParty: shouldSyncParty,
+    updateExistingOnMates: true,
+    skipSourceLivePush: isOnline
+  });
+  const partySuffix = buildNightcampPartySyncToastSuffix(syncResp);
+  showToast(`💾 อัปเดต "${rule.itemName || rule.itemId}" แล้ว${partySuffix}`, 'success');
+  renderNightcampCharacterModal();
 }
 window.updateNightcampCMarketRuleField = updateNightcampCMarketRuleField;
 
@@ -26881,7 +30966,12 @@ async function deleteNightcampCMarketRule(ruleId) {
   const cur = JSON.parse(JSON.stringify(ncCharModalState.data?.cmarket?.autoSellConfig || loadLocalNightcampCMarketCfg(pid)));
   if (!Array.isArray(cur.rules)) return;
   cur.rules = cur.rules.filter(r => String(r.id) !== String(ruleId));
-  await persistAndSyncNightcampCMarketConfig(cur, false);
+  const isOnline = await persistAndSyncNightcampCMarketConfig(cur, false);
+  await syncNightcampCMarketRulesToServerAndParty(pid, cur, [], {
+    syncParty: false,
+    skipSourceLivePush: isOnline
+  });
+  renderNightcampCharacterModal();
 }
 window.deleteNightcampCMarketRule = deleteNightcampCMarketRule;
 
@@ -27098,8 +31188,14 @@ function renderNightcampGearCardHtml(item, { isStorage = false } = {}) {
           <button type="button" onclick="runNightcampCharacterAction({ action: 'refine_gear', uid: ${item.uid} })" title="ตีบวก +1 (ต้องยืนใกล้เตาป๋าหมูหริ่ง)" style="background:rgba(168,85,247,0.18);border:1px solid rgba(192,132,252,0.45);color:#e9d5ff;border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:600;cursor:pointer;">🔨 ตีบวก</button>
           ${!isWorn ? `<button type="button" onclick="runNightcampCharacterAction({ action: 'store_gear', uid: ${item.uid} })" title="ฝากเข้าคลังค่าย (ต้องอยู่ใกล้ลุงโกโก้)" style="background:rgba(14,165,233,0.16);border:1px solid rgba(56,189,248,0.4);color:#7dd3fc;border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:600;cursor:pointer;">📦 ฝากคลัง</button>` : ''}
           ${!isWorn && !item.locked ? (() => {
-            const inCM = isItemInNightcampCMarketRules(item.id, item.baseName || item.name);
-            return `<button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(item.id)}', '${escapeHTML(item.baseName || item.name)}', 'item', 1)" title="${inCM ? 'อยู่ในรายการ Auto-Sell ตลาดกลางแล้ว (คลิกเพื่อยืนยัน/เปิดใช้งาน)' : 'เพิ่มเข้า Auto-Sell ตลาดกลาง (อยู่ที่หน้ากระเป๋าเดิม · ป้องกันการขายให้ร้านลุงโกโก้)'}" style="background:${inCM ? 'rgba(16,185,129,0.2)' : 'rgba(99,102,241,0.22)'};border:1px solid ${inCM ? 'rgba(52,211,153,0.55)' : 'rgba(129,140,248,0.5)'};color:${inCM ? '#6ee7b7' : '#c7d2fe'};border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:700;cursor:pointer;">${inCM ? '✅ ในตลาดกลาง' : '🏪 +ตลาดกลาง'}</button>`;
+            const cmMatch = findNightcampCMarketRuleForItem(item.id, item.baseName || item.name, item.name);
+            if (cmMatch && cmMatch.enabled) {
+              return `<button type="button" onclick="openNightcampCMarketEditForRule('${escapeHTML(cmMatch.rule.itemName || item.baseName || item.name)}')" title="อยู่ในรายการ Auto-Sell ตลาดกลางแล้ว · คลิกเพื่อเปิดแก้ไขในแท็บ 3" style="background:rgba(16,185,129,0.2);border:1px solid rgba(52,211,153,0.55);color:#6ee7b7;border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:700;cursor:pointer;">✅ มีใน Auto Sell · แก้ไข</button>`;
+            }
+            if (cmMatch && !cmMatch.enabled) {
+              return `<button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(item.id)}', '${escapeHTML(item.baseName || item.name)}', 'item', 1)" title="กฎนี้ถูกปิดอยู่ชั่วคราว · คลิกเพื่อเปิดใช้งานและซิงก์ทั้งตี้" style="background:rgba(245,158,11,0.2);border:1px solid rgba(251,191,36,0.55);color:#fde68a;border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:700;cursor:pointer;">⏸️ ปิดอยู่ · เปิดใช้</button>`;
+            }
+            return `<button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(item.id)}', '${escapeHTML(item.baseName || item.name)}', 'item', 1)" title="เพิ่มเข้า Auto-Sell ตลาดกลาง (อยู่ที่หน้ากระเป๋าเดิม · ป้องกันการขายให้ร้านลุงโกโก้)" style="background:rgba(99,102,241,0.22);border:1px solid rgba(129,140,248,0.5);color:#c7d2fe;border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:700;cursor:pointer;">🏪 +ตลาดกลาง</button>`;
           })() : ''}
           ${!isWorn && !item.locked ? `<button type="button" onclick="runNightcampCharacterAction({ action: 'sell_gear', uid: ${item.uid} })" title="ขายร้านลุงโกโก้" style="background:rgba(245,158,11,0.18);border:1px solid rgba(251,191,36,0.45);color:#fde68a;border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:600;cursor:pointer;">💰 ขาย</button>` : ''}
           ${!isWorn && !item.locked ? `<button type="button" onclick="if(confirm('ยืนยันทิ้ง ${escapeHTML(item.name)}? (ทิ้งแล้วไม่ได้เหรียญ)')) runNightcampCharacterAction({ action: 'discard_gear', uid: ${item.uid} })" title="ทิ้งไอเทมนี้" style="background:rgba(239,68,68,0.14);border:1px solid rgba(248,113,113,0.35);color:#fca5a5;border-radius:6px;padding:4px 7px;font-size:10.5px;cursor:pointer;">🗑️</button>` : ''}
@@ -27145,8 +31241,14 @@ function renderNightcampMatCardHtml(m) {
         ${(() => {
           const mId = m.marketItemId || m.id;
           const mNm = m.marketItemName || m.name;
-          const inCM = isItemInNightcampCMarketRules(mId, mNm);
-          return `<button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(mId)}', '${escapeHTML(mNm)}', '${m.useKind === 'builtin_potion' ? 'pot' : (m.category === 'rune' ? 'rune' : 'mat')}', ${m.category === 'card' || m.category === 'box' || m.category === 'rune' ? 1 : 10})" title="${inCM ? 'อยู่ในรายการ Auto-Sell ตลาดกลางแล้ว (คลิกเพื่อยืนยัน/เปิดใช้งาน)' : 'เพิ่มเข้า Auto-Sell ตลาดกลาง (อยู่ที่หน้ากระเป๋าเดิม · ป้องกันการขายให้ร้านลุงโกโก้)'}" style="background:${inCM ? 'rgba(16,185,129,0.2)' : 'rgba(99,102,241,0.22)'};border:1px solid ${inCM ? 'rgba(52,211,153,0.55)' : 'rgba(129,140,248,0.5)'};color:${inCM ? '#6ee7b7' : '#c7d2fe'};border-radius:5px;padding:3px 8px;font-size:10px;font-weight:700;cursor:pointer;">${inCM ? '✅ ในตลาดกลาง' : '🏪 +ตลาดกลาง'}</button>`;
+          const cmMatch = findNightcampCMarketRuleForItem(mId, mNm, m.name);
+          if (cmMatch && cmMatch.enabled) {
+            return `<button type="button" onclick="openNightcampCMarketEditForRule('${escapeHTML(cmMatch.rule.itemName || mNm)}')" title="อยู่ในรายการ Auto-Sell ตลาดกลางแล้ว · คลิกเพื่อเปิดแก้ไขในแท็บ 3" style="background:rgba(16,185,129,0.2);border:1px solid rgba(52,211,153,0.55);color:#6ee7b7;border-radius:5px;padding:3px 8px;font-size:10px;font-weight:700;cursor:pointer;">✅ มีใน Auto Sell · แก้ไข</button>`;
+          }
+          if (cmMatch && !cmMatch.enabled) {
+            return `<button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(mId)}', '${escapeHTML(mNm)}', '${m.useKind === 'builtin_potion' ? 'pot' : (m.category === 'rune' ? 'rune' : 'mat')}', ${m.category === 'card' || m.category === 'box' || m.category === 'rune' ? 1 : 10})" title="กฎนี้ถูกปิดอยู่ชั่วคราว · คลิกเพื่อเปิดใช้งานและซิงก์ทั้งตี้" style="background:rgba(245,158,11,0.2);border:1px solid rgba(251,191,36,0.55);color:#fde68a;border-radius:5px;padding:3px 8px;font-size:10px;font-weight:700;cursor:pointer;">⏸️ ปิดอยู่ · เปิดใช้</button>`;
+          }
+          return `<button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(mId)}', '${escapeHTML(mNm)}', '${m.useKind === 'builtin_potion' ? 'pot' : (m.category === 'rune' ? 'rune' : 'mat')}', ${m.category === 'card' || m.category === 'box' || m.category === 'rune' ? 1 : 10})" title="เพิ่มเข้า Auto-Sell ตลาดกลาง (อยู่ที่หน้ากระเป๋าเดิม · ป้องกันการขายให้ร้านลุงโกโก้)" style="background:rgba(99,102,241,0.22);border:1px solid rgba(129,140,248,0.5);color:#c7d2fe;border-radius:5px;padding:3px 8px;font-size:10px;font-weight:700;cursor:pointer;">🏪 +ตลาดกลาง</button>`;
         })()}
         ${m.useKind !== 'builtin_potion' && !m.noStore && m.useKind !== 'rune_pouch' ? `
           <button type="button" onclick="runNightcampCharacterAction({ action: 'store_mat', itemId: '${escapeHTML(m.id)}', qty: ${m.qty} })" style="background:rgba(14,165,233,0.16);border:1px solid rgba(56,189,248,0.4);color:#7dd3fc;border-radius:5px;padding:3px 8px;font-size:10px;font-weight:600;cursor:pointer;">📦 ฝากคลัง</button>
@@ -27391,6 +31493,159 @@ function renderNightcampRightPaneContentHtml(d) {
   return '';
 }
 
+function getNightcampCMarketRuleFilterSummary(d) {
+  const cm = d?.cmarket || {};
+  const rules = Array.isArray(cm.ruleStates) ? cm.ruleStates : [];
+  const filterKey = ncCharModalState.cmRuleFilter || 'all';
+  const q = String(ncCharModalState.cmRuleSearch || '').trim().toLowerCase();
+  const countReady = rules.filter(r => r.statusKey === 'ready').length;
+  const countWaiting = rules.filter(r => r.statusKey === 'waiting' || r.statusKey === 'bound').length;
+  const countListed = rules.filter(r => r.activeListedCount > 0).length;
+  const countMissing = rules.filter(r => r.statusKey === 'missing' || r.statusKey === 'offline').length;
+
+  const filteredRules = rules.filter(r => {
+    if (filterKey === 'ready' && r.statusKey !== 'ready') return false;
+    if (filterKey === 'waiting' && r.statusKey !== 'waiting' && r.statusKey !== 'bound') return false;
+    if (filterKey === 'listed' && !(r.activeListedCount > 0)) return false;
+    if (filterKey === 'missing' && r.statusKey !== 'missing' && r.statusKey !== 'offline') return false;
+    if (!q) return true;
+    return String(r.itemName || '').toLowerCase().includes(q) || String(r.itemId || '').toLowerCase().includes(q);
+  });
+
+  return { rules, filterKey, q, countReady, countWaiting, countListed, countMissing, filteredRules };
+}
+
+function renderNightcampCMarketRulesListInnerHtml(filteredRules) {
+  if (!Array.isArray(filteredRules) || filteredRules.length === 0) {
+    return `
+      <div style="text-align:center; padding:32px 16px; color:#94a3b8; background:rgba(2,6,23,0.45); border:1px dashed rgba(129,140,248,0.3); border-radius:10px; font-size:12px;">
+        🏪 ยังไม่มีรายการ Auto-Sell ตลาดกลางในหมวดนี้ — คลิกไอเทมในกระเป๋าขวามือแล้วกด <b>"🏷️ เพิ่ม Auto Sell"</b> หรือกดปุ่ม <b>"+ ยอดนิยม 1-Click"</b> ได้เลย!
+      </div>
+    `;
+  }
+  return filteredRules.map(r => {
+    const badgeColor = r.statusKey === 'ready'
+      ? { bg: 'rgba(16,185,129,0.2)', border: '#34d399', text: '#6ee7b7' }
+      : (r.statusKey === 'waiting'
+          ? { bg: 'rgba(245,158,11,0.18)', border: '#fbbf24', text: '#fde047' }
+          : (r.statusKey === 'listed'
+              ? { bg: 'rgba(14,165,233,0.18)', border: '#38bdf8', text: '#7dd3fc' }
+              : { bg: 'rgba(148,163,184,0.14)', border: 'rgba(148,163,184,0.35)', text: '#94a3b8' }));
+    const bandTxt = Array.isArray(r.band) && r.band.length === 2
+      ? `FairTrade ${Number(r.band[0]).toLocaleString()}–${Number(r.band[1]).toLocaleString()}g`
+      : '';
+    const medTxt = r.medianPrice > 0
+      ? ` · กลาง ${Number(r.medianPrice).toLocaleString()}g`
+      : (r.refPrice > 0 ? ` · ร้าน ${Number(r.refPrice).toLocaleString()}g` : '');
+    const cheapTxt = r.cheapKnown > 0 ? ` · ต่ำสุด ${Number(r.cheapKnown).toLocaleString()}g` : '';
+    const rMk = `${r.kind || 'mat'}:${r.itemId}`;
+    const rHoverAttrs = buildNcMarketHoverAttrs({
+      key: rMk,
+      name: r.itemName || r.itemId,
+      rarity: r.kind === 'rune' ? 'epic' : 'rare',
+      icon: r.icon || '',
+      extra: bandTxt
+    });
+    const isRuneRule = Boolean(r.kind === 'rune' || /^bl_rune_/i.test(String(r.itemId || '')) || /^รูน/i.test(String(r.itemName || '')));
+    const rgKey = isRuneRule ? normalizeLocalCMRuneGrade(r.runeGrade) : 'inherit';
+    const rgMeta = isRuneRule ? getCMRuneGradeMeta(rgKey) : null;
+    const hlQ = String(ncCharModalState.cmHighlightRuleQuery || '').trim().toLowerCase();
+    const isHighlightedRule = Boolean(hlQ && (
+      String(r.itemName || '').toLowerCase().includes(hlQ) ||
+      String(r.itemId || '').toLowerCase().includes(hlQ)
+    ));
+    const prioVal = normalizeLocalCMPriority(r.priority);
+    const prioBadgeStyle = prioVal >= 8
+      ? 'color:#fde047;background:rgba(245,158,11,0.2);border:1px solid rgba(250,204,21,0.55);'
+      : (prioVal <= 4
+          ? 'color:#94a3b8;background:rgba(148,163,184,0.14);border:1px solid rgba(148,163,184,0.3);'
+          : 'color:#7dd3fc;background:rgba(14,165,233,0.16);border:1px solid rgba(56,189,248,0.38);');
+
+    return `
+      <div ${rHoverAttrs} style="background:${isHighlightedRule ? 'rgba(6,78,59,0.28)' : 'rgba(15,23,42,0.84)'}; border:1px solid ${isHighlightedRule ? '#34d399' : (r.ready ? 'rgba(52,211,153,0.55)' : 'rgba(129,140,248,0.26)')}; ${isHighlightedRule ? 'box-shadow:0 0 0 2px rgba(52,211,153,0.35);' : ''} border-radius:9px; padding:7px 10px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; opacity:${r.enabled ? '1' : '0.58'};">
+        <!-- Left: Item Icon + Name + Market Info -->
+        <div style="display:flex; align-items:center; gap:8px; min-width:240px; flex:1;">
+          <input type="checkbox" ${r.enabled ? 'checked' : ''} onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'enabled', this.checked)"
+                 title="เปิด/ปิดรายการนี้" style="width:15px; height:15px; accent-color:#6366f1; cursor:pointer; flex-shrink:0;">
+          <div style="width:34px; height:34px; border-radius:7px; background:#020617; border:1px solid rgba(129,140,248,0.38); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+            ${r.icon ? `<img src="${escapeHTML(r.icon)}" alt="" style="width:28px;height:28px;object-fit:contain;">` : `<span>🏪</span>`}
+          </div>
+          <div style="min-width:0;">
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <span style="font-size:12px; font-weight:800; color:#f8fafc;">${escapeHTML(r.itemName)}</span>
+              <span style="font-size:9.5px; font-weight:800; ${prioBadgeStyle} padding:1px 6px; border-radius:999px;" title="ลำดับความสำคัญ 1–10 (เลขสูงขายก่อน · เท่ากันขายของแพงก่อน)">${prioVal >= 8 ? '⭐ ' : ''}P${prioVal}</span>
+              ${rgMeta ? `<span style="font-size:9.5px; font-weight:800; color:${rgMeta.color}; background:${rgMeta.bg}; border:1px solid ${rgMeta.border}; padding:1px 7px; border-radius:999px;">${escapeHTML(rgMeta.short)}</span>` : ''}
+              ${buildNcInlineMarketPricePillHtml(rMk)}
+              <span style="font-size:9.5px; font-weight:700; color:${badgeColor.text}; background:${badgeColor.bg}; border:1px solid ${badgeColor.border}; padding:1px 7px; border-radius:999px;">
+                ${escapeHTML(r.statusLabel)}
+              </span>
+              ${r.activeListedCount > 0 ? `
+                <span style="font-size:9.5px; font-weight:700; color:#7dd3fc; background:rgba(14,165,233,0.16); border:1px solid rgba(56,189,248,0.4); padding:1px 6px; border-radius:999px;">
+                  🏷️ บนชั้น ${r.activeListedCount} (${r.activeListedQty})
+                </span>
+              ` : ''}
+            </div>
+            <div style="font-size:10px; color:#94a3b8; margin-top:1px;">
+              ในตัว <b style="color:#fde047;">${r.freeQty}</b>/${r.bagQty} ชิ้น ${bandTxt ? `· ${escapeHTML(bandTxt)}` : ''}${escapeHTML(medTxt)}${escapeHTML(cheapTxt)}
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Inline Controls + Buttons -->
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <label style="display:inline-flex; align-items:center; gap:4px; font-size:10px; color:#cbd5e1; background:rgba(2,6,23,0.6); padding:3px 7px; border-radius:6px; border:1px solid rgba(148,163,184,0.18);" title="ลำดับขาย 1–10 (เลขสูงขายก่อน · เท่ากันขายของแพงก่อน)">
+            <span>ลำดับ</span>
+            <select onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'priority', this.value)"
+                    style="background:#090d16; border:1px solid ${prioVal >= 8 ? 'rgba(250,204,21,0.55)' : 'rgba(129,140,248,0.4)'}; color:${prioVal >= 8 ? '#fde047' : (prioVal <= 4 ? '#94a3b8' : '#7dd3fc')}; font-weight:800; border-radius:4px; padding:2px 4px; font-size:10px;">
+              ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(pv => `<option value="${pv}" ${prioVal === pv ? 'selected' : ''}>P${pv}</option>`).join('')}
+            </select>
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:4px; font-size:10px; color:#cbd5e1; background:rgba(2,6,23,0.6); padding:3px 7px; border-radius:6px; border:1px solid rgba(148,163,184,0.18);">
+            <span>ขั้นต่ำ≥</span>
+            <input type="number" value="${r.minQty}" min="1" max="9999" onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'minQty', this.value)"
+                   style="width:46px; background:#090d16; border:1px solid rgba(129,140,248,0.4); color:#fde047; font-weight:700; border-radius:4px; padding:2px 4px; text-align:right; font-size:10.5px;">
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:4px; font-size:10px; color:#cbd5e1; background:rgba(2,6,23,0.6); padding:3px 7px; border-radius:6px; border:1px solid rgba(148,163,184,0.18);">
+            <span>สำรอง</span>
+            <input type="number" value="${r.reserveQty}" min="0" max="9999" onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'reserveQty', this.value)"
+                   style="width:42px; background:#090d16; border:1px solid rgba(129,140,248,0.4); color:#cbd5e1; border-radius:4px; padding:2px 4px; text-align:right; font-size:10.5px;">
+          </label>
+          <select onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'sellMode', this.value)"
+                  style="background:#090d16; border:1px solid rgba(129,140,248,0.4); color:#e2e8f0; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:700;">
+            <option value="all" ${r.sellMode === 'all' ? 'selected' : ''}>ขายหมดในตัว</option>
+            <option value="min" ${r.sellMode === 'min' ? 'selected' : ''}>เป็นชุด (${r.minQty})</option>
+            <option value="single" ${r.sellMode === 'single' ? 'selected' : ''}>ทีละ 1 ชิ้น</option>
+          </select>
+          ${isRuneRule ? `
+            <select onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'runeGrade', this.value)" title="กำหนดระดับสีของรูนที่จะขายตามกฎนี้"
+                    style="background:#090d16; border:1px solid rgba(251,191,36,0.48); color:#fde68a; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:700;">
+              <option value="inherit" ${rgKey === 'inherit' ? 'selected' : ''}>🔒 ตามตั้งค่าหลัก</option>
+              <option value="no_gold" ${rgKey === 'no_gold' ? 'selected' : ''}>⚪ ไม่ขายรูนทอง (+5%+)</option>
+              <option value="grey" ${rgKey === 'grey' ? 'selected' : ''}>🪨 เฉพาะเทา (&lt;0%)</option>
+              <option value="plain" ${rgKey === 'plain' ? 'selected' : ''}>🔵 เฉพาะขาว-ฟ้า</option>
+              <option value="gold" ${rgKey === 'gold' ? 'selected' : ''}>🟡 เฉพาะรูนทอง (+5%+)</option>
+              <option value="all" ${rgKey === 'all' ? 'selected' : ''}>💸 ทุกระดับ (รวมทอง!)</option>
+            </select>
+          ` : ''}
+          <label style="display:inline-flex; align-items:center; gap:4px; font-size:10px; color:#cbd5e1; background:rgba(2,6,23,0.6); padding:3px 7px; border-radius:6px; border:1px solid rgba(148,163,184,0.18);" title="ตั้งเป็น 0 เพื่อให้บอทคำนวณตัดราคาตลาดอัตโนมัติ">
+            <span>ราคา</span>
+            <input type="number" value="${r.customPrice || 0}" min="0" step="10" onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'customPrice', this.value)"
+                   style="width:62px; background:#090d16; border:1px solid rgba(52,211,153,0.45); color:#86efac; font-weight:700; border-radius:4px; padding:2px 4px; text-align:right; font-size:10.5px;">
+          </label>
+          <button type="button" ${r.ready ? '' : 'disabled'} onclick="runNightcampCharacterAction({ action: 'cmarket_sell_rule_now', ruleId: '${escapeHTML(r.id)}' })"
+                  style="background:${r.ready ? 'linear-gradient(135deg,#059669,#10b981)' : '#1e293b'}; border:1px solid ${r.ready ? '#34d399' : '#334155'}; color:${r.ready ? '#fff' : '#64748b'}; border-radius:6px; padding:4px 9px; font-size:10.5px; font-weight:800; cursor:${r.ready ? 'pointer' : 'not-allowed'};">
+            ⚡ ขาย
+          </button>
+          <button type="button" onclick="deleteNightcampCMarketRule('${escapeHTML(r.id)}')" title="ลบรายการนี้ออกจาก Auto-Sell"
+                  style="background:rgba(239,68,68,0.16); border:1px solid rgba(248,113,113,0.4); color:#fca5a5; border-radius:6px; padding:4px 7px; font-size:10.5px; font-weight:700; cursor:pointer;">
+            🗑️
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
 function renderNightcampCMarketTabHtml(d) {
   const pid = ncCharModalState.profileId;
   const cm = d.cmarket || {};
@@ -27451,7 +31706,7 @@ function renderNightcampCMarketTabHtml(d) {
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:11px; color:#94a3b8;">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <span>วางขายอยู่: <b style="color:#e2e8f0;">${openCount}/${maxSlots} ช่อง</b> · ภาษีตลาดกลาง <b style="color:#fde047;">${taxPct}%</b></span>
-          <button type="button" onclick="refreshNightcampCharacterModal()" style="background:rgba(15,23,42,0.9); border:1px solid rgba(148,163,184,0.3); color:#cbd5e1; border-radius:6px; padding:2px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">🔄 รีเฟรชตลาด</button>
+          <button type="button" onclick="refreshNightcampCharacterModal({ forceMine: true })" style="background:rgba(15,23,42,0.9); border:1px solid rgba(148,163,184,0.3); color:#cbd5e1; border-radius:6px; padding:2px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">🔄 รีเฟรชตลาด</button>
         </div>
         <span style="background:${isMarketLocked ? 'rgba(239,68,68,0.18)' : 'rgba(16,185,129,0.16)'}; border:1px solid ${isMarketLocked ? 'rgba(248,113,113,0.45)' : 'rgba(52,211,153,0.4)'}; color:${isMarketLocked ? '#fca5a5' : '#6ee7b7'}; padding:2px 9px; border-radius:999px; font-size:10.5px; font-weight:700;">
           ${isMarketLocked ? `🔒 ล็อก Lv.${baseLvNum}/${reqTradeLv}` : `🟢 พร้อมซื้อขายตลาดกลาง (Lv.${d.baseLv})`}
@@ -27465,21 +31720,7 @@ function renderNightcampCMarketTabHtml(d) {
   // SUB-TAB 1: 🤖 Auto Sell ตลาดกลาง (Aetheria-style spacious layout)
   // =========================================================================
   if (subTab === 'autosell') {
-    const filterKey = ncCharModalState.cmRuleFilter || 'all';
-    const q = String(ncCharModalState.cmRuleSearch || '').trim().toLowerCase();
-    const countReady = rules.filter(r => r.statusKey === 'ready').length;
-    const countWaiting = rules.filter(r => r.statusKey === 'waiting' || r.statusKey === 'bound').length;
-    const countListed = rules.filter(r => r.activeListedCount > 0).length;
-    const countMissing = rules.filter(r => r.statusKey === 'missing' || r.statusKey === 'offline').length;
-
-    const filteredRules = rules.filter(r => {
-      if (filterKey === 'ready' && r.statusKey !== 'ready') return false;
-      if (filterKey === 'waiting' && r.statusKey !== 'waiting' && r.statusKey !== 'bound') return false;
-      if (filterKey === 'listed' && !(r.activeListedCount > 0)) return false;
-      if (filterKey === 'missing' && r.statusKey !== 'missing' && r.statusKey !== 'offline') return false;
-      if (!q) return true;
-      return String(r.itemName || '').toLowerCase().includes(q) || String(r.itemId || '').toLowerCase().includes(q);
-    });
+    const { filterKey, countReady, countWaiting, countListed, countMissing, filteredRules } = getNightcampCMarketRuleFilterSummary(d);
 
     const otherProfiles = (currentProfiles || []).filter(p => String(p.id) !== String(pid));
     const copyQ = String(ncCharModalState.cmCopyFilterQ || '').trim().toLowerCase();
@@ -27592,8 +31833,8 @@ function renderNightcampCMarketTabHtml(d) {
           </div>
 
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <input type="text" placeholder="ค้นหาชื่อจอ..." value="${escapeHTML(ncCharModalState.cmCopyFilterQ || '')}"
-                   oninput="ncCharModalState.cmCopyFilterQ = this.value; renderNightcampRightPaneOnly()"
+            <input type="text" id="nc-cm-copy-search" placeholder="ค้นหาชื่อจอ..." value="${escapeHTML(ncCharModalState.cmCopyFilterQ || '')}"
+                   oninput="onNightcampCMCopyFilterInput(this.value)"
                    style="width:160px; background:#050811; border:1px solid rgba(148,163,184,0.3); color:#f8fafc; border-radius:6px; padding:4px 8px; font-size:11px;">
             <button type="button" onclick="selectNightcampCMarketCopyTargets('all')" style="background:rgba(14,165,233,0.18); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; border-radius:6px; padding:4px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">☑️ เลือกทุกจอ</button>
             <button type="button" onclick="selectNightcampCMarketCopyTargets('online')" style="background:rgba(16,185,129,0.18); border:1px solid rgba(52,211,153,0.45); color:#6ee7b7; border-radius:6px; padding:4px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">🟢 เฉพาะออนไลน์</button>
@@ -27601,16 +31842,14 @@ function renderNightcampCMarketTabHtml(d) {
           </div>
 
           <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(215px, 1fr)); gap:6px; max-height:175px; overflow-y:auto; padding-right:2px;">
-            ${otherProfiles.filter(p => {
-              if (!copyQ) return true;
-              const nm = `${p.name || ''} ${p.liveState?.charName || ''} ${p.lastCharName || ''}`.toLowerCase();
-              return nm.includes(copyQ);
-            }).map(p => {
+            ${otherProfiles.map(p => {
               const pCfg = loadLocalNightcampCMarketCfg(p.id);
               const pCount = Array.isArray(pCfg?.rules) ? pCfg.rules.length : 0;
               const pChar = p.liveState?.charName || p.lastCharName || '';
+              const searchText = `${p.name || ''} ${p.liveState?.charName || ''} ${p.lastCharName || ''}`.toLowerCase();
+              const isMatch = !copyQ || searchText.includes(copyQ);
               return `
-                <label style="display:flex; align-items:center; gap:8px; background:rgba(14,116,144,0.18); border:1px solid rgba(56,189,248,0.42); border-radius:8px; padding:6px 9px; cursor:pointer;">
+                <label class="nc-cm-copy-card-lbl" data-search-text="${escapeHTML(searchText)}" style="display:${isMatch ? 'flex' : 'none'}; align-items:center; gap:8px; background:rgba(14,116,144,0.18); border:1px solid rgba(56,189,248,0.42); border-radius:8px; padding:6px 9px; cursor:pointer;">
                   <input type="checkbox" class="nc-cm-copy-target-cb" value="${escapeHTML(p.id)}" data-online="${p.isRunning ? '1' : '0'}" checked style="width:14px; height:14px; accent-color:#38bdf8;">
                   <div style="min-width:0; flex:1;">
                     <div style="font-size:11px; font-weight:800; color:#f8fafc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
@@ -27675,6 +31914,19 @@ function renderNightcampCMarketTabHtml(d) {
           <span style="font-size:11px; color:#94a3b8; white-space:nowrap;">ราคา (0=ออโต้):</span>
           <input type="number" id="nc-cm-add-price" value="0" min="0" step="10"
                  style="width:72px; box-sizing:border-box; background:#090d16; border:1px solid rgba(148,163,184,0.35); color:#86efac; font-weight:800; border-radius:7px; padding:6px 7px; font-size:11.5px; text-align:right;">
+          <select id="nc-cm-add-priority" title="ลำดับขาย 1–10 (เลขสูงขายก่อน · เท่ากันขายของแพงก่อน)"
+                  style="background:#090d16; border:1px solid rgba(250,204,21,0.45); color:#fde047; border-radius:7px; padding:6px 7px; font-size:11px; font-weight:800;">
+            <option value="10">⭐ P10 สูงสุด</option>
+            <option value="9">P9</option>
+            <option value="8">P8</option>
+            <option value="7">P7</option>
+            <option value="6">P6</option>
+            <option value="5" selected>P5 ปกติ</option>
+            <option value="4">P4</option>
+            <option value="3">P3</option>
+            <option value="2">P2</option>
+            <option value="1">P1 ต่ำสุด</option>
+          </select>
           <input type="hidden" id="nc-cm-add-reserve" value="0">
           <button type="button" onclick="addNightcampCMarketAutoSellRuleFromForm()"
                   style="background:linear-gradient(135deg,#eab308,#ca8a04); border:1px solid #facc15; color:#090d16; border-radius:8px; padding:6px 14px; font-size:11.5px; font-weight:900; cursor:pointer; white-space:nowrap;">
@@ -27689,6 +31941,7 @@ function renderNightcampCMarketTabHtml(d) {
             <div style="display:flex; flex-wrap:wrap; gap:5px; max-height:70px; overflow-y:auto;">
               ${tradableBagItems.map(h => {
                 const mk = `${h.k || 'mat'}:${h.id}`;
+                const chipMatch = findNightcampCMarketRuleForItem(h.id, h.baseName || h.name, h.name);
                 const hoverAttrs = buildNcMarketHoverAttrs({
                   key: mk,
                   name: h.name || h.baseName || h.id,
@@ -27696,11 +31949,25 @@ function renderNightcampCMarketTabHtml(d) {
                   icon: h.icon || '',
                   extra: Array.isArray(h.band) && h.band.length === 2 ? `กรอบราคา FairTrade: ${Number(h.band[0]).toLocaleString()}–${Number(h.band[1]).toLocaleString()}g` : ''
                 });
+                const chipBg = chipMatch
+                  ? (chipMatch.enabled ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.18)')
+                  : 'rgba(234,179,8,0.12)';
+                const chipBorder = chipMatch
+                  ? (chipMatch.enabled ? 'rgba(52,211,153,0.55)' : 'rgba(251,191,36,0.5)')
+                  : 'rgba(250,204,21,0.38)';
+                const chipColor = chipMatch
+                  ? (chipMatch.enabled ? '#6ee7b7' : '#fde68a')
+                  : '#fef08a';
+                const chipPrefix = chipMatch ? (chipMatch.enabled ? '✅' : '⏸️') : '+';
+                const chipClick = (chipMatch && chipMatch.enabled)
+                  ? `openNightcampCMarketEditForRule('${escapeHTML(chipMatch.rule.itemName || h.baseName || h.name)}')`
+                  : `quickAddNightcampCMarketRule('${escapeHTML(h.id)}', '${escapeHTML(h.baseName || h.name)}', '${escapeHTML(h.k)}', ${h.k === 'item' || h.k === 'rune' ? 1 : Math.min(10, Math.max(1, h.freeQty))})`;
                 return `
-                  <button type="button" ${hoverAttrs} onclick="quickAddNightcampCMarketRule('${escapeHTML(h.id)}', '${escapeHTML(h.baseName || h.name)}', '${escapeHTML(h.k)}', ${h.k === 'item' || h.k === 'rune' ? 1 : Math.min(10, Math.max(1, h.freeQty))})"
-                          style="display:inline-flex; align-items:center; gap:5px; background:rgba(234,179,8,0.12); border:1px solid rgba(250,204,21,0.38); color:#fef08a; border-radius:7px; padding:3px 9px; font-size:10.5px; font-weight:800; cursor:pointer;">
-                    <span>+ ${escapeHTML(h.baseName || h.name)}</span>
-                    <b style="color:#facc15;">x${h.freeQty.toLocaleString()}</b>
+                  <button type="button" ${hoverAttrs} onclick="${chipClick}"
+                          title="${chipMatch ? (chipMatch.enabled ? 'มีใน Auto-Sell แล้ว · คลิกเพื่อกรอง/แก้ไขกฎ' : 'ปิดอยู่ใน Auto-Sell · คลิกเพื่อเปิดใช้งาน') : 'คลิกเพิ่มเข้า Auto-Sell'}"
+                          style="display:inline-flex; align-items:center; gap:5px; background:${chipBg}; border:1px solid ${chipBorder}; color:${chipColor}; border-radius:7px; padding:3px 9px; font-size:10.5px; font-weight:800; cursor:pointer;">
+                    <span>${chipPrefix} ${escapeHTML(h.baseName || h.name)}</span>
+                    <b style="color:${chipMatch ? chipColor : '#facc15'};">x${h.freeQty.toLocaleString()}</b>
                   </button>
                 `;
               }).join('')}
@@ -27712,15 +31979,28 @@ function renderNightcampCMarketTabHtml(d) {
         <div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding-top:5px; border-top:1px solid rgba(255,255,255,0.05);">
           <span style="font-size:10px; font-weight:700; color:#a5b4fc;">✨ ยอดนิยม 1-Click:</span>
           ${NC_CMARKET_PRESET_ITEMS.map(pr => {
+            const presetMatch = findNightcampCMarketRuleForItem(pr.itemId, pr.itemName);
             const hoverAttrs = buildNcMarketHoverAttrs({
               key: `${pr.kind || 'mat'}:${pr.itemId}`,
               name: pr.itemName,
               rarity: pr.kind === 'rune' ? 'epic' : 'rare'
             });
+            const pBg = presetMatch
+              ? (presetMatch.enabled ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.18)')
+              : 'rgba(79,70,229,0.16)';
+            const pBorder = presetMatch
+              ? (presetMatch.enabled ? 'rgba(52,211,153,0.5)' : 'rgba(251,191,36,0.5)')
+              : 'rgba(129,140,248,0.35)';
+            const pColor = presetMatch
+              ? (presetMatch.enabled ? '#6ee7b7' : '#fde68a')
+              : '#c7d2fe';
+            const pClick = (presetMatch && presetMatch.enabled)
+              ? `openNightcampCMarketEditForRule('${escapeHTML(presetMatch.rule.itemName || pr.itemName)}')`
+              : `quickAddNightcampCMarketRule('${escapeHTML(pr.itemId)}', '${escapeHTML(pr.itemName)}', '${escapeHTML(pr.kind)}', ${pr.minQty})`;
             return `
-              <button type="button" ${hoverAttrs} onclick="quickAddNightcampCMarketRule('${escapeHTML(pr.itemId)}', '${escapeHTML(pr.itemName)}', '${escapeHTML(pr.kind)}', ${pr.minQty})"
-                      style="background:rgba(79,70,229,0.16); border:1px solid rgba(129,140,248,0.35); color:#c7d2fe; border-radius:999px; padding:2px 8px; font-size:10px; font-weight:700; cursor:pointer;">
-                + ${escapeHTML(pr.itemName)} (≥${pr.minQty})
+              <button type="button" ${hoverAttrs} onclick="${pClick}"
+                      style="background:${pBg}; border:1px solid ${pBorder}; color:${pColor}; border-radius:999px; padding:2px 8px; font-size:10px; font-weight:700; cursor:pointer;">
+                ${presetMatch ? (presetMatch.enabled ? '✅' : '⏸️') : '+'} ${escapeHTML(pr.itemName)} (≥${pr.minQty})
               </button>
             `;
           }).join('')}
@@ -27744,121 +32024,16 @@ function renderNightcampCMarketTabHtml(d) {
           `).join('')}
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <input type="search" placeholder="🔍 กรองชื่อรายการ Auto-Sell..." value="${escapeHTML(ncCharModalState.cmRuleSearch || '')}"
-                 oninput="ncCharModalState.cmRuleSearch = this.value; renderNightcampRightPaneOnly()"
+          <input type="search" id="nc-cm-rule-search" placeholder="🔍 กรองชื่อรายการ Auto-Sell..." value="${escapeHTML(ncCharModalState.cmRuleSearch || '')}"
+                 oninput="onNightcampCMRuleSearchInput(this.value)"
                  style="width:190px; background:#090d16; border:1px solid rgba(148,163,184,0.32); color:#f8fafc; border-radius:6px; padding:4px 9px; font-size:10.5px;">
-          <span style="font-size:10.5px; color:#94a3b8;">แสดง <b>${filteredRules.length}</b> รายการ</span>
+          <span id="nc-cm-rules-count" style="font-size:10.5px; color:#94a3b8;">แสดง <b>${filteredRules.length}</b> รายการ</span>
         </div>
       </div>
 
       <!-- Compact Single-Row Rules List -->
-      <div style="display:flex; flex-direction:column; gap:6px;">
-        ${filteredRules.length > 0 ? filteredRules.map(r => {
-          const badgeColor = r.statusKey === 'ready'
-            ? { bg: 'rgba(16,185,129,0.2)', border: '#34d399', text: '#6ee7b7' }
-            : (r.statusKey === 'waiting'
-                ? { bg: 'rgba(245,158,11,0.18)', border: '#fbbf24', text: '#fde047' }
-                : (r.statusKey === 'listed'
-                    ? { bg: 'rgba(14,165,233,0.18)', border: '#38bdf8', text: '#7dd3fc' }
-                    : { bg: 'rgba(148,163,184,0.14)', border: 'rgba(148,163,184,0.35)', text: '#94a3b8' }));
-          const bandTxt = Array.isArray(r.band) && r.band.length === 2
-            ? `FairTrade ${Number(r.band[0]).toLocaleString()}–${Number(r.band[1]).toLocaleString()}g`
-            : '';
-          const medTxt = r.medianPrice > 0
-            ? ` · กลาง ${Number(r.medianPrice).toLocaleString()}g`
-            : (r.refPrice > 0 ? ` · ร้าน ${Number(r.refPrice).toLocaleString()}g` : '');
-          const cheapTxt = r.cheapKnown > 0 ? ` · ต่ำสุด ${Number(r.cheapKnown).toLocaleString()}g` : '';
-          const rMk = `${r.kind || 'mat'}:${r.itemId}`;
-          const rHoverAttrs = buildNcMarketHoverAttrs({
-            key: rMk,
-            name: r.itemName || r.itemId,
-            rarity: r.kind === 'rune' ? 'epic' : 'rare',
-            icon: r.icon || '',
-            extra: bandTxt
-          });
-          const isRuneRule = Boolean(r.kind === 'rune' || /^bl_rune_/i.test(String(r.itemId || '')) || /^รูน/i.test(String(r.itemName || '')));
-          const rgKey = isRuneRule ? normalizeLocalCMRuneGrade(r.runeGrade) : 'inherit';
-          const rgMeta = isRuneRule ? getCMRuneGradeMeta(rgKey) : null;
-
-          return `
-            <div ${rHoverAttrs} style="background:rgba(15,23,42,0.84); border:1px solid ${r.ready ? 'rgba(52,211,153,0.55)' : 'rgba(129,140,248,0.26)'}; border-radius:9px; padding:7px 10px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; opacity:${r.enabled ? '1' : '0.58'};">
-              <!-- Left: Item Icon + Name + Market Info -->
-              <div style="display:flex; align-items:center; gap:8px; min-width:240px; flex:1;">
-                <input type="checkbox" ${r.enabled ? 'checked' : ''} onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'enabled', this.checked)"
-                       title="เปิด/ปิดรายการนี้" style="width:15px; height:15px; accent-color:#6366f1; cursor:pointer; flex-shrink:0;">
-                <div style="width:34px; height:34px; border-radius:7px; background:#020617; border:1px solid rgba(129,140,248,0.38); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                  ${r.icon ? `<img src="${escapeHTML(r.icon)}" alt="" style="width:28px;height:28px;object-fit:contain;">` : `<span>🏪</span>`}
-                </div>
-                <div style="min-width:0;">
-                  <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                    <span style="font-size:12px; font-weight:800; color:#f8fafc;">${escapeHTML(r.itemName)}</span>
-                    ${rgMeta ? `<span style="font-size:9.5px; font-weight:800; color:${rgMeta.color}; background:${rgMeta.bg}; border:1px solid ${rgMeta.border}; padding:1px 7px; border-radius:999px;">${escapeHTML(rgMeta.short)}</span>` : ''}
-                    ${buildNcInlineMarketPricePillHtml(rMk)}
-                    <span style="font-size:9.5px; font-weight:700; color:${badgeColor.text}; background:${badgeColor.bg}; border:1px solid ${badgeColor.border}; padding:1px 7px; border-radius:999px;">
-                      ${escapeHTML(r.statusLabel)}
-                    </span>
-                    ${r.activeListedCount > 0 ? `
-                      <span style="font-size:9.5px; font-weight:700; color:#7dd3fc; background:rgba(14,165,233,0.16); border:1px solid rgba(56,189,248,0.4); padding:1px 6px; border-radius:999px;">
-                        🏷️ บนชั้น ${r.activeListedCount} (${r.activeListedQty})
-                      </span>
-                    ` : ''}
-                  </div>
-                  <div style="font-size:10px; color:#94a3b8; margin-top:1px;">
-                    ในตัว <b style="color:#fde047;">${r.freeQty}</b>/${r.bagQty} ชิ้น ${bandTxt ? `· ${escapeHTML(bandTxt)}` : ''}${escapeHTML(medTxt)}${escapeHTML(cheapTxt)}
-                  </div>
-                </div>
-              </div>
-
-              <!-- Right: Inline Controls + Buttons -->
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <label style="display:inline-flex; align-items:center; gap:4px; font-size:10px; color:#cbd5e1; background:rgba(2,6,23,0.6); padding:3px 7px; border-radius:6px; border:1px solid rgba(148,163,184,0.18);">
-                  <span>ขั้นต่ำ≥</span>
-                  <input type="number" value="${r.minQty}" min="1" max="9999" onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'minQty', this.value)"
-                         style="width:46px; background:#090d16; border:1px solid rgba(129,140,248,0.4); color:#fde047; font-weight:700; border-radius:4px; padding:2px 4px; text-align:right; font-size:10.5px;">
-                </label>
-                <label style="display:inline-flex; align-items:center; gap:4px; font-size:10px; color:#cbd5e1; background:rgba(2,6,23,0.6); padding:3px 7px; border-radius:6px; border:1px solid rgba(148,163,184,0.18);">
-                  <span>สำรอง</span>
-                  <input type="number" value="${r.reserveQty}" min="0" max="9999" onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'reserveQty', this.value)"
-                         style="width:42px; background:#090d16; border:1px solid rgba(129,140,248,0.4); color:#cbd5e1; border-radius:4px; padding:2px 4px; text-align:right; font-size:10.5px;">
-                </label>
-                <select onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'sellMode', this.value)"
-                        style="background:#090d16; border:1px solid rgba(129,140,248,0.4); color:#e2e8f0; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:700;">
-                  <option value="all" ${r.sellMode === 'all' ? 'selected' : ''}>ขายหมดในตัว</option>
-                  <option value="min" ${r.sellMode === 'min' ? 'selected' : ''}>เป็นชุด (${r.minQty})</option>
-                  <option value="single" ${r.sellMode === 'single' ? 'selected' : ''}>ทีละ 1 ชิ้น</option>
-                </select>
-                ${isRuneRule ? `
-                  <select onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'runeGrade', this.value)" title="กำหนดระดับสีของรูนที่จะขายตามกฎนี้"
-                          style="background:#090d16; border:1px solid rgba(251,191,36,0.48); color:#fde68a; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:700;">
-                    <option value="inherit" ${rgKey === 'inherit' ? 'selected' : ''}>🔒 ตามตั้งค่าหลัก</option>
-                    <option value="no_gold" ${rgKey === 'no_gold' ? 'selected' : ''}>⚪ ไม่ขายรูนทอง (+5%+)</option>
-                    <option value="grey" ${rgKey === 'grey' ? 'selected' : ''}>🪨 เฉพาะเทา (&lt;0%)</option>
-                    <option value="plain" ${rgKey === 'plain' ? 'selected' : ''}>🔵 เฉพาะขาว-ฟ้า</option>
-                    <option value="gold" ${rgKey === 'gold' ? 'selected' : ''}>🟡 เฉพาะรูนทอง (+5%+)</option>
-                    <option value="all" ${rgKey === 'all' ? 'selected' : ''}>💸 ทุกระดับ (รวมทอง!)</option>
-                  </select>
-                ` : ''}
-                <label style="display:inline-flex; align-items:center; gap:4px; font-size:10px; color:#cbd5e1; background:rgba(2,6,23,0.6); padding:3px 7px; border-radius:6px; border:1px solid rgba(148,163,184,0.18);" title="ตั้งเป็น 0 เพื่อให้บอทคำนวณตัดราคาตลาดอัตโนมัติ">
-                  <span>ราคา</span>
-                  <input type="number" value="${r.customPrice || 0}" min="0" step="10" onchange="updateNightcampCMarketRuleField('${escapeHTML(r.id)}', 'customPrice', this.value)"
-                         style="width:62px; background:#090d16; border:1px solid rgba(52,211,153,0.45); color:#86efac; font-weight:700; border-radius:4px; padding:2px 4px; text-align:right; font-size:10.5px;">
-                </label>
-                <button type="button" ${r.ready ? '' : 'disabled'} onclick="runNightcampCharacterAction({ action: 'cmarket_sell_rule_now', ruleId: '${escapeHTML(r.id)}' })"
-                        style="background:${r.ready ? 'linear-gradient(135deg,#059669,#10b981)' : '#1e293b'}; border:1px solid ${r.ready ? '#34d399' : '#334155'}; color:${r.ready ? '#fff' : '#64748b'}; border-radius:6px; padding:4px 9px; font-size:10.5px; font-weight:800; cursor:${r.ready ? 'pointer' : 'not-allowed'};">
-                  ⚡ ขาย
-                </button>
-                <button type="button" onclick="deleteNightcampCMarketRule('${escapeHTML(r.id)}')" title="ลบรายการนี้ออกจาก Auto-Sell"
-                        style="background:rgba(239,68,68,0.16); border:1px solid rgba(248,113,113,0.4); color:#fca5a5; border-radius:6px; padding:4px 7px; font-size:10.5px; font-weight:700; cursor:pointer;">
-                  🗑️
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('') : `
-          <div style="text-align:center; padding:32px 16px; color:#94a3b8; background:rgba(2,6,23,0.45); border:1px dashed rgba(129,140,248,0.3); border-radius:10px; font-size:12px;">
-            🏪 ยังไม่มีรายการ Auto-Sell ตลาดกลางในหมวดนี้ — คลิกไอเทมในกระเป๋าขวามือแล้วกด <b>"🏷️ เพิ่ม Auto Sell"</b> หรือกดปุ่ม <b>"+ ยอดนิยม 1-Click"</b> ได้เลย!
-          </div>
-        `}
+      <div id="nc-cm-rules-list" style="display:flex; flex-direction:column; gap:6px;">
+        ${renderNightcampCMarketRulesListInnerHtml(filteredRules)}
       </div>
     `;
   }
@@ -28221,7 +32396,7 @@ function renderNightcampCMarketTabHtml(d) {
   `;
 }
 
-function renderNightcampBagSidebarHtml(d) {
+function buildNightcampBagSidebarContext(d) {
   const q = ncCharModalState.searchQuery.trim().toLowerCase();
   const slotFilter = (ncCharModalState.selectedSlot && ncCharModalState.selectedSlot !== 'all')
     ? ncCharModalState.selectedSlot
@@ -28333,112 +32508,180 @@ function renderNightcampBagSidebarHtml(d) {
     ncCharModalState.selectedBagItemKey = selectedItem._key;
   }
 
-  const renderSelectedDetailCard = (it) => {
-    if (!it) {
-      return `
-        <div style="background:rgba(9,13,24,0.88); border:1px dashed rgba(148,163,184,0.25); border-radius:10px; padding:14px 10px; text-align:center; color:#64748b; font-size:11px;">
-          คลิกเลือกไอเทมในกระเป๋าด้านบนเพื่อดูรายละเอียดและปุ่มสั่งงานด่วน
-        </div>
-      `;
-    }
-    const st = getNightcampRarityStyle(it.rarity, it.starshine || it.isBoss);
-    const isGear = it.kind === 'gear';
-    const isPot = it.useKind === 'builtin_potion';
-    const isRune = it._cat === 'rune';
-    const mkKind = isGear ? 'item' : (isRune ? 'rune' : (isPot ? 'pot' : 'mat'));
-    const mktItemId = it.marketItemId || it.id;
-    const mktItemName = it.marketItemName || it.baseName || it.name;
-    const mk = isGear ? resolveNcGearMarketKey(it) : resolveNcMatMarketKey(it);
-    const qty = Number(it.qty ?? it.count) || 1;
-    const statLine = isGear ? [
-      Array.isArray(it.dmg) && it.dmg.length >= 2 ? `ATK ${it.dmg[0]}–${it.dmg[1]}` : (it.atk ? `ATK +${it.atk}` : ''),
-      it.matk ? `MATK +${it.matk}` : '',
-      it.def ? `DEF +${it.def}` : '',
-      it.mdef ? `MDEF +${it.mdef}` : '',
-      it.score > 0 ? `⚡ คะแนน ${it.score}` : ''
-    ].filter(Boolean).join(' · ') : '';
+  return { d, slotFilter, subCat, viewMode, SLOT_TH_MAP, allBagItems, catCounts, filteredItems, selectedItem };
+}
 
+function renderNightcampBagSelectedDetailHtml(it) {
+  if (!it) {
     return `
-      <div style="background:rgba(15,23,42,0.92); border:1.5px solid ${st.border}; border-radius:11px; padding:10px 11px; display:flex; flex-direction:column; gap:7px; box-shadow:0 6px 20px rgba(0,0,0,0.45);">
-        <div style="display:flex; align-items:flex-start; gap:9px;">
-          <div style="width:42px; height:42px; border-radius:9px; background:#020617; border:1px solid ${st.border}; display:flex; align-items:center; justify-content:center; flex-shrink:0; position:relative;">
-            ${it.icon ? `<img src="${escapeHTML(it.icon)}" alt="" style="width:36px;height:36px;object-fit:contain;">` : `<span style="font-size:18px;">🎒</span>`}
-            ${it.locked ? `<span style="position:absolute;top:-4px;right:-4px;font-size:10px;">🔒</span>` : ''}
-          </div>
-          <div style="min-width:0; flex:1;">
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
-              <span style="font-size:12.5px; font-weight:800; color:${st.color}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(it.name)}</span>
-              <span style="font-size:9.5px; font-weight:700; color:${st.color}; background:${st.bg}; border:1px solid ${st.border}; padding:0 6px; border-radius:999px; flex-shrink:0;">${escapeHTML(st.label)}</span>
-            </div>
-            <div style="font-size:10px; color:#94a3b8; margin-top:2px;">
-              ${escapeHTML(isGear ? (it.slotTh || 'อุปกรณ์') : (it.kindTh || 'ไอเทม'))} · จำนวน <b style="color:#f8fafc;">${qty.toLocaleString()}</b>${it.reqLv ? ` · Lv.${it.reqLv}` : ''}${it.sellPrice ? ` · ขาย NPC ${Number(it.sellPrice).toLocaleString()}g` : ''}
-            </div>
-            <div style="margin-top:3px;">${buildNcInlineMarketPricePillHtml(mk)}</div>
-          </div>
+      <div style="background:rgba(9,13,24,0.88); border:1px dashed rgba(148,163,184,0.25); border-radius:10px; padding:14px 10px; text-align:center; color:#64748b; font-size:11px;">
+        คลิกเลือกไอเทมในกระเป๋าด้านบนเพื่อดูรายละเอียดและปุ่มสั่งงานด่วน
+      </div>
+    `;
+  }
+  const st = getNightcampRarityStyle(it.rarity, it.starshine || it.isBoss);
+  const isGear = it.kind === 'gear';
+  const isPot = it.useKind === 'builtin_potion';
+  const isRune = it._cat === 'rune';
+  const mkKind = isGear ? 'item' : (isRune ? 'rune' : (isPot ? 'pot' : 'mat'));
+  const mktItemId = it.marketItemId || it.id;
+  const mktItemName = it.marketItemName || it.baseName || it.name;
+  const mk = isGear ? resolveNcGearMarketKey(it) : resolveNcMatMarketKey(it);
+  const qty = Number(it.qty ?? it.count) || 1;
+  const statLine = isGear ? [
+    Array.isArray(it.dmg) && it.dmg.length >= 2 ? `ATK ${it.dmg[0]}–${it.dmg[1]}` : (it.atk ? `ATK +${it.atk}` : ''),
+    it.matk ? `MATK +${it.matk}` : '',
+    it.def ? `DEF +${it.def}` : '',
+    it.mdef ? `MDEF +${it.mdef}` : '',
+    it.score > 0 ? `⚡ คะแนน ${it.score}` : ''
+  ].filter(Boolean).join(' · ') : '';
+
+  return `
+    <div style="background:rgba(15,23,42,0.92); border:1.5px solid ${st.border}; border-radius:11px; padding:10px 11px; display:flex; flex-direction:column; gap:7px; box-shadow:0 6px 20px rgba(0,0,0,0.45);">
+      <div style="display:flex; align-items:flex-start; gap:9px;">
+        <div style="width:42px; height:42px; border-radius:9px; background:#020617; border:1px solid ${st.border}; display:flex; align-items:center; justify-content:center; flex-shrink:0; position:relative;">
+          ${it.icon ? `<img src="${escapeHTML(it.icon)}" alt="" style="width:36px;height:36px;object-fit:contain;">` : `<span style="font-size:18px;">🎒</span>`}
+          ${it.locked ? `<span style="position:absolute;top:-4px;right:-4px;font-size:10px;">🔒</span>` : ''}
         </div>
-
-        ${statLine ? `<div style="font-size:10.5px; color:#bae6fd; font-weight:700; background:rgba(2,6,23,0.55); padding:4px 7px; border-radius:6px;">${escapeHTML(statLine)}</div>` : ''}
-        ${it.abilText ? `<div style="font-size:10px; color:#cbd5e1;">• ${escapeHTML(it.abilText)}</div>` : ''}
-        ${it.wskText ? `<div style="font-size:10px; color:#c084fc; font-weight:700;">★ ${escapeHTML(it.wskText)}</div>` : ''}
-        ${it.options && it.options.length > 0 ? `
-          <div style="display:flex; flex-direction:column; gap:2px;">
-            ${it.options.map(o => `<div style="font-size:10px; color:#fde047; font-weight:700;">★ ${escapeHTML(o.text)}</div>`).join('')}
+        <div style="min-width:0; flex:1;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
+            <span style="font-size:12.5px; font-weight:800; color:${st.color}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(it.name)}</span>
+            <span style="font-size:9.5px; font-weight:700; color:${st.color}; background:${st.bg}; border:1px solid ${st.border}; padding:0 6px; border-radius:999px; flex-shrink:0;">${escapeHTML(st.label)}</span>
           </div>
-        ` : ''}
-        ${it.desc ? `<div style="font-size:10px; color:#fde68a; line-height:1.35;">★ ${escapeHTML(it.desc)}</div>` : ''}
-
-        <!-- Quick Action Buttons Row 1 -->
-        <div style="display:flex; flex-wrap:wrap; gap:5px; padding-top:4px; border-top:1px solid rgba(255,255,255,0.07);">
-          ${isGear ? `
-            ${it.wornSlot
-              ? `<button type="button" onclick="runNightcampCharacterAction({ action: 'unequip_slot', slot: '${escapeHTML(it.wornSlot)}' })" style="background:rgba(239,68,68,0.2); border:1px solid rgba(248,113,113,0.5); color:#fca5a5; border-radius:6px; padding:4px 10px; font-size:10.5px; font-weight:800; cursor:pointer;">❌ ถอดออก</button>`
-              : `<button type="button" onclick="runNightcampCharacterAction({ action: 'equip_gear', uid: ${Number(it.uid) || 0}, itemId: '${escapeHTML(it.id)}' })" style="background:linear-gradient(135deg,#eab308,#ca8a04); border:1px solid #facc15; color:#090d16; border-radius:6px; padding:4px 10px; font-size:10.5px; font-weight:900; cursor:pointer;">⚡ สวมใส่</button>`
-            }
-            <button type="button" onclick="runNightcampCharacterAction({ action: 'toggle_lock_gear', uid: ${Number(it.uid) || 0} })"
-                    style="background:rgba(148,163,184,0.16); border:1px solid rgba(148,163,184,0.35); color:#e2e8f0; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">${it.locked ? '🔓 ปลดล็อก' : '🔒 ล็อก'}</button>
-            <button type="button" onclick="runNightcampCharacterAction({ action: 'refine_gear', uid: ${Number(it.uid) || 0} })"
-                    style="background:rgba(168,85,247,0.18); border:1px solid rgba(192,132,252,0.45); color:#e9d5ff; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">🔨 ตีบวก</button>
-            ${!it.wornSlot ? `
-              <button type="button" onclick="runNightcampCharacterAction({ action: 'store_gear', uid: ${Number(it.uid) || 0} })"
-                      style="background:rgba(14,165,233,0.18); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">📦 ฝากคลัง</button>
-            ` : ''}
-            ${!it.wornSlot && !it.locked ? `
-              <button type="button" onclick="runNightcampCharacterAction({ action: 'sell_gear', uid: ${Number(it.uid) || 0} })"
-                      style="background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.45); color:#fde047; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">💰 ขาย NPC</button>
-            ` : ''}
-          ` : `
-            ${it.canUse ? `
-              <button type="button" onclick="runNightcampCharacterAction({ action: 'use_item', itemId: '${escapeHTML(it.id)}', useKind: '${escapeHTML(it.useKind || 'mat_main')}' })"
-                      style="background:linear-gradient(135deg,#eab308,#ca8a04); border:1px solid #facc15; color:#090d16; border-radius:6px; padding:4px 11px; font-size:10.5px; font-weight:900; cursor:pointer;">${escapeHTML(it.useLabel || '🧪 ใช้')}</button>
-            ` : ''}
-            ${it.useKind !== 'builtin_potion' && !it.noStore && it.useKind !== 'rune_pouch' ? `
-              <button type="button" onclick="runNightcampCharacterAction({ action: 'store_mat', itemId: '${escapeHTML(it.id)}', qty: ${qty} })"
-                      style="background:rgba(14,165,233,0.18); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">📦 ฝากคลัง</button>
-            ` : ''}
-            ${it.useKind !== 'builtin_potion' && !it.locked ? `
-              <button type="button" onclick="runNightcampCharacterAction({ action: 'sell_mat', itemId: '${escapeHTML(it.id)}' })"
-                      style="background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.45); color:#fde047; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">💰 ขาย NPC</button>
-            ` : ''}
-          `}
+          <div style="font-size:10px; color:#94a3b8; margin-top:2px;">
+            ${escapeHTML(isGear ? (it.slotTh || 'อุปกรณ์') : (it.kindTh || 'ไอเทม'))} · จำนวน <b style="color:#f8fafc;">${qty.toLocaleString()}</b>${it.reqLv ? ` · Lv.${it.reqLv}` : ''}${it.sellPrice ? ` · ขาย NPC ${Number(it.sellPrice).toLocaleString()}g` : ''}
+          </div>
+          <div style="margin-top:3px;">${buildNcInlineMarketPricePillHtml(mk)}</div>
         </div>
+      </div>
 
-        <!-- Quick Action Buttons Row 2: Central Market Integration (like Aetheria) -->
-        ${!it.bound && !it.locked && !it.wornSlot ? `
+      ${statLine ? `<div style="font-size:10.5px; color:#bae6fd; font-weight:700; background:rgba(2,6,23,0.55); padding:4px 7px; border-radius:6px;">${escapeHTML(statLine)}</div>` : ''}
+      ${it.abilText ? `<div style="font-size:10px; color:#cbd5e1;">• ${escapeHTML(it.abilText)}</div>` : ''}
+      ${it.wskText ? `<div style="font-size:10px; color:#c084fc; font-weight:700;">★ ${escapeHTML(it.wskText)}</div>` : ''}
+      ${it.options && it.options.length > 0 ? `
+        <div style="display:flex; flex-direction:column; gap:2px;">
+          ${it.options.map(o => `<div style="font-size:10px; color:#fde047; font-weight:700;">★ ${escapeHTML(o.text)}</div>`).join('')}
+        </div>
+      ` : ''}
+      ${it.desc ? `<div style="font-size:10px; color:#fde68a; line-height:1.35;">★ ${escapeHTML(it.desc)}</div>` : ''}
+
+      <!-- Quick Action Buttons Row 1 -->
+      <div style="display:flex; flex-wrap:wrap; gap:5px; padding-top:4px; border-top:1px solid rgba(255,255,255,0.07);">
+        ${isGear ? `
+          ${it.wornSlot
+            ? `<button type="button" onclick="runNightcampCharacterAction({ action: 'unequip_slot', slot: '${escapeHTML(it.wornSlot)}' })" style="background:rgba(239,68,68,0.2); border:1px solid rgba(248,113,113,0.5); color:#fca5a5; border-radius:6px; padding:4px 10px; font-size:10.5px; font-weight:800; cursor:pointer;">❌ ถอดออก</button>`
+            : `<button type="button" onclick="runNightcampCharacterAction({ action: 'equip_gear', uid: ${Number(it.uid) || 0}, itemId: '${escapeHTML(it.id)}' })" style="background:linear-gradient(135deg,#eab308,#ca8a04); border:1px solid #facc15; color:#090d16; border-radius:6px; padding:4px 10px; font-size:10.5px; font-weight:900; cursor:pointer;">⚡ สวมใส่</button>`
+          }
+          <button type="button" onclick="runNightcampCharacterAction({ action: 'toggle_lock_gear', uid: ${Number(it.uid) || 0} })"
+                  style="background:rgba(148,163,184,0.16); border:1px solid rgba(148,163,184,0.35); color:#e2e8f0; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">${it.locked ? '🔓 ปลดล็อก' : '🔒 ล็อก'}</button>
+          <button type="button" onclick="runNightcampCharacterAction({ action: 'refine_gear', uid: ${Number(it.uid) || 0} })"
+                  style="background:rgba(168,85,247,0.18); border:1px solid rgba(192,132,252,0.45); color:#e9d5ff; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">🔨 ตีบวก</button>
+          ${!it.wornSlot ? `
+            <button type="button" onclick="runNightcampCharacterAction({ action: 'store_gear', uid: ${Number(it.uid) || 0} })"
+                    style="background:rgba(14,165,233,0.18); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">📦 ฝากคลัง</button>
+          ` : ''}
+          ${!it.wornSlot && !it.locked ? `
+            <button type="button" onclick="runNightcampCharacterAction({ action: 'sell_gear', uid: ${Number(it.uid) || 0} })"
+                    style="background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.45); color:#fde047; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">💰 ขาย NPC</button>
+          ` : ''}
+        ` : `
+          ${it.canUse ? `
+            <button type="button" onclick="runNightcampCharacterAction({ action: 'use_item', itemId: '${escapeHTML(it.id)}', useKind: '${escapeHTML(it.useKind || 'mat_main')}' })"
+                    style="background:linear-gradient(135deg,#eab308,#ca8a04); border:1px solid #facc15; color:#090d16; border-radius:6px; padding:4px 11px; font-size:10.5px; font-weight:900; cursor:pointer;">${escapeHTML(it.useLabel || '🧪 ใช้')}</button>
+          ` : ''}
+          ${it.useKind !== 'builtin_potion' && !it.noStore && it.useKind !== 'rune_pouch' ? `
+            <button type="button" onclick="runNightcampCharacterAction({ action: 'store_mat', itemId: '${escapeHTML(it.id)}', qty: ${qty} })"
+                    style="background:rgba(14,165,233,0.18); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">📦 ฝากคลัง</button>
+          ` : ''}
+          ${it.useKind !== 'builtin_potion' && !it.locked ? `
+            <button type="button" onclick="runNightcampCharacterAction({ action: 'sell_mat', itemId: '${escapeHTML(it.id)}' })"
+                    style="background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.45); color:#fde047; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">💰 ขาย NPC</button>
+          ` : ''}
+        `}
+      </div>
+
+      <!-- Quick Action Buttons Row 2: Central Market Integration (3-state Auto Sell button) -->
+      ${!it.bound && !it.locked && !it.wornSlot ? (() => {
+        const cmMatch = findNightcampCMarketRuleForItem(mktItemId, mktItemName, it.name);
+        const defQty = (isGear || isRune || it._cat === 'card' || it.category === 'box') ? 1 : Math.min(10, Math.max(1, qty));
+        let autoSellBtnHtml = '';
+        if (cmMatch && cmMatch.enabled) {
+          const editQ = cmMatch.rule.itemName || mktItemName || mktItemId;
+          autoSellBtnHtml = `<button type="button" onclick="openNightcampCMarketEditForRule('${escapeHTML(editQ)}')" title="อยู่ในรายการ Auto Sell ตลาดกลางแล้ว · คลิกเพื่อเปิดดูหรือแก้ไขกฎในแท็บ 3" style="flex:1; background:rgba(16,185,129,0.2); border:1px solid rgba(52,211,153,0.55); color:#6ee7b7; border-radius:7px; padding:5px 8px; font-size:10.5px; font-weight:800; cursor:pointer;">✅ มีใน Auto Sell แล้ว · แก้ไข</button>`;
+        } else if (cmMatch && !cmMatch.enabled) {
+          autoSellBtnHtml = `<button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(mktItemId)}', '${escapeHTML(mktItemName)}', '${escapeHTML(mkKind)}', ${defQty})" title="กฎ Auto Sell ของไอเทมนี้ถูกปิดอยู่ · คลิกเพื่อเปิดใช้งานและซิงก์ให้เพื่อนในตี้" style="flex:1; background:rgba(245,158,11,0.2); border:1px solid rgba(251,191,36,0.55); color:#fde68a; border-radius:7px; padding:5px 8px; font-size:10.5px; font-weight:800; cursor:pointer;">⏸️ ปิดอยู่ใน Auto Sell · เปิดใช้</button>`;
+        } else {
+          autoSellBtnHtml = `<button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(mktItemId)}', '${escapeHTML(mktItemName)}', '${escapeHTML(mkKind)}', ${defQty})" title="เพิ่มเข้า Auto Sell ตลาดกลาง (ป้องกันขายร้านลุงโกโก้ · ซิงก์เพื่อนในตี้อัตโนมัติ)" style="flex:1; background:rgba(15,23,42,0.9); border:1px solid rgba(250,204,21,0.45); color:#fde047; border-radius:7px; padding:5px 8px; font-size:10.5px; font-weight:800; cursor:pointer;">🏷️ เพิ่ม Auto Sell</button>`;
+        }
+        return `
           <div style="display:flex; gap:6px;">
-            <button type="button" onclick="quickAddNightcampCMarketRule('${escapeHTML(mktItemId)}', '${escapeHTML(mktItemName)}', '${escapeHTML(mkKind)}', ${isGear || isRune || it._cat === 'card' || it.category === 'box' ? 1 : Math.min(10, Math.max(1, qty))})"
-                    style="flex:1; background:rgba(15,23,42,0.9); border:1px solid rgba(250,204,21,0.45); color:#fde047; border-radius:7px; padding:5px 8px; font-size:10.5px; font-weight:800; cursor:pointer;">
-              🏷️ เพิ่ม Auto Sell
-            </button>
+            ${autoSellBtnHtml}
             <button type="button" onclick="openNightcampMarketSellForBagItem('${escapeHTML(mktItemId)}', ${Number(it.uid) || 0})"
                     style="flex:1; background:linear-gradient(135deg,#9333ea,#7e22ce); border:1px solid #c084fc; color:#fff; border-radius:7px; padding:5px 8px; font-size:10.5px; font-weight:800; cursor:pointer;">
               🏪 ขายลงตลาด
             </button>
           </div>
-        ` : ''}
+        `;
+      })() : ''}
+    </div>
+  `;
+}
+
+function renderNightcampBagScrollInnerHtml(ctx) {
+  const { filteredItems, selectedItem, viewMode } = ctx;
+  if (filteredItems.length === 0) {
+    return `
+      <div style="text-align:center; padding:26px 10px; color:#64748b; font-size:11.5px;">
+        🎒 ไม่พบไอเทมในหมวดนี้
       </div>
     `;
-  };
+  }
+  if (viewMode !== 'grid') {
+    return `
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        ${filteredItems.map(it => it.kind === 'gear' ? renderNightcampGearCardHtml(it, { isStorage: false }) : renderNightcampMatCardHtml(it)).join('')}
+      </div>
+    `;
+  }
+  return `
+    <div style="display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px;">
+      ${filteredItems.map(it => {
+        const st = getNightcampRarityStyle(it.rarity, it.starshine || it.isBoss);
+        const isSel = selectedItem && selectedItem._key === it._key;
+        const qty = Number(it.qty ?? it.count) || 1;
+        const isGear = it.kind === 'gear';
+        const mk = isGear ? resolveNcGearMarketKey(it) : resolveNcMatMarketKey(it);
+        const tileCm = (!it.bound && !it.wornSlot)
+          ? findNightcampCMarketRuleForItem(it.marketItemId || it.id, it.marketItemName || it.baseName || it.name, it.name)
+          : null;
+        const hoverAttrs = buildNcMarketHoverAttrs({
+          key: mk,
+          name: it.name,
+          rarity: it.rarity || 'common',
+          icon: it.icon || '',
+          npcPrice: it.sellPrice,
+          extra: isGear ? [it.slotTh, it.abilText, ...(it.options || []).map(o => '✦ ' + o.text)].filter(Boolean).join(' · ') : (it.desc || '')
+        });
+        return `
+          <div ${hoverAttrs}
+               onclick="selectNightcampBagItem('${escapeHTML(it._key)}')"
+               ondblclick="${isGear ? `runNightcampCharacterAction({ action: 'equip_gear', uid: ${Number(it.uid) || 0}, itemId: '${escapeHTML(it.id)}' })` : (it.canUse ? `runNightcampCharacterAction({ action: 'use_item', itemId: '${escapeHTML(it.id)}', useKind: '${escapeHTML(it.useKind || 'mat_main')}' })` : '')}"
+               style="aspect-ratio:1/1; border-radius:9px; background:${isSel ? 'rgba(234,179,8,0.18)' : 'rgba(15,23,42,0.85)'}; border:${isSel ? '2px solid #facc15' : `1px solid ${st.border}`}; display:flex; align-items:center; justify-content:center; position:relative; cursor:pointer; box-sizing:border-box; padding:4px; transition:transform 0.1s;">
+            ${it.icon ? `<img src="${escapeHTML(it.icon)}" alt="" style="width:82%; height:82%; object-fit:contain;">` : `<span style="font-size:18px;">🎒</span>`}
+            ${it.grade > 0 ? `<span style="position:absolute; top:2px; left:3px; font-size:8.5px; font-weight:900; color:#fde047; background:rgba(2,6,23,0.86); padding:0 3px; border-radius:3px;">G${it.grade}</span>` : (it.refine > 0 ? `<span style="position:absolute; top:2px; left:3px; font-size:9px; font-weight:900; color:#fde047; background:rgba(2,6,23,0.82); padding:0 3px; border-radius:3px;">+${it.refine}</span>` : '')}
+            ${it.wornSlot ? `<span style="position:absolute; bottom:2px; left:3px; font-size:8.5px; font-weight:900; color:#6ee7b7; background:rgba(6,78,59,0.9); padding:0 3px; border-radius:3px;">E</span>` : (tileCm ? `<span title="${tileCm.enabled ? 'มีใน Auto Sell ตลาดกลางแล้ว' : 'ปิดอยู่ใน Auto Sell ชั่วคราว'}" style="position:absolute; bottom:2px; left:3px; font-size:8px; font-weight:900; color:${tileCm.enabled ? '#6ee7b7' : '#fde68a'}; background:${tileCm.enabled ? 'rgba(6,78,59,0.92)' : 'rgba(120,53,15,0.9)'}; border:1px solid ${tileCm.enabled ? 'rgba(52,211,153,0.65)' : 'rgba(251,191,36,0.55)'}; padding:0 3px; border-radius:3px; line-height:1.25;">${tileCm.enabled ? '🏷️' : '⏸'}</span>` : '')}
+            ${it.locked ? `<span style="position:absolute; top:2px; right:3px; font-size:9px;">🔒</span>` : ''}
+            ${qty > 1 ? `<span style="position:absolute; bottom:2px; right:4px; font-size:10px; font-weight:900; color:#f8fafc; text-shadow:0 1px 3px #000, 0 0 4px #000;">${qty > 9999 ? `${Math.floor(qty / 1000)}k` : qty}</span>` : ''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
 
+function renderNightcampBagSidebarHtml(d) {
+  const ctx = buildNightcampBagSidebarContext(d);
+  const { slotFilter, subCat, viewMode, SLOT_TH_MAP, allBagItems, catCounts, selectedItem } = ctx;
   const wtColor = d.weightPct >= 75 ? '#ef4444' : (d.weightPct >= 55 ? '#f59e0b' : '#eab308');
 
   return `
@@ -28499,52 +32742,12 @@ function renderNightcampBagSidebarHtml(d) {
 
     <!-- Scrollable Bag Grid / List -->
     <div id="nc-char-bag-scroll" style="flex:1; min-height:0; overflow-y:auto; padding:10px 12px;">
-      ${filteredItems.length > 0 ? (
-        viewMode === 'grid' ? `
-          <div style="display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px;">
-            ${filteredItems.map(it => {
-              const st = getNightcampRarityStyle(it.rarity, it.starshine || it.isBoss);
-              const isSel = selectedItem && selectedItem._key === it._key;
-              const qty = Number(it.qty ?? it.count) || 1;
-              const isGear = it.kind === 'gear';
-              const mk = isGear ? resolveNcGearMarketKey(it) : resolveNcMatMarketKey(it);
-              const hoverAttrs = buildNcMarketHoverAttrs({
-                key: mk,
-                name: it.name,
-                rarity: it.rarity || 'common',
-                icon: it.icon || '',
-                npcPrice: it.sellPrice,
-                extra: isGear ? [it.slotTh, it.abilText, ...(it.options || []).map(o => '✦ ' + o.text)].filter(Boolean).join(' · ') : (it.desc || '')
-              });
-              return `
-                <div ${hoverAttrs}
-                     onclick="selectNightcampBagItem('${escapeHTML(it._key)}')"
-                     ondblclick="${isGear ? `runNightcampCharacterAction({ action: 'equip_gear', uid: ${Number(it.uid) || 0}, itemId: '${escapeHTML(it.id)}' })` : (it.canUse ? `runNightcampCharacterAction({ action: 'use_item', itemId: '${escapeHTML(it.id)}', useKind: '${escapeHTML(it.useKind || 'mat_main')}' })` : '')}"
-                     style="aspect-ratio:1/1; border-radius:9px; background:${isSel ? 'rgba(234,179,8,0.18)' : 'rgba(15,23,42,0.85)'}; border:${isSel ? '2px solid #facc15' : `1px solid ${st.border}`}; display:flex; align-items:center; justify-content:center; position:relative; cursor:pointer; box-sizing:border-box; padding:4px; transition:transform 0.1s;">
-                  ${it.icon ? `<img src="${escapeHTML(it.icon)}" alt="" style="width:82%; height:82%; object-fit:contain;">` : `<span style="font-size:18px;">🎒</span>`}
-                  ${it.grade > 0 ? `<span style="position:absolute; top:2px; left:3px; font-size:8.5px; font-weight:900; color:#fde047; background:rgba(2,6,23,0.86); padding:0 3px; border-radius:3px;">G${it.grade}</span>` : (it.refine > 0 ? `<span style="position:absolute; top:2px; left:3px; font-size:9px; font-weight:900; color:#fde047; background:rgba(2,6,23,0.82); padding:0 3px; border-radius:3px;">+${it.refine}</span>` : '')}
-                  ${it.wornSlot ? `<span style="position:absolute; bottom:2px; left:3px; font-size:8.5px; font-weight:900; color:#6ee7b7; background:rgba(6,78,59,0.9); padding:0 3px; border-radius:3px;">E</span>` : ''}
-                  ${it.locked ? `<span style="position:absolute; top:2px; right:3px; font-size:9px;">🔒</span>` : ''}
-                  ${qty > 1 ? `<span style="position:absolute; bottom:2px; right:4px; font-size:10px; font-weight:900; color:#f8fafc; text-shadow:0 1px 3px #000, 0 0 4px #000;">${qty > 9999 ? `${Math.floor(qty / 1000)}k` : qty}</span>` : ''}
-                </div>
-              `;
-            }).join('')}
-          </div>
-        ` : `
-          <div style="display:flex; flex-direction:column; gap:6px;">
-            ${filteredItems.map(it => it.kind === 'gear' ? renderNightcampGearCardHtml(it, { isStorage: false }) : renderNightcampMatCardHtml(it)).join('')}
-          </div>
-        `
-      ) : `
-        <div style="text-align:center; padding:26px 10px; color:#64748b; font-size:11.5px;">
-          🎒 ไม่พบไอเทมในหมวดนี้
-        </div>
-      `}
+      ${renderNightcampBagScrollInnerHtml(ctx)}
     </div>
 
     <!-- Bottom Selected Item Detail Card + Coins/Weight Footer -->
     <div style="padding:10px 12px; border-top:1px solid rgba(148,163,184,0.16); background:rgba(5,8,17,0.92); display:flex; flex-direction:column; gap:8px; flex-shrink:0;">
-      ${renderSelectedDetailCard(selectedItem)}
+      <div id="nc-char-bag-detail-wrap">${renderNightcampBagSelectedDetailHtml(selectedItem)}</div>
 
       <div style="display:flex; flex-direction:column; gap:5px; pt:2px;">
         <div style="display:flex; align-items:center; justify-content:space-between; font-size:11.5px;">
@@ -28566,17 +32769,72 @@ function renderNightcampBagSidebarHtml(d) {
   `;
 }
 
+function captureFocusedInputState(containerEl) {
+  const active = document.activeElement;
+  if (!active || (active.tagName !== 'INPUT' && active.tagName !== 'TEXTAREA')) return null;
+  if (containerEl && !containerEl.contains(active)) return null;
+  const id = active.id ? String(active.id) : '';
+  let selector = '';
+  if (!id) {
+    if (active.dataset && active.dataset.focusKey) {
+      selector = `[data-focus-key="${String(active.dataset.focusKey).replace(/"/g, '\\"')}"]`;
+    } else if (active.name) {
+      selector = `${active.tagName.toLowerCase()}[name="${String(active.name).replace(/"/g, '\\"')}"]`;
+    } else if (active.placeholder) {
+      selector = `${active.tagName.toLowerCase()}[placeholder="${String(active.placeholder).replace(/"/g, '\\"')}"]`;
+    }
+  }
+  if (!id && !selector) return null;
+  let selectionStart = null;
+  let selectionEnd = null;
+  let selectionDirection = 'none';
+  try {
+    selectionStart = active.selectionStart;
+    selectionEnd = active.selectionEnd;
+    selectionDirection = active.selectionDirection || 'none';
+  } catch (_) {}
+  return { id, selector, selectionStart, selectionEnd, selectionDirection };
+}
+
+function restoreFocusedInputState(containerEl, state) {
+  if (!state) return;
+  let target = state.id ? document.getElementById(state.id) : null;
+  if (!target && state.selector && containerEl) {
+    try { target = containerEl.querySelector(state.selector); } catch (_) {}
+  }
+  if (!target) return;
+  if (document.activeElement !== target) {
+    try { target.focus({ preventScroll: true }); } catch (_) { try { target.focus(); } catch (_) {} }
+  }
+  if (state.selectionStart !== null && state.selectionEnd !== null) {
+    try { target.setSelectionRange(state.selectionStart, state.selectionEnd, state.selectionDirection || 'none'); } catch (_) {}
+  }
+}
+
 function renderNightcampBagSidebarOnly(opts = {}) {
   const d = ncCharModalState.data;
   const bagEl = document.getElementById('nc-char-bag-sidebar');
   if (!d || !bagEl) return;
   const prevScrollEl = document.getElementById('nc-char-bag-scroll');
+  if (opts && opts.keepSearchFocus && prevScrollEl) {
+    const prevScroll = opts.resetScroll ? 0 : prevScrollEl.scrollTop;
+    const ctx = buildNightcampBagSidebarContext(d);
+    prevScrollEl.innerHTML = renderNightcampBagScrollInnerHtml(ctx);
+    prevScrollEl.scrollTop = prevScroll;
+    const detailWrap = document.getElementById('nc-char-bag-detail-wrap');
+    if (detailWrap) {
+      detailWrap.innerHTML = renderNightcampBagSelectedDetailHtml(ctx.selectedItem);
+    }
+    return;
+  }
+  const focusState = captureFocusedInputState(bagEl);
   const prevScroll = (opts && opts.resetScroll) ? 0 : (prevScrollEl ? prevScrollEl.scrollTop : 0);
   bagEl.innerHTML = renderNightcampBagSidebarHtml(d);
   const nextScrollEl = document.getElementById('nc-char-bag-scroll');
   if (nextScrollEl && prevScroll > 0) {
     nextScrollEl.scrollTop = prevScroll;
   }
+  restoreFocusedInputState(bagEl, focusState);
 }
 
 function renderNightcampRightPaneOnly(opts = {}) {
@@ -28584,6 +32842,7 @@ function renderNightcampRightPaneOnly(opts = {}) {
   const d = ncCharModalState.data;
   const contentEl = document.getElementById('nc-char-right-content');
   if (d && contentEl) {
+    const focusState = captureFocusedInputState(contentEl);
     const prevScroll = opts && opts.resetScroll ? 0 : contentEl.scrollTop;
     contentEl.innerHTML = renderNightcampRightPaneContentHtml(d);
     contentEl.scrollTop = prevScroll;
@@ -28593,8 +32852,11 @@ function renderNightcampRightPaneOnly(opts = {}) {
         if (el) el.scrollTop = prevScroll;
       });
     }
+    restoreFocusedInputState(contentEl, focusState);
   }
-  renderNightcampBagSidebarOnly(opts);
+  if (!opts || !opts.skipBagSidebar) {
+    renderNightcampBagSidebarOnly(opts);
+  }
 }
 
 function renderNightcampCharacterModal(opts = {}) {
@@ -28602,12 +32864,14 @@ function renderNightcampCharacterModal(opts = {}) {
   const pid = ncCharModalState.profileId;
   if (!d || !pid) return;
   const prof = currentProfiles.find(x => String(x.id) === String(pid));
+  const modalEl = document.getElementById('nc-char-inspector-modal');
   const headerEl = document.getElementById('nc-char-modal-header');
   const tabsEl = document.getElementById('nc-char-main-tabs');
   const bodyEl = document.getElementById('nc-char-modal-body');
   const bagEl = document.getElementById('nc-char-bag-sidebar');
   if (!headerEl || !bodyEl) return;
 
+  const focusState = captureFocusedInputState(modalEl || bodyEl);
   const prevRightEl = document.getElementById('nc-char-right-content');
   const prevBagScrollEl = document.getElementById('nc-char-bag-scroll');
   const savedRightScroll = (opts && opts.resetRightScroll) ? 0 : (prevRightEl ? prevRightEl.scrollTop : 0);
@@ -28725,6 +32989,8 @@ function renderNightcampCharacterModal(opts = {}) {
       if (bEl && savedBagScroll > 0) bEl.scrollTop = savedBagScroll;
     });
   }
+
+  restoreFocusedInputState(modalEl || bodyEl, focusState);
 }
 
 // ============================================================================
@@ -28981,11 +33247,26 @@ function initEmailRegSettingsUi() {
   const modeBadge = document.getElementById('email-reg-mode-badge');
   const radioBuiltin = document.getElementById('radio-mode-builtin');
   const radioSmailpro = document.getElementById('radio-mode-smailpro');
+  const radioIcloud = document.getElementById('radio-mode-icloud');
+  const radioAnymessage = document.getElementById('radio-mode-anymessage');
   const chkMasterEnabled = document.getElementById('chk-email-reg-enabled');
   const cardMasterToggle = document.getElementById('card-email-reg-master-toggle');
   const badgeMasterState = document.getElementById('badge-email-reg-master-state');
   const cardBuiltin = document.getElementById('card-mode-builtin');
   const cardSmailpro = document.getElementById('card-mode-smailpro');
+  const cardIcloud = document.getElementById('card-mode-icloud');
+  const cardAnymessage = document.getElementById('card-mode-anymessage');
+  const sectionSmailpro = document.getElementById('section-smailpro-config');
+  const sectionIcloud = document.getElementById('section-icloud-config');
+  const sectionAnymessage = document.getElementById('section-anymessage-config');
+  const sectionOutlookProxy = document.getElementById('section-outlook-proxy-config');
+  const anymessageStatusBadge = document.getElementById('anymessage-status-badge');
+  const anymessageStatusText = document.getElementById('anymessage-status-text');
+  const inputAnymessageKey = document.getElementById('input-anymessage-apikey');
+  const btnToggleAnymessageKey = document.getElementById('btn-toggle-anymessage-key-vis');
+  const btnTestAnymessage = document.getElementById('btn-test-anymessage');
+  const btnTestAnymessageMain = document.getElementById('btn-test-anymessage-main');
+  const anymessageTestResultBox = document.getElementById('anymessage-test-result');
   const webSessionBadge = document.getElementById('smailpro-web-session-badge');
   const webSessionText = document.getElementById('smailpro-web-session-text');
   const openWebLoginBtn = document.getElementById('btn-open-smailpro-web-login');
@@ -28999,6 +33280,58 @@ function initEmailRegSettingsUi() {
   const testResultBox = document.getElementById('smailpro-test-result');
   const providerSelect = document.getElementById('select-smailpro-provider');
   const addrTypeSelect = document.getElementById('select-smailpro-addr-type');
+  const icloudWebSessionBadge = document.getElementById('icloud-web-session-badge');
+  const icloudWebSessionText = document.getElementById('icloud-web-session-text');
+  const icloudForwardWarning = document.getElementById('icloud-forward-warning');
+  const checkIcloudWebBtn = document.getElementById('btn-check-icloud-web');
+  const openIcloudWebLoginBtn = document.getElementById('btn-open-icloud-web-login');
+  const syncIcloudWebListBtn = document.getElementById('btn-sync-icloud-web-list');
+  const testIcloudWebCreateBtn = document.getElementById('btn-test-icloud-web-create');
+  const chkIcloudAutoCreate = document.getElementById('chk-icloud-auto-create');
+  const chkIcloudCloudSyncEnabled = document.getElementById('chk-icloud-cloud-sync-enabled');
+  const btnIcloudNetworkRefresh = document.getElementById('btn-icloud-network-refresh');
+  const icloudNetworkSyncMeta = document.getElementById('icloud-network-sync-meta');
+  const icloudNetworkCombinedPoolPill = document.getElementById('icloud-network-combined-pool-pill');
+  const icloudNetworkCombinedCount = document.getElementById('icloud-network-combined-count');
+  const icloudNetworkPoolBreakdown = document.getElementById('icloud-network-pool-breakdown');
+  const icloudNetworkOnlinePill = document.getElementById('icloud-network-online-pill');
+  const icloudNetworkDupWarning = document.getElementById('icloud-network-dup-warning');
+  const icloudNetworkNodesCount = document.getElementById('icloud-network-nodes-count');
+  const icloudNetworkNodesList = document.getElementById('icloud-network-nodes-list');
+  const icloudShareKeysCountBadge = document.getElementById('icloud-share-keys-count-badge');
+  const inputIcloudShareKeyLabel = document.getElementById('input-icloud-share-key-label');
+  const chkIcloudShareKeyCreate = document.getElementById('chk-icloud-share-key-create');
+  const btnIcloudShareKeyCreate = document.getElementById('btn-icloud-share-key-create');
+  const icloudShareKeysList = document.getElementById('icloud-share-keys-list');
+  const icloudExtKeysSummaryBadge = document.getElementById('icloud-ext-keys-summary-badge');
+  const inputIcloudExtKeyToken = document.getElementById('input-icloud-ext-key-token');
+  const inputIcloudExtKeyLabel = document.getElementById('input-icloud-ext-key-label');
+  const btnIcloudExtKeyAdd = document.getElementById('btn-icloud-ext-key-add');
+  const icloudExternalKeysList = document.getElementById('icloud-external-keys-list');
+  const icloudSlotsSummaryBadge = document.getElementById('icloud-slots-summary-badge');
+  const btnIcloudSlotAdd = document.getElementById('btn-icloud-slot-add');
+  const icloudSlotsList = document.getElementById('icloud-slots-list');
+  const chkIcloudStockpileEnabled = document.getElementById('chk-icloud-stockpile-enabled');
+  const icloudStockpileStateBadge = document.getElementById('icloud-stockpile-state-badge');
+  const inputIcloudStockpileTarget = document.getElementById('input-icloud-stockpile-target');
+  const inputIcloudStockpileInterval = document.getElementById('input-icloud-stockpile-interval');
+  const btnIcloudStockpileNow = document.getElementById('btn-icloud-stockpile-now');
+  const icloudStockpileProgressFill = document.getElementById('icloud-stockpile-progress-fill');
+  const icloudStockpileProgressText = document.getElementById('icloud-stockpile-progress-text');
+  const icloudStockpileStatusLine = document.getElementById('icloud-stockpile-status-line');
+  const icloudPoolStatsBadge = document.getElementById('icloud-pool-stats-badge');
+  const textareaIcloudPoolInput = document.getElementById('textarea-icloud-pool-input');
+  const btnIcloudPoolAdd = document.getElementById('btn-icloud-pool-add');
+  const btnIcloudPoolClear = document.getElementById('btn-icloud-pool-clear');
+  const icloudPoolPreview = document.getElementById('icloud-pool-preview');
+  const selectIcloudImapPreset = document.getElementById('select-icloud-imap-preset');
+  const inputIcloudImapUser = document.getElementById('input-icloud-imap-user');
+  const inputIcloudImapPass = document.getElementById('input-icloud-imap-pass');
+  const btnToggleIcloudImapPassVis = document.getElementById('btn-toggle-icloud-imap-pass-vis');
+  const inputIcloudImapHost = document.getElementById('input-icloud-imap-host');
+  const inputIcloudImapPort = document.getElementById('input-icloud-imap-port');
+  const btnTestIcloudImap = document.getElementById('btn-test-icloud-imap');
+  const icloudTestResultBox = document.getElementById('icloud-test-result');
   const chkOutlookProxy = document.getElementById('chk-outlook-proxy-enabled');
   const hostInput = document.getElementById('input-outlook-proxy-host');
   const portInput = document.getElementById('input-outlook-proxy-port');
@@ -29011,6 +33344,62 @@ function initEmailRegSettingsUi() {
   const statsLine = document.getElementById('email-reg-stats-line');
   const tbody = document.getElementById('email-reg-accounts-tbody');
   let loginWatchInterval = null;
+  let icloudLoginWatchInterval = null;
+  let lastIcloudNetwork = null;
+  let lastIcloudStats = null;
+  let lastEmailRegSettings = null;
+  const shareKeyTokenCache = new Map();
+
+  function emailRegApiUrl(pathSuffix) {
+    const clean = String(pathSuffix || '').replace(/^\/+/, '');
+    return `${API_BASE}/api/email-reg/${clean}`;
+  }
+
+  function maskIcloudShareToken(token) {
+    const raw = String(token || '').trim();
+    if (!raw) return 'ncic_••••';
+    if (raw.length <= 14) return raw;
+    return `${raw.slice(0, 9)}••••${raw.slice(-4)}`;
+  }
+
+  function formatIcloudSyncTime(ts) {
+    const n = Number(ts) || 0;
+    if (!n) return 'ยังไม่เคยซิงก์';
+    const diffSec = Math.max(0, Math.floor((Date.now() - n) / 1000));
+    if (diffSec < 10) return 'เพิ่งซิงก์เมื่อสักครู่';
+    if (diffSec < 60) return `ซิงก์ล่าสุด ${diffSec} วิที่แล้ว`;
+    if (diffSec < 3600) return `ซิงก์ล่าสุด ${Math.floor(diffSec / 60)} นาทีที่แล้ว`;
+    try {
+      return `ซิงก์ล่าสุด ${new Date(n).toLocaleTimeString('th-TH', { hour12: false })}`;
+    } catch (_) {
+      return 'ซิงก์แล้ว';
+    }
+  }
+
+  async function copyTextToClipboard(text) {
+    const str = String(text || '');
+    if (!str) return false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(str);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = str;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
 
   function stopLoginWatch() {
     if (loginWatchInterval) {
@@ -29019,16 +33408,74 @@ function initEmailRegSettingsUi() {
     }
   }
 
+  function stopIcloudLoginWatch() {
+    if (icloudLoginWatchInterval) {
+      clearInterval(icloudLoginWatchInterval);
+      icloudLoginWatchInterval = null;
+    }
+  }
+
+  function getSelectedEmailRegMode() {
+    if (radioAnymessage && radioAnymessage.checked) return 'anymessage';
+    if (radioIcloud && radioIcloud.checked) return 'icloud';
+    if (radioSmailpro && radioSmailpro.checked) return 'smailpro';
+    return 'builtin_outlook';
+  }
+
+  function updateAnyMessageBadge(s = {}) {
+    if (!anymessageStatusBadge || !anymessageStatusText) return;
+    const hasToken = Boolean(s.anymessageApiKey && String(s.anymessageApiKey).trim());
+    const bal = (s.anymessageBalance !== null && s.anymessageBalance !== undefined && Number.isFinite(Number(s.anymessageBalance)))
+      ? Number(s.anymessageBalance)
+      : null;
+    if (hasToken) {
+      anymessageStatusBadge.style.borderColor = 'rgba(245, 158, 11, 0.72)';
+      anymessageStatusBadge.style.background = 'rgba(120, 53, 15, 0.3)';
+      anymessageStatusText.style.color = '#fde68a';
+      const balTxt = bal !== null ? ` · ยอดเงินคงเหลือ $${bal.toFixed(2)}` : '';
+      anymessageStatusText.innerHTML = `✅ <b>ใส่ AnyMessage API Token แล้ว</b>${escapeHTML(balTxt)} — พร้อมเบิกเมล &amp; รับรหัส OTP 6 หลักอัตโนมัติ`;
+    } else {
+      anymessageStatusBadge.style.borderColor = 'rgba(148, 163, 184, 0.3)';
+      anymessageStatusBadge.style.background = 'rgba(15, 23, 42, 0.9)';
+      anymessageStatusText.style.color = '#cbd5e1';
+      anymessageStatusText.textContent = '⚪ ยังไม่ได้ใส่ AnyMessage API Token — กรอก Token จากหน้าบัญชี anymessage.shop ด้านล่าง';
+    }
+  }
+
+  function showIcloudTestResult(ok, text, isWarn = false) {
+    if (!icloudTestResultBox) return;
+    icloudTestResultBox.style.display = 'block';
+    if (ok) {
+      icloudTestResultBox.style.borderColor = 'rgba(16, 185, 129, 0.5)';
+      icloudTestResultBox.style.color = '#6ee7b7';
+    } else if (isWarn) {
+      icloudTestResultBox.style.borderColor = 'rgba(245, 158, 11, 0.55)';
+      icloudTestResultBox.style.color = '#fde68a';
+    } else {
+      icloudTestResultBox.style.borderColor = 'rgba(239, 68, 68, 0.5)';
+      icloudTestResultBox.style.color = '#fca5a5';
+    }
+    icloudTestResultBox.textContent = text;
+  }
+
   function updateCardVisuals() {
     const isEnabled = Boolean(chkMasterEnabled && chkMasterEnabled.checked);
-    const isSmail = Boolean(radioSmailpro && radioSmailpro.checked);
+    const mode = getSelectedEmailRegMode();
+    const isAnymessage = mode === 'anymessage';
+    const isIcloud = mode === 'icloud';
+    const isSmail = mode === 'smailpro';
+    const isBuiltin = mode === 'builtin_outlook';
     if (cardMasterToggle) {
       cardMasterToggle.style.borderColor = isEnabled ? 'rgba(16, 185, 129, 0.78)' : 'rgba(148, 163, 184, 0.32)';
       cardMasterToggle.style.background = isEnabled ? 'rgba(6, 78, 59, 0.28)' : 'rgba(15, 23, 42, 0.92)';
     }
     if (badgeMasterState) {
       if (isEnabled) {
-        badgeMasterState.textContent = isSmail ? '🟢 เปิดใช้งาน (SmailPro)' : '🟢 เปิดใช้งาน (Outlook)';
+        badgeMasterState.textContent = isAnymessage
+          ? '🟢 เปิดใช้งาน (AnyMessage API)'
+          : (isIcloud
+              ? '🟢 เปิดใช้งาน (iCloud+)'
+              : (isSmail ? '🟢 เปิดใช้งาน (SmailPro)' : '🟢 เปิดใช้งาน (Outlook)'));
         badgeMasterState.style.background = 'rgba(16, 185, 129, 0.25)';
         badgeMasterState.style.color = '#6ee7b7';
         badgeMasterState.style.borderColor = 'rgba(52, 211, 153, 0.55)';
@@ -29040,15 +33487,29 @@ function initEmailRegSettingsUi() {
       }
     }
     if (cardBuiltin) {
-      cardBuiltin.style.borderColor = !isSmail ? 'rgba(56, 189, 248, 0.75)' : 'rgba(148, 163, 184, 0.22)';
-      cardBuiltin.style.background = !isSmail ? 'rgba(14, 165, 233, 0.14)' : 'rgba(15, 23, 42, 0.75)';
+      cardBuiltin.style.borderColor = isBuiltin ? 'rgba(56, 189, 248, 0.78)' : 'rgba(148, 163, 184, 0.22)';
+      cardBuiltin.style.background = isBuiltin ? 'rgba(14, 165, 233, 0.14)' : 'rgba(15, 23, 42, 0.75)';
       cardBuiltin.style.opacity = isEnabled ? '1' : '0.68';
     }
     if (cardSmailpro) {
-      cardSmailpro.style.borderColor = isSmail ? 'rgba(16, 185, 129, 0.75)' : 'rgba(148, 163, 184, 0.22)';
+      cardSmailpro.style.borderColor = isSmail ? 'rgba(16, 185, 129, 0.78)' : 'rgba(148, 163, 184, 0.22)';
       cardSmailpro.style.background = isSmail ? 'rgba(16, 185, 129, 0.14)' : 'rgba(15, 23, 42, 0.75)';
       cardSmailpro.style.opacity = isEnabled ? '1' : '0.68';
     }
+    if (cardIcloud) {
+      cardIcloud.style.borderColor = isIcloud ? 'rgba(129, 140, 248, 0.85)' : 'rgba(148, 163, 184, 0.22)';
+      cardIcloud.style.background = isIcloud ? 'rgba(99, 102, 241, 0.16)' : 'rgba(15, 23, 42, 0.75)';
+      cardIcloud.style.opacity = isEnabled ? '1' : '0.68';
+    }
+    if (cardAnymessage) {
+      cardAnymessage.style.borderColor = isAnymessage ? 'rgba(245, 158, 11, 0.88)' : 'rgba(148, 163, 184, 0.22)';
+      cardAnymessage.style.background = isAnymessage ? 'rgba(245, 158, 11, 0.15)' : 'rgba(15, 23, 42, 0.75)';
+      cardAnymessage.style.opacity = isEnabled ? '1' : '0.68';
+    }
+    if (sectionSmailpro) sectionSmailpro.style.display = isSmail ? 'flex' : 'none';
+    if (sectionIcloud) sectionIcloud.style.display = isIcloud ? 'flex' : 'none';
+    if (sectionAnymessage) sectionAnymessage.style.display = isAnymessage ? 'flex' : 'none';
+    if (sectionOutlookProxy) sectionOutlookProxy.style.display = isBuiltin ? 'flex' : 'none';
   }
 
   let lastDisconnectToastAt = 0;
@@ -29144,10 +33605,678 @@ function initEmailRegSettingsUi() {
     }
   }
 
+  function updateICloudSessionBadge(s = {}, icloudNetwork = null) {
+    if (s && typeof s === 'object' && Object.keys(s).length > 0) {
+      lastEmailRegSettings = s;
+    }
+    const settingsObj = (s && typeof s === 'object' && Object.keys(s).length > 0) ? s : (lastEmailRegSettings || {});
+    const net = icloudNetwork || lastIcloudNetwork || null;
+    if (!icloudWebSessionBadge || !icloudWebSessionText) return;
+    const isLogged = Boolean(settingsObj.icloudWebLoggedIn);
+    const hasImap = Boolean((settingsObj.icloudImapUser && String(settingsObj.icloudImapUser).trim()) && (settingsObj.icloudImapPass && String(settingsObj.icloudImapPass).trim()));
+    const userTxt = settingsObj.icloudWebUserText ? ` (${settingsObj.icloudWebUserText})` : '';
+    const canClaimAnywhere = Boolean(net && net.canClaimAnywhere);
+    const combinedAvail = Number(net?.combinedPoolAvailable) || 0;
+    const ownAvail = Number(net?.ownPoolAvailable) || 0;
+    const extAvail = Number(net?.externalPoolAvailable) || 0;
+    const onlineSlots = Number(net?.combinedOnlineReadySlotsCount) || 0;
+    if (isLogged) {
+      icloudWebSessionBadge.style.borderColor = 'rgba(129, 140, 248, 0.72)';
+      icloudWebSessionBadge.style.background = 'rgba(49, 46, 129, 0.35)';
+      icloudWebSessionText.style.color = '#c7d2fe';
+      const cloudSuffix = (net && (combinedAvail > 0 || (Number(net.externalValidKeysCount) > 0)))
+        ? ` · 🌐 คลังรวมข้ามเครื่อง ${combinedAvail.toLocaleString()} เมล`
+        : '';
+      icloudWebSessionText.innerHTML = `✅ <b>เชื่อมต่อเซสชัน iCloud+ สำเร็จแล้ว${escapeHTML(userTxt)}</b> — พร้อมดึงรายชื่อ &amp; สร้าง Hide My Email ใหม่อัตโนมัติ${escapeHTML(cloudSuffix)}`;
+    } else if (canClaimAnywhere) {
+      icloudWebSessionBadge.style.borderColor = 'rgba(52, 211, 153, 0.72)';
+      icloudWebSessionBadge.style.background = 'rgba(6, 78, 59, 0.36)';
+      icloudWebSessionText.style.color = '#a7f3d0';
+      let sourceNote = '';
+      if (ownAvail > 0 && extAvail > 0) {
+        sourceNote = ` (คลังตัวเอง ${ownAvail.toLocaleString()} + คีย์ภายนอก ${extAvail.toLocaleString()})`;
+      } else if (extAvail > 0) {
+        sourceNote = ' (จาก Pool API Key ภายนอก)';
+      } else if (onlineSlots > 0) {
+        sourceNote = ` (${onlineSlots.toLocaleString()} บัญชีออนไลน์พร้อมรับ OTP)`;
+      }
+      icloudWebSessionText.innerHTML = `🌐 <b>พร้อมใช้ผ่านคลังกลางข้ามเครื่อง · คงเหลือ ${combinedAvail.toLocaleString()} เมล</b>${escapeHTML(sourceNote)} — เบิกเมลและรับรหัส OTP 6 หลักอัตโนมัติได้ทันทีโดยไม่ต้อง Login iCloud+ บนเครื่องนี้`;
+    } else if (hasImap) {
+      icloudWebSessionBadge.style.borderColor = 'rgba(56, 189, 248, 0.55)';
+      icloudWebSessionBadge.style.background = 'rgba(14, 116, 144, 0.24)';
+      icloudWebSessionText.style.color = '#bae6fd';
+      icloudWebSessionText.innerHTML = `📬 <b>ตั้งค่า IMAP รับ OTP แล้ว (${escapeHTML(settingsObj.icloudImapUser)})</b> — ใช้งานคลัง Alias Pool ด้านล่างได้ทันที หรือกดเปิดเว็บ iCloud+ เพื่อสร้างเมลเพิ่มอัตโนมัติ`;
+    } else {
+      icloudWebSessionBadge.style.borderColor = 'rgba(148, 163, 184, 0.3)';
+      icloudWebSessionBadge.style.background = 'rgba(15, 23, 42, 0.9)';
+      icloudWebSessionText.style.color = '#cbd5e1';
+      icloudWebSessionText.textContent = '⚪ ยังไม่ได้เชื่อมต่อเซสชัน iCloud+ ในเบราว์เซอร์บอท — กดปุ่มเปิดหน้าเว็บเพื่อ Login, ซิงก์คลังข้ามเครื่อง หรือเชื่อม Pool API Key ด้านล่างได้ทันที';
+    }
+    if (icloudForwardWarning) {
+      const fwd = String(settingsObj.icloudSelectedForwardTo || '').trim();
+      const fwdList = Array.isArray(settingsObj.icloudForwardToEmails) ? settingsObj.icloudForwardToEmails : [];
+      const icloudOpt = fwdList.find(e => /@(icloud|me|mac)\.com$/i.test(String(e || '').trim())) || '';
+      if (isLogged && fwd && !/@(icloud|me|mac)\.com$/i.test(fwd) && !hasImap) {
+        const icloudHint = icloudOpt ? ` (เช่น <code style="color:#fff;">${escapeHTML(icloudOpt)}</code>)` : '';
+        icloudForwardWarning.style.display = 'block';
+        icloudForwardWarning.innerHTML = `
+          <div style="font-weight:800; color:#fcd34d; margin-bottom:3px;">⚠️ ขณะนี้ Hide My Email ส่งต่อเมลไปที่ <code>${escapeHTML(fwd)}</code> (ไม่ได้เข้ากล่อง iCloud Mail)</div>
+          <div>• <b>วิธีง่ายสุด (1 คลิก ไม่ต้องตั้ง IMAP):</b> ในหน้าเว็บ iCloud+ → Hide My Email กดเปลี่ยน <b>Forward to</b> เป็นเมล <b>@icloud.com</b>${icloudHint} แล้วระบบจะอ่านรหัส OTP 6 หลักอัตโนมัติทันที</div>
+          <div>• <b>หรือ</b> ตั้งค่าช่อง IMAP ด้านล่างเป็น Gmail + Google App Password 16 หลักเพื่ออ่านจาก <code>${escapeHTML(fwd)}</code> แทน</div>
+        `;
+      } else {
+        icloudForwardWarning.style.display = 'none';
+        icloudForwardWarning.innerHTML = '';
+      }
+    }
+  }
+
+  function renderICloudAccountsUi(data = {}) {
+    const st = data?.icloudStats || data?.settings?.icloudStats || lastIcloudStats || {};
+    const hasAccountsField = Array.isArray(data?.icloudAccounts) || Array.isArray(st?.accounts);
+    const accounts = Array.isArray(data?.icloudAccounts)
+      ? data.icloudAccounts
+      : (Array.isArray(st.accounts) ? st.accounts : []);
+    const maxSlots = Number(st.maxSlots) || 6;
+    const net = data?.icloudNetwork || lastIcloudNetwork || null;
+    const cloudAuth = Boolean(net && net.enabled && net.authenticated && Number(net.lastSyncAt) > 0);
+    const hydratedSlotPoolById = new Map();
+    const hydratedSlotPoolByAppleId = new Map();
+    if (cloudAuth && Array.isArray(net.nodes)) {
+      const selfNode = net.nodes.find(n => n && n.isSelf);
+      const selfSlots = Array.isArray(selfNode?.slots) ? selfNode.slots : [];
+      for (const sl of selfSlots) {
+        if (!sl || (sl.poolCount === undefined && sl.aliasCount === undefined)) continue;
+        const hydratedCnt = Math.max(0, Number(sl.poolCount ?? sl.aliasCount) || 0);
+        const sid = String(sl.slotId || sl.id || '').trim().toLowerCase();
+        const said = String(sl.appleId || '').trim().toLowerCase();
+        if (sid) hydratedSlotPoolById.set(sid, hydratedCnt);
+        if (said) hydratedSlotPoolByAppleId.set(said, hydratedCnt);
+      }
+    }
+    const eligibleAccounts = accounts.filter(a => a && a.isLoggedIn && a.hmeEligible !== false && a.accountIssue !== 'web_only' && a.accountIssue !== 'no_icloud_plus' && a.accountIssue !== 'forward_to_mismatch' && !a.forwardToMismatch);
+    const issueAccounts = accounts.filter(a => a && a.isLoggedIn && (a.accountIssue === 'web_only' || a.accountIssue === 'no_icloud_plus' || a.accountIssue === 'forward_to_mismatch' || a.forwardToMismatch));
+    const loggedCount = eligibleAccounts.length;
+    const readyCount = eligibleAccounts.filter(a => !(Number(a.rateLimitRemainSec) > 0)).length;
+
+    if (icloudSlotsSummaryBadge) {
+      const estRate = readyCount > 0 ? ` · ~${readyCount * 4}–${readyCount * 5} เมล/ชม.` : '';
+      const issueSuffix = issueAccounts.length > 0 ? ` · พบปัญหา ${issueAccounts.length}` : '';
+      icloudSlotsSummaryBadge.textContent = `พร้อมใช้ ${loggedCount}/${accounts.length} บัญชี${issueSuffix}${estRate}`;
+      icloudSlotsSummaryBadge.style.borderColor = loggedCount > 0
+        ? (issueAccounts.length > 0 ? 'rgba(245, 158, 11, 0.5)' : 'rgba(52, 211, 153, 0.5)')
+        : (issueAccounts.length > 0 ? 'rgba(245, 158, 11, 0.55)' : 'rgba(129, 140, 248, 0.45)');
+      icloudSlotsSummaryBadge.style.background = loggedCount > 0
+        ? 'rgba(16, 185, 129, 0.16)'
+        : (issueAccounts.length > 0 ? 'rgba(245, 158, 11, 0.16)' : 'rgba(99, 102, 241, 0.2)');
+      icloudSlotsSummaryBadge.style.color = loggedCount > 0
+        ? '#6ee7b7'
+        : (issueAccounts.length > 0 ? '#fcd34d' : '#c7d2fe');
+    }
+    if (btnIcloudSlotAdd) {
+      btnIcloudSlotAdd.disabled = accounts.length >= maxSlots;
+      btnIcloudSlotAdd.style.opacity = accounts.length >= maxSlots ? '0.5' : '1';
+      btnIcloudSlotAdd.textContent = accounts.length >= maxSlots ? `ครบ ${maxSlots} ช่องแล้ว` : '➕ เพิ่มบัญชี iCloud+';
+    }
+    if (!icloudSlotsList) return;
+    if (accounts.length === 0) {
+      icloudSlotsList.innerHTML = hasAccountsField
+        ? '<div style="font-size:11px; color:#94a3b8; padding:10px 12px; border-radius:8px; background:rgba(2,6,23,0.45); border:1px dashed rgba(148,163,184,0.28);">ยังไม่มีบัญชี iCloud+ — กดปุ่ม <b style="color:#e2e8f0;">"➕ เพิ่มบัญชี iCloud+"</b> ด้านบนเพื่อเพิ่มและเชื่อมต่อ Apple ID</div>'
+        : '<div style="font-size:11px; color:#94a3b8; padding:6px 4px;">กำลังโหลดรายการบัญชี iCloud+...</div>';
+      return;
+    }
+    icloudSlotsList.innerHTML = accounts.map(acc => {
+      const id = escapeHTML(acc.id || 'slot_1');
+      const slotNum = Number(acc.slotNumber) || 1;
+      const label = escapeHTML(acc.label || `บัญชี #${slotNum}`);
+      const isLogged = Boolean(acc.isLoggedIn);
+      const accountIssue = String(acc.accountIssue || '').trim();
+      const issueMsg = escapeHTML(acc.issueMessage || '');
+      const cooldownSec = Number(acc.rateLimitRemainSec) || 0;
+      const rawSlotIdKey = String(acc.id || 'slot_1').trim().toLowerCase();
+      const rawAppleIdKey = String(acc.appleId || '').trim().toLowerCase();
+      let unusedCount = Math.max(0, Number(acc.unusedInPoolCount) || 0);
+      if (cloudAuth && hydratedSlotPoolById.has(rawSlotIdKey)) {
+        unusedCount = hydratedSlotPoolById.get(rawSlotIdKey);
+      } else if (cloudAuth && rawAppleIdKey && hydratedSlotPoolByAppleId.has(rawAppleIdKey)) {
+        unusedCount = hydratedSlotPoolByAppleId.get(rawAppleIdKey);
+      }
+      const who = escapeHTML(acc.appleId || acc.userText || '');
+      const fwd = escapeHTML(acc.selectedForwardTo || '');
+      const fwdMismatch = Boolean(acc.forwardToMismatch || accountIssue === 'forward_to_mismatch');
+      const fwdList = Array.isArray(acc.forwardToEmails) ? acc.forwardToEmails : [];
+      const icloudFwdCandidate = fwdList.find(e => /@(icloud|me|mac)\.com$/i.test(String(e || '').trim())) || '';
+      const canAutoFixFwd = Boolean(acc.canAutoFixForwardTo || icloudFwdCandidate);
+      let statusPill = '<span style="padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; background:rgba(148,163,184,0.18); color:#cbd5e1;">⚪ ยังไม่ Login</span>';
+      let cardBorder = 'rgba(148,163,184,0.22)';
+      if (isLogged && accountIssue === 'web_only') {
+        statusPill = '<span style="padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; background:rgba(245,158,11,0.22); border:1px solid rgba(251,191,36,0.45); color:#fcd34d;">⚠️ Web-Only (ต้องเข้าเครื่อง Apple 1 ครั้ง)</span>';
+        cardBorder = 'rgba(245,158,11,0.52)';
+      } else if (isLogged && accountIssue === 'no_icloud_plus') {
+        statusPill = '<span style="padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; background:rgba(239,68,68,0.2); border:1px solid rgba(248,113,113,0.45); color:#fca5a5;">⚠️ ไม่มีสิทธิ์ iCloud+ / Family</span>';
+        cardBorder = 'rgba(248,113,113,0.52)';
+      } else if (isLogged && accountIssue === 'no_icloud_mail') {
+        statusPill = '<span style="padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; background:rgba(14,165,233,0.22); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc;">⚠️ พร้อมสร้าง (ยังไม่เปิด @icloud.com)</span>';
+        cardBorder = 'rgba(56,189,248,0.45)';
+      } else if (isLogged && fwdMismatch) {
+        statusPill = '<span style="padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; background:rgba(245,158,11,0.22); border:1px solid rgba(251,191,36,0.48); color:#fcd34d;">⚠️ ปลายทางส่งต่อไม่ใช่ @icloud.com</span>';
+        cardBorder = 'rgba(245,158,11,0.55)';
+      } else if (isLogged && cooldownSec > 0) {
+        statusPill = `<span style="padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; background:rgba(245,158,11,0.2); color:#fcd34d;">⏳ พัก ${Math.ceil(cooldownSec / 60)} นาที</span>`;
+        cardBorder = 'rgba(245,158,11,0.38)';
+      } else if (isLogged) {
+        statusPill = '<span style="padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; background:rgba(16,185,129,0.22); color:#6ee7b7;">✅ พร้อมใช้งาน</span>';
+        cardBorder = 'rgba(52,211,153,0.34)';
+      }
+      const fwdPill = isLogged && fwd
+        ? (fwdMismatch
+            ? `<span style="font-size:10px; color:#fcd34d;" title="ปลายทางไม่ใช่ @icloud.com">⚠️ ส่งต่อไป ${fwd}</span>`
+            : `<span style="font-size:10px; color:#7dd3fc;">📬 ${fwd}</span>`)
+        : '';
+      const resolvedIssueMsg = issueMsg || (fwdMismatch
+        ? `ปลายทางส่งต่อปัจจุบัน (${fwd || 'อีเมลภายนอก'}) ไม่ใช่ @icloud.com — ${canAutoFixFwd ? 'กดปุ่ม "🔁 สลับเป็น @icloud.com" เพื่อให้ระบบอ่านรหัส OTP 6 หลักได้ทันที' : 'กรุณาเปิด iCloud Mail หรือเปลี่ยน Forward-To เป็น @icloud.com'}`
+        : '');
+      const issueLine = isLogged && resolvedIssueMsg
+        ? `<div style="font-size:10px; line-height:1.4; color:${accountIssue === 'no_icloud_mail' ? '#7dd3fc' : '#fcd34d'}; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.24); border-radius:6px; padding:4px 7px; margin-top:3px;">⚠️ ${resolvedIssueMsg}</div>`
+        : '';
+      const fixFwdBtn = (isLogged && fwdMismatch && canAutoFixFwd)
+        ? `<button type="button" class="btn btn-sm" data-icloud-slot-action="fix-forward-to" data-slot-id="${id}" style="padding:3px 8px; font-size:10.5px; font-weight:700; background:linear-gradient(135deg,#d97706,#ea580c); border:1px solid rgba(251,191,36,0.55); color:#fff;" title="สลับปลายทางส่งต่อ Hide My Email ไปยัง ${escapeHTML(icloudFwdCandidate || '@icloud.com')} เพื่อให้รับรหัส OTP อัตโนมัติได้ทันที">🔁 สลับเป็น @icloud.com</button>`
+        : '';
+      const delBtn = `<button type="button" class="btn btn-ghost btn-sm" data-icloud-slot-action="remove" data-slot-id="${id}" style="padding:3px 7px; font-size:10.5px; border:1px solid rgba(248,113,113,0.45); color:#fca5a5;" title="ลบช่องนี้">🗑️</button>`;
+      return `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:7px 10px; border-radius:8px; background:rgba(2,6,23,0.62); border:1px solid ${cardBorder};">
+          <div style="display:flex; flex-direction:column; gap:2px; min-width:210px; flex:1;">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <span style="font-size:11.5px; font-weight:800; color:#e2e8f0;">🍎 ${label}</span>
+              ${statusPill}
+              <span style="font-size:10px; color:#93c5fd;">📦 คลัง: ${unusedCount.toLocaleString()}</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:10.5px; color:#94a3b8;">
+              <span>${who ? `Apple ID: <b style="color:#e2e8f0;">${who}</b>` : 'กดปุ่ม Login เพื่อเชื่อมต่อ Apple ID ในช่องนี้ (แยกคุกกี้อิสระ)'}</span>
+              ${fwdPill}
+            </div>
+            ${issueLine}
+          </div>
+          <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+            ${fixFwdBtn}
+            <button type="button" class="btn btn-primary btn-sm" data-icloud-slot-action="login" data-slot-id="${id}" style="padding:3px 8px; font-size:10.5px; font-weight:700; background:linear-gradient(135deg,#4f46e5,#0284c7); border:none; color:#fff;">🔑 Login</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-icloud-slot-action="check" data-slot-id="${id}" style="padding:3px 7px; font-size:10.5px; border:1px solid rgba(129,140,248,0.4); color:#c7d2fe;">🔄 เช็ก</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-icloud-slot-action="sync" data-slot-id="${id}" style="padding:3px 7px; font-size:10.5px; border:1px solid rgba(56,189,248,0.4); color:#bae6fd;">📥 ดึงเมล</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-icloud-slot-action="create" data-slot-id="${id}" style="padding:3px 7px; font-size:10.5px; border:1px solid rgba(52,211,153,0.4); color:#6ee7b7;">🧪 +1 เมล</button>
+            ${delBtn}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderICloudStockpilerUi(data = {}) {
+    const sp = data?.icloudStockpiler || data?.icloudStats?.stockpiler || data?.settings?.icloudStats?.stockpiler || lastIcloudStats?.stockpiler || null;
+    if (!sp) return;
+    const net = data?.icloudNetwork || lastIcloudNetwork || null;
+    const cloudAuth = Boolean(net && net.enabled && net.authenticated && Number(net.lastSyncAt) > 0);
+    const poolCount = (cloudAuth && typeof net.combinedPoolAvailable === 'number')
+      ? Math.max(0, Number(net.combinedPoolAvailable) || 0)
+      : Math.max(0, Number(sp.poolCount) || 0);
+    const target = Math.max(5, Number(sp.target) || 50);
+    const pct = Math.max(0, Math.min(100, Math.round((poolCount / target) * 100)));
+    if (icloudStockpileProgressFill) {
+      icloudStockpileProgressFill.style.width = `${pct}%`;
+    }
+    if (icloudStockpileProgressText) {
+      icloudStockpileProgressText.textContent = `${poolCount.toLocaleString()} / ${target.toLocaleString()} (${pct}%)`;
+    }
+    if (icloudStockpileStateBadge) {
+      const state = String(sp.state || 'off');
+      if (state === 'target_reached') {
+        icloudStockpileStateBadge.textContent = '✅ ครบเป้าแล้ว';
+        icloudStockpileStateBadge.style.background = 'rgba(16, 185, 129, 0.22)';
+        icloudStockpileStateBadge.style.borderColor = 'rgba(52, 211, 153, 0.55)';
+        icloudStockpileStateBadge.style.color = '#6ee7b7';
+      } else if (state === 'active' || state === 'creating' || state === 'pacing') {
+        icloudStockpileStateBadge.textContent = '🔋 กำลังตุนอัตโนมัติ';
+        icloudStockpileStateBadge.style.background = 'rgba(14, 165, 233, 0.22)';
+        icloudStockpileStateBadge.style.borderColor = 'rgba(56, 189, 248, 0.55)';
+        icloudStockpileStateBadge.style.color = '#7dd3fc';
+      } else if (state === 'cooling_down' || state === 'no_accounts') {
+        icloudStockpileStateBadge.textContent = '⏳ พักชั่วคราว';
+        icloudStockpileStateBadge.style.background = 'rgba(245, 158, 11, 0.2)';
+        icloudStockpileStateBadge.style.borderColor = 'rgba(245, 158, 11, 0.5)';
+        icloudStockpileStateBadge.style.color = '#fcd34d';
+      } else if (state === 'standby') {
+        icloudStockpileStateBadge.textContent = '⏸️ รอเปิดโหมด iCloud+';
+        icloudStockpileStateBadge.style.background = 'rgba(148, 163, 184, 0.16)';
+        icloudStockpileStateBadge.style.borderColor = 'rgba(148, 163, 184, 0.35)';
+        icloudStockpileStateBadge.style.color = '#cbd5e1';
+      } else {
+        icloudStockpileStateBadge.textContent = '⏸️ ปิดอยู่';
+        icloudStockpileStateBadge.style.background = 'rgba(148, 163, 184, 0.16)';
+        icloudStockpileStateBadge.style.borderColor = 'rgba(148, 163, 184, 0.35)';
+        icloudStockpileStateBadge.style.color = '#cbd5e1';
+      }
+    }
+    if (icloudStockpileStatusLine) {
+      let line = sp.statusText || '';
+      if (sp.lastCreatedEmail) {
+        line += ` · ล่าสุด: ${sp.lastCreatedEmail}`;
+      }
+      icloudStockpileStatusLine.textContent = line;
+    }
+  }
+
+  function renderICloudNetworkUi(data = {}) {
+    const net = data?.icloudNetwork
+      || (data && (Array.isArray(data.nodes) || typeof data.combinedPoolAvailable === 'number' || Array.isArray(data.externalKeys)) ? data : null);
+    if (!net) return;
+    lastIcloudNetwork = net;
+
+    const ownAvail = Number(net.ownPoolAvailable) || 0;
+    const extAvail = Number(net.externalPoolAvailable) || 0;
+    const combinedAvail = Number(net.combinedPoolAvailable ?? (ownAvail + extAvail)) || 0;
+    const nodes = Array.isArray(net.nodes) ? net.nodes : [];
+    const extKeys = Array.isArray(net.externalKeys) ? net.externalKeys : [];
+    const shareKeys = Array.isArray(net.shareKeys) ? net.shareKeys : [];
+    const dups = Array.isArray(net.duplicateAppleIds) ? net.duplicateAppleIds : [];
+
+    const onlineOwnNodesCount = nodes.filter(n => n && n.online).length || Number(net.ownOnlineProvidersCount) || 0;
+    const onlineExtProvidersCount = extKeys
+      .filter(k => k && k.enabled && k.valid)
+      .reduce((acc, k) => acc + (Number(k.onlineProvidersCount) || 0), 0);
+    const totalOnlineMachines = onlineOwnNodesCount + onlineExtProvidersCount;
+    const combinedReadySlots = Number(net.combinedOnlineReadySlotsCount) || 0;
+    const combinedHourlyCap = Number(net.combinedEstimatedHourlyCapacity) || 0;
+
+    if (icloudNetworkCombinedCount) {
+      icloudNetworkCombinedCount.textContent = combinedAvail.toLocaleString();
+    }
+    if (icloudNetworkPoolBreakdown) {
+      icloudNetworkPoolBreakdown.textContent = `(คลังตัวเอง ${ownAvail.toLocaleString()} + คีย์ภายนอก ${extAvail.toLocaleString()})`;
+    }
+    if (icloudNetworkCombinedPoolPill) {
+      icloudNetworkCombinedPoolPill.title = `คลังตัวเอง ${ownAvail.toLocaleString()} เมล + คีย์ภายนอก ${extAvail.toLocaleString()} เมล`;
+      if (combinedAvail > 0 || net.canClaimAnywhere) {
+        icloudNetworkCombinedPoolPill.style.background = 'rgba(16, 185, 129, 0.18)';
+        icloudNetworkCombinedPoolPill.style.borderColor = 'rgba(52, 211, 153, 0.55)';
+        icloudNetworkCombinedPoolPill.style.color = '#6ee7b7';
+      } else {
+        icloudNetworkCombinedPoolPill.style.background = 'rgba(148, 163, 184, 0.14)';
+        icloudNetworkCombinedPoolPill.style.borderColor = 'rgba(148, 163, 184, 0.35)';
+        icloudNetworkCombinedPoolPill.style.color = '#cbd5e1';
+      }
+    }
+    if (icloudNetworkOnlinePill) {
+      icloudNetworkOnlinePill.textContent = `🖥️ ออนไลน์: ${totalOnlineMachines.toLocaleString()} เครื่อง · ${combinedReadySlots.toLocaleString()} บัญชี (~${combinedHourlyCap.toLocaleString()} เมล/ชม.)`;
+      if (combinedReadySlots > 0) {
+        icloudNetworkOnlinePill.style.background = 'rgba(99, 102, 241, 0.22)';
+        icloudNetworkOnlinePill.style.borderColor = 'rgba(129, 140, 248, 0.55)';
+        icloudNetworkOnlinePill.style.color = '#c7d2fe';
+      } else {
+        icloudNetworkOnlinePill.style.background = 'rgba(148, 163, 184, 0.14)';
+        icloudNetworkOnlinePill.style.borderColor = 'rgba(148, 163, 184, 0.32)';
+        icloudNetworkOnlinePill.style.color = '#94a3b8';
+      }
+    }
+    if (icloudNetworkSyncMeta) {
+      if (net.lastError) {
+        icloudNetworkSyncMeta.style.color = '#fcd34d';
+        icloudNetworkSyncMeta.textContent = `⚠️ ซิงก์ล่าสุดมีข้อผิดพลาด: ${String(net.lastError)} · ${formatIcloudSyncTime(net.lastSyncAt)}`;
+      } else if (net.enabled === false) {
+        icloudNetworkSyncMeta.style.color = '#94a3b8';
+        icloudNetworkSyncMeta.textContent = '⏸️ ปิดซิงก์คลัง User เดียวกันอยู่ (เปิดสวิตช์ด้านล่างเพื่อซิงก์กับเครื่องอื่นในบัญชีเดียวกัน)';
+      } else if (net.authenticated === false) {
+        icloudNetworkSyncMeta.style.color = '#fcd34d';
+        icloudNetworkSyncMeta.textContent = '⚠️ ยังไม่ได้เข้าสู่ระบบบัญชี Manager — เข้าสู่ระบบบัญชี Manager เพื่อซิงก์คลังข้ามเครื่องและเชื่อมต่อ Pool API Key ภายนอก';
+      } else {
+        icloudNetworkSyncMeta.style.color = '#94a3b8';
+        const selfName = String(net.deviceName || '').trim();
+        icloudNetworkSyncMeta.textContent = `✅ เชื่อมต่อคลังกลางแล้ว${selfName ? ` · เครื่องนี้: ${selfName}` : ''} · ${formatIcloudSyncTime(net.lastSyncAt)}`;
+      }
+    }
+
+    // Duplicate Apple ID warning banner
+    if (icloudNetworkDupWarning) {
+      if (dups.length > 0) {
+        const dupLines = dups.map(d => {
+          const aid = escapeHTML(d?.appleId || 'ไม่ทราบชื่อ');
+          const mList = Array.isArray(d?.machines)
+            ? d.machines.map(m => `${escapeHTML(m?.deviceName || m?.machineKey || 'PC')}${m?.online ? ' (ออนไลน์)' : ' (ออฟไลน์)'}`).join(', ')
+            : '';
+          return `<div>• <b style="color:#fff;">${aid}</b> ถูก Login ซ้ำบน: <span style="color:#fde68a;">${mList}</span></div>`;
+        }).join('');
+        icloudNetworkDupWarning.style.display = 'block';
+        icloudNetworkDupWarning.innerHTML = `
+          <div style="font-weight:800; color:#fcd34d; margin-bottom:2px;">⚠️ พบ Apple ID ซ้ำกันในหลายเครื่องพร้อมกัน (แนะนำให้ Login 1 Apple ID ต่อ 1 เครื่อง เพื่อกันชนโควต้าและรับ OTP ซ้ำ)</div>
+          ${dupLines}
+        `;
+      } else {
+        icloudNetworkDupWarning.style.display = 'none';
+        icloudNetworkDupWarning.innerHTML = '';
+      }
+    }
+
+    // Section A: Machines in same User account
+    if (icloudNetworkNodesCount) {
+      icloudNetworkNodesCount.textContent = nodes.length > 0
+        ? `ออนไลน์ ${onlineOwnNodesCount}/${nodes.length} เครื่อง · คลังรวม ${ownAvail.toLocaleString()} เมล`
+        : 'ยังไม่มีเครื่องในเครือข่าย';
+    }
+    if (icloudNetworkNodesList) {
+      if (nodes.length === 0) {
+        const emptyHint = net.authenticated === false
+          ? 'ยังไม่ได้เข้าสู่ระบบบัญชี Manager — เข้าสู่ระบบเพื่อดูรายชื่อเครื่องในบัญชีเดียวกัน'
+          : 'ยังไม่มีข้อมูลเครื่องในบัญชีนี้ — กด "🔄 ซิงก์คลังกลาง" เพื่ออัปเดต';
+        icloudNetworkNodesList.innerHTML = `<div style="font-size:10.5px; color:#64748b; padding:3px 2px;">${escapeHTML(emptyHint)}</div>`;
+      } else {
+        icloudNetworkNodesList.innerHTML = nodes.map(node => {
+          const isOnline = Boolean(node?.online);
+          const isSelf = Boolean(node?.isSelf);
+          const devName = escapeHTML(node?.deviceName || node?.hostname || node?.machineKey || 'เครื่องไม่ระบุชื่อ');
+          const hostTip = node?.hostname ? ` title="${escapeHTML(node.hostname)}"` : '';
+          const readySlots = Number(node?.readySlots) || 0;
+          const activeSlots = Number(node?.activeSlots) || 0;
+          const totalAliases = Number(node?.totalAliases) || 0;
+          const slots = Array.isArray(node?.slots) ? node.slots : [];
+          const loggedSlots = slots.filter(sl => sl && (sl.isLoggedIn || sl.loggedIn));
+          const dotColor = isOnline ? '#22c55e' : '#64748b';
+          const dotShadow = isOnline ? '0 0 7px rgba(34,197,94,0.8)' : 'none';
+          const cardBorder = isOnline
+            ? (isSelf ? 'rgba(56, 189, 248, 0.5)' : 'rgba(52, 211, 153, 0.36)')
+            : 'rgba(148, 163, 184, 0.2)';
+          const selfTag = isSelf
+            ? '<span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:800; background:rgba(56,189,248,0.2); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc;">เครื่องนี้</span>'
+            : '';
+          const onlineBadge = isOnline
+            ? '<span style="font-size:9.5px; font-weight:700; color:#6ee7b7;">ออนไลน์</span>'
+            : '<span style="font-size:9.5px; font-weight:700; color:#94a3b8;">ออฟไลน์</span>';
+
+          let slotsHtml = '';
+          if (loggedSlots.length > 0) {
+            slotsHtml = loggedSlots.map(sl => {
+              const who = escapeHTML(sl.appleId || sl.label || 'Apple ID');
+              const cdSec = Number(sl.rateLimitRemainSec) || (Number(sl.cooldownUntilMs) > Date.now() ? Math.ceil((Number(sl.cooldownUntilMs) - Date.now()) / 1000) : 0);
+              const pCnt = Number(sl.poolCount ?? sl.aliasCount) || 0;
+              const issue = String(sl.accountIssue || sl.lastError || (sl.sessionExpired ? 'session_expired' : '')).trim();
+              let pillBg = 'rgba(16, 185, 129, 0.14)';
+              let pillBorder = 'rgba(52, 211, 153, 0.35)';
+              let pillColor = '#a7f3d0';
+              let icon = '✅';
+              let extra = '';
+              if (issue) {
+                pillBg = 'rgba(245, 158, 11, 0.14)';
+                pillBorder = 'rgba(251, 191, 36, 0.42)';
+                pillColor = '#fde68a';
+                icon = '⚠️';
+              } else if (cdSec > 0) {
+                pillBg = 'rgba(245, 158, 11, 0.14)';
+                pillBorder = 'rgba(251, 191, 36, 0.4)';
+                pillColor = '#fcd34d';
+                icon = '⏳';
+                extra = ` พัก ${Math.ceil(cdSec / 60)}น.`;
+              } else if (!isOnline) {
+                pillBg = 'rgba(148, 163, 184, 0.12)';
+                pillBorder = 'rgba(148, 163, 184, 0.25)';
+                pillColor = '#94a3b8';
+                icon = '⚪';
+              }
+              return `<span style="display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:999px; font-size:10px; background:${pillBg}; border:1px solid ${pillBorder}; color:${pillColor};">🍎 <b style="font-family:monospace; font-weight:700;">${who}</b> ${icon}${escapeHTML(extra)} · 📦 ${pCnt.toLocaleString()}</span>`;
+            }).join('');
+          } else {
+            slotsHtml = '<span style="font-size:10px; color:#94a3b8; font-style:italic;">🌐 เครื่องรอง (ไม่มี Apple ID ในเครื่อง — เบิกเมลและรับ OTP จากคลังกลางอัตโนมัติ)</span>';
+          }
+
+          return `
+            <div style="padding:7px 9px; border-radius:7px; background:rgba(15, 23, 42, 0.78); border:1px solid ${cardBorder}; display:flex; flex-direction:column; gap:5px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;"${hostTip}>
+                  <span style="width:8px; height:8px; border-radius:50%; background:${dotColor}; box-shadow:${dotShadow}; display:inline-block; flex-shrink:0;"></span>
+                  <span style="font-size:11.5px; font-weight:800; color:#f1f5f9;">${devName}</span>
+                  ${selfTag}
+                  ${onlineBadge}
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; font-size:10.5px; color:#cbd5e1;">
+                  <span>พร้อมใช้ <b style="color:${readySlots > 0 ? '#6ee7b7' : '#94a3b8'};">${readySlots}/${activeSlots}</b> บัญชี</span>
+                  <span>📦 คลัง <b style="color:#7dd3fc;">${totalAliases.toLocaleString()}</b> เมล</span>
+                </div>
+              </div>
+              <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${slotsHtml}</div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    // Section B: Owner Share Keys
+    shareKeyTokenCache.clear();
+    if (icloudShareKeysCountBadge) {
+      const activeShareCount = shareKeys.filter(k => k && k.enabled).length;
+      icloudShareKeysCountBadge.textContent = shareKeys.length > 0
+        ? `เปิดอยู่ ${activeShareCount}/${shareKeys.length} คีย์`
+        : '0 คีย์';
+    }
+    if (icloudShareKeysList) {
+      if (shareKeys.length === 0) {
+        icloudShareKeysList.innerHTML = '<div style="font-size:10.5px; color:#64748b; padding:2px;">ยังไม่ได้สร้างคีย์แชร์ — กด "+ สร้าง API Key" เพื่อแชร์คลังให้ผู้ใช้อื่น</div>';
+      } else {
+        icloudShareKeysList.innerHTML = shareKeys.map(k => {
+          const kid = String(k?.keyId || '');
+          const kidEsc = escapeHTML(kid);
+          const token = String(k?.keyToken || '');
+          if (kid && token) shareKeyTokenCache.set(kid, token);
+          const label = escapeHTML(k?.label || 'คีย์แชร์คลัง iCloud+');
+          const masked = escapeHTML(maskIcloudShareToken(token));
+          const isEnabled = Boolean(k?.enabled);
+          const allowCreate = Boolean(k?.allowOnDemandCreate);
+          const claimed = Number(k?.claimedCount) || 0;
+          const used = Number(k?.usedCount) || 0;
+          const borderCol = isEnabled ? 'rgba(129, 140, 248, 0.38)' : 'rgba(148, 163, 184, 0.2)';
+          const statusBadge = isEnabled
+            ? '<span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:700; background:rgba(16,185,129,0.2); color:#6ee7b7;">🟢 เปิดอยู่</span>'
+            : '<span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:700; background:rgba(148,163,184,0.18); color:#94a3b8;">⏸️ ปิดอยู่</span>';
+          const createBadge = allowCreate
+            ? '<span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:700; background:rgba(56,189,248,0.16); color:#7dd3fc;">⚡ สร้างเพิ่มได้</span>'
+            : '<span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:700; background:rgba(148,163,184,0.14); color:#cbd5e1;">📦 เฉพาะในคลัง</span>';
+          return `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:6px 9px; border-radius:7px; background:rgba(15, 23, 42, 0.8); border:1px solid ${borderCol}; opacity:${isEnabled ? '1' : '0.72'};">
+              <div style="display:flex; flex-direction:column; gap:3px; min-width:210px; flex:1;">
+                <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                  <span style="font-size:11.5px; font-weight:800; color:#e2e8f0;">🔑 ${label}</span>
+                  ${statusBadge}
+                  ${createBadge}
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:10.5px; color:#94a3b8;">
+                  <code style="background:rgba(2,6,23,0.75); border:1px solid rgba(148,163,184,0.25); padding:1px 6px; border-radius:5px; color:#c7d2fe; font-family:monospace;">${masked}</code>
+                  <span>เบิกไปแล้ว <b style="color:#e2e8f0;">${claimed.toLocaleString()}</b> · ใช้จริง <b style="color:#6ee7b7;">${used.toLocaleString()}</b></span>
+                </div>
+              </div>
+              <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-ghost btn-sm" data-share-key-action="copy" data-key-id="${kidEsc}" style="padding:3px 8px; font-size:10.5px; font-weight:700; border:1px solid rgba(129,140,248,0.45); color:#c7d2fe;" title="คัดลอก Pool API Key">📋 คัดลอก</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-share-key-action="toggle-create" data-key-id="${kidEsc}" data-current-val="${allowCreate ? '1' : '0'}" style="padding:3px 7px; font-size:10px; border:1px solid rgba(56,189,248,0.35); color:#bae6fd;" title="สลับสิทธิ์อนุญาตสร้างเมลใหม่เมื่อคลังหมด">${allowCreate ? '⚡ ปิดสร้างเพิ่ม' : '⚡ เปิดสร้างเพิ่ม'}</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-share-key-action="toggle-enabled" data-key-id="${kidEsc}" data-current-val="${isEnabled ? '1' : '0'}" style="padding:3px 8px; font-size:10.5px; font-weight:700; border:1px solid ${isEnabled ? 'rgba(245,158,11,0.45)' : 'rgba(52,211,153,0.45)'}; color:${isEnabled ? '#fde68a' : '#6ee7b7'};">${isEnabled ? '⏸️ ปิด' : '▶️ เปิด'}</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-share-key-action="delete" data-key-id="${kidEsc}" style="padding:3px 7px; font-size:10.5px; border:1px solid rgba(248,113,113,0.45); color:#fca5a5;" title="ลบ API Key นี้">🗑️</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    // Section C: External Pool API Keys (Multi-Key Hybrid)
+    if (icloudExtKeysSummaryBadge) {
+      const validCnt = Number(net.externalValidKeysCount) || extKeys.filter(k => k && k.enabled && k.valid).length;
+      icloudExtKeysSummaryBadge.textContent = `${extKeys.length} คีย์ (ใช้ได้ ${validCnt}) · คงเหลือ ${extAvail.toLocaleString()} เมล`;
+      if (extAvail > 0 || validCnt > 0) {
+        icloudExtKeysSummaryBadge.style.background = 'rgba(16, 185, 129, 0.2)';
+        icloudExtKeysSummaryBadge.style.borderColor = 'rgba(52, 211, 153, 0.52)';
+        icloudExtKeysSummaryBadge.style.color = '#6ee7b7';
+      } else {
+        icloudExtKeysSummaryBadge.style.background = 'rgba(148, 163, 184, 0.14)';
+        icloudExtKeysSummaryBadge.style.borderColor = 'rgba(148, 163, 184, 0.32)';
+        icloudExtKeysSummaryBadge.style.color = '#cbd5e1';
+      }
+    }
+    if (icloudExternalKeysList) {
+      if (extKeys.length === 0) {
+        icloudExternalKeysList.innerHTML = '<div style="font-size:10.5px; color:#64748b; padding:2px;">ยังไม่ได้เชื่อมต่อ API Key ของผู้ใช้อื่น — วางคีย์ด้านบนเพื่อเพิ่มคลังเสริมได้ทันที (ใส่ได้หลายคีย์)</div>';
+      } else {
+        icloudExternalKeysList.innerHTML = extKeys.map(k => {
+          const eid = escapeHTML(k?.id || '');
+          const displayLabel = escapeHTML(k?.label || k?.keyLabel || 'คลัง Pool ภายนอก');
+          const keyMasked = escapeHTML(k?.keyMasked || 'ncic_••••');
+          const isEnabled = Boolean(k?.enabled);
+          const isValid = Boolean(k?.valid);
+          const errText = String(k?.error || '').trim();
+          const poolAvail = Number(k?.poolAvailable) || 0;
+          const readySlots = Number(k?.onlineReadySlotsCount) || 0;
+          const allowCreate = Boolean(k?.allowOnDemandCreate);
+          const hourlyCap = Number(k?.estimatedHourlyCapacity) || 0;
+
+          let connBadge = '';
+          let borderCol = 'rgba(148, 163, 184, 0.25)';
+          if (!isEnabled) {
+            connBadge = '<span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:700; background:rgba(148,163,184,0.18); color:#94a3b8;">⏸️ ปิดใช้งานชั่วคราว</span>';
+            borderCol = 'rgba(148, 163, 184, 0.22)';
+          } else if (isValid) {
+            connBadge = '<span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:800; background:rgba(16,185,129,0.22); border:1px solid rgba(52,211,153,0.45); color:#6ee7b7;">✅ เชื่อมต่อแล้ว</span>';
+            borderCol = 'rgba(52, 211, 153, 0.44)';
+          } else {
+            connBadge = '<span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:800; background:rgba(245,158,11,0.2); border:1px solid rgba(251,191,36,0.48); color:#fcd34d;">⚠️ คีย์ไม่ถูกต้องหรือปิดอยู่</span>';
+            borderCol = 'rgba(245, 158, 11, 0.48)';
+          }
+
+          const remainBadge = isEnabled && isValid
+            ? `<span style="padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800; background:${poolAvail > 0 ? 'rgba(16,185,129,0.22)' : 'rgba(56,189,248,0.16)'}; border:1px solid ${poolAvail > 0 ? 'rgba(52,211,153,0.55)' : 'rgba(56,189,248,0.4)'}; color:${poolAvail > 0 ? '#6ee7b7' : '#bae6fd'};">📦 คงเหลือ ${poolAvail.toLocaleString()} อีเมล</span>`
+            : `<span style="padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:700; background:rgba(148,163,184,0.14); color:#94a3b8;">📦 คงเหลือ ${poolAvail.toLocaleString()} อีเมล</span>`;
+          const otpBadge = `<span style="font-size:10px; color:${readySlots > 0 ? '#7dd3fc' : '#94a3b8'};">🖥️ พร้อมรับ OTP: <b>${readySlots.toLocaleString()}</b> บัญชีออนไลน์${hourlyCap > 0 ? ` (~${hourlyCap.toLocaleString()}/ชม.)` : ''}</span>`;
+          const onDemandBadge = allowCreate
+            ? '<span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:700; background:rgba(99,102,241,0.2); border:1px solid rgba(129,140,248,0.45); color:#c7d2fe;">⚡ สร้างเพิ่มได้</span>'
+            : '';
+          const errLine = (!isValid && isEnabled && errText)
+            ? `<div style="font-size:10px; color:#fcd34d; margin-top:2px;">⚠️ ${escapeHTML(errText)}</div>`
+            : '';
+
+          return `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:7px 9px; border-radius:7px; background:rgba(15, 23, 42, 0.84); border:1px solid ${borderCol}; opacity:${isEnabled ? '1' : '0.72'};">
+              <div style="display:flex; flex-direction:column; gap:4px; min-width:220px; flex:1;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span style="font-size:11.5px; font-weight:800; color:#f1f5f9;">🔗 ${displayLabel}</span>
+                  <code style="background:rgba(2,6,23,0.75); border:1px solid rgba(148,163,184,0.25); padding:1px 6px; border-radius:5px; color:#94a3b8; font-size:10px; font-family:monospace;">${keyMasked}</code>
+                  ${connBadge}
+                </div>
+                <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                  ${remainBadge}
+                  ${otpBadge}
+                  ${onDemandBadge}
+                </div>
+                ${errLine}
+              </div>
+              <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-ghost btn-sm" data-ext-key-action="toggle-enabled" data-ext-id="${eid}" data-current-val="${isEnabled ? '1' : '0'}" style="padding:3px 8px; font-size:10.5px; font-weight:700; border:1px solid ${isEnabled ? 'rgba(245,158,11,0.45)' : 'rgba(52,211,153,0.45)'}; color:${isEnabled ? '#fde68a' : '#6ee7b7'};">${isEnabled ? '⏸️ ปิด' : '▶️ เปิด'}</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-ext-key-action="remove" data-ext-id="${eid}" style="padding:3px 7px; font-size:10.5px; border:1px solid rgba(248,113,113,0.45); color:#fca5a5;" title="ลบคีย์ภายนอกนี้">🗑️</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+  }
+
+  function updateICloudPoolUi(data = {}) {
+    const incomingStats = data?.icloudStats || data?.settings?.icloudStats || null;
+    if (incomingStats && typeof incomingStats === 'object') {
+      lastIcloudStats = incomingStats;
+    }
+    const st = incomingStats || lastIcloudStats || {};
+    if (data?.icloudNetwork) {
+      renderICloudNetworkUi(data);
+      updateICloudSessionBadge(data?.settings || lastEmailRegSettings || {}, data.icloudNetwork);
+    }
+    const net = data?.icloudNetwork || lastIcloudNetwork || null;
+    const cloudAuth = Boolean(net && net.enabled && net.authenticated && Number(net.lastSyncAt) > 0);
+
+    renderICloudAccountsUi({ ...data, icloudStats: incomingStats || undefined, icloudNetwork: net });
+    renderICloudStockpilerUi({ ...data, icloudStats: incomingStats || undefined, icloudNetwork: net });
+
+    const localAvail = Math.max(0, Number(st.available ?? st.poolCount ?? st.unusedCount ?? st.remaining ?? 0) || 0);
+    const localUsed = Math.max(0, Number(st.used ?? st.usedCount ?? 0) || 0);
+    const ownAvail = Math.max(0, Number(net?.ownPoolAvailable) || 0);
+    const extAvail = Math.max(0, Number(net?.externalPoolAvailable) || 0);
+    const rawCombined = net?.combinedPoolAvailable;
+    const combinedAvail = (rawCombined !== undefined && rawCombined !== null && Number.isFinite(Number(rawCombined)))
+      ? Math.max(0, Number(rawCombined))
+      : (ownAvail + extAvail);
+    const ownUsed = Math.max(0, Number(net?.ownPoolUsed) || 0);
+    const ownReserved = Math.max(0, Number(net?.ownPoolReserved) || 0);
+    const effectiveUsed = cloudAuth ? Math.max(localUsed, ownUsed) : localUsed;
+
+    if (icloudPoolStatsBadge) {
+      if (cloudAuth) {
+        const extPart = extAvail > 0
+          ? ` (คลังตัวเอง ${ownAvail.toLocaleString()} + คีย์ภายนอก ${extAvail.toLocaleString()})`
+          : '';
+        const reservedPart = ownReserved > 0
+          ? ` (กำลังจอง: ${ownReserved.toLocaleString()})`
+          : '';
+        icloudPoolStatsBadge.textContent = `คงเหลือในคลังกลาง: ${combinedAvail.toLocaleString()} เมล${extPart} · ใช้แล้ว: ${effectiveUsed.toLocaleString()} เมล${reservedPart}`;
+      } else {
+        const cloudExtra = combinedAvail > localAvail ? ` · 🌐 รวมข้ามเครื่อง: ${combinedAvail.toLocaleString()} เมล` : '';
+        icloudPoolStatsBadge.textContent = `พร้อมใช้ในเครื่อง: ${localAvail.toLocaleString()} เมล · ใช้แล้ว: ${localUsed.toLocaleString()} เมล${cloudExtra}`;
+      }
+      const hasAnyAvail = cloudAuth ? combinedAvail > 0 : (localAvail > 0 || combinedAvail > 0);
+      if (hasAnyAvail) {
+        icloudPoolStatsBadge.style.borderColor = 'rgba(52, 211, 153, 0.5)';
+        icloudPoolStatsBadge.style.background = 'rgba(16, 185, 129, 0.16)';
+        icloudPoolStatsBadge.style.color = '#6ee7b7';
+      } else {
+        icloudPoolStatsBadge.style.borderColor = 'rgba(56, 189, 248, 0.4)';
+        icloudPoolStatsBadge.style.background = 'rgba(56, 189, 248, 0.15)';
+        icloudPoolStatsBadge.style.color = '#bae6fd';
+      }
+    }
+    if (icloudPoolPreview) {
+      const localSample = Array.isArray(st.preview) ? st.preview
+        : (Array.isArray(st.poolPreview) ? st.poolPreview
+          : (Array.isArray(st.sample) ? st.sample
+            : (Array.isArray(st.aliases) ? st.aliases.map(x => (typeof x === 'string' ? x : x?.email)).filter(Boolean) : [])));
+      const cloudSample = (cloudAuth && Array.isArray(net?.availableEmails))
+        ? net.availableEmails.map(x => (typeof x === 'string' ? x : x?.email)).filter(Boolean)
+        : null;
+      const sample = cloudAuth
+        ? (cloudSample !== null ? cloudSample : [])
+        : localSample;
+      const totalForExtra = cloudAuth
+        ? (ownAvail > 0 ? ownAvail : sample.length)
+        : localAvail;
+
+      if (sample.length > 0) {
+        const previewSlice = sample.slice(0, 4);
+        const shown = previewSlice.map(e => escapeHTML(e)).join(', ');
+        const remainCount = Math.max(0, totalForExtra - previewSlice.length);
+        const extra = remainCount > 0 ? ` (+อีก ${remainCount.toLocaleString()} เมล)` : '';
+        const extNote = (cloudAuth && extAvail > 0)
+          ? ` <span style="color:#6ee7b7;">+ คีย์ภายนอก ${extAvail.toLocaleString()} เมล</span>`
+          : '';
+        icloudPoolPreview.innerHTML = `<span style="color:#93c5fd;">คิวถัดไป:</span> <span style="font-family:monospace;color:#e2e8f0;">${shown}</span><span style="color:#94a3b8;">${extra}</span>${extNote}`;
+      } else if (cloudAuth && ownAvail > 0) {
+        icloudPoolPreview.textContent = `มีอีเมลพร้อมใช้งานในคลังกลาง ${ownAvail.toLocaleString()} เมล${extAvail > 0 ? ` (+ คีย์ภายนอก ${extAvail.toLocaleString()} เมล)` : ''}`;
+      } else if (cloudAuth && combinedAvail > 0) {
+        icloudPoolPreview.textContent = `🌐 คลังตัวเองว่าง แต่มีคลังคีย์ภายนอกพร้อมใช้ ${combinedAvail.toLocaleString()} เมล (เบิกอัตโนมัติ)`;
+      } else if (!cloudAuth && localAvail > 0) {
+        icloudPoolPreview.textContent = `มีอีเมลพร้อมใช้งานในคลัง ${localAvail.toLocaleString()} เมล`;
+      } else if (!cloudAuth && combinedAvail > 0) {
+        icloudPoolPreview.textContent = `🌐 ไม่มีเมลในเครื่องนี้ แต่มีคลังกลางข้ามเครื่องพร้อมใช้ ${combinedAvail.toLocaleString()} เมล (เบิกอัตโนมัติ)`;
+      } else {
+        icloudPoolPreview.textContent = 'ยังไม่มีอีเมลรอใช้งานในคลัง (วางอีเมลด้านบนแล้วกดเพิ่ม หรือเปิดสร้างอัตโนมัติ)';
+      }
+    }
+  }
+
   function updateHeaderBadge(effectiveMode, settings, sessionAlert = null) {
     updateDisconnectBanner(settings, sessionAlert);
     if (!modeBadge) return;
-    const isSmail = effectiveMode === 'smailpro' || (settings && settings.mode === 'smailpro');
+    const mode = effectiveMode || (settings && settings.mode) || 'builtin_outlook';
+    const isAnymessage = mode === 'anymessage';
+    const isIcloud = mode === 'icloud';
+    const isSmail = mode === 'smailpro';
     const isDisconnected = Boolean(
       isSmail &&
       settings &&
@@ -29169,7 +34298,18 @@ function initEmailRegSettingsUi() {
       modeBadge.style.borderColor = 'rgba(148, 163, 184, 0.4)';
       return;
     }
-    if (isSmail) {
+    if (isAnymessage) {
+      const hasToken = Boolean(settings.anymessageApiKey && String(settings.anymessageApiKey).trim());
+      modeBadge.textContent = hasToken ? 'AnyMessage ⚡' : '⚠️ AnyMessage (ใส่ Token)';
+      modeBadge.style.background = hasToken ? 'rgba(245, 158, 11, 0.28)' : 'rgba(239, 68, 68, 0.3)';
+      modeBadge.style.color = hasToken ? '#fde68a' : '#fecaca';
+      modeBadge.style.borderColor = hasToken ? 'rgba(251, 191, 36, 0.6)' : 'rgba(248, 113, 113, 0.7)';
+    } else if (isIcloud) {
+      modeBadge.textContent = 'iCloud 🍎';
+      modeBadge.style.background = 'linear-gradient(135deg, rgba(99, 102, 241, 0.34), rgba(14, 165, 233, 0.3))';
+      modeBadge.style.color = '#e0e7ff';
+      modeBadge.style.borderColor = 'rgba(129, 140, 248, 0.65)';
+    } else if (isSmail) {
       modeBadge.textContent = settings?.smailproWebIsPremium ? 'SmailPro 👑' : 'SmailPro';
       modeBadge.style.background = 'rgba(16, 185, 129, 0.28)';
       modeBadge.style.color = '#a7f3d0';
@@ -29217,25 +34357,53 @@ function initEmailRegSettingsUi() {
     }).join('');
   }
 
-  async function loadEmailRegStatus(populateInputs = true) {
+  async function loadEmailRegStatus(populateInputs = true, forceRefresh = false) {
     try {
-      const res = await fetch('/api/email-reg/status');
+      const statusUrl = emailRegApiUrl(forceRefresh ? 'status?refresh=1' : 'status');
+      const res = await fetch(statusUrl);
       const data = await res.json();
       if (!data || !data.success) return;
       const s = data.settings || {};
+      if (data.icloudNetwork) lastIcloudNetwork = data.icloudNetwork;
+      if (data.icloudStats) lastIcloudStats = data.icloudStats;
       updateHeaderBadge(data.effectiveMode, s, data.sessionAlert || null);
       updateWebSessionBadge(s);
+      updateICloudSessionBadge(s, data.icloudNetwork || null);
+      updateAnyMessageBadge(s);
+      updateICloudPoolUi(data);
       if (populateInputs) {
         if (chkMasterEnabled) chkMasterEnabled.checked = Boolean(s.enabled);
-        if (radioSmailpro && radioBuiltin) {
+        if (radioBuiltin && radioSmailpro && radioIcloud) {
+          if (radioAnymessage) radioAnymessage.checked = s.mode === 'anymessage';
+          radioIcloud.checked = s.mode === 'icloud';
+          radioSmailpro.checked = s.mode === 'smailpro';
+          radioBuiltin.checked = s.mode !== 'smailpro' && s.mode !== 'icloud' && s.mode !== 'anymessage';
+        } else if (radioSmailpro && radioBuiltin) {
           radioSmailpro.checked = s.mode === 'smailpro';
           radioBuiltin.checked = s.mode !== 'smailpro';
         }
+        if (inputAnymessageKey && document.activeElement !== inputAnymessageKey) {
+          inputAnymessageKey.value = s.anymessageApiKey || '';
+        }
         if (webCookieInput && document.activeElement !== webCookieInput) webCookieInput.value = s.smailproWebCookie || '';
         if (serverSelect) serverSelect.value = s.smailproServer || 'auto';
-        if (apiKeyInput) apiKeyInput.value = s.smailproApiKey || '';
+        if (apiKeyInput && document.activeElement !== apiKeyInput) apiKeyInput.value = s.smailproApiKey || '';
         if (providerSelect) providerSelect.value = s.smailproProvider || 'auto';
         if (addrTypeSelect) addrTypeSelect.value = s.smailproAddressType || 'real';
+        if (chkIcloudAutoCreate) chkIcloudAutoCreate.checked = s.icloudAutoCreate !== false;
+        if (chkIcloudCloudSyncEnabled) chkIcloudCloudSyncEnabled.checked = s.icloudCloudSyncEnabled !== false;
+        if (chkIcloudStockpileEnabled) chkIcloudStockpileEnabled.checked = Boolean(s.icloudStockpileEnabled);
+        if (inputIcloudStockpileTarget && document.activeElement !== inputIcloudStockpileTarget) {
+          inputIcloudStockpileTarget.value = Number(s.icloudStockpileTarget) || 50;
+        }
+        if (inputIcloudStockpileInterval && document.activeElement !== inputIcloudStockpileInterval) {
+          inputIcloudStockpileInterval.value = Number(s.icloudStockpileIntervalMin) || 13;
+        }
+        if (selectIcloudImapPreset) selectIcloudImapPreset.value = s.icloudImapPreset || 'icloud';
+        if (inputIcloudImapHost && document.activeElement !== inputIcloudImapHost) inputIcloudImapHost.value = s.icloudImapHost || 'imap.mail.me.com';
+        if (inputIcloudImapPort && document.activeElement !== inputIcloudImapPort) inputIcloudImapPort.value = s.icloudImapPort || 993;
+        if (inputIcloudImapUser && document.activeElement !== inputIcloudImapUser) inputIcloudImapUser.value = s.icloudImapUser || '';
+        if (inputIcloudImapPass && document.activeElement !== inputIcloudImapPass) inputIcloudImapPass.value = s.icloudImapPass || '';
         if (chkOutlookProxy) chkOutlookProxy.checked = s.outlookProxyEnabled !== false;
         if (hostInput) hostInput.value = s.outlookProxyHost || 'gw.dataimpulse.com';
         if (portInput) portInput.value = s.outlookProxyPort || 823;
@@ -29248,23 +34416,157 @@ function initEmailRegSettingsUi() {
     } catch (_) {}
   }
 
-  if (radioBuiltin) radioBuiltin.addEventListener('change', updateCardVisuals);
-  if (radioSmailpro) radioSmailpro.addEventListener('change', updateCardVisuals);
+  async function applyIcloudNetworkMutationResponse(data, fallbackShareKeys = null) {
+    if (data?.settings) {
+      const s = data.settings;
+      if (chkMasterEnabled) chkMasterEnabled.checked = Boolean(s.enabled);
+      if (radioBuiltin && radioSmailpro && radioIcloud) {
+        if (radioAnymessage) radioAnymessage.checked = s.mode === 'anymessage';
+        radioIcloud.checked = s.mode === 'icloud';
+        radioSmailpro.checked = s.mode === 'smailpro';
+        radioBuiltin.checked = s.mode !== 'smailpro' && s.mode !== 'icloud' && s.mode !== 'anymessage';
+      }
+      updateCardVisuals();
+      updateHeaderBadge(data.effectiveMode, s, data.sessionAlert || null);
+      updateWebSessionBadge(s);
+      updateAnyMessageBadge(s);
+    }
+    const isSuccess = Boolean(data && (data.ok || data.success));
+    if (data?.icloudStats || data?.icloudNetwork) {
+      updateICloudPoolUi(data);
+      if (data?.stats || Array.isArray(data?.accounts)) {
+        renderAccountsTable(data);
+      }
+      if (isSuccess && !data?.icloudStats && !data?.icloudAccounts && !data?.icloudStockpiler) {
+        await loadEmailRegStatus(false, true);
+      }
+    } else if (Array.isArray(fallbackShareKeys) && lastIcloudNetwork) {
+      const mergedNet = { ...lastIcloudNetwork, shareKeys: fallbackShareKeys };
+      updateICloudPoolUi({ icloudNetwork: mergedNet });
+      if (isSuccess) await loadEmailRegStatus(false, true);
+    } else if (isSuccess) {
+      await loadEmailRegStatus(false, true);
+    }
+  }
+
+  async function persistSelectedEmailRegMode() {
+    updateCardVisuals();
+    try {
+      const res = await fetch(emailRegApiUrl('settings'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: getSelectedEmailRegMode() })
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        updateHeaderBadge(data.effectiveMode, data.settings, data.sessionAlert || null);
+        updateWebSessionBadge(data.settings);
+        updateICloudSessionBadge(data.settings, data.icloudNetwork || null);
+        updateAnyMessageBadge(data.settings);
+        updateICloudPoolUi(data);
+      }
+    } catch (_) {}
+  }
+
+  if (radioBuiltin) radioBuiltin.addEventListener('change', persistSelectedEmailRegMode);
+  if (radioSmailpro) radioSmailpro.addEventListener('change', persistSelectedEmailRegMode);
+  if (radioIcloud) radioIcloud.addEventListener('change', persistSelectedEmailRegMode);
+  if (radioAnymessage) radioAnymessage.addEventListener('change', persistSelectedEmailRegMode);
+
+  if (btnToggleAnymessageKey && inputAnymessageKey) {
+    btnToggleAnymessageKey.addEventListener('click', () => {
+      inputAnymessageKey.type = inputAnymessageKey.type === 'password' ? 'text' : 'password';
+    });
+  }
+  async function runAnyMessageTest(triggerBtn) {
+    const token = (inputAnymessageKey?.value || '').trim();
+    const site = 'nightcamp.airova.ai';
+    const domain = 'gmail';
+    if (!token) {
+      if (anymessageTestResultBox) {
+        anymessageTestResultBox.style.display = 'block';
+        anymessageTestResultBox.style.borderColor = 'rgba(239, 68, 68, 0.55)';
+        anymessageTestResultBox.style.color = '#fca5a5';
+        anymessageTestResultBox.textContent = '❌ กรุณากรอก AnyMessage API Token ก่อนกดตรวจสอบ';
+      }
+      return;
+    }
+    const btns = [btnTestAnymessage, btnTestAnymessageMain].filter(Boolean);
+    const oldTexts = btns.map(b => b.textContent);
+    btns.forEach(b => { b.disabled = true; });
+    if (triggerBtn) triggerBtn.textContent = '⏳ กำลังเช็กยอดเงิน & สต็อก...';
+    try {
+      const res = await fetch(emailRegApiUrl('anymessage-test'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          anymessageApiKey: token,
+          anymessageSite: site,
+          anymessageDomain: domain
+        })
+      });
+      const data = await res.json();
+      if (data?.settings) {
+        updateAnyMessageBadge(data.settings);
+      }
+      if (anymessageTestResultBox) {
+        anymessageTestResultBox.style.display = 'block';
+        if (data && data.success) {
+          anymessageTestResultBox.style.borderColor = data.siteWarning ? 'rgba(245, 158, 11, 0.65)' : 'rgba(16, 185, 129, 0.55)';
+          anymessageTestResultBox.style.color = data.siteWarning ? '#fde68a' : '#6ee7b7';
+          const stockItems = Array.isArray(data.compatibleStock) && data.compatibleStock.length > 0
+            ? data.compatibleStock
+            : (Array.isArray(data.stock) ? data.stock : []);
+          const pillsHtml = stockItems.slice(0, 8).map(item => {
+            const count = Number(item.count) || 0;
+            const price = Number(item.price) || 0;
+            const col = count > 0 ? '#6ee7b7' : '#94a3b8';
+            const bdr = count > 0 ? 'rgba(52,211,153,0.45)' : 'rgba(148,163,184,0.25)';
+            return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:10.5px;border:1px solid ${bdr};color:${col};background:rgba(2,6,23,0.55);font-family:monospace;">${escapeHTML(item.domain)}: ${count.toLocaleString()} ($${price})</span>`;
+          }).join(' ');
+          anymessageTestResultBox.innerHTML = `
+            <div style="font-weight:700;">${escapeHTML(data.message || '✅ เชื่อมต่อ AnyMessage สำเร็จ')}</div>
+            ${pillsHtml ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;">${pillsHtml}</div>` : ''}
+          `;
+        } else {
+          anymessageTestResultBox.style.borderColor = 'rgba(239, 68, 68, 0.55)';
+          anymessageTestResultBox.style.color = '#fca5a5';
+          anymessageTestResultBox.textContent = `❌ ${data?.error || 'ตรวจสอบ AnyMessage API ไม่สำเร็จ'}`;
+        }
+      }
+    } catch (e) {
+      if (anymessageTestResultBox) {
+        anymessageTestResultBox.style.display = 'block';
+        anymessageTestResultBox.style.borderColor = 'rgba(239, 68, 68, 0.55)';
+        anymessageTestResultBox.style.color = '#fca5a5';
+        anymessageTestResultBox.textContent = `❌ ข้อผิดพลาด: ${e.message}`;
+      }
+    } finally {
+      btns.forEach((b, i) => {
+        b.disabled = false;
+        b.textContent = oldTexts[i];
+      });
+    }
+  }
+  if (btnTestAnymessage) btnTestAnymessage.addEventListener('click', () => runAnyMessageTest(btnTestAnymessage));
+  if (btnTestAnymessageMain) btnTestAnymessageMain.addEventListener('click', () => runAnyMessageTest(btnTestAnymessageMain));
   if (chkMasterEnabled) {
     chkMasterEnabled.addEventListener('change', async () => {
       updateCardVisuals();
       try {
-        const res = await fetch('/api/email-reg/settings', {
+        const res = await fetch(emailRegApiUrl('settings'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             enabled: Boolean(chkMasterEnabled.checked),
-            mode: (radioSmailpro && radioSmailpro.checked) ? 'smailpro' : 'builtin_outlook'
+            mode: getSelectedEmailRegMode()
           })
         });
         const data = await res.json();
         if (data && data.success) {
           updateHeaderBadge(data.effectiveMode, data.settings);
+          updateICloudSessionBadge(data.settings, data.icloudNetwork || null);
+          updateICloudPoolUi(data);
         }
       } catch (_) {}
     });
@@ -29274,7 +34576,9 @@ function initEmailRegSettingsUi() {
     modal.style.display = 'flex';
     modal.classList.add('active');
     if (testResultBox) testResultBox.style.display = 'none';
-    loadEmailRegStatus(true);
+    if (icloudTestResultBox) icloudTestResultBox.style.display = 'none';
+    if (anymessageTestResultBox) anymessageTestResultBox.style.display = 'none';
+    loadEmailRegStatus(true, true);
     if (typeof refreshRegisterQueueStatus === 'function') refreshRegisterQueueStatus();
   };
 
@@ -29283,6 +34587,7 @@ function initEmailRegSettingsUi() {
   if (closeBtn) {
     closeBtn.addEventListener('click', () => {
       stopLoginWatch();
+      stopIcloudLoginWatch();
       modal.classList.remove('active');
       modal.style.display = 'none';
     });
@@ -29290,6 +34595,7 @@ function initEmailRegSettingsUi() {
   modal.addEventListener('click', e => {
     if (e.target === modal) {
       stopLoginWatch();
+      stopIcloudLoginWatch();
       modal.classList.remove('active');
       modal.style.display = 'none';
     }
@@ -29540,33 +34846,805 @@ function initEmailRegSettingsUi() {
     });
   }
 
+  if (selectIcloudImapPreset) {
+    selectIcloudImapPreset.addEventListener('change', () => {
+      const preset = selectIcloudImapPreset.value;
+      if (preset === 'icloud') {
+        if (inputIcloudImapHost) inputIcloudImapHost.value = 'imap.mail.me.com';
+        if (inputIcloudImapPort) inputIcloudImapPort.value = 993;
+      } else if (preset === 'gmail') {
+        if (inputIcloudImapHost) inputIcloudImapHost.value = 'imap.gmail.com';
+        if (inputIcloudImapPort) inputIcloudImapPort.value = 993;
+      } else if (preset === 'custom' && inputIcloudImapHost) {
+        inputIcloudImapHost.focus();
+      }
+    });
+  }
+
+  if (btnToggleIcloudImapPassVis && inputIcloudImapPass) {
+    btnToggleIcloudImapPassVis.addEventListener('click', () => {
+      inputIcloudImapPass.type = inputIcloudImapPass.type === 'password' ? 'text' : 'password';
+    });
+  }
+
+  if (openIcloudWebLoginBtn) {
+    openIcloudWebLoginBtn.addEventListener('click', async () => {
+      openIcloudWebLoginBtn.disabled = true;
+      const oldTxt = openIcloudWebLoginBtn.textContent;
+      openIcloudWebLoginBtn.textContent = '⏳ กำลังเปิดหน้าเว็บ iCloud+...';
+      try {
+        if (radioIcloud) {
+          radioIcloud.checked = true;
+          updateCardVisuals();
+        }
+        const res = await fetch('/api/email-reg/icloud-web-open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          showIcloudTestResult(true, data.message || '🍎 เปิดหน้าเว็บ iCloud+ แล้ว — กรุณา Login Apple ID ในหน้าต่างที่เปิดขึ้นมา ระบบจะเชื่อมต่อให้อัตโนมัติ');
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'เปิดหน้าเว็บ iCloud+ ไม่สำเร็จ'}`);
+        }
+        if (data?.settings) {
+          updateICloudSessionBadge(data.settings);
+          updateHeaderBadge(data.effectiveMode, data.settings);
+        }
+        updateICloudPoolUi(data);
+        stopIcloudLoginWatch();
+        icloudLoginWatchInterval = setInterval(async () => {
+          if (modal.style.display === 'none') {
+            stopIcloudLoginWatch();
+            return;
+          }
+          try {
+            const r = await fetch('/api/email-reg/icloud-web-check', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: '{}'
+            });
+            const d = await r.json();
+            if (d?.settings) {
+              updateICloudSessionBadge(d.settings);
+              updateHeaderBadge(d.effectiveMode, d.settings);
+              updateICloudPoolUi(d);
+            }
+            if (d?.unverified && d?.tabOpen === false) {
+              stopIcloudLoginWatch();
+              return;
+            }
+            if (d?.isLoggedIn || d?.settings?.icloudWebLoggedIn) {
+              if (d?.accountIssue === 'web_only' || d?.accountIssue === 'no_icloud_plus') {
+                showIcloudTestResult(false, `⚠️ ${d.issueMessage || 'บัญชีนี้ยังไม่พร้อมใช้ Hide My Email'}`, true);
+              } else {
+                if (radioIcloud) {
+                  radioIcloud.checked = true;
+                  updateCardVisuals();
+                }
+                const who = d.settings?.icloudWebUserText ? ` (${d.settings.icloudWebUserText})` : '';
+                showIcloudTestResult(true, `✅ เชื่อมต่อเซสชัน iCloud+ สำเร็จแล้ว${who}! พร้อมดึงรายชื่อและสร้าง Hide My Email อัตโนมัติ`);
+              }
+              stopIcloudLoginWatch();
+            }
+          } catch (_) {}
+        }, 2500);
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        openIcloudWebLoginBtn.disabled = false;
+        openIcloudWebLoginBtn.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (checkIcloudWebBtn) {
+    checkIcloudWebBtn.addEventListener('click', async () => {
+      checkIcloudWebBtn.disabled = true;
+      const oldTxt = checkIcloudWebBtn.textContent;
+      checkIcloudWebBtn.textContent = '⏳ กำลังเช็ก...';
+      try {
+        const res = await fetch('/api/email-reg/icloud-web-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ensureTab: true })
+        });
+        const data = await res.json();
+        if (data?.settings) {
+          updateICloudSessionBadge(data.settings);
+          updateHeaderBadge(data.effectiveMode, data.settings);
+        }
+        updateICloudPoolUi(data);
+        if (data?.settings?.icloudWebLoggedIn || data?.isLoggedIn) {
+          const who = data?.settings?.icloudWebUserText ? ` (${data.settings.icloudWebUserText})` : '';
+          showIcloudTestResult(true, `✅ เซสชัน iCloud+ เชื่อมต่ออยู่แล้ว${who}`);
+        } else {
+          showIcloudTestResult(false, '⚠️ ยังไม่ได้ Login iCloud+ ในเบราว์เซอร์บอท — กดปุ่ม "🍎 เปิดหน้าเว็บ iCloud+ เพื่อ Login" ด้านบนเพื่อเข้าสู่ระบบ', true);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        checkIcloudWebBtn.disabled = false;
+        checkIcloudWebBtn.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (syncIcloudWebListBtn) {
+    syncIcloudWebListBtn.addEventListener('click', async () => {
+      syncIcloudWebListBtn.disabled = true;
+      const oldTxt = syncIcloudWebListBtn.textContent;
+      syncIcloudWebListBtn.textContent = '⏳ กำลังดึงรายชื่อ...';
+      try {
+        const res = await fetch('/api/email-reg/icloud-web-sync-list', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (data?.settings) {
+          updateICloudSessionBadge(data.settings);
+          updateHeaderBadge(data.effectiveMode, data.settings);
+        }
+        updateICloudPoolUi(data);
+        if (data && data.success) {
+          showIcloudTestResult(true, data.message || `✅ ดึงรายชื่อ Hide My Email เข้าคลังสำเร็จ (เพิ่มใหม่ ${data.added ?? 0} เมล)`);
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'ดึงรายชื่อ Hide My Email ไม่สำเร็จ — กรุณา Login iCloud+ ก่อน'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        syncIcloudWebListBtn.disabled = false;
+        syncIcloudWebListBtn.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (testIcloudWebCreateBtn) {
+    testIcloudWebCreateBtn.addEventListener('click', async () => {
+      testIcloudWebCreateBtn.disabled = true;
+      const oldTxt = testIcloudWebCreateBtn.textContent;
+      testIcloudWebCreateBtn.textContent = '⏳ กำลังทดสอบสร้าง...';
+      try {
+        const res = await fetch('/api/email-reg/icloud-web-test-create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (data?.settings) {
+          updateICloudSessionBadge(data.settings);
+          updateHeaderBadge(data.effectiveMode, data.settings);
+        }
+        updateICloudPoolUi(data);
+        if (data && data.success) {
+          showIcloudTestResult(true, data.message || `✅ สร้าง Alias ใหม่สำเร็จและเก็บเข้าคลังแล้ว: ${data.email || ''}`);
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'สร้าง Hide My Email ไม่สำเร็จ'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        testIcloudWebCreateBtn.disabled = false;
+        testIcloudWebCreateBtn.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (btnIcloudSlotAdd) {
+    btnIcloudSlotAdd.addEventListener('click', async () => {
+      btnIcloudSlotAdd.disabled = true;
+      const oldTxt = btnIcloudSlotAdd.textContent;
+      btnIcloudSlotAdd.textContent = '⏳ กำลังเพิ่ม...';
+      try {
+        const res = await fetch('/api/email-reg/icloud-slot-add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        updateICloudPoolUi(data);
+        if (data && data.success) {
+          showIcloudTestResult(true, data.message || '✅ เพิ่มช่องบัญชี iCloud+ แล้ว');
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'ไม่สามารถเพิ่มช่องบัญชี iCloud+ ได้'}`, true);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btnIcloudSlotAdd.disabled = false;
+        btnIcloudSlotAdd.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (icloudSlotsList) {
+    icloudSlotsList.addEventListener('click', async (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-icloud-slot-action]') : null;
+      if (!btn) return;
+      const action = String(btn.getAttribute('data-icloud-slot-action') || '').trim();
+      const accountId = String(btn.getAttribute('data-slot-id') || 'slot_1').trim() || 'slot_1';
+      btn.disabled = true;
+      const oldTxt = btn.textContent;
+      btn.textContent = '⏳...';
+      try {
+        if (action === 'login') {
+          const res = await fetch('/api/email-reg/icloud-web-open', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ accountId })
+          });
+          const data = await res.json();
+          if (data?.settings) {
+            updateICloudSessionBadge(data.settings);
+            updateHeaderBadge(data.effectiveMode, data.settings);
+          }
+          updateICloudPoolUi(data);
+          if (data && data.success) {
+            const hasBlockingIssue = Boolean(data.isLoggedIn && (data.accountIssue === 'web_only' || data.accountIssue === 'no_icloud_plus'));
+            if (hasBlockingIssue) {
+              showIcloudTestResult(false, `⚠️ ${data.issueMessage || data.message || 'บัญชีนี้ยังไม่พร้อมใช้ Hide My Email'}`, true);
+              stopIcloudLoginWatch();
+            } else if (data.isLoggedIn) {
+              const who = data.appleId || data.userText ? ` (${data.appleId || data.userText})` : '';
+              showIcloudTestResult(true, `✅ เชื่อมต่อบัญชี ${accountId}${who} สำเร็จแล้ว!`);
+              stopIcloudLoginWatch();
+            } else {
+              showIcloudTestResult(true, data.message || `🍎 เปิดหน้าต่าง Login สำหรับ ${accountId} แล้ว`);
+              stopIcloudLoginWatch();
+              icloudLoginWatchInterval = setInterval(async () => {
+                if (modal.style.display === 'none') {
+                  stopIcloudLoginWatch();
+                  return;
+                }
+                try {
+                  const r = await fetch('/api/email-reg/icloud-web-check', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ accountId })
+                  });
+                  const d = await r.json();
+                  if (d?.settings) {
+                    updateICloudSessionBadge(d.settings);
+                    updateHeaderBadge(d.effectiveMode, d.settings);
+                    updateICloudPoolUi(d);
+                  }
+                  if (d?.unverified && d?.tabOpen === false) {
+                    stopIcloudLoginWatch();
+                    return;
+                  }
+                  if (d?.isLoggedIn) {
+                    if (d.accountIssue === 'web_only' || d.accountIssue === 'no_icloud_plus') {
+                      showIcloudTestResult(false, `⚠️ ${d.issueMessage || 'บัญชีนี้ยังไม่พร้อมใช้ Hide My Email'}`, true);
+                    } else {
+                      const who = d.appleId || d.userText ? ` (${d.appleId || d.userText})` : '';
+                      showIcloudTestResult(true, `✅ เชื่อมต่อบัญชี ${accountId}${who} สำเร็จแล้ว!`);
+                    }
+                    stopIcloudLoginWatch();
+                  }
+                } catch (_) {}
+              }, 2500);
+            }
+          } else {
+            showIcloudTestResult(false, `❌ ${data?.error || 'เปิดหน้าเว็บ Login ไม่สำเร็จ'}`);
+          }
+          return;
+        }
+
+        let endpoint = '/api/email-reg/icloud-web-check';
+        let payloadObj = { accountId, ensureTab: true };
+        if (action === 'sync') {
+          endpoint = '/api/email-reg/icloud-web-sync-list';
+          payloadObj = { accountId };
+        } else if (action === 'create') {
+          endpoint = '/api/email-reg/icloud-web-test-create';
+          payloadObj = { accountId };
+        } else if (action === 'fix-forward-to') {
+          endpoint = '/api/email-reg/icloud-update-forward-to';
+          payloadObj = { accountId };
+        } else if (action === 'remove') {
+          endpoint = '/api/email-reg/icloud-slot-remove';
+          payloadObj = { accountId };
+        }
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payloadObj)
+        });
+        const data = await res.json();
+        if (data?.settings) {
+          updateICloudSessionBadge(data.settings);
+          updateHeaderBadge(data.effectiveMode, data.settings);
+        }
+        updateICloudPoolUi(data);
+        if (data && data.success) {
+          if (action === 'check') {
+            if (data.isLoggedIn && (data.accountIssue === 'web_only' || data.accountIssue === 'no_icloud_plus')) {
+              showIcloudTestResult(false, `⚠️ ${data.issueMessage || 'บัญชีนี้ยังไม่พร้อมใช้ Hide My Email'}`, true);
+            } else if (data.isLoggedIn && (data.forwardToMismatch || data.accountIssue === 'forward_to_mismatch')) {
+              showIcloudTestResult(false, `⚠️ ${data.issueMessage || 'ปลายทางส่งต่อยังไม่ใช่ @icloud.com — กดปุ่ม "🔁 สลับเป็น @icloud.com" ได้เลย'}`, true);
+            } else if (data.isLoggedIn) {
+              const who = data.appleId || data.userText ? ` (${data.appleId || data.userText})` : '';
+              showIcloudTestResult(true, `✅ บัญชี ${accountId} เชื่อมต่ออยู่แล้ว${who}`);
+            } else {
+              showIcloudTestResult(false, `⚠️ บัญชี ${accountId} ยังไม่ได้ Login — กดปุ่ม 🔑 Login ในช่องนี้`, true);
+            }
+          } else if (action === 'fix-forward-to') {
+            const msg = data.message || `✅ สลับปลายทางส่งต่อ (${accountId}) เป็น @icloud.com สำเร็จแล้ว!`;
+            showIcloudTestResult(true, msg);
+            if (typeof showToast === 'function') showToast(msg, 'success');
+          } else {
+            showIcloudTestResult(true, data.message || `✅ ดำเนินการ ${action} (${accountId}) สำเร็จ`);
+          }
+        } else {
+          const errMsg = `❌ ${data?.error || 'ดำเนินการไม่สำเร็จ'}`;
+          showIcloudTestResult(false, errMsg, action === 'fix-forward-to');
+          if (action === 'fix-forward-to' && typeof showToast === 'function') showToast(errMsg, 'error');
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (chkIcloudCloudSyncEnabled) {
+    chkIcloudCloudSyncEnabled.addEventListener('change', async () => {
+      const enabledVal = Boolean(chkIcloudCloudSyncEnabled.checked);
+      try {
+        const res = await fetch(emailRegApiUrl('settings'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ icloudCloudSyncEnabled: enabledVal })
+        });
+        const data = await res.json();
+        if (data && (data.success || data.ok)) {
+          if (data.settings) updateICloudSessionBadge(data.settings, data.icloudNetwork || null);
+          updateICloudPoolUi(data);
+          const msg = enabledVal
+            ? '🌐 เปิดซิงก์คลังเมล & รับ OTP ข้ามเครื่องอัตโนมัติ (User เดียวกัน) แล้ว'
+            : '⏸️ ปิดซิงก์คลังเมลข้ามเครื่อง (User เดียวกัน) แล้ว';
+          showIcloudTestResult(true, msg);
+          if (typeof showToast === 'function') showToast(msg, 'success');
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'บันทึกการตั้งค่าซิงก์ข้ามเครื่องไม่สำเร็จ'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      }
+    });
+  }
+
+  if (btnIcloudNetworkRefresh) {
+    btnIcloudNetworkRefresh.addEventListener('click', async () => {
+      btnIcloudNetworkRefresh.disabled = true;
+      const oldTxt = btnIcloudNetworkRefresh.textContent;
+      btnIcloudNetworkRefresh.textContent = '⏳ กำลังซิงก์...';
+      try {
+        const res = await fetch(emailRegApiUrl('icloud-network-refresh'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        await applyIcloudNetworkMutationResponse(data);
+        if (data && (data.ok || data.success)) {
+          const comb = Number(data?.icloudNetwork?.combinedPoolAvailable ?? lastIcloudNetwork?.combinedPoolAvailable) || 0;
+          const msg = `✅ ซิงก์คลังกลางสำเร็จ! คลังรวมพร้อมใช้ ${comb.toLocaleString()} เมล`;
+          showIcloudTestResult(true, msg);
+          if (typeof showToast === 'function') showToast(msg, 'success');
+        } else {
+          showIcloudTestResult(false, `⚠️ ${data?.error || 'ซิงก์คลังกลางไม่สำเร็จ'}`, true);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาดซิงก์คลังกลาง: ${e.message}`);
+      } finally {
+        btnIcloudNetworkRefresh.disabled = false;
+        btnIcloudNetworkRefresh.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (btnIcloudShareKeyCreate) {
+    btnIcloudShareKeyCreate.addEventListener('click', async () => {
+      const label = (inputIcloudShareKeyLabel?.value || '').trim() || 'คีย์แชร์คลัง iCloud+';
+      const allowOnDemandCreate = chkIcloudShareKeyCreate ? Boolean(chkIcloudShareKeyCreate.checked) : true;
+      btnIcloudShareKeyCreate.disabled = true;
+      const oldTxt = btnIcloudShareKeyCreate.textContent;
+      btnIcloudShareKeyCreate.textContent = '⏳ กำลังสร้าง...';
+      try {
+        const res = await fetch(emailRegApiUrl('icloud-share-keys/create'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ label, allowOnDemandCreate })
+        });
+        const data = await res.json();
+        await applyIcloudNetworkMutationResponse(data, data?.shareKeys);
+        if (data && (data.ok || data.success)) {
+          if (inputIcloudShareKeyLabel) inputIcloudShareKeyLabel.value = '';
+          const newToken = String(data?.key?.keyToken || '').trim();
+          let copiedNote = '';
+          if (newToken) {
+            const copied = await copyTextToClipboard(newToken);
+            copiedNote = copied ? ' (คัดลอกคีย์ลงคลิปบอร์ดให้แล้ว!)' : ` · คีย์: ${newToken}`;
+          }
+          const msg = `✅ สร้าง Pool API Key "${label}" สำเร็จ${copiedNote}`;
+          showIcloudTestResult(true, msg);
+          if (typeof showToast === 'function') showToast(msg, 'success');
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'สร้าง API Key ไม่สำเร็จ (ตรวจสอบว่าเข้าสู่ระบบบัญชี Manager แล้ว)'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btnIcloudShareKeyCreate.disabled = false;
+        btnIcloudShareKeyCreate.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (icloudShareKeysList) {
+    icloudShareKeysList.addEventListener('click', async (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-share-key-action]') : null;
+      if (!btn) return;
+      const action = String(btn.getAttribute('data-share-key-action') || '').trim();
+      const keyId = String(btn.getAttribute('data-key-id') || '').trim();
+      if (!keyId) return;
+
+      if (action === 'copy') {
+        const token = shareKeyTokenCache.get(keyId) || '';
+        if (!token) {
+          showIcloudTestResult(false, '⚠️ ไม่พบโทเค็นของคีย์นี้ — กรุณากด "🔄 ซิงก์คลังกลาง" แล้วลองใหม่', true);
+          return;
+        }
+        const ok = await copyTextToClipboard(token);
+        const msg = ok ? '📋 คัดลอก Pool API Key ลงคลิปบอร์ดแล้ว! ส่งให้ผู้ใช้อื่นวางเชื่อมต่อได้เลย' : `📋 คีย์: ${token}`;
+        showIcloudTestResult(true, msg);
+        if (typeof showToast === 'function') showToast(ok ? '📋 คัดลอก Pool API Key แล้ว!' : msg, 'success');
+        return;
+      }
+
+      if (action === 'delete') {
+        if (!window.confirm('ยืนยันลบ Pool API Key นี้หรือไม่? ผู้ใช้อื่นที่นำคีย์นี้ไปเชื่อมจะไม่สามารถเบิกเมลเพิ่มได้ทันที')) {
+          return;
+        }
+      }
+
+      btn.disabled = true;
+      const oldTxt = btn.textContent;
+      btn.textContent = '⏳...';
+      try {
+        let endpoint = 'icloud-share-keys/update';
+        let bodyObj = { keyId };
+        if (action === 'toggle-enabled') {
+          const cur = btn.getAttribute('data-current-val') === '1';
+          bodyObj.enabled = !cur;
+        } else if (action === 'toggle-create') {
+          const cur = btn.getAttribute('data-current-val') === '1';
+          bodyObj.allowOnDemandCreate = !cur;
+        } else if (action === 'delete') {
+          endpoint = 'icloud-share-keys/delete';
+        }
+        const res = await fetch(emailRegApiUrl(endpoint), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj)
+        });
+        const data = await res.json();
+        await applyIcloudNetworkMutationResponse(data, data?.shareKeys);
+        if (data && (data.ok || data.success)) {
+          const msg = action === 'delete'
+            ? '🗑️ ลบ Pool API Key เรียบร้อยแล้ว'
+            : (action === 'toggle-enabled'
+              ? (bodyObj.enabled ? '▶️ เปิดใช้งาน Pool API Key แล้ว' : '⏸️ ปิดใช้งาน Pool API Key ชั่วคราวแล้ว')
+              : (bodyObj.allowOnDemandCreate ? '⚡ อนุญาตให้สร้างเมลเพิ่มผ่านคีย์นี้แล้ว' : '📦 เปลี่ยนเป็นเบิกเฉพาะเมลที่มีในคลังแล้ว'));
+          showIcloudTestResult(true, msg);
+          if (typeof showToast === 'function') showToast(msg, 'success');
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'อัปเดต API Key ไม่สำเร็จ'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (btnIcloudExtKeyAdd) {
+    btnIcloudExtKeyAdd.addEventListener('click', async () => {
+      const key = (inputIcloudExtKeyToken?.value || '').trim();
+      const label = (inputIcloudExtKeyLabel?.value || '').trim();
+      if (!key) {
+        showIcloudTestResult(false, '⚠️ กรุณาวาง Pool API Key (ขึ้นต้นด้วย ncic_...) ก่อนกดเพิ่มคีย์', true);
+        if (inputIcloudExtKeyToken) inputIcloudExtKeyToken.focus();
+        return;
+      }
+      btnIcloudExtKeyAdd.disabled = true;
+      const oldTxt = btnIcloudExtKeyAdd.textContent;
+      btnIcloudExtKeyAdd.textContent = '⏳ กำลังตรวจคีย์...';
+      try {
+        const res = await fetch(emailRegApiUrl('icloud-external-keys/add'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, label })
+        });
+        const data = await res.json();
+        await applyIcloudNetworkMutationResponse(data);
+        if (data && (data.ok || data.success)) {
+          if (inputIcloudExtKeyToken) inputIcloudExtKeyToken.value = '';
+          if (inputIcloudExtKeyLabel) inputIcloudExtKeyLabel.value = '';
+          const entry = data.entry || {};
+          const avail = Number(entry.poolAvailable) || 0;
+          const valid = entry.valid !== false;
+          const isIcloudActive = Boolean(data.autoActivatedIcloud || (data?.settings?.mode === 'icloud' && data?.settings?.enabled));
+          const activeSuffix = isIcloudActive ? ' (เปิดใช้โหมด iCloud+ อัตโนมัติแล้ว)' : '';
+          const msg = valid
+            ? `✅ เชื่อมต่อ Pool API Key "${entry.label || label || 'คลังภายนอก'}" สำเร็จ! คงเหลือ ${avail.toLocaleString()} อีเมล${activeSuffix}`
+            : `⚠️ เพิ่มคีย์แล้วแต่ยังไม่พร้อมใช้งาน: ${entry.error || 'ตรวจสอบคีย์หรือให้เจ้าของคีย์เปิดใช้งาน'}`;
+          showIcloudTestResult(valid, msg, !valid);
+          if (typeof showToast === 'function') showToast(msg, valid ? 'success' : 'warning');
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'เพิ่ม Pool API Key ไม่สำเร็จ'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btnIcloudExtKeyAdd.disabled = false;
+        btnIcloudExtKeyAdd.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (icloudExternalKeysList) {
+    icloudExternalKeysList.addEventListener('click', async (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-ext-key-action]') : null;
+      if (!btn) return;
+      const action = String(btn.getAttribute('data-ext-key-action') || '').trim();
+      const id = String(btn.getAttribute('data-ext-id') || '').trim();
+      if (!id) return;
+
+      if (action === 'remove') {
+        if (!window.confirm('ยืนยันลบ Pool API Key ภายนอกนี้ออกจากรายการหรือไม่?')) {
+          return;
+        }
+      }
+
+      btn.disabled = true;
+      const oldTxt = btn.textContent;
+      btn.textContent = '⏳...';
+      try {
+        let endpoint = 'icloud-external-keys/update';
+        let bodyObj = { id };
+        if (action === 'toggle-enabled') {
+          const cur = btn.getAttribute('data-current-val') === '1';
+          bodyObj.enabled = !cur;
+        } else if (action === 'remove') {
+          endpoint = 'icloud-external-keys/remove';
+        }
+        const res = await fetch(emailRegApiUrl(endpoint), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj)
+        });
+        const data = await res.json();
+        await applyIcloudNetworkMutationResponse(data);
+        if (data && (data.ok || data.success)) {
+          const msg = action === 'remove'
+            ? '🗑️ ลบ Pool API Key ภายนอกเรียบร้อยแล้ว'
+            : (bodyObj.enabled ? '▶️ เปิดใช้งาน Pool API Key ภายนอกแล้ว' : '⏸️ ปิดใช้งาน Pool API Key ภายนอกชั่วคราวแล้ว');
+          showIcloudTestResult(true, msg);
+          if (typeof showToast === 'function') showToast(msg, 'success');
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'อัปเดตคีย์ภายนอกไม่สำเร็จ'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldTxt;
+      }
+    });
+  }
+
+  document.querySelectorAll('.icloud-stockpile-preset').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const val = Number(chip.getAttribute('data-stockpile-target')) || 50;
+      if (inputIcloudStockpileTarget) inputIcloudStockpileTarget.value = val;
+    });
+  });
+
+  if (chkIcloudStockpileEnabled) {
+    chkIcloudStockpileEnabled.addEventListener('change', async () => {
+      try {
+        const res = await fetch(emailRegApiUrl('settings'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            icloudStockpileEnabled: Boolean(chkIcloudStockpileEnabled.checked),
+            icloudStockpileTarget: Math.max(5, Math.min(500, Number(inputIcloudStockpileTarget?.value) || 50)),
+            icloudStockpileIntervalMin: Math.max(3, Math.min(60, Number(inputIcloudStockpileInterval?.value) || 13))
+          })
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          updateICloudPoolUi(data);
+          showIcloudTestResult(true, chkIcloudStockpileEnabled.checked
+            ? '🔋 เปิดระบบตุนอีเมล iCloud+ อัตโนมัติแล้ว (ระบบจะทยอยสร้างลงคลังให้เรื่อยๆ)'
+            : '⏸️ ปิดระบบตุนอีเมลอัตโนมัติแล้ว');
+        }
+      } catch (_) {}
+    });
+  }
+
+  if (btnIcloudStockpileNow) {
+    btnIcloudStockpileNow.addEventListener('click', async () => {
+      btnIcloudStockpileNow.disabled = true;
+      const oldTxt = btnIcloudStockpileNow.textContent;
+      btnIcloudStockpileNow.textContent = '⏳ กำลังตุน...';
+      try {
+        const res = await fetch('/api/email-reg/icloud-stockpile-now', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        updateICloudPoolUi(data);
+        if (data && data.success) {
+          showIcloudTestResult(true, data.message || `✅ ตุนอีเมลสำเร็จ: ${data.email || ''}`);
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'ไม่สามารถตุนอีเมลได้'}`, true);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btnIcloudStockpileNow.disabled = false;
+        btnIcloudStockpileNow.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (btnIcloudPoolAdd) {
+    btnIcloudPoolAdd.addEventListener('click', async () => {
+      const text = (textareaIcloudPoolInput?.value || '').trim();
+      if (!text) {
+        showIcloudTestResult(false, '⚠️ กรุณาวางอีเมล @icloud.com / @me.com / @mac.com ลงในช่องคลังก่อนกดเพิ่ม', true);
+        return;
+      }
+      btnIcloudPoolAdd.disabled = true;
+      const oldTxt = btnIcloudPoolAdd.textContent;
+      btnIcloudPoolAdd.textContent = '⏳ กำลังเพิ่ม...';
+      try {
+        const res = await fetch('/api/email-reg/icloud-pool-add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })
+        });
+        const data = await res.json();
+        updateICloudPoolUi(data);
+        if (data && data.success) {
+          if (textareaIcloudPoolInput) textareaIcloudPoolInput.value = '';
+          showIcloudTestResult(true, data.message || `✅ เพิ่มเข้าคลังแล้ว ${data.added ?? 0} เมล`);
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'เพิ่มอีเมลเข้าคลังไม่สำเร็จ'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btnIcloudPoolAdd.disabled = false;
+        btnIcloudPoolAdd.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (btnIcloudPoolClear) {
+    btnIcloudPoolClear.addEventListener('click', async () => {
+      btnIcloudPoolClear.disabled = true;
+      const oldTxt = btnIcloudPoolClear.textContent;
+      btnIcloudPoolClear.textContent = '⏳ กำลังล้าง...';
+      try {
+        const res = await fetch('/api/email-reg/icloud-pool-clear', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        updateICloudPoolUi(data);
+        if (data && data.success) {
+          showIcloudTestResult(true, data.message || '🗑️ ล้างอีเมลที่ยังไม่ได้ใช้ในคลังเรียบร้อยแล้ว');
+        } else {
+          showIcloudTestResult(false, `❌ ${data?.error || 'ล้างคลังไม่สำเร็จ'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btnIcloudPoolClear.disabled = false;
+        btnIcloudPoolClear.textContent = oldTxt;
+      }
+    });
+  }
+
+  if (btnTestIcloudImap) {
+    btnTestIcloudImap.addEventListener('click', async () => {
+      const user = (inputIcloudImapUser?.value || '').trim();
+      const pass = (inputIcloudImapPass?.value || '').trim();
+      const host = (inputIcloudImapHost?.value || 'imap.mail.me.com').trim();
+      const port = Number(inputIcloudImapPort?.value) || 993;
+      const preset = selectIcloudImapPreset?.value || 'icloud';
+      if (!user || !pass) {
+        showIcloudTestResult(false, '⚠️ กรุณากรอกอีเมลกล่องรับหลัก และรหัส App-Specific Password ก่อนกดทดสอบ IMAP', true);
+        return;
+      }
+      btnTestIcloudImap.disabled = true;
+      const oldTxt = btnTestIcloudImap.textContent;
+      btnTestIcloudImap.textContent = '⏳ กำลังทดสอบ IMAP...';
+      try {
+        const res = await fetch('/api/email-reg/icloud-test-imap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ preset, host, port, user, pass })
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          showIcloudTestResult(true, data.message || `✅ เชื่อมต่อ IMAP (${host}:${port}) สำเร็จ!`);
+        } else {
+          showIcloudTestResult(false, `❌ ทดสอบ IMAP ไม่สำเร็จ: ${data?.error || 'ตรวจสอบอีเมล / App-Specific Password และ Host/Port อีกครั้ง'}`);
+        }
+      } catch (e) {
+        showIcloudTestResult(false, `❌ ข้อผิดพลาด: ${e.message}`);
+      } finally {
+        btnTestIcloudImap.disabled = false;
+        btnTestIcloudImap.textContent = oldTxt;
+      }
+    });
+  }
+
   if (saveBtn) {
     saveBtn.addEventListener('click', async () => {
-      const mode = (radioSmailpro && radioSmailpro.checked) ? 'smailpro' : 'builtin_outlook';
+      const mode = getSelectedEmailRegMode();
       const smailproApiKey = (apiKeyInput?.value || '').trim();
       const smailproWebCookie = (webCookieInput?.value || '').trim();
       saveBtn.disabled = true;
       const oldTxt = saveBtn.textContent;
       saveBtn.textContent = '⏳ กำลังบันทึก...';
       try {
-        const res = await fetch('/api/email-reg/settings', {
+        const res = await fetch(emailRegApiUrl('settings'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             enabled: Boolean(chkMasterEnabled && chkMasterEnabled.checked),
             mode,
-            smailproAuthMode: 'web',
+            smailproAuthMode: (smailproApiKey && !smailproWebCookie) ? 'auto' : 'web',
             smailproApiKey,
             smailproWebCookie,
             smailproProvider: providerSelect?.value || 'auto',
             smailproAddressType: addrTypeSelect?.value || 'real',
             smailproServer: serverSelect?.value || 'auto',
+            icloudAutoCreate: chkIcloudAutoCreate ? Boolean(chkIcloudAutoCreate.checked) : true,
+            icloudCloudSyncEnabled: chkIcloudCloudSyncEnabled ? Boolean(chkIcloudCloudSyncEnabled.checked) : true,
+            icloudStockpileEnabled: chkIcloudStockpileEnabled ? Boolean(chkIcloudStockpileEnabled.checked) : false,
+            icloudStockpileTarget: Math.max(5, Math.min(500, Number(inputIcloudStockpileTarget?.value) || 50)),
+            icloudStockpileIntervalMin: Math.max(3, Math.min(60, Number(inputIcloudStockpileInterval?.value) || 13)),
+            icloudImapPreset: selectIcloudImapPreset?.value || 'icloud',
+            icloudImapHost: (inputIcloudImapHost?.value || 'imap.mail.me.com').trim(),
+            icloudImapPort: Number(inputIcloudImapPort?.value) || 993,
+            icloudImapUser: (inputIcloudImapUser?.value || '').trim(),
+            icloudImapPass: (inputIcloudImapPass?.value || '').trim(),
             outlookProxyEnabled: chkOutlookProxy ? chkOutlookProxy.checked : true,
             outlookProxyHost: (hostInput?.value || 'gw.dataimpulse.com').trim(),
             outlookProxyPort: Number(portInput?.value) || 823,
             outlookProxyCountry: (countryInput?.value || 'th').trim(),
             outlookProxyUser: (userInput?.value || '').trim(),
-            outlookProxyPass: (passInput?.value || '').trim()
+            outlookProxyPass: (passInput?.value || '').trim(),
+            anymessageApiKey: (inputAnymessageKey?.value || '').trim(),
+            anymessageSite: 'nightcamp.airova.ai',
+            anymessageDomain: 'gmail'
           })
         });
         const data = await res.json();
@@ -29574,6 +35652,9 @@ function initEmailRegSettingsUi() {
         if (data && data.success) {
           updateHeaderBadge(data.effectiveMode, data.settings);
           updateWebSessionBadge(data.settings);
+          updateICloudSessionBadge(data.settings, data.icloudNetwork || null);
+          updateAnyMessageBadge(data.settings);
+          updateICloudPoolUi(data);
           renderAccountsTable(data);
           saveBtn.textContent = '✅ บันทึกสำเร็จ!';
           setTimeout(() => { saveBtn.textContent = oldTxt; }, 1400);
@@ -29587,7 +35668,7 @@ function initEmailRegSettingsUi() {
   }
 
   if (refreshListBtn) {
-    refreshListBtn.addEventListener('click', () => loadEmailRegStatus(false));
+    refreshListBtn.addEventListener('click', () => loadEmailRegStatus(false, true));
   }
   if (exportTxtBtn) {
     exportTxtBtn.addEventListener('click', () => {
@@ -29595,8 +35676,11 @@ function initEmailRegSettingsUi() {
     });
   }
 
-  setTimeout(() => loadEmailRegStatus(false), 600);
-  setInterval(() => loadEmailRegStatus(false), 18000);
+  setTimeout(() => loadEmailRegStatus(false, false), 600);
+  setInterval(() => {
+    if (!modal || modal.style.display === 'none' || document.hidden) return;
+    loadEmailRegStatus(false, false);
+  }, 18000);
 }
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initEmailRegSettingsUi, { once: true });
@@ -30383,6 +36467,7 @@ if (document.readyState === 'loading') {
 // ==========================================
 (function initProductionShellControls() {
   let initialized = false;
+  let dropdownDocListenersWired = false;
 
   function closeAllHeaderDropdowns(exceptEl) {
     document.querySelectorAll('.nc-menu-dropdown.is-open').forEach(dd => {
@@ -30393,29 +36478,34 @@ if (document.readyState === 'loading') {
     });
   }
 
+  function applyDropdownViewportClamp(panel) {
+    const rect = panel.getBoundingClientRect();
+    if (!rect.width) return;
+    if (rect.left < 12) {
+      panel.style.right = 'auto';
+      panel.style.left = '0';
+    } else if (rect.right > window.innerWidth - 12) {
+      panel.style.left = 'auto';
+      panel.style.right = '0';
+    }
+  }
+
   function clampHeaderDropdownPanel(dd) {
     const panel = dd && dd.querySelector('.nc-menu-panel');
     if (!panel) return;
     panel.style.left = '';
     panel.style.right = '0';
-    requestAnimationFrame(() => {
-      const rect = panel.getBoundingClientRect();
-      if (!rect.width) return;
-      if (rect.left < 12) {
-        panel.style.right = 'auto';
-        panel.style.left = '0';
-      } else if (rect.right > window.innerWidth - 12) {
-        panel.style.left = 'auto';
-        panel.style.right = '0';
-      }
-    });
+    applyDropdownViewportClamp(panel);
+    requestAnimationFrame(() => applyDropdownViewportClamp(panel));
   }
 
   function wireHeaderDropdowns() {
     document.querySelectorAll('.nc-menu-dropdown').forEach(dd => {
+      if (dd.dataset.ncMenuWired === '1') return;
       const trigger = dd.querySelector('.nc-menu-trigger');
       const panel = dd.querySelector('.nc-menu-panel');
       if (!trigger || !panel) return;
+      dd.dataset.ncMenuWired = '1';
       trigger.addEventListener('click', (e) => {
         e.stopPropagation();
         const willOpen = !dd.classList.contains('is-open');
@@ -30433,14 +36523,17 @@ if (document.readyState === 'loading') {
       });
     });
 
-    document.addEventListener('click', (e) => {
-      if (!e.target || !e.target.closest('.nc-menu-dropdown')) {
-        closeAllHeaderDropdowns(null);
-      }
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeAllHeaderDropdowns(null);
-    });
+    if (!dropdownDocListenersWired) {
+      dropdownDocListenersWired = true;
+      document.addEventListener('click', (e) => {
+        if (!e.target || !e.target.closest('.nc-menu-dropdown')) {
+          closeAllHeaderDropdowns(null);
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeAllHeaderDropdowns(null);
+      });
+    }
   }
 
   function wireFleetTopbarDedup() {
@@ -30516,21 +36609,29 @@ if (document.readyState === 'loading') {
   }
 
   async function openBulkAssignPlanDialog(selectedIds) {
+    const cleanSelectedIds = Array.from(new Set((selectedIds || []).map(x => String(x || '').trim()).filter(Boolean)));
+    if (!cleanSelectedIds.length) return;
     let plans = Array.isArray(currentPlanProfiles) ? currentPlanProfiles : [];
     if (plans.length === 0) {
       try {
         const res = await fetch(`${API_BASE}/api/plan-profiles`).then(r => r.json());
         if (res && res.success && Array.isArray(res.profiles)) {
           currentPlanProfiles = res.profiles;
+          if (res.assignments && typeof res.assignments === 'object') {
+            currentPlanAssignments = res.assignments;
+          }
           plans = res.profiles;
         }
       } catch (_) {}
     }
     if (plans.length === 0) {
       showToast('⚠️ ยังไม่มี Plan Script ในระบบ — กรุณาสร้าง Plan ก่อน', 'warning');
-      if (typeof openScriptPlanModal === 'function') openScriptPlanModal(selectedIds[0] || null);
+      if (typeof openScriptPlanModal === 'function') openScriptPlanModal(cleanSelectedIds[0] || null);
       return;
     }
+
+    const visiblePlans = plans.filter(pl => pl && !pl.hiddenInMainList);
+    const listPlans = visiblePlans.length > 0 ? visiblePlans : plans;
 
     const old = document.getElementById('nc-bulk-plan-picker-backdrop');
     if (old) old.remove();
@@ -30540,18 +36641,32 @@ if (document.readyState === 'loading') {
     backdrop.className = 'nc-dialog-backdrop';
     backdrop.style.cssText = 'position:fixed;inset:0;z-index:420;display:flex;align-items:center;justify-content:center;background:rgba(4,8,16,0.72);backdrop-filter:blur(4px);padding:16px;';
     backdrop.innerHTML = `
-      <div class="nc-dialog-box" role="dialog" aria-modal="true" style="width:100%;max-width:460px;background:var(--surface-2,#111827);border:1px solid var(--border-default,rgba(148,163,184,0.22));border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,0.65);color:var(--text-primary,#f1f5f9);">
+      <div class="nc-dialog-box" role="dialog" aria-modal="true" style="width:100%;max-width:480px;background:var(--surface-2,#111827);border:1px solid var(--border-default,rgba(148,163,184,0.22));border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,0.65);color:var(--text-primary,#f1f5f9);">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-          <h3 style="margin:0;font-size:15px;font-weight:700;">📜 ตั้ง Plan ให้ ${selectedIds.length} จอที่เลือก</h3>
+          <h3 style="margin:0;font-size:15px;font-weight:700;">📜 ตั้ง Plan ให้ ${cleanSelectedIds.length} จอที่เลือก</h3>
           <button type="button" id="nc-bp-close" class="btn btn-ghost btn-sm" aria-label="ปิด">✕</button>
         </div>
-        <div style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
-          ${plans.map(pl => `
-            <button type="button" class="btn btn-ghost nc-bulk-plan-opt" data-plan-id="${escapeHTML(pl.id)}" style="justify-content:space-between;text-align:left;padding:9px 12px;border:1px solid rgba(148,163,184,0.16);border-radius:9px;">
-              <span style="font-weight:600;">📜 ${escapeHTML(pl.name || pl.id)}</span>
-              <span style="font-size:11px;color:var(--text-secondary,#9fb0c8);">ใช้แผนนี้ →</span>
-            </button>
-          `).join('')}
+        <div style="max-height:340px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
+          ${listPlans.map(pl => {
+            const isGrp = typeof isPartyGroupPlan === 'function' && isPartyGroupPlan(pl);
+            const slotCnt = isGrp ? Math.max(2, Math.min(5, (Array.isArray(pl.partySlots) ? pl.partySlots.filter(Boolean).length : 0) || Number(pl.partySize) || 5)) : 0;
+            const icon = isGrp ? '👑' : '📜';
+            const hasMl = Boolean(pl.marketList && pl.marketList.enabled && Array.isArray(pl.marketList.rules) && pl.marketList.rules.length > 0);
+            const mlLine = hasMl
+              ? `<div style="font-size:10.5px;color:#5eead4;font-weight:700;margin-top:3px;">🏪 แนบ List ตลาดกลาง: ${escapeHTML(pl.marketList.name || 'List ตลาดกลาง')} (${pl.marketList.rules.length} รายการ · แทนที่ทั้งชุด)</div>`
+              : '';
+            const badgeHtml = isGrp
+              ? `<span style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,0.18);color:#fde68a;border:1px solid rgba(251,191,36,0.42);white-space:nowrap;">👑 ปาร์ตี้ ${slotCnt} จอ</span>`
+              : `<span style="font-size:11px;color:var(--text-secondary,#9fb0c8);white-space:nowrap;">ใช้แผนนี้ →</span>`;
+            return `
+            <button type="button" class="btn btn-ghost nc-bulk-plan-opt" data-plan-id="${escapeHTML(pl.id)}" style="justify-content:space-between;align-items:center;gap:8px;text-align:left;padding:9px 12px;border:1px solid rgba(148,163,184,0.16);border-radius:9px;">
+              <span style="display:flex;flex-direction:column;min-width:0;flex:1;">
+                <span style="font-weight:600;">${icon} ${escapeHTML(pl.name || pl.id)}</span>
+                ${mlLine}
+              </span>
+              ${badgeHtml}
+            </button>`;
+          }).join('')}
         </div>
       </div>`;
     document.body.appendChild(backdrop);
@@ -30566,26 +36681,44 @@ if (document.readyState === 'loading') {
     const closeBtn = backdrop.querySelector('#nc-bp-close');
     if (closeBtn) closeBtn.onclick = close;
 
+    let assigningPlan = false;
     backdrop.querySelectorAll('.nc-bulk-plan-opt').forEach(btn => {
       btn.onclick = async () => {
+        if (assigningPlan) return;
         const planId = btn.getAttribute('data-plan-id');
-        const picked = plans.find(x => String(x.id) === String(planId));
-        close();
+        const picked = listPlans.find(x => String(x.id) === String(planId));
         if (!planId) return;
-        showToast(`⏳ กำลังตั้ง Plan "${picked?.name || planId}" ให้ ${selectedIds.length} จอ...`, 'info');
-        const results = await Promise.all(selectedIds.map(pid =>
-          fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(planId)}/assign`, {
+        if (picked && typeof isPartyGroupPlan === 'function' && isPartyGroupPlan(picked)) {
+          close();
+          if (typeof openPartyGroupAssignModal === 'function') {
+            openPartyGroupAssignModal(picked.id, { preselectedProfileIds: cleanSelectedIds });
+          }
+          return;
+        }
+        assigningPlan = true;
+        backdrop.querySelectorAll('.nc-bulk-plan-opt').forEach(b => { b.disabled = true; });
+        showToast(`⏳ กำลังตั้ง Plan "${picked?.name || planId}" ให้ ${cleanSelectedIds.length} จอ...`, 'info');
+        try {
+          const res = await fetch(`${API_BASE}/api/plan-profiles/${encodeURIComponent(planId)}/assign`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clientProfileId: pid })
-          }).then(r => r.json()).catch(() => ({ success: false }))
-        ));
-        const okCount = results.filter(r => r && r.success).length;
-        showToast(
-          `📜 ตั้ง Plan "${picked?.name || planId}" สำเร็จ ${okCount}/${selectedIds.length} จอ`,
-          okCount === selectedIds.length ? 'success' : 'warning'
-        );
-        fetchProfiles();
+            body: JSON.stringify({ clientProfileIds: cleanSelectedIds })
+          });
+          const data = await res.json().catch(() => ({ success: false }));
+          close();
+          if (data && data.success) {
+            if (typeof currentPlanAssignments === 'object' && currentPlanAssignments) {
+              cleanSelectedIds.forEach(pid => { currentPlanAssignments[pid] = planId; });
+            }
+            showToast(`📜 ตั้ง Plan "${picked?.name || planId}" สำเร็จ ${cleanSelectedIds.length} จอ`, 'success');
+            fetchProfiles();
+          } else {
+            showToast(`❌ ตั้ง Plan ไม่สำเร็จ: ${data?.error || ('HTTP ' + res.status)}`, 'error');
+          }
+        } catch (err) {
+          close();
+          showToast(`❌ ตั้ง Plan ไม่สำเร็จ: ${err?.message || 'เชื่อมต่อ Manager ไม่ได้'}`, 'error');
+        }
       };
     });
   }
@@ -30597,8 +36730,23 @@ if (document.readyState === 'loading') {
     if (btnStart) {
       btnStart.onclick = async () => {
         const ids = getSelectedIds();
-        const targets = (currentProfiles || []).filter(p => ids.includes(String(p.id)) && p.isRunning);
-        if (!targets.length) return showToast('⚠️ ไม่มีจอที่ออนไลน์ในรายการที่เลือก', 'warning');
+        const onlineSelected = (currentProfiles || []).filter(p => ids.includes(String(p.id)) && p.isRunning);
+        if (!onlineSelected.length) return showToast('⚠️ ไม่มีจอที่ออนไลน์ในรายการที่เลือก', 'warning');
+        const targets = [];
+        let skippedBusy = 0;
+        for (const p of onlineSelected) {
+          const busyTask = typeof resolveProfileSystemTaskClient === 'function'
+            ? resolveProfileSystemTaskClient(p, p.liveState)
+            : null;
+          if (busyTask) {
+            skippedBusy++;
+            continue;
+          }
+          targets.push(p);
+        }
+        if (!targets.length) {
+          return showToast(`⚠️ ทั้ง ${skippedBusy} จอที่เลือกกำลังทำภารกิจระบบอยู่ (ลงดัน/รวมเงิน/Renew/ฟาร์มเพชร)`, 'warning');
+        }
         btnStart.disabled = true;
         const results = await Promise.all(targets.map(p =>
           fetch(`${API_BASE}/api/profiles/${p.id}/toggle-bot?action=start`, { method: 'POST' })
@@ -30606,7 +36754,11 @@ if (document.readyState === 'loading') {
         ));
         btnStart.disabled = false;
         const ok = results.filter(r => r && r.success).length;
-        showToast(`▶️ START BOT สำเร็จ ${ok}/${targets.length} จอ`, ok === targets.length ? 'success' : 'warning');
+        const skipNote = skippedBusy > 0 ? ` · ข้าม ${skippedBusy} จอที่กำลังทำภารกิจระบบ` : '';
+        showToast(
+          `▶️ START BOT สำเร็จ ${ok}/${targets.length} จอ${skipNote}`,
+          ok === targets.length && skippedBusy === 0 ? 'success' : 'warning'
+        );
         fetchProfiles();
       };
     }
@@ -30644,16 +36796,7 @@ if (document.readyState === 'loading') {
         const ids = getSelectedIds();
         if (!ids.length) return;
         if (typeof window.openBulkRenewModal === 'function') {
-          window.openBulkRenewModal();
-          setTimeout(() => {
-            const idSet = new Set(ids);
-            document.querySelectorAll('#bulk-renew-modal input[type="checkbox"][data-br-id], #bulk-renew-modal input[type="checkbox"][data-pid]').forEach(cb => {
-              const pid = String(cb.getAttribute('data-br-id') || cb.getAttribute('data-pid') || '');
-              if (idSet.has(pid) && !cb.disabled && !cb.checked) {
-                cb.click();
-              }
-            });
-          }, 120);
+          window.openBulkRenewModal(ids);
         } else {
           showToast('⚠️ ไม่พบหน้าต่าง Bulk Renew', 'warning');
         }
@@ -30685,16 +36828,28 @@ if (document.readyState === 'loading') {
         });
         if (!ok) return;
         btnDelete.disabled = true;
-        const results = await Promise.all(ids.map(pid =>
-          fetch(`${API_BASE}/api/profiles/${encodeURIComponent(pid)}`, { method: 'DELETE' })
-            .then(r => r.ok).catch(() => false)
-        ));
-        btnDelete.disabled = false;
-        const deleted = results.filter(Boolean).length;
-        window.__ncSelectedProfileIds.clear();
-        updateBulkActionBar();
-        showToast(`🗑️ ลบโปรไฟล์สำเร็จ ${deleted}/${ids.length} จอ`, deleted === ids.length ? 'success' : 'warning');
-        fetchProfiles();
+        try {
+          const res = await fetch(`${API_BASE}/api/profiles/bulk-delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids })
+          });
+          const data = await res.json().catch(() => ({ success: false }));
+          const deleted = data && data.success ? (Number(data.deletedCount) || ids.length) : 0;
+          if (data && data.success) {
+            window.__ncSelectedProfileIds.clear();
+            updateBulkActionBar();
+            showToast(`🗑️ ลบโปรไฟล์สำเร็จ ${deleted}/${ids.length} จอ`, deleted === ids.length ? 'success' : 'warning');
+            fetchProfiles();
+            if (typeof window.refreshPartyManagerData === 'function') window.refreshPartyManagerData();
+          } else {
+            showToast(`❌ ลบโปรไฟล์ไม่สำเร็จ: ${data?.error || ('HTTP ' + res.status)}`, 'error');
+          }
+        } catch (err) {
+          showToast(`❌ ลบโปรไฟล์ไม่สำเร็จ: ${err?.message || 'เชื่อมต่อ Manager ไม่ได้'}`, 'error');
+        } finally {
+          btnDelete.disabled = false;
+        }
       };
     }
 
@@ -30712,12 +36867,21 @@ if (document.readyState === 'loading') {
   function initAll() {
     if (initialized) return;
     initialized = true;
-    wireHeaderDropdowns();
-    wireFleetTopbarDedup();
-    wireProfilesFilterBar();
-    wireBulkActionBar();
-    syncViewModeControls();
-    updateBulkActionBar();
+    const steps = [
+      wireHeaderDropdowns,
+      wireFleetTopbarDedup,
+      wireProfilesFilterBar,
+      wireBulkActionBar,
+      syncViewModeControls,
+      updateBulkActionBar
+    ];
+    for (const fn of steps) {
+      try {
+        fn();
+      } catch (err) {
+        console.error('[ProductionShell]', err);
+      }
+    }
   }
 
   if (document.readyState === 'loading') {
@@ -30726,6 +36890,582 @@ if (document.readyState === 'loading') {
     initAll();
   }
 })();
+
+// ==========================================
+// PLAN BUILD HUMANIZER (PER-CHARACTER STAT / SKILL / HOTKEY RANDOMIZATION)
+// ==========================================
+(function initPlanBuildHumanizerUi() {
+  const DEFAULT_HUMANIZE_SETTINGS = {
+    enabled: true,
+    strength: 'medium',
+    randomizeStats: true,
+    randomizeSkills: true,
+    randomizeHotkeys: true,
+    randomizeCadence: true,
+    configVersion: 1
+  };
+
+  function normalizeHumanizeSettings(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const strength = ['light', 'medium', 'high'].includes(String(src.strength || '').toLowerCase())
+      ? String(src.strength).toLowerCase()
+      : 'medium';
+    return {
+      enabled: src.enabled !== false,
+      strength,
+      randomizeStats: src.randomizeStats !== false,
+      randomizeSkills: src.randomizeSkills !== false,
+      randomizeHotkeys: src.randomizeHotkeys !== false,
+      randomizeCadence: src.randomizeCadence !== false,
+      configVersion: Number(src.configVersion || 1)
+    };
+  }
+
+  function applyPillAppearance(settings) {
+    const pill = document.getElementById('btn-plan-humanize-pill');
+    if (!pill) return;
+    const s = normalizeHumanizeSettings(settings);
+    const strengthLabel = s.strength === 'light' ? 'เบา' : (s.strength === 'high' ? 'สูง' : 'กลาง');
+    if (!s.enabled) {
+      pill.textContent = '🎲 สุ่มแนวทาง: ปิด';
+      pill.style.borderColor = 'rgba(148,163,184,0.38)';
+      pill.style.color = '#94a3b8';
+    } else {
+      pill.textContent = `🎲 สุ่มแนวทาง: ${strengthLabel}`;
+      pill.style.borderColor = 'rgba(56,189,248,0.45)';
+      pill.style.color = '#7dd3fc';
+    }
+  }
+
+  async function refreshPlanHumanizePill() {
+    try {
+      const res = await fetch(`${API_BASE}/api/plan-humanize/settings`);
+      const data = await res.json();
+      if (data && data.success && data.settings) {
+        window.__planHumanizeSettingsCache = normalizeHumanizeSettings(data.settings);
+        applyPillAppearance(window.__planHumanizeSettingsCache);
+        return window.__planHumanizeSettingsCache;
+      }
+    } catch (_) {}
+    return window.__planHumanizeSettingsCache || DEFAULT_HUMANIZE_SETTINGS;
+  }
+  window.refreshPlanHumanizePill = refreshPlanHumanizePill;
+
+  async function rerollProfileBuildSeed(profileId, triggerBtn = null) {
+    if (!profileId) return;
+    const origText = triggerBtn ? triggerBtn.textContent : '';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = '⏳ กำลังสุ่ม...';
+    }
+    try {
+      const res = await fetch(`${API_BASE}/api/profiles/${encodeURIComponent(profileId)}/reroll-build-seed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await res.json().catch(() => null);
+      if (data && data.success) {
+        if (typeof showToast === 'function') {
+          showToast('🎲 สุ่มแนวทางอัป Stat/Skill/ปุ่มลัดใหม่ให้ตัวละครนี้และซิงก์ทันทีแล้ว', 'success');
+        }
+        if (typeof fetchProfiles === 'function') fetchProfiles();
+      } else {
+        if (typeof showToast === 'function') {
+          showToast(`❌ ${data?.error || 'สุ่มผังสกิลใหม่ไม่สำเร็จ'}`, 'error');
+        }
+      }
+    } catch (err) {
+      if (typeof showToast === 'function') {
+        showToast(`❌ เกิดข้อผิดพลาด: ${err?.message || err}`, 'error');
+      }
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = origText;
+      }
+    }
+  }
+  window.rerollProfileBuildSeed = rerollProfileBuildSeed;
+
+  function formatStatSeqItem(item) {
+    if (typeof item === 'string') return item;
+    if (item && typeof item === 'object') {
+      const st = String(item.stat || item.name || item.key || '').toUpperCase();
+      const val = item.to ?? item.target ?? item.pts ?? item.amount ?? item.delta;
+      if (st && val != null) return `${st}➔${val}`;
+      if (st) return st;
+    }
+    return String(item ?? '');
+  }
+
+  function formatSkillSeqItem(item) {
+    if (typeof item === 'string') return item;
+    if (item && typeof item === 'object') {
+      const nm = item.name || item.label || item.id || item.skillId || '';
+      const lv = item.to ?? item.level ?? item.lv;
+      if (nm && lv != null) return `${nm} Lv.${lv}`;
+      return String(nm || '');
+    }
+    return String(item ?? '');
+  }
+
+  function formatCadenceText(cad) {
+    if (!cad || cad.enabled === false) return 'ปิด (อัปทันทีตามปกติ)';
+    const minB = cad.minBatch ?? 1;
+    const maxB = cad.maxBatch ?? 4;
+    const minS = Math.max(0, Math.round((Number(cad.minDelayMs || 0)) / 1000));
+    const maxS = Math.max(minS, Math.round((Number(cad.maxDelayMs || 0)) / 1000));
+    return `ดองอัปทีละ ${minB}–${maxB} แต้ม · พัก ${minS}–${maxS} วิ`;
+  }
+
+  function pickPreviewPlanId() {
+    if (typeof activeEditingPlan !== 'undefined' && activeEditingPlan && activeEditingPlan.id && !isPartyGroupPlan(activeEditingPlan)) {
+      return activeEditingPlan.id;
+    }
+    if (typeof currentAssignedPlanId !== 'undefined' && currentAssignedPlanId) {
+      const ap = (currentPlanProfiles || []).find(p => p && p.id === currentAssignedPlanId);
+      if (ap && !isPartyGroupPlan(ap)) return ap.id;
+    }
+    const candidates = Array.isArray(currentPlanProfiles) ? currentPlanProfiles : [];
+    const rich = candidates.find(p => p && !isPartyGroupPlan(p) && ((p.statBuild?.queue?.length > 0) || (p.skillBuild?.skillPointQueue?.length > 0)));
+    if (rich) return rich.id;
+    const solo = candidates.find(p => p && !isPartyGroupPlan(p));
+    return solo ? solo.id : (candidates[0]?.id || '');
+  }
+
+  async function openPlanHumanizeModal() {
+    let modal = document.getElementById('modal-plan-humanize-settings');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'modal-plan-humanize-settings';
+      modal.className = 'modal-overlay';
+      modal.style.zIndex = '10000036';
+      modal.innerHTML = `
+        <div class="modal-card" style="width: min(860px, 95vw); max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; background: #0f172a; border: 1.5px solid rgba(56, 189, 248, 0.45); border-radius: 14px; box-shadow: 0 28px 70px rgba(0, 0, 0, 0.85);">
+          <div class="modal-header" style="background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(168, 85, 247, 0.12), rgba(16, 185, 129, 0.12)); border-bottom: 1px solid rgba(56, 189, 248, 0.25); padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span style="font-size: 24px;">🎲</span>
+              <div>
+                <h3 style="margin: 0; font-size: 15.5px; font-weight: 800; color: #f8fafc;">สุ่มแนวทางการอัป Plan รายตัวละคร</h3>
+                <div style="font-size: 11.5px; color: #94a3b8; margin-top: 2px;">ตัวละครที่ใช้ Plan เดียวกันจะกระจายลำดับอัป Stat / Skill / ปุ่มลัด และจังหวะดองแต้มต่างกัน แต่จบปลายทางเท่ากัน 100%</div>
+              </div>
+            </div>
+            <button type="button" class="modal-close" id="ph-modal-close-x" style="font-size: 20px;">&times;</button>
+          </div>
+
+          <div class="modal-body" style="padding: 15px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 13px;">
+            <!-- Master Enable & Strength Pills -->
+            <div style="background: rgba(15, 23, 42, 0.85); border: 1.5px solid rgba(56, 189, 248, 0.32); border-radius: 11px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 800; font-size: 13.5px; color: #e2e8f0;">
+                  <input type="checkbox" id="ph-master-enabled" style="width: 17px; height: 17px; accent-color: #38bdf8;">
+                  <span>เปิดใช้งานระบบสุ่มแนวทางอัป Plan (Per-Character Humanizer)</span>
+                </label>
+                <span id="ph-master-status-badge" class="badge" style="font-size: 11px; padding: 3px 10px; border-radius: 999px; background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.45);">เปิดใช้งาน · กลาง</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span style="font-size: 11.5px; color: #94a3b8; font-weight: 700;">ระดับการกระจายแนวทาง:</span>
+                <div id="ph-strength-pills" style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <button type="button" class="btn btn-sm ph-strength-pill" data-strength="off" style="padding: 5px 12px; font-size: 11.5px; font-weight: 700; border-radius: 8px;">ปิด (เรียงตาม Plan)</button>
+                  <button type="button" class="btn btn-sm ph-strength-pill" data-strength="light" style="padding: 5px 12px; font-size: 11.5px; font-weight: 700; border-radius: 8px;">เบา</button>
+                  <button type="button" class="btn btn-sm ph-strength-pill" data-strength="medium" style="padding: 5px 12px; font-size: 11.5px; font-weight: 700; border-radius: 8px;">กลาง (แนะนำ)</button>
+                  <button type="button" class="btn btn-sm ph-strength-pill" data-strength="high" style="padding: 5px 12px; font-size: 11.5px; font-weight: 700; border-radius: 8px;">สูง</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4 Feature Toggles -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 9px;">
+              <label style="background: rgba(30, 41, 59, 0.65); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 10px 12px; display: flex; align-items: flex-start; gap: 9px; cursor: pointer;">
+                <input type="checkbox" id="ph-rand-stats" style="margin-top: 2px; accent-color: #38bdf8; width: 15px; height: 15px;">
+                <div>
+                  <div style="font-size: 12.5px; font-weight: 800; color: #bae6fd;">📊 สุ่มลำดับ Stat</div>
+                  <div style="font-size: 10.5px; color: #94a3b8; margin-top: 2px;">แบ่งช่วงแต้มและสลับลำดับ Stat ระหว่างทาง โดยจบค่าปลายทางเท่าเดิม</div>
+                </div>
+              </label>
+              <label style="background: rgba(30, 41, 59, 0.65); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 10px 12px; display: flex; align-items: flex-start; gap: 9px; cursor: pointer;">
+                <input type="checkbox" id="ph-rand-skills" style="margin-top: 2px; accent-color: #a855f7; width: 15px; height: 15px;">
+                <div>
+                  <div style="font-size: 12.5px; font-weight: 800; color: #e9d5ff;">⚡ สุ่มลำดับ Skill</div>
+                  <div style="font-size: 10.5px; color: #94a3b8; margin-top: 2px;">สลับลำดับอัปสกิลในคลาสเดียวกัน โดยยังตรงเงื่อนไข Prerequisite ครบ</div>
+                </div>
+              </label>
+              <label style="background: rgba(30, 41, 59, 0.65); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 10px 12px; display: flex; align-items: flex-start; gap: 9px; cursor: pointer;">
+                <input type="checkbox" id="ph-rand-hotkeys" style="margin-top: 2px; accent-color: #fbbf24; width: 15px; height: 15px;">
+                <div>
+                  <div style="font-size: 12.5px; font-weight: 800; color: #fde68a;">⌨️ สุ่มตำแหน่งปุ่ม Hotkey ด้านล่าง</div>
+                  <div style="font-size: 10.5px; color: #94a3b8; margin-top: 2px;">เรียงสกิลบนช่อง q e r f 3 4 5 6 แตกต่างกันเฉพาะตัวละคร</div>
+                </div>
+              </label>
+              <label style="background: rgba(30, 41, 59, 0.65); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 10px 12px; display: flex; align-items: flex-start; gap: 9px; cursor: pointer;">
+                <input type="checkbox" id="ph-rand-cadence" style="margin-top: 2px; accent-color: #34d399; width: 15px; height: 15px;">
+                <div>
+                  <div style="font-size: 12.5px; font-weight: 800; color: #6ee7b7;">⏱️ สุ่มจังหวะดองแต้มอัป</div>
+                  <div style="font-size: 10.5px; color: #94a3b8; margin-top: 2px;">เว้นจังหวะและดองแต้มอัปทีละ 1–4 แต้ม ไม่ให้กดอัปพร้อมกันทุกจอ</div>
+                </div>
+              </label>
+            </div>
+
+            <!-- 3-Character Preview Panel -->
+            <div style="background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 11px; padding: 12px 14px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                <div>
+                  <div style="font-size: 12.5px; font-weight: 800; color: #f8fafc;">🔍 เปรียบเทียบแนวทางจำลองจาก Plan เดียวกัน</div>
+                  <div id="ph-preview-plan-label" style="font-size: 11px; color: #94a3b8;">กดปุ่มเพื่อจำลองผลลัพธ์ของ 3 ตัวละครที่ใช้แผนเดียวกัน</div>
+                </div>
+                <button type="button" id="ph-btn-preview" class="btn btn-secondary btn-sm" style="padding: 5px 12px; font-size: 11.5px; font-weight: 700; border-color: rgba(56, 189, 248, 0.5); background: rgba(14, 165, 233, 0.16); color: #7dd3fc;">
+                  🔄 ดูตัวอย่าง 3 ตัวละคร
+                </button>
+              </div>
+              <div id="ph-preview-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 10px;">
+                <div style="grid-column: 1 / -1; text-align: center; color: #64748b; padding: 18px; font-size: 11.5px;">กำลังเตรียมตัวอย่าง...</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer" style="border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 11px 18px; display: flex; justify-content: flex-end; gap: 8px; background: #0f172a;">
+            <button type="button" class="btn btn-secondary btn-sm" id="ph-btn-cancel" style="padding: 6px 14px;">ยกเลิก</button>
+            <button type="button" class="btn btn-success btn-sm" id="ph-btn-save" style="padding: 6px 16px; font-weight: 800;">💾 บันทึก &amp; ซิงก์บอทที่ออนไลน์</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+      modal.addEventListener('mousedown', (e) => {
+        if (e.target === modal) modal.classList.remove('active');
+      });
+    }
+
+    let draft = normalizeHumanizeSettings(window.__planHumanizeSettingsCache || DEFAULT_HUMANIZE_SETTINGS);
+    try {
+      const res = await fetch(`${API_BASE}/api/plan-humanize/settings`);
+      const data = await res.json();
+      if (data && data.success && data.settings) {
+        draft = normalizeHumanizeSettings(data.settings);
+        window.__planHumanizeSettingsCache = draft;
+      }
+    } catch (_) {}
+
+    const chkMaster = modal.querySelector('#ph-master-enabled');
+    const chkStats = modal.querySelector('#ph-rand-stats');
+    const chkSkills = modal.querySelector('#ph-rand-skills');
+    const chkHotkeys = modal.querySelector('#ph-rand-hotkeys');
+    const chkCadence = modal.querySelector('#ph-rand-cadence');
+    const statusBadge = modal.querySelector('#ph-master-status-badge');
+    const strengthBtns = Array.from(modal.querySelectorAll('.ph-strength-pill'));
+    const previewBtn = modal.querySelector('#ph-btn-preview');
+    const previewGrid = modal.querySelector('#ph-preview-grid');
+    const previewPlanLbl = modal.querySelector('#ph-preview-plan-label');
+    const saveBtn = modal.querySelector('#ph-btn-save');
+
+    const syncControlsFromDraft = () => {
+      if (chkMaster) chkMaster.checked = Boolean(draft.enabled);
+      if (chkStats) chkStats.checked = Boolean(draft.randomizeStats);
+      if (chkSkills) chkSkills.checked = Boolean(draft.randomizeSkills);
+      if (chkHotkeys) chkHotkeys.checked = Boolean(draft.randomizeHotkeys);
+      if (chkCadence) chkCadence.checked = Boolean(draft.randomizeCadence);
+
+      const strengthLabel = draft.strength === 'light' ? 'เบา' : (draft.strength === 'high' ? 'สูง' : 'กลาง');
+      if (statusBadge) {
+        statusBadge.textContent = draft.enabled ? `เปิดใช้งาน · ${strengthLabel}` : 'ปิด (เรียงตาม Plan)';
+        statusBadge.style.background = draft.enabled ? 'rgba(16, 185, 129, 0.16)' : 'rgba(100, 116, 139, 0.18)';
+        statusBadge.style.color = draft.enabled ? '#6ee7b7' : '#cbd5e1';
+        statusBadge.style.borderColor = draft.enabled ? 'rgba(52, 211, 153, 0.45)' : 'rgba(148, 163, 184, 0.35)';
+      }
+
+      const activeKey = draft.enabled ? draft.strength : 'off';
+      strengthBtns.forEach(btn => {
+        const k = btn.getAttribute('data-strength');
+        const isOn = k === activeKey;
+        btn.style.border = isOn ? '1.5px solid #38bdf8' : '1px solid rgba(148,163,184,0.28)';
+        btn.style.background = isOn ? 'rgba(14, 165, 233, 0.24)' : 'rgba(30, 41, 59, 0.72)';
+        btn.style.color = isOn ? '#e0f2fe' : '#94a3b8';
+      });
+    };
+
+    const readDraftFromControls = () => {
+      draft.enabled = Boolean(chkMaster ? chkMaster.checked : draft.enabled);
+      draft.randomizeStats = Boolean(chkStats ? chkStats.checked : draft.randomizeStats);
+      draft.randomizeSkills = Boolean(chkSkills ? chkSkills.checked : draft.randomizeSkills);
+      draft.randomizeHotkeys = Boolean(chkHotkeys ? chkHotkeys.checked : draft.randomizeHotkeys);
+      draft.randomizeCadence = Boolean(chkCadence ? chkCadence.checked : draft.randomizeCadence);
+      return { ...draft };
+    };
+
+    const runPreview = async () => {
+      const settingsOverride = readDraftFromControls();
+      const planId = pickPreviewPlanId();
+      if (previewBtn) {
+        previewBtn.disabled = true;
+        previewBtn.textContent = '⏳ กำลังจำลอง...';
+      }
+      if (previewGrid) {
+        previewGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; color: #94a3b8; padding: 18px; font-size: 11.5px;">⏳ กำลังจำลองแนวทาง 3 ตัวละคร...</div>';
+      }
+      try {
+        const res = await fetch(`${API_BASE}/api/plan-humanize/preview`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ planId, sampleCount: 3, settingsOverride })
+        });
+        const data = await res.json();
+        if (!data || !data.success || !Array.isArray(data.variations)) {
+          throw new Error(data?.error || 'ไม่สามารถจำลองตัวอย่างได้');
+        }
+        if (previewPlanLbl) {
+          previewPlanLbl.innerHTML = `อ้างอิงจากแผน: <b style="color:#7dd3fc;">${escapeHTML(data.planName || data.planId || 'แผนตัวอย่าง')}</b> · แสดงความต่างของ 3 ตัวละคร`;
+        }
+        const accents = [
+          { border: 'rgba(56,189,248,0.45)', title: '#7dd3fc' },
+          { border: 'rgba(251,191,36,0.45)', title: '#fde68a' },
+          { border: 'rgba(52,211,153,0.45)', title: '#6ee7b7' }
+        ];
+        previewGrid.innerHTML = data.variations.map((v, idx) => {
+          const ac = accents[idx % accents.length];
+          const statSteps = Array.isArray(v.statFirst6) && v.statFirst6.length
+            ? v.statFirst6.map(formatStatSeqItem).join(' ➔ ')
+            : (v.statSummary || 'ตามแผนหลัก');
+          const skillSteps = Array.isArray(v.skillFirst8) && v.skillFirst8.length
+            ? v.skillFirst8.map(formatSkillSeqItem).join(' ➔ ')
+            : 'ตามแผนหลัก';
+          const hotbarArr = Array.isArray(v.hotbarP1) && v.hotbarP1.length
+            ? v.hotbarP1
+            : ['q', 'e', 'r', 'f', '3', '4', '5', '6'];
+          const hotbarHtml = hotbarArr.slice(0, 8).map((k, kIdx) => (
+            `<span style="display:inline-flex;align-items:center;gap:2px;background:#0f172a;border:1px solid ${kIdx === 0 ? ac.border : 'rgba(148,163,184,0.3)'};border-radius:5px;padding:2px 6px;font-size:10.5px;font-weight:700;color:#e2e8f0;">${escapeHTML(String(k))}</span>`
+          )).join('');
+          const cadText = formatCadenceText(v.cadence);
+          return `
+            <div style="background: rgba(15, 23, 42, 0.88); border: 1.3px solid ${ac.border}; border-radius: 10px; padding: 10px 11px; display: flex; flex-direction: column; gap: 7px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <span style="font-size: 12.5px; font-weight: 800; color: ${ac.title};">👤 ตัวละคร ${idx + 1}</span>
+                <span style="font-size: 10px; color: #94a3b8; font-family: monospace;">#${escapeHTML(String(v.seedHex || '').slice(0, 8) || String(idx + 1))}</span>
+              </div>
+              <div style="font-size: 10.5px; color: #cbd5e1; line-height: 1.45;">
+                <div style="color: #94a3b8; font-weight: 700;">📊 ลำดับ Stat:</div>
+                <div style="color: #bae6fd; word-break: break-word;">${escapeHTML(statSteps)}</div>
+                ${v.statSummary ? `<div style="color: #6ee7b7; font-size: 10px; margin-top: 2px;">🎯 จบที่: ${escapeHTML(v.statSummary)}</div>` : ''}
+              </div>
+              <div style="font-size: 10.5px; color: #cbd5e1; line-height: 1.45;">
+                <div style="color: #94a3b8; font-weight: 700;">⚡ ลำดับ Skill:</div>
+                <div style="color: #e9d5ff; word-break: break-word;">${escapeHTML(skillSteps)}</div>
+              </div>
+              <div>
+                <div style="font-size: 10.5px; color: #94a3b8; font-weight: 700; margin-bottom: 3px;">⌨️ ลำดับปุ่ม Hotkey (q e r f 3 4 5 6):</div>
+                <div style="display: flex; flex-wrap: wrap; gap: 4px;">${hotbarHtml}</div>
+              </div>
+              <div style="font-size: 10.5px; color: #a7f3d0; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(52, 211, 153, 0.25); border-radius: 6px; padding: 4px 7px;">
+                ⏱️ ${escapeHTML(cadText)}
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        if (previewGrid) {
+          previewGrid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; color: #fca5a5; padding: 16px; font-size: 11.5px;">⚠️ ${escapeHTML(err?.message || 'ไม่สามารถโหลดตัวอย่างได้')}</div>`;
+        }
+      } finally {
+        if (previewBtn) {
+          previewBtn.disabled = false;
+          previewBtn.textContent = '🔄 ดูตัวอย่าง 3 ตัวละคร';
+        }
+      }
+    };
+
+    strengthBtns.forEach(btn => {
+      btn.onclick = () => {
+        const val = btn.getAttribute('data-strength');
+        if (val === 'off') {
+          draft.enabled = false;
+        } else {
+          draft.enabled = true;
+          draft.strength = ['light', 'medium', 'high'].includes(val) ? val : 'medium';
+        }
+        syncControlsFromDraft();
+      };
+    });
+
+    if (chkMaster) {
+      chkMaster.onchange = () => {
+        draft.enabled = chkMaster.checked;
+        syncControlsFromDraft();
+      };
+    }
+    [chkStats, chkSkills, chkHotkeys, chkCadence].forEach(cb => {
+      if (cb) cb.onchange = () => readDraftFromControls();
+    });
+
+    modal.querySelector('#ph-modal-close-x').onclick = () => modal.classList.remove('active');
+    modal.querySelector('#ph-btn-cancel').onclick = () => modal.classList.remove('active');
+    if (previewBtn) previewBtn.onclick = runPreview;
+
+    if (saveBtn) {
+      saveBtn.onclick = async () => {
+        const payload = readDraftFromControls();
+        const orig = saveBtn.textContent;
+        saveBtn.disabled = true;
+        saveBtn.textContent = '⏳ กำลังบันทึก...';
+        try {
+          const res = await fetch(`${API_BASE}/api/plan-humanize/settings`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (data && data.success) {
+            window.__planHumanizeSettingsCache = normalizeHumanizeSettings(data.settings || payload);
+            applyPillAppearance(window.__planHumanizeSettingsCache);
+            modal.classList.remove('active');
+            if (typeof showToast === 'function') {
+              showToast('✅ อัปเดตและส่งคำสั่งให้บอทที่ออนไลน์ทันที', 'success');
+            }
+          } else {
+            if (typeof showToast === 'function') {
+              showToast(`❌ ${data?.error || 'บันทึกการตั้งค่าไม่สำเร็จ'}`, 'error');
+            }
+          }
+        } catch (err) {
+          if (typeof showToast === 'function') {
+            showToast(`❌ เกิดข้อผิดพลาด: ${err?.message || err}`, 'error');
+          }
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = orig;
+        }
+      };
+    }
+
+    syncControlsFromDraft();
+    modal.classList.add('active');
+    runPreview();
+  }
+  window.openPlanHumanizeModal = openPlanHumanizeModal;
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => refreshPlanHumanizePill(), { once: true });
+  } else {
+    setTimeout(() => refreshPlanHumanizePill(), 180);
+  }
+})();
+
+// ==========================================
+// 🧪 BETA MODE TOGGLE & SMART COOKING STUDIO BOOTSTRAP
+// ==========================================
+(function initBetaModeController() {
+  let betaToggleBusy = false;
+
+  function applyBetaModeState(enabled, options) {
+    const isOn = Boolean(enabled === true);
+    window.__ncBetaMode = isOn;
+    if (document.body) {
+      document.body.classList.toggle('nc-beta-mode', isOn);
+    }
+
+    const badge = document.getElementById('beta-mode-status-badge');
+    if (badge) {
+      badge.textContent = isOn ? 'เปิด (ON)' : 'ปิด';
+      badge.classList.toggle('nc-beta-chip-on', isOn);
+      badge.classList.toggle('nc-beta-chip-off', !isOn);
+    }
+
+    const toggleBtn = document.getElementById('btn-toggle-beta-mode');
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+    }
+
+    if (!options || options.dispatch !== false) {
+      window.dispatchEvent(new CustomEvent('nc:beta-mode-changed', { detail: { enabled: isOn } }));
+    }
+  }
+
+  async function loadBetaModeState() {
+    try {
+      const res = await fetch(`${API_BASE}/api/beta-mode`);
+      if (!res.ok) {
+        applyBetaModeState(false);
+        return;
+      }
+      const data = await res.json();
+      applyBetaModeState(Boolean(data && data.betaMode === true));
+    } catch (_) {
+      applyBetaModeState(false);
+    }
+  }
+
+  async function handleBetaModeToggle() {
+    if (betaToggleBusy) return;
+    betaToggleBusy = true;
+    const toggleBtn = document.getElementById('btn-toggle-beta-mode');
+    if (toggleBtn) toggleBtn.disabled = true;
+
+    const nextEnabled = !Boolean(window.__ncBetaMode);
+    try {
+      const res = await fetch(`${API_BASE}/api/beta-mode`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ betaMode: nextEnabled })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.success) {
+        throw new Error(data?.error || 'สลับโหมดเวอร์ชันทดลองไม่สำเร็จ');
+      }
+      const actual = Boolean(data.betaMode === true);
+      applyBetaModeState(actual);
+
+      if (typeof showToast === 'function') {
+        if (actual) {
+          const syncedTxt = Number(data.syncedWindows || 0) > 0
+            ? ` (ซิงก์เข้า ${data.syncedWindows} จอที่เปิดอยู่แล้ว)`
+            : '';
+          const restartHint = data.restartBrowserRecommended
+            ? ' · แนะนำปิดแล้วเปิดจอเกมใหม่เพื่อให้โหมดพรางตัวเครือข่ายทำงานเต็มรูปแบบ'
+            : '';
+          showToast(`🧪 เปิดใช้งานเวอร์ชันทดลอง (Beta Mode) แล้ว — เปิดระบบพรางพฤติกรรมและความเป็นธรรมชาติขั้นสูง${syncedTxt}${restartHint}`, 'success');
+        } else {
+          const syncedTxt = Number(data.syncedWindows || 0) > 0
+            ? ` (คืนค่าโหมดเสถียรให้ ${data.syncedWindows} จอแล้ว)`
+            : '';
+          showToast(`✅ ปิดเวอร์ชันทดลอง (Beta Mode) แล้ว — กลับสู่โหมดเสถียร (Smart ปรุงอาหาร & ฟาร์มยังใช้งานได้ปกติ)${syncedTxt}`, 'info');
+        }
+      }
+    } catch (err) {
+      if (typeof showToast === 'function') {
+        showToast(`❌ ${err?.message || 'ไม่สามารถสลับโหมด Beta ได้'}`, 'error');
+      }
+    } finally {
+      betaToggleBusy = false;
+      if (toggleBtn) toggleBtn.disabled = false;
+    }
+  }
+
+  function wireBetaModeControls() {
+    const toggleBtn = document.getElementById('btn-toggle-beta-mode');
+    if (toggleBtn && toggleBtn.dataset.ncBetaWired !== '1') {
+      toggleBtn.dataset.ncBetaWired = '1';
+      toggleBtn.addEventListener('click', handleBetaModeToggle);
+    }
+
+    const studioBtn = document.getElementById('btn-open-beta-life-studio');
+    if (studioBtn && studioBtn.dataset.ncBetaStudioWired !== '1') {
+      studioBtn.dataset.ncBetaStudioWired = '1';
+      studioBtn.addEventListener('click', () => {
+        if (window.BetaLifeStudio && typeof window.BetaLifeStudio.open === 'function') {
+          window.BetaLifeStudio.open('__global__');
+        }
+      });
+    }
+
+    loadBetaModeState();
+  }
+
+  window.__applyBetaModeState = applyBetaModeState;
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', wireBetaModeControls, { once: true });
+  } else {
+    setTimeout(wireBetaModeControls, 60);
+  }
+})();
+
 
 
 
