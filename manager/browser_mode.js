@@ -852,6 +852,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   const migratingProxyProfiles = new Set();
   const knownTargetsFile = (sessionsDir && sessionsDir !== 'fake') ? path.join(sessionsDir, '_browser_targets.json') : null;
   const knownProxyContextsFile = (sessionsDir && sessionsDir !== 'fake') ? path.join(sessionsDir, '_browser_proxy_contexts.json') : null;
+  // Which targets are running on this machine's own connection instead of a tunnel. A direct
+  // context is a perfectly ordinary BrowserContext, so nothing about it can be recognised later by
+  // looking at the browser: it has to be written down. Keeping it only in memory left four screens
+  // stranded on the home IP across a manager restart, because the restored client had no flag and
+  // the absence of a proxy read as "nothing to compare".
+  const knownDirectContexts = new Map();
+  const knownDirectContextsFile = (sessionsDir && sessionsDir !== 'fake') ? path.join(sessionsDir, '_browser_direct_contexts.json') : null;
   const wsUrlFile = (sessionsDir && sessionsDir !== 'fake') ? path.join(sessionsDir, '_browser_ws.json') : null;
   const customIpFile = (sessionsDir && sessionsDir !== 'fake') ? path.join(sessionsDir, '_custom_ip_device_groups.json') : null;
   const isRealSession = Boolean(sessionsDir && sessionsDir !== 'fake');
@@ -2794,6 +2801,28 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       fs.writeFileSync(knownProxyContextsFile, JSON.stringify(Object.fromEntries(knownProxyContexts), null, 2), 'utf8');
     } catch (_) {}
   }
+  function loadKnownDirectContexts() {
+    if (!knownDirectContextsFile) return;
+    try {
+      if (!fs.existsSync(knownDirectContextsFile)) return;
+      const raw = JSON.parse(fs.readFileSync(knownDirectContextsFile, 'utf8'));
+      if (raw && typeof raw === 'object') {
+        for (const [k, v] of Object.entries(raw)) if (typeof k === 'string' && typeof v === 'string') knownDirectContexts.set(k, v);
+      }
+    } catch (_) {}
+  }
+  function saveKnownDirectContexts() {
+    if (!knownDirectContextsFile) return;
+    try {
+      if (!fs.existsSync(sessionsDir)) return;
+      fs.writeFileSync(knownDirectContextsFile, JSON.stringify(Object.fromEntries(knownDirectContexts), null, 2), 'utf8');
+    } catch (_) {}
+  }
+  function isDirectContextClient(c) {
+    if (!c) return false;
+    if (c.isDirectContext === true) return true;
+    return Boolean(c.targetId && c.browserContextId && knownDirectContexts.get(c.targetId) === c.browserContextId);
+  }
   function isKnownProxyTargetContext(t, customContexts) {
     if (!t || !t.browserContextId) return false;
     if (customContexts && customContexts.has(t.browserContextId)) return true;
@@ -2803,6 +2832,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   }
   loadKnownTargets();
   loadKnownProxyContexts();
+  loadKnownDirectContexts();
   const retryDelays = [1000, 3000, 10000];
   function scheduleReconnect() {
     if(!started || reconnectTimer) return;
@@ -7964,6 +7994,10 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // compare", the already-in-the-right-context test passes, and the screen can never be moved
       // back onto a proxy: measured four screens stranded on the home IP after their escape.
       newClient.isDirectContext = goDirect === true;
+      if (goDirect) knownDirectContexts.set(newTargetId, browserContextId);
+      else knownDirectContexts.delete(newTargetId);
+      if (oldTargetId) knownDirectContexts.delete(oldTargetId);
+      saveKnownDirectContexts();
       newClient.proxyReloadFailStreak = 0;
       newClient.osWindowState = priorOsWindowState;
       newClient.lastNonMinimizedState = priorLastNonMinimizedState;
@@ -8482,7 +8516,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           // escape it never is, because the screen we are rescuing is running inside the very proxy
           // context we are trying to get it off. The lease flipped, the config said home ring, the
           // hold file said held, and the traffic kept leaving through the old proxy the whole time.
-          const inProxyCtx = Boolean(c.browserContextId
+          const inProxyCtx = Boolean(!isDirectContextClient(c) && c.browserContextId
             && (customContexts.has(c.browserContextId) || knownProxyContexts.get(c.targetId) === c.browserContextId));
           if (inProxyCtx) {
             const rec = await recreateProxyContextForClient(c, profile, { __direct: true }, 'home-ip-direct');
@@ -8500,7 +8534,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         }
         // A direct context never matches a tunnel: it has no proxy at all, so it must always be
         // migrated rather than left alone. This is the return leg of the escape.
-        const portMatches = !c.isDirectContext
+        const portMatches = !isDirectContextClient(c)
           && (!c.proxyServerUrl || !tunnelInfo?.proxyServerUrl || c.proxyServerUrl === tunnelInfo.proxyServerUrl);
         if (portMatches && c.browserContextId && (customContexts.has(c.browserContextId) || knownProxyContexts.get(c.targetId) === c.browserContextId)) {
           // Already running in a proxy-enabled BrowserContext pointing to 127.0.0.1:<tunnelPort>
