@@ -4687,7 +4687,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
     const c = Array.from(clients.values()).find(x => x.sessionId === msg.sessionId);
     if (!c) return;
-    if(msg.method==='Page.frameNavigated'&&!msg.params?.frame?.parentId){c.generation++;c.documentId=null;c.attempts=0;if(c.retryTimer){clearTimeout(c.retryTimer);c.retryTimer=null;}c.lastGoodState=null;c.lastGoodStateAt=0;c.liveStateCacheBustedAt=0;c.lastPortraitKey='';c.lastPortraitDataUrl='';c.evalCooldownUntil=0;c.probeFailCount=0;c.framePacerHealedDocId=null;c.deepMinimizeHealedVer=null;c.lastMissingScriptHealAt=0;diagnostic(c,'document-pending',{navigationType:String(msg.params?.type||'navigation').slice(0,40)});}
+    if(msg.method==='Page.frameNavigated'&&!msg.params?.frame?.parentId){c.generation++;c.documentId=null;c.attempts=0;c.lastPageNavigatedAt=Date.now();if(c.retryTimer){clearTimeout(c.retryTimer);c.retryTimer=null;}c.lastGoodState=null;c.lastGoodStateAt=0;c.liveStateCacheBustedAt=0;c.lastPortraitKey='';c.lastPortraitDataUrl='';c.evalCooldownUntil=0;c.probeFailCount=0;c.framePacerHealedDocId=null;c.deepMinimizeHealedVer=null;c.lastMissingScriptHealAt=0;diagnostic(c,'document-pending',{navigationType:String(msg.params?.type||'navigation').slice(0,40)});}
     if(msg.method==='Page.loadEventFired')injectBot(c);
     if(msg.method==='Inspector.targetCrashed')reloadCrashedClient(c,'Inspector.targetCrashed').catch(()=>{});
   });
@@ -7871,7 +7871,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
   }
 
-  async function isClientRendererResponsive(c, timeoutMs = 2000) {
+  async function isClientRendererResponsive(c, timeoutMs = 4500) {
     if (!c || !c.sessionId) return false;
     try {
       await send('Page.getFrameTree', {}, c.sessionId, timeoutMs);
@@ -8474,6 +8474,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
 
     if (navigated) {
+      c.lastPageNavigatedAt = Date.now();
       const t = setTimeout(() => {
         if (clients.get(profileId) && !stoppedProfiles.has(profileId)) {
           const cur = clients.get(profileId);
@@ -8794,6 +8795,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           continue;
         }
         if (c.createdAt && (nowMs - Number(c.createdAt)) < 45000) {
+          stuckSinceByProfile.delete(pid);
+          continue;
+        }
+        if (c.lastPageNavigatedAt && (nowMs - Number(c.lastPageNavigatedAt)) < 45000) {
+          stuckSinceByProfile.delete(pid);
           continue;
         }
 
@@ -8806,6 +8812,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           inGameProfiles.add(pid);
           stuckSinceByProfile.delete(pid);
           c.consecutiveDomProbeNulls = 0;
+          continue;
+        }
+        if (c.injectionInFlight) {
           continue;
         }
 
@@ -8824,7 +8833,21 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
                 (window.NC?.Online?.status === 'online' && window.NC?.game?.player && window.NC?.game?.mapId && !charSelectVisible)
               );
               const href = String(window.location?.href || '');
-              const text = String(document.body?.innerText || '').slice(0, 1800);
+              const preloadEl = document.getElementById('preload');
+              const preloadStyle = preloadEl ? window.getComputedStyle(preloadEl) : null;
+              const preloadVisible = Boolean(
+                preloadEl &&
+                !preloadEl.hidden &&
+                (!preloadStyle || (preloadStyle.display !== 'none' && preloadStyle.visibility !== 'hidden' && Number(preloadStyle.opacity) !== 0)) &&
+                !preloadEl.classList.contains('out') &&
+                !preloadEl.classList.contains('hidden')
+              );
+              const preloadText = preloadEl ? String(preloadEl.innerText || preloadEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+              const text = String(document.body?.innerText || document.body?.textContent || '').slice(0, 1800);
+              const pctMatch = (preloadText || text).match(/\d{1,3}\s*%/);
+              const loadProgressKey = (preloadVisible || pctMatch || /กำลังโหลด|กำลังจุดกองไฟ/i.test(preloadText))
+                ? [preloadVisible ? 'P' : 'T', preloadText.slice(0, 80), pctMatch ? pctMatch[0].replace(/\s+/g, '') : ''].join(':')
+                : '';
               const modal = Boolean(window.__ncCaptchaModalOpen || document.querySelector('body > .ncc-root'));
               const authText = String(window.__ncAuthStatusText || '');
               const ins = document.querySelectorAll('input[name="cf-turnstile-response"]');
@@ -8839,9 +8862,21 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
                   livePhase = String(window.__getClientLiveState({ compact: true })?.screenPhase || '');
                 }
               } catch (_) {}
-              return { inWorld, href, text, modal, authText, hasToken, crashedIframe, livePhase, hasCanvas: Boolean(document.querySelector('canvas')), bodyLen: (document.body?.innerHTML || '').length };
+              return {
+                inWorld,
+                href,
+                text,
+                preloadVisible,
+                loadProgressKey,
+                modal,
+                authText,
+                hasToken,
+                crashedIframe,
+                livePhase,
+                hasCanvas: Boolean(document.querySelector('canvas'))
+              };
             } catch (_) { return null; }
-          })()`, 2500, true).catch(() => null);
+          })()`, 4000, true).catch(() => null);
         }
 
         if (domProbe) {
@@ -8857,8 +8892,8 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         }
 
         let isRendererHung = false;
-        if (!isUrlError && !domProbe && c.sessionId) {
-          const rendererResponsive = await isClientRendererResponsive(c, 2000);
+        if (!isUrlError && !domProbe && c.sessionId && (!c.evalCooldownUntil || nowMs >= Number(c.evalCooldownUntil))) {
+          const rendererResponsive = await isClientRendererResponsive(c, 4500);
           isRendererHung = !rendererResponsive;
         }
 
@@ -8878,18 +8913,18 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         } else if (isRendererHung || (!domProbe && (c.consecutiveDomProbeNulls || 0) >= 2 && lastGoodAgeMs >= 60000)) {
           candidateCase = {
             caseType: 'R',
-            thresholdMs: isRendererHung ? 20000 : 50000,
+            thresholdMs: 60000,
             reasonCode: 'RENDERER_HUNG',
             reasonThai: 'แท็บเกมค้างไม่ตอบสนอง (จอดำ) — สร้างแท็บใหม่กู้จออัตโนมัติ',
             detail: isRendererHung ? 'CDP Page.getFrameTree+Runtime.evaluate timeout' : ('domProbe=null x' + c.consecutiveDomProbeNulls)
           };
-        } else if (screenPhase === 'loading' || (domProbe && !domProbe.inWorld && !domProbe.modal && !domProbe.livePhase && !domProbe.hasCanvas && String(domProbe.text || '').trim().length < 20)) {
+        } else if (screenPhase === 'loading' || domProbe?.preloadVisible || (domProbe && !domProbe.inWorld && !domProbe.modal && !domProbe.livePhase && !domProbe.hasCanvas && String(domProbe.text || '').trim().length < 20)) {
           candidateCase = {
             caseType: 'A',
-            thresholdMs: 60000,
+            thresholdMs: domProbe?.preloadVisible ? 120000 : 60000,
             reasonCode: 'LOADING_STUCK',
-            reasonThai: 'หน้าโหลดเกมค้างเกิน 60 วิ — กู้จออัตโนมัติ',
-            detail: screenPhase === 'loading' ? 'screenPhase=loading' : 'blank_dom_loading'
+            reasonThai: 'หน้าโหลดเกมค้าง — กู้จออัตโนมัติ',
+            detail: domProbe?.preloadVisible ? 'preload_loading' : (screenPhase === 'loading' ? 'screenPhase=loading' : 'blank_dom_loading')
           };
         } else if (proxyEnabled && screenPhase !== 'in_game') {
           const combinedErrText = [
@@ -8937,18 +8972,38 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           stuckSinceByProfile.delete(pid);
           continue;
         }
+        const curProxyBytes = getProfileProxyBytes(pid);
+        const curLoadProgressKey = String(domProbe?.loadProgressKey || '');
         const prevStuck = stuckSinceByProfile.get(pid);
         if (prevStuck && prevStuck.caseType === candidateCase.caseType) {
+          const prevProxyBytes = Number(prevStuck.lastProxyBytes ?? prevStuck.startProxyBytes ?? 0);
+          const proxyDeltaSincePrev = Math.max(0, curProxyBytes - prevProxyBytes);
+          const loadingProgressAdvanced = Boolean(
+            candidateCase.reasonCode === 'LOADING_STUCK' &&
+            curLoadProgressKey &&
+            prevStuck.loadProgressKey &&
+            curLoadProgressKey !== prevStuck.loadProgressKey
+          );
+          const hungTabDownloading = Boolean(
+            candidateCase.reasonCode === 'RENDERER_HUNG' &&
+            isGameUrl(targetUrl) &&
+            proxyDeltaSincePrev > 32768
+          );
+          const resetTimer = loadingProgressAdvanced || hungTabDownloading;
           stuckSinceByProfile.set(pid, {
             ...candidateCase,
-            since: prevStuck.since,
-            startProxyBytes: Number(prevStuck.startProxyBytes || 0)
+            since: resetTimer ? nowMs : prevStuck.since,
+            startProxyBytes: resetTimer ? curProxyBytes : Number(prevStuck.startProxyBytes || 0),
+            lastProxyBytes: curProxyBytes,
+            loadProgressKey: curLoadProgressKey
           });
         } else {
           stuckSinceByProfile.set(pid, {
             ...candidateCase,
             since: nowMs,
-            startProxyBytes: getProfileProxyBytes(pid)
+            startProxyBytes: curProxyBytes,
+            lastProxyBytes: curProxyBytes,
+            loadProgressKey: curLoadProgressKey
           });
         }
       }
@@ -9113,7 +9168,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         const unproxiedIds = [];
         for (const c of clients.values()) {
           if (!c || !c.profileId || c.browserContextId || stoppedProfiles.has(c.profileId)) continue;
-          if (migratingProxyProfiles.has(c.profileId)) continue;
+          if (migratingProxyProfiles.has(c.profileId) || captchaEscapeActive.has(c.profileId)) continue;
           if (knownProxyContexts.has(c.targetId)) continue;
           if (c.createdAt && (now - c.createdAt < 20000)) continue;
           const snap = typeof screenProxy.getProfileLeaseSnapshot === 'function'
@@ -14921,6 +14976,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
     let reachedInGame = false;
     let modalCleared = false;
+    let alreadySignedIn = false;
     // When applyProxyModeToOpenWindows recreates the tab onto Home IP, the page starts at about:blank
     // and takes ~8-15s to load + boot bot.js + auto-login before .ncc-root renders. Treating an early
     // probe === null as "modal closed" immediately kicked every escaping screen back to its proxy!
@@ -14981,10 +15037,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           // In-place modal on char_select, or recreated tab signed in cleanly on Home IP.
           if (!signedInAt) signedInAt = Date.now();
           if (sawModal) {
-            // Give post-login join / nc_captcha pass() ~5s on Home IP in case char-select pops join-gate captcha.
-            if (Date.now() - signedInAt < 5000) continue;
+            // Brief grace on Home IP in case char-select pops join-gate captcha, without waiting
+            // long enough for auto-login to enter world asset loading on Home IP first.
+            if (Date.now() - signedInAt < 2000) continue;
           }
           modalCleared = true;
+          alreadySignedIn = true;
           console.log('[captcha-escape] VERIFIED', profileId, sawModal ? '(signed in after modal)' : '(direct signed in)',
             'at', Date.now() - started, 'ms');
           break;
@@ -15125,7 +15183,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       console.log('[captcha-escape] no in_game after click window for', profileId, '— reloading page to rebuild the captcha widget');
       await reloadProfilePage(profileId, { singleScreenOnly: true }).catch(() => {});
     }
-    return { reachedInGame, modalCleared };
+    return { reachedInGame, modalCleared, alreadySignedIn };
   }
 
   async function runCaptchaEscapeOnce(profileId) {
@@ -15223,7 +15281,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS));
         console.log('[captcha-escape] PASS', profileId, 'total', Date.now() - started, 'ms');
       } else if (loop.modalCleared) {
-        await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_VERIFIED_SETTLE_MS));
+        if (!loop.alreadySignedIn) {
+          await new Promise(r => setTimeout(r, CAPTCHA_ESCAPE_VERIFIED_SETTLE_MS));
+        }
         console.log('[captcha-escape] VERIFIED (not yet in game)', profileId, 'after', Date.now() - started,
           'ms — returning the IP now so sign-up does not run on the home IP');
       } else {
