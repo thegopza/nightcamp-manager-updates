@@ -7960,6 +7960,10 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       await new Promise(r => setTimeout(r, 80));
       const newClient = await attach(pid, newTargetId, false, browserContextId);
       newClient.proxyServerUrl = goDirect ? null : tunnelInfo.proxyServerUrl;
+      // Mark the context as direct. Without this the null proxyServerUrl reads as "no proxy to
+      // compare", the already-in-the-right-context test passes, and the screen can never be moved
+      // back onto a proxy: measured four screens stranded on the home IP after their escape.
+      newClient.isDirectContext = goDirect === true;
       newClient.proxyReloadFailStreak = 0;
       newClient.osWindowState = priorOsWindowState;
       newClient.lastNonMinimizedState = priorLastNonMinimizedState;
@@ -8494,7 +8498,10 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           }
           continue;
         }
-        const portMatches = !c.proxyServerUrl || !tunnelInfo?.proxyServerUrl || c.proxyServerUrl === tunnelInfo.proxyServerUrl;
+        // A direct context never matches a tunnel: it has no proxy at all, so it must always be
+        // migrated rather than left alone. This is the return leg of the escape.
+        const portMatches = !c.isDirectContext
+          && (!c.proxyServerUrl || !tunnelInfo?.proxyServerUrl || c.proxyServerUrl === tunnelInfo.proxyServerUrl);
         if (portMatches && c.browserContextId && (customContexts.has(c.browserContextId) || knownProxyContexts.get(c.targetId) === c.browserContextId)) {
           // Already running in a proxy-enabled BrowserContext pointing to 127.0.0.1:<tunnelPort>
           if (tunnelInfo?.proxyServerUrl) c.proxyServerUrl = tunnelInfo.proxyServerUrl;

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "246162d45cc7ce50823ea0424f841c177d8f92b1",
+  "sourceCommit": "32c9454ec593c16874013c1b431f8829694c9070",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "ea4fc907a69f7cfecdf95c8e484b05f7d68fe410",
-      "sha256": "9bbb7eb708d8c82790a960768338aa253f192ddf3b3a5df20fd0274a789da3e2"
+      "sha": "0e9603f72d6bc3d743d9b766152b22c5957cab88",
+      "sha256": "15c95008c4051f4b24fe0a6c5132916298a973a7067092635d8f85d5131ea0ee"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -959,8 +959,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "1e19cf2a665d635a78faa6d75f77770badebeadc",
-      "sha256": "4b36270e2bd1d4a893097ffcf8099002b3434a2897cd2b78c442cbadaf61fc19"
+      "sha": "2b22f9aed1e25a39480675842b66da343182f21c",
+      "sha256": "90d9a8f1f49932415831b93a73fe483a282ec1a1552e1d35c07846dfabf39a4d"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
