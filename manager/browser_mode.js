@@ -14716,7 +14716,23 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // whole wait is dead time the user watches. Go for the home IP as soon as a challenge is actually
   // on screen. The grace is only there so a challenge that solves itself in a couple of seconds does
   // not take a slot; every hold is released the moment verification completes.
-  const CAPTCHA_EARLY_ESCAPE_GRACE_MS = 20000;
+  const CAPTCHA_EARLY_ESCAPE_GRACE_MS = 6000;
+  const clickHeldForEscapeLoggedAt = new Map();
+
+  // Is this profile assigned to a ring that leaves through this machine's own connection? The
+  // config is cached, so this is cheap enough for the 2.2s ladder.
+  function isProfileOnHomeRing(profileId) {
+    try {
+      const cfg = loadCustomIpDeviceConfig();
+      for (const ig of cfg.ipGroups || []) {
+        if (!ig.useHomeIp) continue;
+        for (const dg of ig.deviceGroups || []) {
+          if ((dg.profileIds || []).includes(profileId)) return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
 
   function enqueueCaptchaEscape(profileId) {
     if (!profileId) return;
@@ -15177,6 +15193,24 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             }
           } else {
             captchaSeenAt.delete(c.profileId);
+          }
+
+          // Go to the home IP FIRST, then click. The order used to be the other way around: the
+          // escape was queued and the ladder below went right on clicking from the proxy we had
+          // already decided was the problem, spending the 15-click budget against an address
+          // Cloudflare has flagged — and every refusal from it is another refusal from it. Nothing
+          // here is lost by waiting: a click that cannot pass is not worth making.
+          // Clear a stale flag first: a request that never completed must not mute this screen's
+          // clicks for good.
+          clearStaleEscapeFlag(c.profileId, state);
+          const escapeInFlight = Boolean(state.escapeRequested || isEscapePendingFresh(c.profileId));
+          if (escapeInFlight && !isProfileOnHomeRing(c.profileId)) {
+            const lastLog = clickHeldForEscapeLoggedAt.get(c.profileId) || 0;
+            if (Date.now() - lastLog > 60000) {
+              clickHeldForEscapeLoggedAt.set(c.profileId, Date.now());
+              console.log('[captcha] holding clicks on', c.profileId, '— waiting for the home IP before spending any');
+            }
+            continue;
           }
 
           // A rendered widget usually beats the stale error line: ticking the box is what gets past
