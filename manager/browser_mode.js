@@ -14874,8 +14874,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           ]);
           if (timedOut) {
             console.log('[captcha-escape] run for', pid, 'exceeded', CAPTCHA_ESCAPE_RUN_TIMEOUT_MS, 'ms — abandoning so the slot and queue are not held');
+            await screenProxy?.setDirectChallengeProfile?.(pid, false, { resetChallengeSockets: true }).catch(() => {});
             const h = loadEscapeHolds()[pid];
-            await restoreProfileFromEscape(pid, h && h.prior).catch(() => {});
+            if (h) {
+              await restoreProfileFromEscape(pid, h && h.prior).catch(() => {});
+            }
             releaseCaptchaEscapeState(pid);
           }
         })().finally(() => {
@@ -14954,6 +14957,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       var submitting = Boolean(document.querySelector('body > .cs-root .cs-ok:disabled, #sq [data-p="door"] [data-a="d-ok"]:disabled'));
       var errEl = document.querySelector('body > .cs-root .cs-form .cs-err') || document.querySelector('#sq [data-p="door"] [data-f="err"]');
       var errText = String((errEl ? errEl.textContent : '') || '').trim();
+      var nccErrEl = document.querySelector('body > .ncc-root .ncc-err');
+      var nccErrText = String((nccErrEl ? nccErrEl.textContent : '') || '').trim();
+      var codeSent = Boolean(window.NC && window.NC.OnlineLobby && window.NC.OnlineLobby.codeSent === true);
       return {
         ready: ready,
         href: href,
@@ -14963,7 +14969,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         isSignedIn: isSignedIn,
         inWorld: inWorld,
         submitting: submitting,
-        errText: errText
+        errText: errText,
+        nccErrText: nccErrText,
+        codeSent: codeSent
       };
     } catch (_) { return null; }
   })()`;
@@ -14973,10 +14981,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // for profiles that already sit on a home IP and so have no IP left to swap to.
   async function runCaptchaContinueClickLoop(profileId, started, opts = {}) {
     const tabRecreated = Boolean(opts && opts.tabRecreated);
+    const splitTunnel = Boolean(opts && opts.splitTunnel);
     const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
     let reachedInGame = false;
     let modalCleared = false;
     let alreadySignedIn = false;
+    let crossIpTokenRejected = false;
+    let splitWidgetResetOnce = false;
     // When applyProxyModeToOpenWindows recreates the tab onto Home IP, the page starts at about:blank
     // and takes ~8-15s to load + boot bot.js + auto-login before .ncc-root renders. Treating an early
     // probe === null as "modal closed" immediately kicked every escaping screen back to its proxy!
@@ -14991,7 +15002,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     let clickedContinueAt = 0;
     let sawHealthyWidget = false;
     while (Date.now() < deadline) {
-      const stepWaitMs = (!sawBooted || modalClosedAt > 0) ? 1500 : 2500;
+      const stepWaitMs = (splitTunnel && !sawModal) ? 600 : ((!sawBooted || modalClosedAt > 0) ? 1500 : 2500);
       await new Promise(r => setTimeout(r, stepWaitMs));
       const liveClient = clients.get(profileId);
       const s = liveClient && liveClient.lastGoodState;
@@ -15011,6 +15022,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         if (page && (page.inWorld || page.phase === 'in_game')) {
           reachedInGame = true;
           console.log('[captcha-escape] IN_GAME', profileId, 'at', Date.now() - started, 'ms');
+          break;
+        }
+        const combinedErr = [page?.errText || '', page?.nccErrText || ''].join(' ').trim();
+        if (splitTunnel && sawTokenFilled && /ยืนยันว่าไม่ใช่บอทไม่สำเร็จ/.test(combinedErr)) {
+          crossIpTokenRejected = true;
+          console.log('[captcha-escape] split-tunnel token rejected by server for', profileId, 'at', Date.now() - started, 'ms');
           break;
         }
         if (page && page.hasNcc && !sawTokenFilled) {
@@ -15034,11 +15051,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           )
         );
         if (pastAuth) {
-          // In-place modal on char_select, or recreated tab signed in cleanly on Home IP.
+          // In-place modal on char_select, or recreated tab signed in cleanly.
           if (!signedInAt) signedInAt = Date.now();
           if (sawModal) {
-            // Brief grace on Home IP in case char-select pops join-gate captcha, without waiting
-            // long enough for auto-login to enter world asset loading on Home IP first.
+            // Brief grace in case char-select pops join-gate captcha, without waiting
+            // long enough for auto-login to enter world asset loading prematurely.
             if (Date.now() - signedInAt < 2000) continue;
           }
           modalCleared = true;
@@ -15049,25 +15066,31 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         }
         // Still at login / register / login_auth_error (not yet signed in).
         if (!sawModal) {
-          // Recreated tab booted into login/register form; wait for autoLoginTick to trigger .ncc-root.
-          if (tabRecreated) continue;
+          // Tab booted into login/register form; wait for autoLoginTick to trigger .ncc-root.
+          if (tabRecreated || splitTunnel) continue;
           // In-place mode: modal never appeared on login/register; only exit if modal wasn't expected.
           modalCleared = true;
           console.log('[captcha-escape] VERIFIED', profileId, '(no modal)', 'at', Date.now() - started, 'ms');
           break;
         }
         // Modal had appeared, and now closed while still on login/register!
-        const hasCaptchaErr = Boolean(page && /ยืนยันว่าคุณไม่ใช่บอท|ไม่สำเร็จ/.test(page.errText || ''));
+        const hasCaptchaErr = Boolean(/ยืนยันว่าคุณไม่ใช่บอท|ไม่สำเร็จ/.test(combinedErr));
         if (hasCaptchaErr) {
-          // Continue button (empty token) was rejected by server; stay on Home IP while form re-submits!
+          // Rejected by server; reset so form re-submits or modal reopens!
           modalClosedAt = 0;
           sawTokenFilled = false;
           continue;
         }
         if (page && page.phase === 'register' && sawTokenFilled) {
-          // Signup Turnstile passed: hand Home IP back promptly so signup request doesn't hit IP cap.
+          if (!modalClosedAt) modalClosedAt = Date.now();
+          if (splitTunnel && (page.submitting || (!page.codeSent && !combinedErr && Date.now() - modalClosedAt < 2500)) && Date.now() - modalClosedAt < 12000) {
+            // Wait briefly for email_code / email_link RPC to settle via Proxy IP so we observe outcome cleanly.
+            continue;
+          }
+          // Signup Turnstile passed (via Proxy IP in split-tunnel, or hand Home IP back promptly).
           modalCleared = true;
-          console.log('[captcha-escape] VERIFIED', profileId, '(register token filled)', 'at', Date.now() - started, 'ms');
+          console.log('[captcha-escape] VERIFIED', profileId, splitTunnel ? '(split-tunnel register)' : '(register token filled)',
+            'at', Date.now() - started, 'ms');
           break;
         }
         if (!modalClosedAt) modalClosedAt = Date.now();
@@ -15104,6 +15127,15 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         tickAttempts = 0;
       }
       await setCaptchaFocusEmulation(liveClient, true).catch(() => {});
+      if (splitTunnel && !splitWidgetResetOnce && !probe.retry && !sawTokenFilled) {
+        splitWidgetResetOnce = true;
+        const didReset = await evaluate(liveClient, `(() => { try { if (window.turnstile && typeof window.turnstile.reset === 'function') { window.turnstile.reset(); return true; } } catch (_) {} return false; })()`, 2000, { priority: 'high', bypassCooldown: true }).catch(() => false);
+        if (didReset) {
+          lastActionAt = Date.now();
+          console.log('[captcha-escape] split-tunnel reset Turnstile widget onto Home IP for', profileId);
+          continue;
+        }
+      }
       if (Date.now() - lastActionAt < 6000) continue;
 
       if (probe.needsTick === true && probe.widget && (!probe.retry || tickAttempts < 2)) {
@@ -15172,7 +15204,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       // Reloading here would throw away a working widget and send the profile back to square one.
       console.log('[captcha-escape] click window ended for', profileId, 'with a healthy widget — leaving the page alone');
     }
-    if (!reachedInGame && !modalCleared && !sawHealthyWidget) {
+    if (!reachedInGame && !modalCleared && !crossIpTokenRejected && !sawHealthyWidget) {
       // Clicking is not always enough: Cloudflare sometimes never builds its widget iframe at all on
       // this page (script loads, turnstile.render() returns an id, iframes to CF load fine, timers are
       // normal — but no challenge iframe and the token input stays empty), so the game keeps answering
@@ -15183,7 +15215,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       console.log('[captcha-escape] no in_game after click window for', profileId, '— reloading page to rebuild the captcha widget');
       await reloadProfilePage(profileId, { singleScreenOnly: true }).catch(() => {});
     }
-    return { reachedInGame, modalCleared, alreadySignedIn };
+    return { reachedInGame, modalCleared, alreadySignedIn, crossIpTokenRejected };
   }
 
   async function runCaptchaEscapeOnce(profileId) {
@@ -15218,6 +15250,68 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
       return;
     }
+
+    const started = Date.now();
+    const initialProbe = await evaluate(c, CF_ESCAPE_PAGE_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+    const isSignupPhase = Boolean(initialProbe?.phase === 'register' || c.lastGoodState?.screenPhase === 'register');
+    const canSplitTunnel = Boolean(
+      screenProxy &&
+      typeof screenProxy.setDirectChallengeProfile === 'function' &&
+      c.browserContextId &&
+      c.proxyServerUrl &&
+      !isDirectContextClient(c)
+    );
+
+    if (canSplitTunnel) {
+      console.log('[captcha-escape] START split-tunnel', profileId,
+        isSignupPhase ? '(register stays on Proxy IP)' : '(game RPC/WS stays on Proxy IP)',
+        '— challenges.cloudflare.com via Home IP');
+      let splitOutcome = 'failed';
+      let allowFullHomeFallback = false;
+      try {
+        await screenProxy.setDirectChallengeProfile(profileId, true, { resetChallengeSockets: true }).catch(() => {});
+        const loop = await runCaptchaContinueClickLoop(profileId, started, { tabRecreated: false, splitTunnel: true });
+        if ((loop.reachedInGame || loop.modalCleared) && !loop.crossIpTokenRejected) {
+          splitOutcome = 'verified';
+          const liveAfterSplit = clients.get(profileId);
+          if (liveAfterSplit && liveAfterSplit.sessionId) {
+            await syncClientStorage(liveAfterSplit, true).catch(() => {});
+          }
+          console.log('[captcha-escape] PASS split-tunnel', profileId, 'total', Date.now() - started, 'ms — stayed on Proxy IP');
+          return;
+        }
+        if (loop.crossIpTokenRejected && isSignupPhase) {
+          console.log('[captcha-escape] signup cross-IP token rejected for', profileId,
+            '— NOT falling back to full Home IP (would hit signup IP limit); rotating signup Proxy IP if available');
+          if (typeof screenProxy.rotateProfileForSignup === 'function') {
+            await screenProxy.rotateProfileForSignup(profileId, { debugPort: c.port }).catch(() => {});
+          }
+          return;
+        }
+        if (loop.crossIpTokenRejected && !isSignupPhase) {
+          allowFullHomeFallback = true;
+          console.log('[captcha-escape] login/entry cross-IP token rejected for', profileId,
+            '— falling back to full Home-IP escape');
+        } else {
+          console.log('[captcha-escape] NO_PASS split-tunnel', profileId, 'after', Date.now() - started, 'ms');
+          return;
+        }
+      } finally {
+        await screenProxy.setDirectChallengeProfile(profileId, false, { resetChallengeSockets: true }).catch(() => {});
+        if (!allowFullHomeFallback) {
+          releaseCaptchaEscapeState(profileId, splitOutcome);
+        }
+      }
+    }
+
+    if (isSignupPhase && screenProxy && (screenProxy.isEnabled() || screenProxy.hasSignupOnlyLease?.(profileId))) {
+      // Never move a proxy-protected signup screen into a full Home-IP BrowserContext, because
+      // NC.OnlineLobby sendEmailCode/linkEmail submits immediately via Home IP and hits daily IP quota.
+      console.log('[captcha-escape] keeping register screen', profileId, 'on Proxy IP (home-IP full escape disabled for signup)');
+      releaseCaptchaEscapeState(profileId, 'failed');
+      return;
+    }
+
     let liveCfg = cfg;
     let escapeRing = (liveCfg.ipGroups || []).find(ig => ig.useHomeIp);
     if (!escapeRing && await ensureHomeEscapeRing()) {
@@ -15252,7 +15346,6 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       return;
     }
 
-    const started = Date.now();
     console.log('[captcha-escape] START', profileId, '→ slot', slot.deviceGroupId, 'in', slot.ipGroupId,
       'prior', prior ? prior.deviceGroupId : 'auto');
     captchaEscapeReservedSlots.add(slot.deviceGroupId);

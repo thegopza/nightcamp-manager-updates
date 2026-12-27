@@ -9,9 +9,199 @@ const fs = require('fs');
 const path = require('path');
 const { createAssetCache } = require('./asset_cache');
 
-const DAEMON_VERSION = 13;
+const DAEMON_VERSION = 20;
 const TUNNEL_PORT_BASE = 53000;
 const DEFAULT_CONTROL_PORT = Number(process.env.NIGHTCAMP_TUNNEL_DAEMON_PORT || process.env.PELICAN_TUNNEL_DAEMON_PORT) || 18991;
+const DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS = [8000, 11000];
+const DEFAULT_TUNNEL_RETRY_DELAYS_MS = [900, 1800];
+const DEFAULT_TUNNEL_429_DELAYS_MS = [900, 1800];
+const RECENT_FAIL_WINDOW_MS = 180000;
+
+const DYNAMIC_DEAD_HOST_TTL_MS = 6 * 60 * 60 * 1000;
+const DYNAMIC_DEAD_HOST_FAIL_WINDOW_MS = 10 * 60 * 1000;
+const DYNAMIC_DEAD_HOST_THRESHOLD = 2;
+const DYNAMIC_DEAD_HOST_MAX_ENTRIES = 200;
+
+const DEAD_NIGHTCAMP_CLOUDFRONT_HOSTS = new Set([
+  'd16451u9424p9b.cloudfront.net',
+  'd1feuao0oi57id.cloudfront.net',
+  'd1usbv5dlg0l6l.cloudfront.net',
+  'd2997ztpjqsywh.cloudfront.net',
+  'd2a61hdgyafpnr.cloudfront.net',
+  'd3r3u4zj8ommjo.cloudfront.net',
+  'dnz5iv5aadxe3.cloudfront.net',
+  'dyshge8p0zgba.cloudfront.net'
+]);
+
+const DIRECT_STATIC_NIGHTCAMP_HOSTS = new Set([
+  'play.nightcamp.app',
+  'cdn.nightcamp.app'
+]);
+
+const CORE_LIVE_HOSTS = new Set([
+  'nightcamp.app',
+  'play.nightcamp.app',
+  'cdn.nightcamp.app',
+  'nightfall.nightcamp.app',
+  'moonlight.nightcamp.app',
+  'stardust.nightcamp.app',
+  'sunflare.nightcamp.app',
+  'challenges.cloudflare.com',
+  'api.ipify.org',
+  'www.google.com',
+  'www.gstatic.com',
+  'accounts.google.com',
+  'login.live.com',
+  'outlook.live.com',
+  'appleid.apple.com',
+  'www.icloud.com'
+]);
+
+function isCoreLiveHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '').trim();
+  if (!h) return false;
+  return CORE_LIVE_HOSTS.has(h) || h.endsWith('.nightcamp.app');
+}
+
+function isChallengeVerificationHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '').trim();
+  if (!h) return false;
+  return (
+    h === 'challenges.cloudflare.com' ||
+    h.endsWith('.challenges.cloudflare.com') ||
+    h === 'www.google.com' ||
+    h === 'recaptcha.net' ||
+    h.endsWith('.recaptcha.net')
+  );
+}
+
+function isDeadCloudfrontHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '').trim();
+  return Boolean(h && DEAD_NIGHTCAMP_CLOUDFRONT_HOSTS.has(h));
+}
+
+function parseConnectAuthority(rawUrl, defaultPort = 443) {
+  let s = String(rawUrl || '').trim();
+  if (!s) return { targetHost: '', targetPort: defaultPort };
+  let host = s;
+  let port = defaultPort;
+  if (s.startsWith('[')) {
+    const closeIdx = s.indexOf(']');
+    if (closeIdx !== -1) {
+      host = s.slice(1, closeIdx);
+      const rest = s.slice(closeIdx + 1);
+      if (rest.startsWith(':') && /^\d+$/.test(rest.slice(1))) {
+        port = Number(rest.slice(1)) || defaultPort;
+      }
+      return { targetHost: host.trim(), targetPort: port };
+    }
+  }
+  const colonIdx = s.lastIndexOf(':');
+  if (colonIdx > 0) {
+    const portPart = s.slice(colonIdx + 1);
+    if (/^\d+$/.test(portPart)) {
+      host = s.slice(0, colonIdx);
+      port = Number(portPart) || defaultPort;
+    }
+  }
+  return { targetHost: host.trim(), targetPort: port };
+}
+
+function bridgeTunnelSockets(clientSocket, upstream, { idleTimeoutMs = 180000 } = {}) {
+  if (!clientSocket || !upstream) return;
+  try { clientSocket.allowHalfOpen = false; } catch (_) {}
+  try { upstream.allowHalfOpen = false; } catch (_) {}
+
+  let tornDown = false;
+  let endTimer = null;
+  const destroySock = (s, forceReset) => {
+    if (!s || s.destroyed) return;
+    try {
+      if (forceReset && typeof s.resetAndDestroy === 'function') s.resetAndDestroy();
+      else s.destroy();
+    } catch (_) {
+      try { s.destroy(); } catch (__) {}
+    }
+  };
+  const teardown = (forceReset = false) => {
+    if (tornDown) return;
+    tornDown = true;
+    if (endTimer) {
+      clearTimeout(endTimer);
+      endTimer = null;
+    }
+    try { clientSocket.unpipe(upstream); } catch (_) {}
+    try { upstream.unpipe(clientSocket); } catch (_) {}
+    const resetClient = Boolean(forceReset || (clientSocket.writableEnded && !clientSocket.destroyed));
+    const resetUpstream = Boolean(forceReset || (upstream.writableEnded && !upstream.destroyed));
+    destroySock(clientSocket, resetClient);
+    destroySock(upstream, resetUpstream);
+  };
+
+  const scheduleEndTeardown = () => {
+    if (tornDown || endTimer) return;
+    endTimer = setTimeout(() => teardown(true), 1000);
+    endTimer.unref?.();
+  };
+
+  if (idleTimeoutMs > 0) {
+    try { clientSocket.setTimeout(idleTimeoutMs, () => teardown(true)); } catch (_) {}
+    try { upstream.setTimeout(idleTimeoutMs, () => teardown(true)); } catch (_) {}
+  }
+
+  upstream.once('error', () => teardown(false));
+  clientSocket.once('error', () => teardown(false));
+  upstream.once('close', () => teardown(false));
+  clientSocket.once('close', () => teardown(false));
+  upstream.once('end', scheduleEndTeardown);
+  clientSocket.once('end', scheduleEndTeardown);
+
+  upstream.pipe(clientSocket);
+  clientSocket.pipe(upstream);
+}
+
+function normalizeTimeoutsMs(raw, fallback = DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS, min = 2000, max = 15000) {
+  if (!Array.isArray(raw) || raw.length === 0) return [...fallback];
+  const out = raw
+    .map((v, idx) => {
+      const num = Number(v);
+      if (!Number.isFinite(num)) return fallback[Math.min(idx, fallback.length - 1)];
+      return Math.max(min, Math.min(max, Math.round(num)));
+    })
+    .filter(v => Number.isFinite(v));
+  return out.length > 0 ? out : [...fallback];
+}
+
+function normalizeRetryDelaysMs(raw, fallback = DEFAULT_TUNNEL_RETRY_DELAYS_MS, min = 50, max = 10000) {
+  if (!Array.isArray(raw) || raw.length === 0) return [...fallback];
+  const out = raw
+    .map((v, idx) => {
+      const num = Number(v);
+      if (!Number.isFinite(num)) return fallback[Math.min(idx, fallback.length - 1)];
+      return Math.max(min, Math.min(max, Math.round(num)));
+    })
+    .filter(v => Number.isFinite(v));
+  return out.length > 0 ? out : [...fallback];
+}
+
+function getIpv4Subnet24(hostOrIp) {
+  const m = String(hostOrIp || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/);
+  if (!m) return null;
+  return `${m[1]}.${m[2]}.${m[3]}`;
+}
+
+function classifyUpstreamErrorCode(err) {
+  const msg = String(err && err.message ? err.message : (err || '')).trim();
+  if (/TARGET_RESOLVE_FAILED/i.test(msg)) return 'TARGET_RESOLVE_FAILED';
+  if (/UPSTREAM_PROXY_HTTP_429_CONCURRENCY/i.test(msg)) return 'UPSTREAM_PROXY_HTTP_429_CONCURRENCY';
+  if (/UPSTREAM_PROXY_TARGET_CONNECT_TIMEOUT|UPSTREAM_PROXY_TIMEOUT|SOCKS5_PROXY_TIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|DAEMON_TIMEOUT/i.test(msg)) {
+    return 'UPSTREAM_PROXY_TIMEOUT';
+  }
+  if (/UPSTREAM_PROXY_HTTP_502/i.test(msg)) return 'UPSTREAM_PROXY_HTTP_502';
+  if (/UPSTREAM_PROXY_HTTP_429/i.test(msg)) return 'UPSTREAM_PROXY_HTTP_429';
+  if (/UPSTREAM_PROXY_HTTP_503/i.test(msg)) return 'UPSTREAM_PROXY_HTTP_503';
+  return 'UPSTREAM_PROXY_ERROR';
+}
 
 function isJailOnlyBlockRecord(obj) {
   if (!obj || typeof obj !== 'object') return false;
@@ -103,13 +293,15 @@ function isOutlookSignupHost(hostname) {
 
 function isGameOrIpCheckHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '');
-  if (!h) return false;
+  if (!h || isDeadCloudfrontHost(h) || DIRECT_STATIC_NIGHTCAMP_HOSTS.has(h)) return false;
   return (
     h === 'nightcamp.app' ||
     h.endsWith('.nightcamp.app') ||
-    h.endsWith('.cloudfront.net') ||
     h === 'challenges.cloudflare.com' ||
     h.endsWith('.challenges.cloudflare.com') ||
+    h === 'www.google.com' ||
+    h === 'recaptcha.net' ||
+    h.endsWith('.recaptcha.net') ||
     h === 'api.ipify.org' ||
     isOutlookSignupHost(h)
   );
@@ -146,6 +338,25 @@ function connectViaHttpProxy({ proxyHost, proxyPort, proxyUser, proxyPass, targe
       }
       if (res.statusCode !== 200) {
         socket.destroy();
+        const wsReason = String(res.headers?.['x-webshare-reason'] || '').trim().toLowerCase();
+        if (wsReason === 'target_connect_resolve_failed' || /resolve_failed|target_dns/i.test(wsReason)) {
+          const err = new Error(`TARGET_RESOLVE_FAILED_${res.statusCode}`);
+          err.isTargetError = true;
+          err.webshareReason = wsReason;
+          return fail(err);
+        }
+        if (wsReason === 'target_connect_timeout') {
+          const err = new Error('UPSTREAM_PROXY_TARGET_CONNECT_TIMEOUT_502');
+          err.isTargetConnectTimeout = true;
+          err.webshareReason = wsReason;
+          return fail(err);
+        }
+        if (res.statusCode === 429 && wsReason === 'client_connect_high_concurrency') {
+          const err = new Error('UPSTREAM_PROXY_HTTP_429_CONCURRENCY');
+          err.isConcurrencyLimit = true;
+          err.webshareReason = wsReason;
+          return fail(err);
+        }
         return fail(new Error(`UPSTREAM_PROXY_HTTP_${res.statusCode}`));
       }
       settled = true;
@@ -260,11 +471,32 @@ function connectViaSocks5Proxy({ proxyHost, proxyPort, proxyUser, proxyPass, tar
   });
 }
 
-async function connectUpstream({ lease, targetHost, targetPort, timeoutMs = 12000, maxAttempts = 3 }) {
-  const attempts = Math.max(1, Number(maxAttempts) || 1);
-  const perAttemptTimeout = attempts > 1 ? Math.max(3000, Math.min(timeoutMs, 4500)) : timeoutMs;
+async function connectUpstream({
+  lease,
+  targetHost,
+  targetPort,
+  timeoutMs = 12000,
+  maxAttempts = 2,
+  connectTimeoutsMs = null,
+  retryDelaysMs = null,
+  retry429DelaysMs = null,
+  jitterFn = Math.random,
+  isAborted = null
+}) {
+  let effectiveMaxAttempts = Math.max(1, Number(maxAttempts) || 1);
+  const timeouts = normalizeTimeoutsMs(connectTimeoutsMs, DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS, 2000, 15000);
+  const normalDelays = normalizeRetryDelaysMs(retryDelaysMs, DEFAULT_TUNNEL_RETRY_DELAYS_MS, 50, 10000);
+  const delays429 = normalizeRetryDelaysMs(retry429DelaysMs, DEFAULT_TUNNEL_429_DELAYS_MS, 100, 15000);
   let lastErr = null;
-  for (let i = 0; i < attempts; i++) {
+  for (let i = 0; i < effectiveMaxAttempts; i++) {
+    if (isAborted && isAborted()) {
+      const abortErr = new Error('CLIENT_SOCKET_CLOSED');
+      abortErr.isTargetError = true;
+      throw abortErr;
+    }
+    const perAttemptTimeout = effectiveMaxAttempts > 1
+      ? timeouts[Math.min(i, timeouts.length - 1)]
+      : Math.max(1500, Math.min(15000, Number(timeoutMs) || timeouts[0]));
     try {
       if (lease.scheme === 'socks5') {
         return await connectViaSocks5Proxy({
@@ -288,8 +520,40 @@ async function connectUpstream({ lease, targetHost, targetPort, timeoutMs = 1200
       });
     } catch (err) {
       lastErr = err;
-      if (i + 1 < attempts) {
-        await new Promise(r => setTimeout(r, 250 * (i + 1)));
+      const msg = String(err && err.message || '');
+      if (
+        err?.isTargetError ||
+        err?.isTargetConnectTimeout ||
+        /TARGET_RESOLVE_FAILED|UPSTREAM_PROXY_TARGET_CONNECT_TIMEOUT|CLIENT_SOCKET_CLOSED|UPSTREAM_PROXY_HTTP_(?:403|407)|SOCKS5_AUTH_REJECTED|SOCKS5_AUTH_METHOD_UNSUPPORTED/.test(msg)
+      ) {
+        break;
+      }
+      const isConcurrency429 = Boolean(err?.isConcurrencyLimit || /UPSTREAM_PROXY_HTTP_429_CONCURRENCY/.test(msg));
+      const isLocalTimeout = /UPSTREAM_PROXY_TIMEOUT|SOCKS5_PROXY_TIMEOUT/i.test(msg);
+      if (isConcurrency429 || isLocalTimeout) {
+        effectiveMaxAttempts = Math.min(effectiveMaxAttempts, 2);
+      }
+      if (i + 1 < effectiveMaxAttempts) {
+        const randVal = Math.max(0, Math.min(1, Number(jitterFn ? jitterFn() : Math.random()) || 0));
+        let waitMs = 0;
+        if (isConcurrency429) {
+          waitMs = 1200 + Math.floor(randVal * 1201);
+        } else if (isLocalTimeout) {
+          waitMs = 1200 + Math.floor(randVal * 801);
+        } else {
+          const is429 = /UPSTREAM_PROXY_HTTP_429/.test(msg);
+          const baseDelay = is429
+            ? delays429[Math.min(i, delays429.length - 1)]
+            : normalDelays[Math.min(i, normalDelays.length - 1)];
+          const jitter = is429 ? Math.floor(randVal * 251) : 0;
+          waitMs = baseDelay + jitter;
+        }
+        await new Promise(r => setTimeout(r, waitMs));
+        if (isAborted && isAborted()) {
+          const abortErr = new Error('CLIENT_SOCKET_CLOSED');
+          abortErr.isTargetError = true;
+          throw abortErr;
+        }
       }
     }
   }
@@ -318,39 +582,276 @@ function startDaemon(overrideCfg = null) {
     enabled: false,
     onlyGameTraffic: true,
     localAssetCache: true,
-    maxScreensPerIp: 3
+    maxScreensPerIp: 3,
+    tunnelConnectTimeoutsMs: [...DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS],
+    tunnelRetryDelaysMs: [...DEFAULT_TUNNEL_RETRY_DELAYS_MS],
+    tunnelRetry429DelaysMs: [...DEFAULT_TUNNEL_429_DELAYS_MS]
   };
   let cachedOutlookProxyCfg = null;
   let cachedOutlookProxyReadAt = 0;
   const outlookSessionSeq = new Map(); // profileId -> number
   const activeLeases = new Map();
+  const directChallengeProfiles = new Set();
   const blockedProxies = new Map();
   const tunnels = new Map(); // profileId -> { profileId, server, port, proxyUrl, sockets: Set }
-  const tunnelHealth = new Map(); // profileId -> { consecutiveErrors, lastError, lastErrorAt, lastOkAt, lastIp }
+  const socketTargetHosts = new WeakMap(); // socket -> lowercase targetHost
+  const tunnelHealth = new Map(); // profileId -> rich health object
   const persistedPorts = {}; // profileId -> port
   const pendingTraffic = {}; // profileId -> { proxyRxBytes, proxyTxBytes, directRxBytes, directTxBytes }
+  const proxyBytesByHost = new Map(); // host -> { rx, tx, reqs }
+  const dynamicDeadHosts = new Map(); // host -> { failCount, firstFailAt, lastFailAt, blockedUntil, hitsBlocked, lastBlockedAt, lastError }
+  const proxyTimeoutBreaker = new Map(); // host:port -> { count, lastAt, cooldownUntil }
+
+  function getProxyBreakerKey(lease) {
+    if (!lease || !lease.proxyHost || !lease.proxyPort) return '';
+    return `${String(lease.proxyHost).trim().toLowerCase()}:${Number(lease.proxyPort)}`;
+  }
+
+  function isProxyInTimeoutCooldown(lease, nowMs = Date.now()) {
+    const key = getProxyBreakerKey(lease);
+    if (!key) return false;
+    const rec = proxyTimeoutBreaker.get(key);
+    if (!rec) return false;
+    if (rec.cooldownUntil > nowMs) return true;
+    if (nowMs - rec.lastAt > 30000) proxyTimeoutBreaker.delete(key);
+    return false;
+  }
+
+  function getConnectRetryOptions(lease) {
+    const cooling = isProxyInTimeoutCooldown(lease);
+    return {
+      timeoutMs: cooling ? 5500 : 12000,
+      maxAttempts: cooling ? 1 : Math.max(1, Math.min(2, cachedSettings.tunnelConnectTimeoutsMs.length || 2))
+    };
+  }
+
+  function recordTargetResolveFailure(targetHost, errMsg = 'TARGET_RESOLVE_FAILED_502', nowMs = Date.now()) {
+    const h = String(targetHost || '').trim().toLowerCase().replace(/:\d+$/, '').slice(0, 120);
+    if (!h || isDeadCloudfrontHost(h) || isCoreLiveHost(h)) return null;
+    const prev = dynamicDeadHosts.get(h);
+    let rec;
+    if (prev && (prev.blockedUntil > nowMs || (nowMs - prev.lastFailAt) <= DYNAMIC_DEAD_HOST_FAIL_WINDOW_MS)) {
+      rec = prev;
+      rec.failCount += 1;
+      rec.lastFailAt = nowMs;
+      rec.lastError = String(errMsg || rec.lastError || 'TARGET_RESOLVE_FAILED_502').slice(0, 120);
+    } else {
+      if (!prev && dynamicDeadHosts.size >= DYNAMIC_DEAD_HOST_MAX_ENTRIES) {
+        let oldestKey = null;
+        let oldestAt = Infinity;
+        for (const [k, v] of dynamicDeadHosts.entries()) {
+          if (v.lastFailAt < oldestAt) {
+            oldestAt = v.lastFailAt;
+            oldestKey = k;
+          }
+        }
+        if (oldestKey) dynamicDeadHosts.delete(oldestKey);
+      }
+      rec = {
+        failCount: 1,
+        firstFailAt: nowMs,
+        lastFailAt: nowMs,
+        blockedUntil: 0,
+        hitsBlocked: prev ? Number(prev.hitsBlocked || 0) : 0,
+        lastBlockedAt: prev ? Number(prev.lastBlockedAt || 0) : 0,
+        lastError: String(errMsg || 'TARGET_RESOLVE_FAILED_502').slice(0, 120)
+      };
+      dynamicDeadHosts.set(h, rec);
+    }
+    if (rec.failCount >= DYNAMIC_DEAD_HOST_THRESHOLD) {
+      rec.blockedUntil = nowMs + DYNAMIC_DEAD_HOST_TTL_MS;
+    }
+    return rec;
+  }
+
+  function clearDynamicDeadHost(targetHost) {
+    const h = String(targetHost || '').trim().toLowerCase().replace(/:\d+$/, '');
+    if (h) dynamicDeadHosts.delete(h);
+  }
+
+  function isDynamicDeadHost(targetHost, nowMs = Date.now()) {
+    const h = String(targetHost || '').trim().toLowerCase().replace(/:\d+$/, '');
+    if (!h || isCoreLiveHost(h)) return false;
+    const rec = dynamicDeadHosts.get(h);
+    if (!rec || !rec.blockedUntil) return false;
+    if (rec.blockedUntil > nowMs) {
+      rec.hitsBlocked += 1;
+      rec.lastBlockedAt = nowMs;
+      return true;
+    }
+    dynamicDeadHosts.delete(h);
+    return false;
+  }
+
+  function getDeadHosts(limit = 20, nowMs = Date.now()) {
+    for (const [h, rec] of dynamicDeadHosts.entries()) {
+      const staleBlocked = rec.blockedUntil > 0 && rec.blockedUntil <= nowMs;
+      const staleUnblocked = rec.blockedUntil === 0 && (nowMs - rec.lastFailAt) > DYNAMIC_DEAD_HOST_FAIL_WINDOW_MS;
+      if (staleBlocked || staleUnblocked) {
+        dynamicDeadHosts.delete(h);
+      }
+    }
+    return Array.from(dynamicDeadHosts.entries())
+      .map(([host, rec]) => ({
+        host,
+        blocked: rec.blockedUntil > nowMs,
+        failCount: rec.failCount,
+        hitsBlocked: rec.hitsBlocked,
+        blockedUntil: rec.blockedUntil,
+        lastFailAt: rec.lastFailAt,
+        lastError: rec.lastError
+      }))
+      .sort((a, b) => (Number(b.blocked) - Number(a.blocked)) || (b.hitsBlocked - a.hitsBlocked) || (b.failCount - a.failCount))
+      .slice(0, limit);
+  }
+
+  function recordHostTraffic(targetHost, rxBytes = 0, txBytes = 0, viaProxy = true, isNewConn = false) {
+    if (!viaProxy || !targetHost) return;
+    const h = String(targetHost).trim().toLowerCase().slice(0, 120);
+    if (!h) return;
+    const rx = Math.max(0, Number(rxBytes) || 0);
+    const tx = Math.max(0, Number(txBytes) || 0);
+    if (!isNewConn && rx === 0 && tx === 0) return;
+    let rec = proxyBytesByHost.get(h);
+    if (!rec) {
+      if (proxyBytesByHost.size >= 120) {
+        let minKey = null;
+        let minBytes = Infinity;
+        for (const [k, v] of proxyBytesByHost.entries()) {
+          const tot = v.rx + v.tx;
+          if (tot < minBytes) { minBytes = tot; minKey = k; }
+        }
+        if (minKey) proxyBytesByHost.delete(minKey);
+      }
+      rec = { rx: 0, tx: 0, reqs: 0 };
+      proxyBytesByHost.set(h, rec);
+    }
+    rec.rx += rx;
+    rec.tx += tx;
+    if (isNewConn) rec.reqs += 1;
+  }
+
+  function getTopHosts(limit = 15) {
+    return Array.from(proxyBytesByHost.entries())
+      .map(([host, v]) => ({ host, rxBytes: v.rx, txBytes: v.tx, totalBytes: v.rx + v.tx, reqs: v.reqs }))
+      .sort((a, b) => b.totalBytes - a.totalBytes)
+      .slice(0, limit);
+  }
+
+  function formatTunnelHealth(profileId, nowMs = Date.now()) {
+    const h = tunnelHealth.get(profileId);
+    if (!h) return null;
+    const pruned = Array.isArray(h.recentFailTimestamps)
+      ? h.recentFailTimestamps.filter(ts => nowMs - ts <= RECENT_FAIL_WINDOW_MS)
+      : [];
+    h.recentFailTimestamps = pruned;
+    return {
+      consecutiveErrors: Number(h.consecutiveErrors || 0),
+      lastError: h.lastError || null,
+      lastErrorCode: h.lastErrorCode || null,
+      lastErrorAt: Number(h.lastErrorAt || 0),
+      lastOkAt: Number(h.lastOkAt || 0),
+      lastIp: h.lastIp || null,
+      lastProxyId: h.lastProxyId || null,
+      lastSubnet: h.lastSubnet || null,
+      err502Count: Number(h.err502Count || 0),
+      err429Count: Number(h.err429Count || 0),
+      errTimeoutCount: Number(h.errTimeoutCount || 0),
+      recentFails: pruned.length
+    };
+  }
+
+  function maybeResetHealthOnLeaseChange(profileId, newLease, prevLease = null) {
+    if (!profileId || !newLease) return;
+    const nextProxyId = String(newLease.proxyId || '').trim() || null;
+    const prevHealth = tunnelHealth.get(profileId);
+    const prevHealthProxyId = prevHealth && prevHealth.lastProxyId ? String(prevHealth.lastProxyId).trim() : null;
+    const prevLeaseProxyId = prevLease && prevLease.proxyId ? String(prevLease.proxyId).trim() : null;
+    const oldProxyId = prevHealthProxyId || prevLeaseProxyId;
+    if (nextProxyId && oldProxyId && nextProxyId !== oldProxyId) {
+      resetProfileSockets(profileId);
+      const ip = String(newLease.ip || newLease.proxyHost || '').trim() || null;
+      tunnelHealth.set(profileId, {
+        consecutiveErrors: 0,
+        lastError: null,
+        lastErrorCode: null,
+        lastErrorAt: 0,
+        lastOkAt: (prevHealth && prevHealth.lastOkAt) || 0,
+        lastIp: ip,
+        lastProxyId: nextProxyId,
+        lastSubnet: getIpv4Subnet24(ip) || getIpv4Subnet24(newLease.proxyHost) || null,
+        err502Count: 0,
+        err429Count: 0,
+        errTimeoutCount: 0,
+        recentFailTimestamps: []
+      });
+    }
+  }
 
   function recordUpstreamOk(profileId, lease) {
     if (!profileId) return;
+    const bKey = getProxyBreakerKey(lease);
+    if (bKey) proxyTimeoutBreaker.delete(bKey);
+    const nowMs = Date.now();
     const prev = tunnelHealth.get(profileId) || {};
+    const ip = String((lease && (lease.ip || lease.proxyHost)) || prev.lastIp || '').trim() || null;
+    const proxyId = String((lease && lease.proxyId) || prev.lastProxyId || '').trim() || null;
+    const subnet = getIpv4Subnet24(ip) || getIpv4Subnet24(lease && lease.proxyHost) || prev.lastSubnet || null;
+    const pruned = Array.isArray(prev.recentFailTimestamps)
+      ? prev.recentFailTimestamps.filter(ts => nowMs - ts <= RECENT_FAIL_WINDOW_MS)
+      : [];
     tunnelHealth.set(profileId, {
       consecutiveErrors: 0,
       lastError: null,
+      lastErrorCode: null,
       lastErrorAt: prev.lastErrorAt || 0,
-      lastOkAt: Date.now(),
-      lastIp: String((lease && (lease.ip || lease.proxyHost)) || prev.lastIp || '').trim() || null
+      lastOkAt: nowMs,
+      lastIp: ip,
+      lastProxyId: proxyId,
+      lastSubnet: subnet,
+      err502Count: 0,
+      err429Count: 0,
+      errTimeoutCount: 0,
+      recentFailTimestamps: pruned
     });
   }
 
   function recordUpstreamError(profileId, lease, err) {
     if (!profileId) return;
+    const nowMs = Date.now();
     const prev = tunnelHealth.get(profileId) || {};
+    const rawMsg = err ? String(err.message || err).slice(0, 160) : 'UPSTREAM_ERROR';
+    const errCode = classifyUpstreamErrorCode(rawMsg);
+    const bKey = getProxyBreakerKey(lease);
+    if (bKey && (errCode === 'UPSTREAM_PROXY_TIMEOUT' || errCode === 'UPSTREAM_PROXY_HTTP_502')) {
+      const prevB = proxyTimeoutBreaker.get(bKey);
+      const withinWin = prevB && (nowMs - prevB.lastAt <= 30000);
+      const nextCount = withinWin ? (prevB.count + 1) : 1;
+      proxyTimeoutBreaker.set(bKey, {
+        count: nextCount,
+        lastAt: nowMs,
+        cooldownUntil: nextCount >= 3 ? (nowMs + 10000) : (withinWin ? prevB.cooldownUntil : 0)
+      });
+    }
+    const ip = String((lease && (lease.ip || lease.proxyHost)) || prev.lastIp || '').trim() || null;
+    const proxyId = String((lease && lease.proxyId) || prev.lastProxyId || '').trim() || null;
+    const subnet = getIpv4Subnet24(ip) || getIpv4Subnet24(lease && lease.proxyHost) || prev.lastSubnet || null;
+    const pruned = (Array.isArray(prev.recentFailTimestamps) ? prev.recentFailTimestamps : [])
+      .filter(ts => nowMs - ts <= RECENT_FAIL_WINDOW_MS);
+    pruned.push(nowMs);
     tunnelHealth.set(profileId, {
       consecutiveErrors: Number(prev.consecutiveErrors || 0) + 1,
-      lastError: err ? String(err.message || err).slice(0, 160) : 'UPSTREAM_ERROR',
-      lastErrorAt: Date.now(),
+      lastError: rawMsg,
+      lastErrorCode: errCode,
+      lastErrorAt: nowMs,
       lastOkAt: prev.lastOkAt || 0,
-      lastIp: String((lease && (lease.ip || lease.proxyHost)) || prev.lastIp || '').trim() || null
+      lastIp: ip,
+      lastProxyId: proxyId,
+      lastSubnet: subnet,
+      err502Count: Number(prev.err502Count || 0) + (errCode === 'UPSTREAM_PROXY_HTTP_502' ? 1 : 0),
+      err429Count: Number(prev.err429Count || 0) + (errCode === 'UPSTREAM_PROXY_HTTP_429' ? 1 : 0),
+      errTimeoutCount: Number(prev.errTimeoutCount || 0) + (errCode === 'UPSTREAM_PROXY_TIMEOUT' ? 1 : 0),
+      recentFailTimestamps: pruned
     });
   }
 
@@ -433,7 +934,16 @@ function startDaemon(overrideCfg = null) {
           enabled: rawSettings.enabled === true,
           onlyGameTraffic: rawSettings.onlyGameTraffic !== false,
           localAssetCache: rawSettings.localAssetCache !== false,
-          maxScreensPerIp: Math.max(1, Math.min(20, Number(rawSettings.maxScreensPerIp) || 3))
+          maxScreensPerIp: Math.max(1, Math.min(20, Number(rawSettings.maxScreensPerIp) || 3)),
+          tunnelConnectTimeoutsMs: Array.isArray(rawSettings.tunnelConnectTimeoutsMs)
+            ? normalizeTimeoutsMs(rawSettings.tunnelConnectTimeoutsMs, DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS, 2000, 15000)
+            : cachedSettings.tunnelConnectTimeoutsMs,
+          tunnelRetryDelaysMs: Array.isArray(rawSettings.tunnelRetryDelaysMs)
+            ? normalizeRetryDelaysMs(rawSettings.tunnelRetryDelaysMs, DEFAULT_TUNNEL_RETRY_DELAYS_MS, 50, 10000)
+            : cachedSettings.tunnelRetryDelaysMs,
+          tunnelRetry429DelaysMs: Array.isArray(rawSettings.tunnelRetry429DelaysMs)
+            ? normalizeRetryDelaysMs(rawSettings.tunnelRetry429DelaysMs, DEFAULT_TUNNEL_429_DELAYS_MS, 100, 15000)
+            : cachedSettings.tunnelRetry429DelaysMs
         };
         assetCache.setEnabled(cachedSettings.localAssetCache !== false);
       }
@@ -526,6 +1036,14 @@ function startDaemon(overrideCfg = null) {
     const isOutlookTarget = isOutlookSignupHost(targetHost);
     const outlookMobileLease = isOutlookTarget ? getOutlookMobileLeaseForProfile(profileId) : null;
     const rawLease = (!outlookMobileLease && targetHost) ? getLeaseForProfile(profileId) : null;
+    if (
+      !outlookMobileLease &&
+      profileId &&
+      directChallengeProfiles.has(profileId) &&
+      isChallengeVerificationHost(targetHost)
+    ) {
+      return { requiresProxy: false, lease: rawLease, isDirectHome: true, missingRequiredLease: false, useProxy: false };
+    }
     const signupOnlyLease = Boolean(
       !outlookMobileLease &&
       !cachedSettings.enabled &&
@@ -569,15 +1087,21 @@ function startDaemon(overrideCfg = null) {
     return { requiresProxy, lease, isDirectHome, missingRequiredLease, useProxy };
   }
 
-  function resetProfileSockets(profileId) {
-    outlookSessionSeq.set(profileId, (outlookSessionSeq.get(profileId) || 1) + 1);
+  function resetProfileSockets(profileId, { challengeOnly = false } = {}) {
+    if (!challengeOnly) {
+      outlookSessionSeq.set(profileId, (outlookSessionSeq.get(profileId) || 1) + 1);
+    }
     const t = tunnels.get(profileId);
     if (!t) return 0;
     let count = 0;
     for (const sock of Array.from(t.sockets)) {
+      if (challengeOnly && !isChallengeVerificationHost(socketTargetHosts.get(sock))) {
+        continue;
+      }
       try { sock.destroy(); count++; } catch (_) {}
+      t.sockets.delete(sock);
     }
-    t.sockets.clear();
+    if (!challengeOnly) t.sockets.clear();
     return count;
   }
 
@@ -599,8 +1123,9 @@ function startDaemon(overrideCfg = null) {
     if (existing && existing.starting) return existing.starting;
 
     const sockets = new Set();
-    const trackSocket = s => {
+    const trackSocket = (s, targetHost = '') => {
       if (!s) return;
+      if (targetHost) socketTargetHosts.set(s, String(targetHost).toLowerCase());
       sockets.add(s);
       s.once('close', () => sockets.delete(s));
     };
@@ -628,6 +1153,11 @@ function startDaemon(overrideCfg = null) {
       }
       const targetHost = parsed.hostname;
       const targetPort = Number(parsed.port) || 80;
+      trackSocket(req.socket, targetHost);
+      if (isDeadCloudfrontHost(targetHost) || isDynamicDeadHost(targetHost)) {
+        res.writeHead(410, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Host unresolvable (cached)');
+      }
       const { lease, missingRequiredLease, useProxy } = resolveTunnelRouting(profileId, targetHost);
       if (missingRequiredLease) {
         recordUpstreamError(profileId, lease, new Error('MISSING_REQUIRED_LEASE'));
@@ -637,15 +1167,20 @@ function startDaemon(overrideCfg = null) {
 
       if (useProxy && lease.scheme === 'socks5') {
         try {
+          const retryOpts = getConnectRetryOptions(lease);
           const { socket: upstream } = await connectUpstream({
             lease,
             targetHost,
             targetPort,
-            timeoutMs: 12000,
-            maxAttempts: 2
+            timeoutMs: retryOpts.timeoutMs,
+            maxAttempts: retryOpts.maxAttempts,
+            connectTimeoutsMs: cachedSettings.tunnelConnectTimeoutsMs,
+            retryDelaysMs: cachedSettings.tunnelRetryDelaysMs,
+            retry429DelaysMs: cachedSettings.tunnelRetry429DelaysMs
           });
+          clearDynamicDeadHost(targetHost);
           recordUpstreamOk(profileId, lease);
-          trackSocket(upstream);
+          trackSocket(upstream, targetHost);
           const headerLines = [`${req.method} ${parsed.pathname + parsed.search} HTTP/1.1`];
           for (const [hk, hv] of Object.entries(req.headers)) {
             if (hk.toLowerCase() === 'proxy-connection' || hv === undefined) continue;
@@ -656,16 +1191,22 @@ function startDaemon(overrideCfg = null) {
             }
           }
           const rawReqHead = Buffer.from(headerLines.join('\r\n') + '\r\n\r\n', 'utf8');
+          recordHostTraffic(targetHost, 0, rawReqHead.length, true, true);
           addTraffic(profileId, 0, rawReqHead.length, true);
           upstream.write(rawReqHead);
-          req.on('data', chunk => addTraffic(profileId, 0, chunk.length, true));
-          upstream.on('data', chunk => addTraffic(profileId, chunk.length, 0, true));
+          req.on('data', chunk => { recordHostTraffic(targetHost, 0, chunk.length, true); addTraffic(profileId, 0, chunk.length, true); });
+          upstream.on('data', chunk => { recordHostTraffic(targetHost, chunk.length, 0, true); addTraffic(profileId, chunk.length, 0, true); });
           req.pipe(upstream);
           upstream.pipe(res.socket || upstream);
           upstream.on('error', () => { try { res.destroy(); } catch (_) {} });
           return;
         } catch (err) {
-          recordUpstreamError(profileId, lease, err);
+          const errMsg = String(err?.message || '');
+          if (err?.isTargetError || /TARGET_RESOLVE_FAILED/.test(errMsg)) {
+            recordTargetResolveFailure(targetHost, errMsg);
+          } else {
+            recordUpstreamError(profileId, lease, err);
+          }
           if (!res.headersSent) res.writeHead(502);
           return res.end('Bad Gateway');
         }
@@ -685,32 +1226,51 @@ function startDaemon(overrideCfg = null) {
         headers,
         timeout: 15000
       }, proxyRes => {
-        if (useProxy) recordUpstreamOk(profileId, lease);
+        if (useProxy) {
+          const wsReason = String(proxyRes.headers?.['x-webshare-reason'] || '');
+          if (proxyRes.statusCode === 502 && /target_connect_resolve_failed/i.test(wsReason)) {
+            recordTargetResolveFailure(targetHost, 'TARGET_RESOLVE_FAILED_502');
+          } else {
+            if (proxyRes.statusCode < 500) clearDynamicDeadHost(targetHost);
+            recordUpstreamOk(profileId, lease);
+          }
+          recordHostTraffic(targetHost, 0, 0, true, true);
+        }
         proxyRes.on('data', chunk => {
+          if (useProxy) recordHostTraffic(targetHost, chunk.length, 0, true);
           addTraffic(profileId, chunk.length, 0, useProxy);
         });
         res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
         proxyRes.pipe(res);
       });
       req.on('data', chunk => {
+        if (useProxy) recordHostTraffic(targetHost, 0, chunk.length, true);
         addTraffic(profileId, 0, chunk.length, useProxy);
+      });
+      proxyReq.on('timeout', () => {
+        proxyReq.destroy(new Error('UPSTREAM_PROXY_TIMEOUT'));
       });
       proxyReq.on('error', err => {
         if (useProxy) recordUpstreamError(profileId, lease, err);
         if (!res.headersSent) res.writeHead(502);
         res.end('Bad Gateway');
       });
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          try { proxyReq.destroy(); } catch (_) {}
+        }
+      });
       req.pipe(proxyReq);
     });
 
     server.on('connect', async (req, clientSocket, head) => {
       trackSocket(clientSocket);
+      clientSocket.allowHalfOpen = false;
       clientSocket.setNoDelay(true);
       try { clientSocket.setKeepAlive(true, 15000); } catch (_) {}
-      const [rawHost, rawPort] = String(req.url || '').split(':');
-      const targetHost = (rawHost || '').trim();
-      const targetPort = Number(rawPort) || 443;
-      if (!targetHost) {
+      const { targetHost, targetPort } = parseConnectAuthority(req.url, 443);
+      trackSocket(clientSocket, targetHost);
+      if (!targetHost || isDeadCloudfrontHost(targetHost) || isDynamicDeadHost(targetHost)) {
         clientSocket.destroy();
         return;
       }
@@ -735,46 +1295,56 @@ function startDaemon(overrideCfg = null) {
           }
           upstream.on('data', chunk => addTraffic(profileId, chunk.length, 0, false));
           clientSocket.on('data', chunk => addTraffic(profileId, 0, chunk.length, false));
-          upstream.pipe(clientSocket);
-          clientSocket.pipe(upstream);
+          bridgeTunnelSockets(clientSocket, upstream);
         });
-        trackSocket(upstream);
-        upstream.on('error', () => clientSocket.destroy());
-        clientSocket.on('error', () => upstream.destroy());
+        trackSocket(upstream, targetHost);
+        upstream.once('error', () => { try { clientSocket.destroy(); } catch (_) {} });
+        clientSocket.once('error', () => { try { upstream.destroy(); } catch (_) {} });
         return;
       }
 
       try {
+        const retryOpts = getConnectRetryOptions(lease);
         const { socket: upstream, head: upstreamHead } = await connectUpstream({
           lease,
           targetHost,
           targetPort,
-          timeoutMs: 12000,
-          maxAttempts: 3
+          timeoutMs: retryOpts.timeoutMs,
+          maxAttempts: retryOpts.maxAttempts,
+          connectTimeoutsMs: cachedSettings.tunnelConnectTimeoutsMs,
+          retryDelaysMs: cachedSettings.tunnelRetryDelaysMs,
+          retry429DelaysMs: cachedSettings.tunnelRetry429DelaysMs,
+          isAborted: () => clientSocket.destroyed
         });
         if (clientSocket.destroyed) {
           upstream.destroy();
           return;
         }
+        clearDynamicDeadHost(targetHost);
         recordUpstreamOk(profileId, lease);
-        trackSocket(upstream);
+        trackSocket(upstream, targetHost);
+        recordHostTraffic(targetHost, 0, 0, true, true);
         clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head && head.length) {
+          recordHostTraffic(targetHost, 0, head.length, true);
           addTraffic(profileId, 0, head.length, true);
           upstream.write(head);
         }
         if (upstreamHead && upstreamHead.length) {
+          recordHostTraffic(targetHost, upstreamHead.length, 0, true);
           addTraffic(profileId, upstreamHead.length, 0, true);
           clientSocket.write(upstreamHead);
         }
-        upstream.on('data', chunk => addTraffic(profileId, chunk.length, 0, true));
-        clientSocket.on('data', chunk => addTraffic(profileId, 0, chunk.length, true));
-        upstream.pipe(clientSocket);
-        clientSocket.pipe(upstream);
-        upstream.on('error', () => clientSocket.destroy());
-        clientSocket.on('error', () => upstream.destroy());
+        upstream.on('data', chunk => { recordHostTraffic(targetHost, chunk.length, 0, true); addTraffic(profileId, chunk.length, 0, true); });
+        clientSocket.on('data', chunk => { recordHostTraffic(targetHost, 0, chunk.length, true); addTraffic(profileId, 0, chunk.length, true); });
+        bridgeTunnelSockets(clientSocket, upstream);
       } catch (err) {
-        recordUpstreamError(profileId, lease, err);
+        const errMsg = String(err?.message || '');
+        if (err?.isTargetError || /TARGET_RESOLVE_FAILED/.test(errMsg)) {
+          recordTargetResolveFailure(targetHost, errMsg);
+        } else if (!/CLIENT_SOCKET_CLOSED/.test(errMsg)) {
+          recordUpstreamError(profileId, lease, err);
+        }
         clientSocket.destroy();
       }
     });
@@ -859,7 +1429,16 @@ function startDaemon(overrideCfg = null) {
         enabled: body.settings.enabled === true,
         onlyGameTraffic: body.settings.onlyGameTraffic !== false,
         localAssetCache: body.settings.localAssetCache !== false,
-        maxScreensPerIp: Math.max(1, Math.min(20, Number(body.settings.maxScreensPerIp) || 3))
+        maxScreensPerIp: Math.max(1, Math.min(20, Number(body.settings.maxScreensPerIp) || 3)),
+        tunnelConnectTimeoutsMs: Array.isArray(body.settings.tunnelConnectTimeoutsMs)
+          ? normalizeTimeoutsMs(body.settings.tunnelConnectTimeoutsMs, DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS, 2000, 15000)
+          : cachedSettings.tunnelConnectTimeoutsMs,
+        tunnelRetryDelaysMs: Array.isArray(body.settings.tunnelRetryDelaysMs)
+          ? normalizeRetryDelaysMs(body.settings.tunnelRetryDelaysMs, DEFAULT_TUNNEL_RETRY_DELAYS_MS, 50, 10000)
+          : cachedSettings.tunnelRetryDelaysMs,
+        tunnelRetry429DelaysMs: Array.isArray(body.settings.tunnelRetry429DelaysMs)
+          ? normalizeRetryDelaysMs(body.settings.tunnelRetry429DelaysMs, DEFAULT_TUNNEL_429_DELAYS_MS, 100, 15000)
+          : cachedSettings.tunnelRetry429DelaysMs
       };
       assetCache.setEnabled(cachedSettings.localAssetCache !== false);
     }
@@ -874,15 +1453,27 @@ function startDaemon(overrideCfg = null) {
       }
     }
     if (body.leases && typeof body.leases === 'object') {
+      const prevLeases = body.replaceLeases === true ? new Map(activeLeases) : activeLeases;
       if (body.replaceLeases === true) {
         activeLeases.clear();
       }
       for (const [pid, l] of Object.entries(body.leases)) {
         if (pid && l && l.assigned && (l.proxyHost || l.ip || l.useHomeIp || l.directHomeIp)) {
+          maybeResetHealthOnLeaseChange(pid, l, prevLeases.get(pid) || null);
           activeLeases.set(pid, l);
         } else if (pid && l === null) {
+          resetProfileSockets(pid);
           activeLeases.delete(pid);
         }
+      }
+    }
+    if (body.replaceDirectChallenge === true) {
+      directChallengeProfiles.clear();
+    }
+    if (Array.isArray(body.directChallengeProfiles)) {
+      for (const rawPid of body.directChallengeProfiles) {
+        const pid = String(rawPid || '').trim();
+        if (pid) directChallengeProfiles.add(pid);
       }
     }
   }
@@ -896,6 +1487,7 @@ function startDaemon(overrideCfg = null) {
     };
 
     if (req.method === 'GET' && req.url === '/ping') {
+      const nowMs = Date.now();
       const tunnelList = [];
       for (const [pid, t] of tunnels.entries()) {
         if (t && t.port) {
@@ -904,9 +1496,14 @@ function startDaemon(overrideCfg = null) {
             port: t.port,
             proxyUrl: t.proxyUrl,
             activeSockets: t.sockets ? t.sockets.size : 0,
-            health: tunnelHealth.get(pid) || null
+            health: formatTunnelHealth(pid, nowMs)
           });
         }
+      }
+      const healthMap = {};
+      for (const pid of tunnelHealth.keys()) {
+        const fh = formatTunnelHealth(pid, nowMs);
+        if (fh) healthMap[pid] = fh;
       }
       return sendJson({
         ok: true,
@@ -915,8 +1512,15 @@ function startDaemon(overrideCfg = null) {
         supervisorPid,
         startedAt,
         enabled: cachedSettings.enabled,
+        directChallengeProfiles: Array.from(directChallengeProfiles),
+        connectTimeoutsMs: cachedSettings.tunnelConnectTimeoutsMs,
+        retryDelaysMs: cachedSettings.tunnelRetryDelaysMs,
+        retry429DelaysMs: cachedSettings.tunnelRetry429DelaysMs,
         tunnelCount: tunnelList.length,
-        tunnels: tunnelList
+        tunnels: tunnelList,
+        tunnelHealth: healthMap,
+        topHosts: getTopHosts(15),
+        deadHosts: getDeadHosts(20)
       });
     }
 
@@ -932,7 +1536,13 @@ function startDaemon(overrideCfg = null) {
       try {
         if (req.method === 'POST' && req.url === '/sync') {
           applySyncPayload(body);
-          return sendJson({ ok: true, enabled: cachedSettings.enabled, leaseCount: activeLeases.size });
+          return sendJson({
+            ok: true,
+            enabled: cachedSettings.enabled,
+            leaseCount: activeLeases.size,
+            connectTimeoutsMs: cachedSettings.tunnelConnectTimeoutsMs,
+            retryDelaysMs: cachedSettings.tunnelRetryDelaysMs
+          });
         }
 
         if (req.method === 'POST' && req.url === '/ensure-tunnel') {
@@ -942,6 +1552,8 @@ function startDaemon(overrideCfg = null) {
           const exactPort = Number(body.exactPort) || 0;
           if (!profileId) return sendJson({ ok: false, error: 'MISSING_PROFILE_ID' }, 400);
           if (body.lease && body.lease.assigned) {
+            const prevLease = activeLeases.get(profileId) || null;
+            maybeResetHealthOnLeaseChange(profileId, body.lease, prevLease);
             activeLeases.set(profileId, body.lease);
           }
           const t = await ensureProfileTunnel(profileId, debugPort, exactPort);
@@ -956,7 +1568,7 @@ function startDaemon(overrideCfg = null) {
 
         if (req.method === 'POST' && req.url === '/probe-upstream') {
           const profileId = String(body.profileId || '').trim();
-          const targetHost = String(body.targetHost || 'play.nightcamp.app').trim();
+          const targetHost = String(body.targetHost || 'nightfall.nightcamp.app').trim();
           const targetPort = Number(body.targetPort) || 443;
           const timeoutMs = Math.max(1500, Math.min(10000, Number(body.timeoutMs) || 4500));
           if (!profileId) return sendJson({ ok: false, error: 'MISSING_PROFILE_ID' }, 400);
@@ -997,14 +1609,15 @@ function startDaemon(overrideCfg = null) {
         }
 
         if (req.method === 'POST' && req.url === '/reset-sockets') {
+          const challengeOnly = body.challengeOnly === true;
           if (body.all === true) {
             let total = 0;
-            for (const pid of tunnels.keys()) total += resetProfileSockets(pid);
-            return sendJson({ ok: true, resetSockets: total });
+            for (const pid of tunnels.keys()) total += resetProfileSockets(pid, { challengeOnly });
+            return sendJson({ ok: true, resetSockets: total, challengeOnly });
           }
           const profileId = String(body.profileId || '').trim();
-          const resetCount = profileId ? resetProfileSockets(profileId) : 0;
-          return sendJson({ ok: true, profileId, resetSockets: resetCount });
+          const resetCount = profileId ? resetProfileSockets(profileId, { challengeOnly }) : 0;
+          return sendJson({ ok: true, profileId, resetSockets: resetCount, challengeOnly });
         }
 
         if (req.method === 'POST' && req.url === '/drain-traffic') {
@@ -1018,14 +1631,18 @@ function startDaemon(overrideCfg = null) {
               counts.directTxBytes = 0;
             }
           }
+          const nowMs = Date.now();
           const healthObj = {};
-          for (const [pid, h] of tunnelHealth.entries()) {
-            healthObj[pid] = h;
+          for (const pid of tunnelHealth.keys()) {
+            const fh = formatTunnelHealth(pid, nowMs);
+            if (fh) healthObj[pid] = fh;
           }
           return sendJson({
             ok: true,
             byProfile: drained,
             tunnelHealth: healthObj,
+            topHosts: getTopHosts(15),
+            deadHosts: getDeadHosts(20),
             assetCacheStatus: assetCache ? assetCache.getStatus() : null
           });
         }
@@ -1096,6 +1713,7 @@ function startDaemon(overrideCfg = null) {
         try { t.server?.close(); } catch (_) {}
       }
       tunnels.clear();
+      try { assetCache?.dispose?.(); } catch (_) {}
       try { controlServer.closeAllConnections?.(); } catch (_) {}
       try { controlServer.close(); } catch (_) {}
     }
@@ -1106,4 +1724,23 @@ if (require.main === module) {
   startDaemon();
 }
 
-module.exports = { startDaemon, DEFAULT_CONTROL_PORT, DAEMON_VERSION, TUNNEL_PORT_BASE };
+module.exports = {
+  startDaemon,
+  DEFAULT_CONTROL_PORT,
+  DAEMON_VERSION,
+  TUNNEL_PORT_BASE,
+  DEAD_NIGHTCAMP_CLOUDFRONT_HOSTS,
+  DIRECT_STATIC_NIGHTCAMP_HOSTS,
+  CORE_LIVE_HOSTS,
+  isDeadCloudfrontHost,
+  isCoreLiveHost,
+  isChallengeVerificationHost,
+  isGameOrIpCheckHost,
+  parseConnectAuthority,
+  bridgeTunnelSockets,
+  connectUpstream,
+  normalizeTimeoutsMs,
+  normalizeRetryDelaysMs,
+  classifyUpstreamErrorCode,
+  getIpv4Subnet24
+};

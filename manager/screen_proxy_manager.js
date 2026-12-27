@@ -16,16 +16,161 @@ const DEFAULT_MAX_SCREENS_PER_IP = 6;
 const LEASE_TTL_MS = 180000;
 const FORCE_DISABLE_REVISION = '2026-10-21-off';
 
+const DEAD_NIGHTCAMP_CLOUDFRONT_HOSTS = new Set([
+  'd16451u9424p9b.cloudfront.net',
+  'd1feuao0oi57id.cloudfront.net',
+  'd1usbv5dlg0l6l.cloudfront.net',
+  'd2997ztpjqsywh.cloudfront.net',
+  'd2a61hdgyafpnr.cloudfront.net',
+  'd3r3u4zj8ommjo.cloudfront.net',
+  'dnz5iv5aadxe3.cloudfront.net',
+  'dyshge8p0zgba.cloudfront.net'
+]);
+
+const DIRECT_STATIC_NIGHTCAMP_HOSTS = new Set([
+  'play.nightcamp.app',
+  'cdn.nightcamp.app'
+]);
+
+const DYNAMIC_DEAD_HOST_TTL_MS = 6 * 60 * 60 * 1000;
+const DYNAMIC_DEAD_HOST_FAIL_WINDOW_MS = 10 * 60 * 1000;
+const DYNAMIC_DEAD_HOST_THRESHOLD = 2;
+const DYNAMIC_DEAD_HOST_MAX_ENTRIES = 200;
+
+const CORE_LIVE_HOSTS = new Set([
+  'nightcamp.app',
+  'play.nightcamp.app',
+  'cdn.nightcamp.app',
+  'nightfall.nightcamp.app',
+  'moonlight.nightcamp.app',
+  'stardust.nightcamp.app',
+  'sunflare.nightcamp.app',
+  'challenges.cloudflare.com',
+  'api.ipify.org',
+  'www.google.com',
+  'www.gstatic.com',
+  'accounts.google.com',
+  'login.live.com',
+  'outlook.live.com',
+  'appleid.apple.com',
+  'www.icloud.com'
+]);
+
+function isCoreLiveHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '').trim();
+  if (!h) return false;
+  return CORE_LIVE_HOSTS.has(h) || h.endsWith('.nightcamp.app');
+}
+
+function isChallengeVerificationHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '').trim();
+  if (!h) return false;
+  return (
+    h === 'challenges.cloudflare.com' ||
+    h.endsWith('.challenges.cloudflare.com') ||
+    h === 'www.google.com' ||
+    h === 'recaptcha.net' ||
+    h.endsWith('.recaptcha.net')
+  );
+}
+
+function isDeadCloudfrontHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '').trim();
+  return Boolean(h && DEAD_NIGHTCAMP_CLOUDFRONT_HOSTS.has(h));
+}
+
+function parseConnectAuthority(rawUrl, defaultPort = 443) {
+  let s = String(rawUrl || '').trim();
+  if (!s) return { targetHost: '', targetPort: defaultPort };
+  let host = s;
+  let port = defaultPort;
+  if (s.startsWith('[')) {
+    const closeIdx = s.indexOf(']');
+    if (closeIdx !== -1) {
+      host = s.slice(1, closeIdx);
+      const rest = s.slice(closeIdx + 1);
+      if (rest.startsWith(':') && /^\d+$/.test(rest.slice(1))) {
+        port = Number(rest.slice(1)) || defaultPort;
+      }
+      return { targetHost: host.trim(), targetPort: port };
+    }
+  }
+  const colonIdx = s.lastIndexOf(':');
+  if (colonIdx > 0) {
+    const portPart = s.slice(colonIdx + 1);
+    if (/^\d+$/.test(portPart)) {
+      host = s.slice(0, colonIdx);
+      port = Number(portPart) || defaultPort;
+    }
+  }
+  return { targetHost: host.trim(), targetPort: port };
+}
+
+function bridgeTunnelSockets(clientSocket, upstream, { idleTimeoutMs = 180000 } = {}) {
+  if (!clientSocket || !upstream) return;
+  try { clientSocket.allowHalfOpen = false; } catch (_) {}
+  try { upstream.allowHalfOpen = false; } catch (_) {}
+
+  let tornDown = false;
+  let endTimer = null;
+  const destroySock = (s, forceReset) => {
+    if (!s || s.destroyed) return;
+    try {
+      if (forceReset && typeof s.resetAndDestroy === 'function') s.resetAndDestroy();
+      else s.destroy();
+    } catch (_) {
+      try { s.destroy(); } catch (__) {}
+    }
+  };
+  const teardown = (forceReset = false) => {
+    if (tornDown) return;
+    tornDown = true;
+    if (endTimer) {
+      clearTimeout(endTimer);
+      endTimer = null;
+    }
+    try { clientSocket.unpipe(upstream); } catch (_) {}
+    try { upstream.unpipe(clientSocket); } catch (_) {}
+    const resetClient = Boolean(forceReset || (clientSocket.writableEnded && !clientSocket.destroyed));
+    const resetUpstream = Boolean(forceReset || (upstream.writableEnded && !upstream.destroyed));
+    destroySock(clientSocket, resetClient);
+    destroySock(upstream, resetUpstream);
+  };
+
+  const scheduleEndTeardown = () => {
+    if (tornDown || endTimer) return;
+    endTimer = setTimeout(() => teardown(true), 1000);
+    endTimer.unref?.();
+  };
+
+  if (idleTimeoutMs > 0) {
+    try { clientSocket.setTimeout(idleTimeoutMs, () => teardown(true)); } catch (_) {}
+    try { upstream.setTimeout(idleTimeoutMs, () => teardown(true)); } catch (_) {}
+  }
+
+  upstream.once('error', () => teardown(false));
+  clientSocket.once('error', () => teardown(false));
+  upstream.once('close', () => teardown(false));
+  clientSocket.once('close', () => teardown(false));
+  upstream.once('end', scheduleEndTeardown);
+  clientSocket.once('end', scheduleEndTeardown);
+
+  upstream.pipe(clientSocket);
+  clientSocket.pipe(upstream);
+}
+
 
 function isGameOrIpCheckHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '');
-  if (!h) return false;
+  if (!h || isDeadCloudfrontHost(h) || DIRECT_STATIC_NIGHTCAMP_HOSTS.has(h)) return false;
   return (
     h === 'nightcamp.app' ||
     h.endsWith('.nightcamp.app') ||
-    h.endsWith('.cloudfront.net') ||
     h.endsWith('.challenges.cloudflare.com') ||
     h === 'challenges.cloudflare.com' ||
+    h === 'www.google.com' ||
+    h === 'recaptcha.net' ||
+    h.endsWith('.recaptcha.net') ||
     h === 'api.ipify.org' ||
     h === 'live.com' ||
     h.endsWith('.live.com') ||
@@ -214,6 +359,25 @@ function connectViaHttpProxy({ proxyHost, proxyPort, proxyUser, proxyPass, targe
       }
       if (res.statusCode !== 200) {
         socket.destroy();
+        const wsReason = String(res.headers?.['x-webshare-reason'] || '').trim().toLowerCase();
+        if (wsReason === 'target_connect_resolve_failed' || /resolve_failed|target_dns/i.test(wsReason)) {
+          const err = new Error(`TARGET_RESOLVE_FAILED_${res.statusCode}`);
+          err.isTargetError = true;
+          err.webshareReason = wsReason;
+          return fail(err);
+        }
+        if (wsReason === 'target_connect_timeout') {
+          const err = new Error('UPSTREAM_PROXY_TARGET_CONNECT_TIMEOUT_502');
+          err.isTargetConnectTimeout = true;
+          err.webshareReason = wsReason;
+          return fail(err);
+        }
+        if (res.statusCode === 429 && wsReason === 'client_connect_high_concurrency') {
+          const err = new Error('UPSTREAM_PROXY_HTTP_429_CONCURRENCY');
+          err.isConcurrencyLimit = true;
+          err.webshareReason = wsReason;
+          return fail(err);
+        }
         return fail(new Error(`UPSTREAM_PROXY_HTTP_${res.statusCode}`));
       }
       settled = true;
@@ -328,11 +492,79 @@ function connectViaSocks5Proxy({ proxyHost, proxyPort, proxyUser, proxyPass, tar
   });
 }
 
-async function connectUpstream({ lease, targetHost, targetPort, timeoutMs = 12000, maxAttempts = 3 }) {
-  const attempts = Math.max(1, Number(maxAttempts) || 1);
-  const perAttemptTimeout = attempts > 1 ? Math.max(3500, Math.min(timeoutMs, 5500)) : timeoutMs;
+const DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS = [8000, 11000];
+const DEFAULT_TUNNEL_RETRY_DELAYS_MS = [900, 1800];
+const DEFAULT_TUNNEL_429_DELAYS_MS = [900, 1800];
+
+function normalizeTimeoutsMs(raw, fallback = DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS, min = 2000, max = 15000) {
+  if (!Array.isArray(raw) || raw.length === 0) return [...fallback];
+  const out = raw
+    .map((v, idx) => {
+      const num = Number(v);
+      if (!Number.isFinite(num)) return fallback[Math.min(idx, fallback.length - 1)];
+      return Math.max(min, Math.min(max, Math.round(num)));
+    })
+    .filter(v => Number.isFinite(v));
+  return out.length > 0 ? out : [...fallback];
+}
+
+function normalizeRetryDelaysMs(raw, fallback = DEFAULT_TUNNEL_RETRY_DELAYS_MS, min = 50, max = 10000) {
+  if (!Array.isArray(raw) || raw.length === 0) return [...fallback];
+  const out = raw
+    .map((v, idx) => {
+      const num = Number(v);
+      if (!Number.isFinite(num)) return fallback[Math.min(idx, fallback.length - 1)];
+      return Math.max(min, Math.min(max, Math.round(num)));
+    })
+    .filter(v => Number.isFinite(v));
+  return out.length > 0 ? out : [...fallback];
+}
+
+function getIpv4Subnet24(hostOrIp) {
+  const m = String(hostOrIp || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/);
+  if (!m) return null;
+  return `${m[1]}.${m[2]}.${m[3]}`;
+}
+
+function classifyUpstreamErrorCode(err) {
+  const msg = String(err && err.message ? err.message : (err || '')).trim();
+  if (/TARGET_RESOLVE_FAILED/i.test(msg)) return 'TARGET_RESOLVE_FAILED';
+  if (/UPSTREAM_PROXY_HTTP_429_CONCURRENCY/i.test(msg)) return 'UPSTREAM_PROXY_HTTP_429_CONCURRENCY';
+  if (/UPSTREAM_PROXY_TARGET_CONNECT_TIMEOUT|UPSTREAM_PROXY_TIMEOUT|SOCKS5_PROXY_TIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|DAEMON_TIMEOUT/i.test(msg)) {
+    return 'UPSTREAM_PROXY_TIMEOUT';
+  }
+  if (/UPSTREAM_PROXY_HTTP_502/i.test(msg)) return 'UPSTREAM_PROXY_HTTP_502';
+  if (/UPSTREAM_PROXY_HTTP_429/i.test(msg)) return 'UPSTREAM_PROXY_HTTP_429';
+  if (/UPSTREAM_PROXY_HTTP_503/i.test(msg)) return 'UPSTREAM_PROXY_HTTP_503';
+  return 'UPSTREAM_PROXY_ERROR';
+}
+
+async function connectUpstream({
+  lease,
+  targetHost,
+  targetPort,
+  timeoutMs = 12000,
+  maxAttempts = 2,
+  connectTimeoutsMs = null,
+  retryDelaysMs = null,
+  retry429DelaysMs = null,
+  jitterFn = Math.random,
+  isAborted = null
+}) {
+  let effectiveMaxAttempts = Math.max(1, Number(maxAttempts) || 1);
+  const timeouts = normalizeTimeoutsMs(connectTimeoutsMs, DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS, 2000, 15000);
+  const normalDelays = normalizeRetryDelaysMs(retryDelaysMs, DEFAULT_TUNNEL_RETRY_DELAYS_MS, 50, 10000);
+  const delays429 = normalizeRetryDelaysMs(retry429DelaysMs, DEFAULT_TUNNEL_429_DELAYS_MS, 100, 15000);
   let lastErr = null;
-  for (let i = 0; i < attempts; i++) {
+  for (let i = 0; i < effectiveMaxAttempts; i++) {
+    if (isAborted && isAborted()) {
+      const abortErr = new Error('CLIENT_SOCKET_CLOSED');
+      abortErr.isTargetError = true;
+      throw abortErr;
+    }
+    const perAttemptTimeout = effectiveMaxAttempts > 1
+      ? timeouts[Math.min(i, timeouts.length - 1)]
+      : Math.max(1500, Math.min(15000, Number(timeoutMs) || timeouts[0]));
     try {
       if (lease.scheme === 'socks5') {
         return await connectViaSocks5Proxy({
@@ -356,8 +588,40 @@ async function connectUpstream({ lease, targetHost, targetPort, timeoutMs = 1200
       });
     } catch (err) {
       lastErr = err;
-      if (i + 1 < attempts) {
-        await new Promise(r => setTimeout(r, 250 * (i + 1)));
+      const msg = String(err && err.message || '');
+      if (
+        err?.isTargetError ||
+        err?.isTargetConnectTimeout ||
+        /TARGET_RESOLVE_FAILED|UPSTREAM_PROXY_TARGET_CONNECT_TIMEOUT|CLIENT_SOCKET_CLOSED|UPSTREAM_PROXY_HTTP_(?:403|407)|SOCKS5_AUTH_REJECTED|SOCKS5_AUTH_METHOD_UNSUPPORTED/.test(msg)
+      ) {
+        break;
+      }
+      const isConcurrency429 = Boolean(err?.isConcurrencyLimit || /UPSTREAM_PROXY_HTTP_429_CONCURRENCY/.test(msg));
+      const isLocalTimeout = /UPSTREAM_PROXY_TIMEOUT|SOCKS5_PROXY_TIMEOUT/i.test(msg);
+      if (isConcurrency429 || isLocalTimeout) {
+        effectiveMaxAttempts = Math.min(effectiveMaxAttempts, 2);
+      }
+      if (i + 1 < effectiveMaxAttempts) {
+        const randVal = Math.max(0, Math.min(1, Number(jitterFn ? jitterFn() : Math.random()) || 0));
+        let waitMs = 0;
+        if (isConcurrency429) {
+          waitMs = 1200 + Math.floor(randVal * 1201);
+        } else if (isLocalTimeout) {
+          waitMs = 1200 + Math.floor(randVal * 801);
+        } else {
+          const is429 = /UPSTREAM_PROXY_HTTP_429/.test(msg);
+          const baseDelay = is429
+            ? delays429[Math.min(i, delays429.length - 1)]
+            : normalDelays[Math.min(i, normalDelays.length - 1)];
+          const jitter = is429 ? Math.floor(randVal * 251) : 0;
+          waitMs = baseDelay + jitter;
+        }
+        await new Promise(r => setTimeout(r, waitMs));
+        if (isAborted && isAborted()) {
+          const abortErr = new Error('CLIENT_SOCKET_CLOSED');
+          abortErr.isTargetError = true;
+          throw abortErr;
+        }
       }
     }
   }
@@ -379,6 +643,8 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
   const DEFAULT_PACKAGE_MERIT = 1500;
 
   const tunnels = new Map();       // profileId -> { server, port, sockets: Set }
+  const socketTargetHosts = new WeakMap(); // socket -> lowercase targetHost
+  const directChallengeProfiles = new Set(); // profileId -> route only Turnstile/reCAPTCHA challenge hosts direct (keep *.nightcamp.app on Proxy)
   const activeLeases = new Map();  // profileId -> lease object
   const lastKnownLeases = new Map(); // profileId -> last assigned proxy lease object (preserved across releaseProfile so ban/block after close still blocks the exact IP)
   const stickyHistory = new Map(); // profileId -> proxyId
@@ -391,6 +657,102 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
   const recentRotatedHistory = new Map(); // scopeKey -> Array<{ proxyId, ip, ts }>
   const rotatedStickyOverrides = new Set(); // profileId -> honor stickyHistory over deterministic block index in local-pool
   const signupExcludedByProfile = new Map(); // profileId -> Array<{ proxyId, ip, hostPort, ts }>
+  const tempMarketSwapBackups = new Map(); // profileId -> { originalLease, tempLease, tempBrokerProfileId, source, startedAt }
+  const lastDaemonHealthByProfile = new Map(); // profileId -> health entry from daemon / local tunnel
+  const lastHealthReportAtByProxyId = new Map(); // proxyId -> timestamp ms
+  const autoRecoveryEvents = []; // newest first, max 30
+  const lastAutoRecoverAtByProfile = new Map(); // profileId -> timestamp ms
+  let lastDaemonVersion = null;
+  let lastDaemonTopHosts = [];
+  let lastDaemonDeadHosts = [];
+  const localDynamicDeadHosts = new Map(); // host -> { failCount, firstFailAt, lastFailAt, blockedUntil, hitsBlocked, lastBlockedAt, lastError }
+
+  function recordLocalTargetResolveFailure(targetHost, errMsg = 'TARGET_RESOLVE_FAILED_502', nowMs = now()) {
+    const h = String(targetHost || '').trim().toLowerCase().replace(/:\d+$/, '').slice(0, 120);
+    if (!h || isDeadCloudfrontHost(h) || isCoreLiveHost(h)) return null;
+    const prev = localDynamicDeadHosts.get(h);
+    let rec;
+    if (prev && (prev.blockedUntil > nowMs || (nowMs - prev.lastFailAt) <= DYNAMIC_DEAD_HOST_FAIL_WINDOW_MS)) {
+      rec = prev;
+      rec.failCount += 1;
+      rec.lastFailAt = nowMs;
+      rec.lastError = String(errMsg || rec.lastError || 'TARGET_RESOLVE_FAILED_502').slice(0, 120);
+    } else {
+      if (!prev && localDynamicDeadHosts.size >= DYNAMIC_DEAD_HOST_MAX_ENTRIES) {
+        let oldestKey = null;
+        let oldestAt = Infinity;
+        for (const [k, v] of localDynamicDeadHosts.entries()) {
+          if (v.lastFailAt < oldestAt) {
+            oldestAt = v.lastFailAt;
+            oldestKey = k;
+          }
+        }
+        if (oldestKey) localDynamicDeadHosts.delete(oldestKey);
+      }
+      rec = {
+        failCount: 1,
+        firstFailAt: nowMs,
+        lastFailAt: nowMs,
+        blockedUntil: 0,
+        hitsBlocked: prev ? Number(prev.hitsBlocked || 0) : 0,
+        lastBlockedAt: prev ? Number(prev.lastBlockedAt || 0) : 0,
+        lastError: String(errMsg || 'TARGET_RESOLVE_FAILED_502').slice(0, 120)
+      };
+      localDynamicDeadHosts.set(h, rec);
+    }
+    if (rec.failCount >= DYNAMIC_DEAD_HOST_THRESHOLD) {
+      rec.blockedUntil = nowMs + DYNAMIC_DEAD_HOST_TTL_MS;
+    }
+    return rec;
+  }
+
+  function clearLocalDynamicDeadHost(targetHost) {
+    const h = String(targetHost || '').trim().toLowerCase().replace(/:\d+$/, '');
+    if (h) localDynamicDeadHosts.delete(h);
+  }
+
+  function isLocalDynamicDeadHost(targetHost, nowMs = now()) {
+    const h = String(targetHost || '').trim().toLowerCase().replace(/:\d+$/, '');
+    if (!h || isCoreLiveHost(h)) return false;
+    const rec = localDynamicDeadHosts.get(h);
+    if (!rec || !rec.blockedUntil) return false;
+    if (rec.blockedUntil > nowMs) {
+      rec.hitsBlocked += 1;
+      rec.lastBlockedAt = nowMs;
+      return true;
+    }
+    localDynamicDeadHosts.delete(h);
+    return false;
+  }
+
+  function getLocalDeadHosts(limit = 20, nowMs = now()) {
+    for (const [h, rec] of localDynamicDeadHosts.entries()) {
+      const staleBlocked = rec.blockedUntil > 0 && rec.blockedUntil <= nowMs;
+      const staleUnblocked = rec.blockedUntil === 0 && (nowMs - rec.lastFailAt) > DYNAMIC_DEAD_HOST_FAIL_WINDOW_MS;
+      if (staleBlocked || staleUnblocked) {
+        localDynamicDeadHosts.delete(h);
+      }
+    }
+    return Array.from(localDynamicDeadHosts.entries())
+      .map(([host, rec]) => ({
+        host,
+        blocked: rec.blockedUntil > nowMs,
+        failCount: rec.failCount,
+        hitsBlocked: rec.hitsBlocked,
+        blockedUntil: rec.blockedUntil,
+        lastFailAt: rec.lastFailAt,
+        lastError: rec.lastError
+      }))
+      .sort((a, b) => (Number(b.blocked) - Number(a.blocked)) || (b.hitsBlocked - a.hitsBlocked) || (b.failCount - a.failCount))
+      .slice(0, limit);
+  }
+  let lastCentralHealthSummary = {
+    quarantinedIpCount: 0,
+    quarantinedSubnetCount: 0,
+    quarantinedSubnets: [],
+    degradedIps: [],
+    lastProbeAt: 0
+  };
   const ROTATE_HISTORY_TTL_MS = 20 * 60 * 1000;
   const SIGNUP_EXCLUDE_TTL_MS = 30 * 60 * 1000;
   let lastSurchargeConfig = {
@@ -591,6 +953,170 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       const { customIpGroups } = readCustomIpGroupsState();
       overlayHomeCustomGroupLeases(customIpGroups);
     }
+    if (res.healthSummary && typeof res.healthSummary === 'object') {
+      lastCentralHealthSummary = {
+        quarantinedIpCount: Number(res.healthSummary.quarantinedIpCount) || 0,
+        quarantinedSubnetCount: Number(res.healthSummary.quarantinedSubnetCount) || 0,
+        quarantinedSubnets: Array.isArray(res.healthSummary.quarantinedSubnets) ? res.healthSummary.quarantinedSubnets : [],
+        degradedIps: Array.isArray(res.healthSummary.degradedIps) ? res.healthSummary.degradedIps : [],
+        lastProbeAt: Number(res.healthSummary.lastProbeAt) || 0
+      };
+    }
+  }
+
+  function recordLocalTunnelHealth(profileId, lease, ok, err = null) {
+    if (!profileId) return;
+    const nowMs = now();
+    const prev = lastDaemonHealthByProfile.get(profileId) || {};
+    const ip = String((lease && (lease.ip || lease.proxyHost)) || prev.lastIp || '').trim() || null;
+    const proxyId = String((lease && lease.proxyId) || prev.lastProxyId || '').trim() || null;
+    const subnet = getIpv4Subnet24(ip) || getIpv4Subnet24(lease && lease.proxyHost) || prev.lastSubnet || null;
+    const recentTimestamps = (Array.isArray(prev._recentFailTimestamps) ? prev._recentFailTimestamps : [])
+      .filter(ts => nowMs - ts <= 180000);
+    if (ok) {
+      lastDaemonHealthByProfile.set(profileId, {
+        consecutiveErrors: 0,
+        lastError: null,
+        lastErrorCode: null,
+        lastErrorAt: prev.lastErrorAt || 0,
+        lastOkAt: nowMs,
+        lastIp: ip,
+        lastProxyId: proxyId,
+        lastSubnet: subnet,
+        err502Count: 0,
+        err429Count: 0,
+        errTimeoutCount: 0,
+        recentFails: recentTimestamps.length,
+        _recentFailTimestamps: recentTimestamps
+      });
+      return;
+    }
+    const rawMsg = err ? String(err.message || err).slice(0, 160) : 'UPSTREAM_ERROR';
+    const errCode = classifyUpstreamErrorCode(rawMsg);
+    recentTimestamps.push(nowMs);
+    lastDaemonHealthByProfile.set(profileId, {
+      consecutiveErrors: Number(prev.consecutiveErrors || 0) + 1,
+      lastError: rawMsg,
+      lastErrorCode: errCode,
+      lastErrorAt: nowMs,
+      lastOkAt: prev.lastOkAt || 0,
+      lastIp: ip,
+      lastProxyId: proxyId,
+      lastSubnet: subnet,
+      err502Count: Number(prev.err502Count || 0) + (errCode === 'UPSTREAM_PROXY_HTTP_502' ? 1 : 0),
+      err429Count: Number(prev.err429Count || 0) + (errCode === 'UPSTREAM_PROXY_HTTP_429' ? 1 : 0),
+      errTimeoutCount: Number(prev.errTimeoutCount || 0) + (errCode === 'UPSTREAM_PROXY_TIMEOUT' ? 1 : 0),
+      recentFails: recentTimestamps.length,
+      _recentFailTimestamps: recentTimestamps
+    });
+  }
+
+  function clearProfileHealthOnProxyChange(profileId, nextLease = null) {
+    if (!profileId) return;
+    if (!nextLease || !nextLease.proxyId) {
+      lastDaemonHealthByProfile.delete(profileId);
+      return;
+    }
+    const prev = lastDaemonHealthByProfile.get(profileId);
+    if (prev && prev.lastProxyId && prev.lastProxyId !== nextLease.proxyId) {
+      lastDaemonHealthByProfile.delete(profileId);
+    }
+  }
+
+  function isProxyInCentralSummary(leaseOrProxy) {
+    if (!leaseOrProxy) return { degraded: false, subnetQuarantined: false, quarantinedUntilMs: 0, quarantineReason: null };
+    const nowMs = now();
+    const pid = String(leaseOrProxy.proxyId || '').trim();
+    const ip = String(leaseOrProxy.ip || leaseOrProxy.labelIp || leaseOrProxy.proxyHost || leaseOrProxy.host || '').trim();
+    const subnet = getIpv4Subnet24(ip) || getIpv4Subnet24(leaseOrProxy.proxyHost || leaseOrProxy.host);
+    let degraded = Boolean(leaseOrProxy.degraded);
+    let subnetQuarantined = Boolean(leaseOrProxy.subnetQuarantined);
+    let quarantinedUntilMs = Number(leaseOrProxy.quarantinedUntilMs || 0);
+    let quarantineReason = leaseOrProxy.quarantineReason || null;
+
+    if (lastCentralHealthSummary) {
+      for (const sItem of (lastCentralHealthSummary.quarantinedSubnets || [])) {
+        const sName = typeof sItem === 'string' ? sItem : sItem?.subnet;
+        const until = typeof sItem === 'object' ? Number(sItem?.quarantinedUntilMs || 0) : 0;
+        if (subnet && sName === subnet && (!until || until > nowMs)) {
+          subnetQuarantined = true;
+          quarantinedUntilMs = Math.max(quarantinedUntilMs, until);
+          quarantineReason = quarantineReason || sItem?.reason || sItem?.lastError || 'Subnet ถูกพักชั่วคราว';
+        }
+      }
+      for (const dItem of (lastCentralHealthSummary.degradedIps || [])) {
+        const dPid = typeof dItem === 'object' ? String(dItem?.proxyId || '').trim() : '';
+        const dIp = typeof dItem === 'object' ? String(dItem?.labelIp || dItem?.ip || dItem?.proxyHost || '').trim() : String(dItem || '').trim();
+        const until = typeof dItem === 'object' ? Number(dItem?.quarantinedUntilMs || 0) : 0;
+        if (((pid && dPid === pid) || (ip && dIp === ip)) && (!until || until > nowMs)) {
+          degraded = true;
+          quarantinedUntilMs = Math.max(quarantinedUntilMs, until);
+          quarantineReason = quarantineReason || dItem?.quarantineReason || dItem?.lastError || 'Proxy IP มีปัญหาต่อเนื่อง';
+        }
+      }
+    }
+    return { degraded, subnetQuarantined, quarantinedUntilMs, quarantineReason };
+  }
+
+  function getTunnelHealthSnapshot() {
+    const out = {};
+    const nowMs = now();
+    for (const [pid, h] of lastDaemonHealthByProfile.entries()) {
+      if (!h) continue;
+      const clean = { ...h };
+      delete clean._recentFailTimestamps;
+      if (Array.isArray(h._recentFailTimestamps)) {
+        clean.recentFails = h._recentFailTimestamps.filter(ts => nowMs - ts <= 180000).length;
+      }
+      const lease = activeLeases.get(pid) || null;
+      const centralMeta = isProxyInCentralSummary(lease);
+      clean.degraded = Boolean(centralMeta.degraded || Number(clean.consecutiveErrors || 0) >= 2 || Number(clean.recentFails || 0) >= 3);
+      clean.subnetQuarantined = Boolean(centralMeta.subnetQuarantined);
+      out[pid] = clean;
+    }
+    return out;
+  }
+
+  function getCentralHealthSummary() {
+    return {
+      quarantinedIpCount: Number(lastCentralHealthSummary?.quarantinedIpCount || 0),
+      quarantinedSubnetCount: Number(lastCentralHealthSummary?.quarantinedSubnetCount || 0),
+      quarantinedSubnets: Array.isArray(lastCentralHealthSummary?.quarantinedSubnets) ? [...lastCentralHealthSummary.quarantinedSubnets] : [],
+      degradedIps: Array.isArray(lastCentralHealthSummary?.degradedIps) ? [...lastCentralHealthSummary.degradedIps] : [],
+      lastProbeAt: Number(lastCentralHealthSummary?.lastProbeAt || 0)
+    };
+  }
+
+  function recordAutoRecoveryEvent(evt = {}) {
+    if (!evt || typeof evt !== 'object') return null;
+    const ts = Number(evt.ts) || now();
+    const profileId = String(evt.profileId || '').trim();
+    const entry = {
+      ts,
+      profileId,
+      profileName: evt.profileName || evt.screenLabel || profileId || null,
+      screenLabel: evt.screenLabel || evt.profileName || profileId || 'จอเกม',
+      oldIp: evt.oldIp || evt.previousIp || null,
+      newIp: evt.newIp || evt.nextIp || null,
+      reason: evt.reason || evt.reasonTh || 'จอค้าง/Proxy มีปัญหา — กู้จออัตโนมัติ',
+      reasonCode: evt.reasonCode || 'AUTO_RECOVER',
+      detail: evt.detail || null,
+      rotated: Boolean(evt.rotated),
+      customGroupProtected: Boolean(evt.customGroupProtected)
+    };
+    autoRecoveryEvents.unshift(entry);
+    while (autoRecoveryEvents.length > 30) autoRecoveryEvents.pop();
+    if (profileId) lastAutoRecoverAtByProfile.set(profileId, ts);
+    return entry;
+  }
+
+  function getAutoRecoveryHistory() {
+    return {
+      enabled: true,
+      totalCount: autoRecoveryEvents.length,
+      lastEventAt: autoRecoveryEvents[0]?.ts || 0,
+      recentEvents: autoRecoveryEvents.slice(0, 10)
+    };
   }
 
   function getThaiDateKey(ts = now()) {
@@ -784,7 +1310,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       }
       if (initEnabled && savedLeases.activeLeases && typeof savedLeases.activeLeases === 'object') {
         for (const [pid, l] of Object.entries(savedLeases.activeLeases)) {
-          if (pid && l && typeof l === 'object' && l.assigned && (l.proxyHost || l.ip) && !isProxyBlocked(l)) {
+          if (pid && l && typeof l === 'object' && !l.tempMarketSwap && l.assigned && (l.proxyHost || l.ip) && !isProxyBlocked(l)) {
             activeLeases.set(pid, { ...l, expiresAt: Math.max(Number(l.expiresAt) || 0, now() + LEASE_TTL_MS) });
           }
         }
@@ -812,10 +1338,13 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     try {
       const persistedActive = {};
       for (const [pid, l] of activeLeases.entries()) {
-        if (pid && l && l.assigned && !isProxyBlocked(l)) {
-          persistedActive[pid] = l;
-          if ((l.proxyHost || l.ip) && !l.useHomeIp) {
-            lastKnownLeases.set(pid, l);
+        const realLease = (l && l.tempMarketSwap === true)
+          ? (tempMarketSwapBackups.get(pid)?.originalLease || null)
+          : l;
+        if (pid && realLease && realLease.assigned && !realLease.tempMarketSwap && !isProxyBlocked(realLease)) {
+          persistedActive[pid] = realLease;
+          if ((realLease.proxyHost || realLease.ip) && !realLease.useHomeIp && !realLease.directHomeIp) {
+            lastKnownLeases.set(pid, realLease);
           }
         }
       }
@@ -1318,6 +1847,10 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       directTxBytes: trafficState.directTxBytes,
       directTotalBytes,
       byProfile: trafficState.byProfile,
+      topHosts: Array.isArray(lastDaemonTopHosts) ? lastDaemonTopHosts : [],
+      deadHosts: usePersistentDaemon
+        ? (Array.isArray(lastDaemonDeadHosts) ? lastDaemonDeadHosts : [])
+        : getLocalDeadHosts(20),
       assetCache: cacheStatus,
       billing: getBillingStatus()
     };
@@ -1375,6 +1908,15 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       forceDisableRev: raw.forceDisableRev || null,
       lastTestedIp: raw.lastTestedIp || null,
       lastTestedAt: raw.lastTestedAt || null,
+      ...(Array.isArray(raw.tunnelConnectTimeoutsMs)
+        ? { tunnelConnectTimeoutsMs: normalizeTimeoutsMs(raw.tunnelConnectTimeoutsMs, DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS, 2000, 15000) }
+        : {}),
+      ...(Array.isArray(raw.tunnelRetryDelaysMs)
+        ? { tunnelRetryDelaysMs: normalizeRetryDelaysMs(raw.tunnelRetryDelaysMs, DEFAULT_TUNNEL_RETRY_DELAYS_MS, 50, 10000) }
+        : {}),
+      ...(Array.isArray(raw.tunnelRetry429DelaysMs)
+        ? { tunnelRetry429DelaysMs: normalizeRetryDelaysMs(raw.tunnelRetry429DelaysMs, DEFAULT_TUNNEL_429_DELAYS_MS, 100, 15000) }
+        : {}),
       updatedAt: raw.updatedAt || null
     };
     cachedSettingsMtimeMs = statMtimeMs(settingsFile);
@@ -1395,6 +1937,15 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       ...(patch.forceDisableRev !== undefined ? { forceDisableRev: patch.forceDisableRev } : {}),
       ...(patch.lastTestedIp !== undefined ? { lastTestedIp: patch.lastTestedIp } : {}),
       ...(patch.lastTestedAt !== undefined ? { lastTestedAt: patch.lastTestedAt } : {}),
+      ...(Array.isArray(patch.tunnelConnectTimeoutsMs)
+        ? { tunnelConnectTimeoutsMs: normalizeTimeoutsMs(patch.tunnelConnectTimeoutsMs, DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS, 2000, 15000) }
+        : {}),
+      ...(Array.isArray(patch.tunnelRetryDelaysMs)
+        ? { tunnelRetryDelaysMs: normalizeRetryDelaysMs(patch.tunnelRetryDelaysMs, DEFAULT_TUNNEL_RETRY_DELAYS_MS, 50, 10000) }
+        : {}),
+      ...(Array.isArray(patch.tunnelRetry429DelaysMs)
+        ? { tunnelRetry429DelaysMs: normalizeRetryDelaysMs(patch.tunnelRetry429DelaysMs, DEFAULT_TUNNEL_429_DELAYS_MS, 100, 15000) }
+        : {}),
       updatedAt: now()
     };
     writeJson(settingsFile, next);
@@ -2215,11 +2766,13 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       settings: loadSettings(),
       leases: leasesObj,
       replaceLeases: true,
-      blockedProxies: Array.from(blockedProxies.values())
+      blockedProxies: Array.from(blockedProxies.values()),
+      directChallengeProfiles: Array.from(directChallengeProfiles),
+      replaceDirectChallenge: true
     };
   }
 
-  const EXPECTED_DAEMON_VERSION = 13;
+  const EXPECTED_DAEMON_VERSION = 20;
   let daemonVerifiedAt = 0;
 
   async function ensureDaemonRunning(forcePing = false) {
@@ -2233,6 +2786,9 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       if (ping && ping.ok) {
         if ((Number(ping.version) || 1) >= EXPECTED_DAEMON_VERSION) {
           daemonVerifiedAt = now();
+          lastDaemonVersion = Number(ping.version) || EXPECTED_DAEMON_VERSION;
+          if (Array.isArray(ping.topHosts)) lastDaemonTopHosts = ping.topHosts;
+          if (Array.isArray(ping.deadHosts)) lastDaemonDeadHosts = ping.deadHosts;
           if (Array.isArray(ping.tunnels)) {
             for (const dt of ping.tunnels) {
               if (dt && dt.profileId && dt.port && !tunnels.has(dt.profileId)) {
@@ -2245,11 +2801,19 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
                   sockets: new Set()
                 });
               }
+              if (dt && dt.profileId && dt.health && typeof dt.health === 'object') {
+                lastDaemonHealthByProfile.set(dt.profileId, { ...dt.health });
+              }
+            }
+          }
+          if (ping.tunnelHealth && typeof ping.tunnelHealth === 'object') {
+            for (const [pid, h] of Object.entries(ping.tunnelHealth)) {
+              if (pid && h && typeof h === 'object') lastDaemonHealthByProfile.set(pid, { ...h });
             }
           }
           return true;
         }
-        // Outdated daemon (e.g. v1 fail-open) -> gracefully upgrade to v2 fail-closed and restore tunnel ports
+        // Outdated daemon -> gracefully upgrade to v15 and restore tunnel ports
         daemonVerifiedAt = 0;
         prevTunnelsToRestore = Array.isArray(ping.tunnels) ? ping.tunnels : [];
         await daemonRequest('POST', '/shutdown', {}, 1200).catch(() => {});
@@ -2263,14 +2827,28 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     daemonSpawnPromise = (async () => {
       try {
         const { spawn } = require('child_process');
-        const daemonScript = path.join(__dirname, 'proxy_tunnel_daemon.js');
-        if (!fs.existsSync(daemonScript)) return false;
-        const child = spawn(process.execPath, [
-          daemonScript,
-          '--data-dir', dataDir,
-          '--port', String(daemonControlPort),
-          '--supervisor-pid', String(supervisorPid)
-        ], {
+        const isProtectedBoot = process.env.PMHEE_PROTECTED_RUNTIME === '1' && Boolean(process.env.PMHEE_BOOT_SCRIPT);
+        let spawnArgs;
+        if (isProtectedBoot) {
+          if (!fs.existsSync(process.env.PMHEE_BOOT_SCRIPT)) return false;
+          spawnArgs = [
+            process.env.PMHEE_BOOT_SCRIPT,
+            '--entry=proxy_tunnel_daemon',
+            '--data-dir', dataDir,
+            '--port', String(daemonControlPort),
+            '--supervisor-pid', String(supervisorPid)
+          ];
+        } else {
+          const daemonScript = path.join(__dirname, 'proxy_tunnel_daemon.js');
+          if (!fs.existsSync(daemonScript)) return false;
+          spawnArgs = [
+            daemonScript,
+            '--data-dir', dataDir,
+            '--port', String(daemonControlPort),
+            '--supervisor-pid', String(supervisorPid)
+          ];
+        }
+        const child = spawn(process.execPath, spawnArgs, {
           detached: true,
           stdio: 'ignore',
           windowsHide: true
@@ -2282,6 +2860,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
             const ping = await daemonRequest('GET', '/ping', null, 1000);
             if (ping && ping.ok) {
               daemonVerifiedAt = now();
+              lastDaemonVersion = Number(ping.version) || EXPECTED_DAEMON_VERSION;
               await daemonRequest('POST', '/sync', buildDaemonSyncPayload(), 2000).catch(() => {});
               for (const dt of prevTunnelsToRestore) {
                 if (dt && dt.profileId && dt.port) {
@@ -2339,17 +2918,122 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
           }
         }
       }
+      if (res && res.ok && res.tunnelHealth && typeof res.tunnelHealth === 'object') {
+        for (const [pid, h] of Object.entries(res.tunnelHealth)) {
+          if (pid && h && typeof h === 'object') {
+            lastDaemonHealthByProfile.set(pid, { ...h });
+          }
+        }
+      }
+      if (res && res.ok && Array.isArray(res.topHosts)) {
+        lastDaemonTopHosts = res.topHosts;
+      }
+      if (res && res.ok && Array.isArray(res.deadHosts)) {
+        lastDaemonDeadHosts = res.deadHosts;
+      }
     } catch (_) {}
   }
 
+  async function reportDegradedProxiesToCentral({ force = false } = {}) {
+    const settings = loadSettings();
+    if (!settings.enabled || settings.mode !== 'owner-queue') {
+      return { success: false, skipped: 'mode_not_owner_queue', reports: [] };
+    }
+    const canReport = typeof solver?.proxyScreenHealth === 'function' || typeof solver?.serviceRequest === 'function';
+    if (!canReport) {
+      return { success: false, skipped: 'solver_unavailable', reports: [] };
+    }
+    const nowMs = now();
+    const byProxyId = new Map();
+    for (const [pid, h] of lastDaemonHealthByProfile.entries()) {
+      if (!h || typeof h !== 'object') continue;
+      const lease = activeLeases.get(pid);
+      if (!lease || !lease.assigned || lease.useHomeIp || lease.directHomeIp || !lease.proxyId) continue;
+      if (h.lastProxyId && h.lastProxyId !== lease.proxyId) continue;
+      const consec = Number(h.consecutiveErrors || 0);
+      const recent = Array.isArray(h._recentFailTimestamps)
+        ? h._recentFailTimestamps.filter(ts => nowMs - ts <= 180000).length
+        : Number(h.recentFails || 0);
+      const code = String(h.lastErrorCode || '');
+      const hasTimeoutOr502 = (Number(h.err502Count || 0) + Number(h.errTimeoutCount || 0)) > 0;
+      const isNonIpError = code === 'TARGET_RESOLVE_FAILED' ||
+        code === 'UPSTREAM_PROXY_HTTP_429_CONCURRENCY' ||
+        (code === 'UPSTREAM_PROXY_HTTP_429' && !hasTimeoutOr502);
+      const isTargetErr = !isNonIpError && (
+        ['UPSTREAM_PROXY_TIMEOUT', 'UPSTREAM_PROXY_HTTP_502', 'UPSTREAM_PROXY_HTTP_503'].includes(code) ||
+        hasTimeoutOr502
+      );
+      if (!isTargetErr || (consec < 2 && recent < 3)) continue;
+
+      const lastSent = lastHealthReportAtByProxyId.get(lease.proxyId) || 0;
+      if (!force && lastSent > 0 && (nowMs - lastSent < 45000)) continue;
+
+      const prevAgg = byProxyId.get(lease.proxyId);
+      if (!prevAgg || consec > prevAgg.consecutiveErrors) {
+        byProxyId.set(lease.proxyId, {
+          proxyId: lease.proxyId,
+          proxyHost: lease.proxyHost || lease.ip || h.lastIp || '',
+          ...(Number(lease.proxyPort) > 0 ? { proxyPort: Number(lease.proxyPort) } : {}),
+          errorCode: code || 'UPSTREAM_PROXY_ERROR',
+          consecutiveErrors: consec,
+          err502: Math.max(Number(h.err502Count || 0), prevAgg?.err502 || 0),
+          err429: Math.max(Number(h.err429Count || 0), prevAgg?.err429 || 0),
+          errTimeout: Math.max(Number(h.errTimeoutCount || 0), prevAgg?.errTimeout || 0),
+          ...(Number(h.lastLatencyMs) > 0 ? { latencyMs: Number(h.lastLatencyMs) } : {})
+        });
+      }
+    }
+    const reports = Array.from(byProxyId.values()).slice(0, 30);
+    if (reports.length === 0) {
+      return { success: true, accepted: 0, reports: [] };
+    }
+    for (const r of reports) {
+      lastHealthReportAtByProxyId.set(r.proxyId, nowMs);
+    }
+    try {
+      const payload = {
+        machineId: getMachineId(),
+        machineHwid: currentMachineHwid,
+        reports
+      };
+      const res = typeof solver.proxyScreenHealth === 'function'
+        ? await solver.proxyScreenHealth(payload)
+        : await solver.serviceRequest('/v1/aetheria/pmheenc/proxy/screen-health', payload);
+      if (res && typeof res === 'object') {
+        if (res.healthSummary) ingestServerCustomMeta(res);
+        const qIdSet = new Set(Array.isArray(res.quarantinedProxyIds) ? res.quarantinedProxyIds : []);
+        const qSubSet = new Set(Array.isArray(res.quarantinedSubnets) ? res.quarantinedSubnets : []);
+        if (qIdSet.size > 0 || qSubSet.size > 0) {
+          for (const l of activeLeases.values()) {
+            if (!l || !l.assigned || l.useHomeIp) continue;
+            const sub = getIpv4Subnet24(l.ip || l.proxyHost);
+            if (l.proxyId && qIdSet.has(l.proxyId)) l.degraded = true;
+            if (sub && qSubSet.has(sub)) l.subnetQuarantined = true;
+          }
+        }
+      }
+      return res || { success: true, accepted: reports.length };
+    } catch (err) {
+      return { success: false, error: err?.message || 'HEALTH_REPORT_FAILED' };
+    }
+  }
+
+  let daemonDrainTimer = null;
+  let healthReportTimer = null;
   if (usePersistentDaemon) {
     ensureDaemonRunning().then(ok => {
       if (ok) syncDaemonState().catch(() => {});
     }).catch(() => {});
-    const daemonDrainTimer = setInterval(() => {
+    daemonDrainTimer = setInterval(() => {
       drainDaemonTraffic().catch(() => {});
     }, 3000);
     daemonDrainTimer.unref?.();
+  }
+  if (process.env.PELICAN_TEST_INSTANCE !== '1') {
+    healthReportTimer = setInterval(() => {
+      reportDegradedProxiesToCentral().catch(() => {});
+    }, 20000);
+    healthReportTimer.unref?.();
   }
 
   async function acquireLeasesForProfiles(profileIds = []) {
@@ -2482,16 +3166,36 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     return [...homeLeases, ...allocateFromLocalPool(reqProfiles)];
   }
 
-  function resetProfileSockets(profileId) {
+  function resetProfileSockets(profileId, { challengeOnly = false } = {}) {
     if (usePersistentDaemon) {
-      daemonRequest('POST', '/reset-sockets', { profileId }, 1500).catch(() => {});
+      daemonRequest('POST', '/reset-sockets', { profileId, challengeOnly: Boolean(challengeOnly) }, 1500).catch(() => {});
     }
     const t = tunnels.get(profileId);
     if (!t || !t.sockets) return;
     for (const sock of Array.from(t.sockets)) {
+      if (challengeOnly && !isChallengeVerificationHost(socketTargetHosts.get(sock))) {
+        continue;
+      }
       try { sock.destroy(); } catch (_) {}
+      t.sockets.delete(sock);
     }
-    t.sockets.clear();
+    if (!challengeOnly) t.sockets.clear();
+  }
+
+  async function setDirectChallengeProfile(profileId, enabled = true, { resetChallengeSockets = true } = {}) {
+    const pid = String(profileId || '').trim();
+    if (!pid) return { ok: false, error: 'INVALID_PROFILE_ID' };
+    if (enabled) directChallengeProfiles.add(pid);
+    else directChallengeProfiles.delete(pid);
+    if (usePersistentDaemon) {
+      await daemonRequest('POST', '/sync', buildDaemonSyncPayload(), 2000).catch(() => syncDaemonState());
+      if (resetChallengeSockets) {
+        await daemonRequest('POST', '/reset-sockets', { profileId: pid, challengeOnly: true }, 1500).catch(() => {});
+      }
+    } else if (resetChallengeSockets) {
+      resetProfileSockets(pid, { challengeOnly: true });
+    }
+    return { ok: true, profileId: pid, directChallenge: Boolean(enabled) };
   }
 
   async function ensureProfileTunnel(profileId, debugPort = 48876, opts = {}) {
@@ -2535,8 +3239,9 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     if (existing && existing.starting) return existing.starting;
 
     const sockets = new Set();
-    const trackSocket = s => {
+    const trackSocket = (s, targetHost = '') => {
       if (!s) return;
+      if (targetHost) socketTargetHosts.set(s, String(targetHost).toLowerCase());
       sockets.add(s);
       s.once('close', () => sockets.delete(s));
     };
@@ -2544,6 +3249,9 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     const resolveTunnelRouting = async targetHost => {
       const settings = loadSettings();
       const rawLease = activeLeases.get(profileId) || null;
+      if (directChallengeProfiles.has(profileId) && isChallengeVerificationHost(targetHost)) {
+        return { lease: rawLease, missingRequiredLease: false, useProxy: false };
+      }
       const signupOnlyLease = Boolean(
         !settings.enabled &&
         rawLease &&
@@ -2595,6 +3303,11 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       }
       const targetHost = parsed.hostname;
       const targetPort = Number(parsed.port) || 80;
+      trackSocket(req.socket, targetHost);
+      if (isDeadCloudfrontHost(targetHost) || isLocalDynamicDeadHost(targetHost)) {
+        res.writeHead(410, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Host unresolvable (cached)');
+      }
       const { lease, missingRequiredLease, useProxy } = await resolveTunnelRouting(targetHost);
       if (missingRequiredLease) {
         res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -2610,7 +3323,8 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
             timeoutMs: 12000,
             maxAttempts: 2
           });
-          trackSocket(upstream);
+          clearLocalDynamicDeadHost(targetHost);
+          trackSocket(upstream, targetHost);
           const headerLines = [`${req.method} ${parsed.pathname + parsed.search} HTTP/1.1`];
           for (const [hk, hv] of Object.entries(req.headers)) {
             if (hk.toLowerCase() === 'proxy-connection' || hv === undefined) continue;
@@ -2629,7 +3343,11 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
           upstream.pipe(res.socket || upstream);
           upstream.on('error', () => { try { res.destroy(); } catch (_) {} });
           return;
-        } catch (_) {
+        } catch (err) {
+          const errMsg = String(err?.message || '');
+          if (err?.isTargetError || /TARGET_RESOLVE_FAILED/.test(errMsg)) {
+            recordLocalTargetResolveFailure(targetHost, errMsg);
+          }
           if (!res.headersSent) res.writeHead(502);
           return res.end('Bad Gateway');
         }
@@ -2649,6 +3367,14 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
         headers,
         timeout: 15000
       }, proxyRes => {
+        if (useProxy) {
+          const wsReason = String(proxyRes.headers?.['x-webshare-reason'] || '');
+          if (proxyRes.statusCode === 502 && /target_connect_resolve_failed/i.test(wsReason)) {
+            recordLocalTargetResolveFailure(targetHost, 'TARGET_RESOLVE_FAILED_502');
+          } else if (proxyRes.statusCode < 500) {
+            clearLocalDynamicDeadHost(targetHost);
+          }
+        }
         proxyRes.on('data', chunk => {
           recordTraffic(profileId, chunk.length, 0, useProxy);
         });
@@ -2662,17 +3388,22 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
         if (!res.headersSent) res.writeHead(502);
         res.end('Bad Gateway');
       });
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          try { proxyReq.destroy(); } catch (_) {}
+        }
+      });
       req.pipe(proxyReq);
     });
 
     server.on('connect', async (req, clientSocket, head) => {
       trackSocket(clientSocket);
+      clientSocket.allowHalfOpen = false;
       clientSocket.setNoDelay(true);
       try { clientSocket.setKeepAlive(true, 15000); } catch (_) {}
-      const [rawHost, rawPort] = String(req.url || '').split(':');
-      const targetHost = (rawHost || '').trim();
-      const targetPort = Number(rawPort) || 443;
-      if (!targetHost) {
+      const { targetHost, targetPort } = parseConnectAuthority(req.url, 443);
+      trackSocket(clientSocket, targetHost);
+      if (!targetHost || isDeadCloudfrontHost(targetHost) || isLocalDynamicDeadHost(targetHost)) {
         clientSocket.destroy();
         return;
       }
@@ -2697,29 +3428,35 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
           }
           upstream.on('data', chunk => recordTraffic(profileId, chunk.length, 0, false));
           clientSocket.on('data', chunk => recordTraffic(profileId, 0, chunk.length, false));
-          upstream.pipe(clientSocket);
-          clientSocket.pipe(upstream);
+          bridgeTunnelSockets(clientSocket, upstream);
         });
-        trackSocket(upstream);
-        upstream.on('error', () => clientSocket.destroy());
-        clientSocket.on('error', () => upstream.destroy());
+        trackSocket(upstream, targetHost);
+        upstream.once('error', () => { try { clientSocket.destroy(); } catch (_) {} });
+        clientSocket.once('error', () => { try { upstream.destroy(); } catch (_) {} });
         return;
       }
 
       // Connect through assigned upstream proxy (1 IP : N screens) with automatic fast retries
       try {
+        const st = loadSettings();
         const { socket: upstream, head: upstreamHead } = await connectUpstream({
           lease,
           targetHost,
           targetPort,
           timeoutMs: 12000,
-          maxAttempts: 3
+          maxAttempts: Math.max(1, Math.min(2, (st.tunnelConnectTimeoutsMs && st.tunnelConnectTimeoutsMs.length) || 2)),
+          connectTimeoutsMs: st.tunnelConnectTimeoutsMs,
+          retryDelaysMs: st.tunnelRetryDelaysMs,
+          retry429DelaysMs: st.tunnelRetry429DelaysMs,
+          isAborted: () => clientSocket.destroyed
         });
         if (clientSocket.destroyed) {
           upstream.destroy();
           return;
         }
-        trackSocket(upstream);
+        clearLocalDynamicDeadHost(targetHost);
+        recordLocalTunnelHealth(profileId, lease, true);
+        trackSocket(upstream, targetHost);
         clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head && head.length) {
           recordTraffic(profileId, 0, head.length, true);
@@ -2731,11 +3468,14 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
         }
         upstream.on('data', chunk => recordTraffic(profileId, chunk.length, 0, true));
         clientSocket.on('data', chunk => recordTraffic(profileId, 0, chunk.length, true));
-        upstream.pipe(clientSocket);
-        clientSocket.pipe(upstream);
-        upstream.on('error', () => clientSocket.destroy());
-        clientSocket.on('error', () => upstream.destroy());
+        bridgeTunnelSockets(clientSocket, upstream);
       } catch (err) {
+        const errMsg = String(err?.message || '');
+        if (err?.isTargetError || /TARGET_RESOLVE_FAILED/.test(errMsg)) {
+          recordLocalTargetResolveFailure(targetHost, errMsg);
+        } else if (!/CLIENT_SOCKET_CLOSED/.test(errMsg)) {
+          recordLocalTunnelHealth(profileId, lease, false, err);
+        }
         // Do NOT send HTTP/1.1 502 Bad Gateway on CONNECT, because Chromium caches 502 proxy responses
         // in BadProxyList for 10-20s and blocks subsequent page refreshes with ERR_TUNNEL_CONNECTION_FAILED.
         clientSocket.destroy();
@@ -2784,15 +3524,16 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     return starting;
   }
 
-  async function probeProfileUpstream(profileId, { timeoutMs = 4500 } = {}) {
+  async function probeProfileUpstream(profileId, { timeoutMs = 4500, targetHost = 'nightfall.nightcamp.app' } = {}) {
     if (!profileId) return { ok: false, error: 'INVALID_PROFILE' };
+    const effectiveTargetHost = String(targetHost || 'nightfall.nightcamp.app').trim() || 'nightfall.nightcamp.app';
     if (usePersistentDaemon) {
       try {
         const ok = await ensureDaemonRunning();
         if (ok) {
           const res = await daemonRequest('POST', '/probe-upstream', {
             profileId,
-            targetHost: 'play.nightcamp.app',
+            targetHost: effectiveTargetHost,
             targetPort: 443,
             timeoutMs
           }, Math.max(2500, timeoutMs + 1500));
@@ -2816,18 +3557,20 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     try {
       const { socket } = await connectUpstream({
         lease,
-        targetHost: 'play.nightcamp.app',
+        targetHost: effectiveTargetHost,
         targetPort: 443,
         timeoutMs,
         maxAttempts: 1
       });
       try { socket.destroy(); } catch (_) {}
+      recordLocalTunnelHealth(profileId, lease, true);
       return {
         ok: true,
         ip: lease.ip || lease.proxyHost,
         latencyMs: Math.max(0, now() - startAt)
       };
     } catch (err) {
+      recordLocalTunnelHealth(profileId, lease, false, err);
       return {
         ok: false,
         ip: lease.ip || lease.proxyHost,
@@ -2836,7 +3579,14 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     }
   }
 
-  async function verifyOrRepairProfileProxy(profileId, { debugPort = 48876, allowAutoRotate = true } = {}) {
+  async function verifyOrRepairProfileProxy(profileId, {
+    debugPort = 48876,
+    allowAutoRotate = true,
+    singleScreenOnly = false,
+    forceRotateIfDegraded = false,
+    forceRotate = false,
+    allGroupMembersStuck = false
+  } = {}) {
     if (!profileId) return { ok: false, mode: 'invalid', rotated: false, error: 'INVALID_PROFILE' };
     const settings = loadSettings();
     const isSignupOnly = hasSignupOnlyLease(profileId);
@@ -2846,6 +3596,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
 
     if (usePersistentDaemon) {
       await ensureDaemonRunning(true).catch(() => {});
+      await drainDaemonTraffic().catch(() => {});
     }
 
     let acq = null;
@@ -2887,25 +3638,73 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       };
     }
 
+    const prevIp = lease.ip || lease.proxyHost || '';
+    const daemonHealth = lastDaemonHealthByProfile.get(profileId) || null;
+    const centralMeta = isProxyInCentralSummary(lease);
+    const isCentralDegraded = Boolean(centralMeta.degraded || centralMeta.subnetQuarantined);
+    const isDaemonDegraded = Boolean(daemonHealth && Number(daemonHealth.consecutiveErrors || 0) >= 3);
+    const degradedDetected = isCentralDegraded || isDaemonDegraded;
+
     const probe = await probeProfileUpstream(profileId, { timeoutMs: 4500 });
-    if (!probe.ok && allowAutoRotate) {
-      const prevIp = lease.ip || lease.proxyHost || '';
+    const probeErrStr = String(probe?.error || '');
+    const isConcurrencySaturation = /UPSTREAM_PROXY_HTTP_429_CONCURRENCY|UPSTREAM_PROXY_HTTP_429|TARGET_RESOLVE_FAILED/i.test(probeErrStr);
+    const shouldRotate = Boolean(
+      allowAutoRotate &&
+      !isConcurrencySaturation &&
+      (forceRotate || !probe.ok || (forceRotateIfDegraded && degradedDetected))
+    );
+
+    if ((!probe.ok && !isConcurrencySaturation) || degradedDetected) {
+      await reportDegradedProxiesToCentral({ force: true }).catch(() => {});
+    }
+
+    if (shouldRotate) {
       const isCustom = Boolean(lease.isCustomIp || (lease.ipGroupKey && String(lease.ipGroupKey).startsWith('custom:')));
       const customGroupId = isCustom ? String(lease.ipGroupKey || '').replace(/^custom:/, '') : undefined;
+
+      if (isCustom && allGroupMembersStuck !== true) {
+        return {
+          ok: Boolean(probe.ok),
+          mode: 'proxy',
+          rotated: false,
+          customGroupProtected: true,
+          previousIp: prevIp,
+          ip: prevIp,
+          tunnelPort: tunnel.port,
+          proxyServerUrl: tunnel.proxyUrl,
+          probeError: probe.ok ? null : (probe.error || null)
+        };
+      }
+
+      const avoidSubnetsSet = new Set();
+      const curSub = getIpv4Subnet24(prevIp) || getIpv4Subnet24(lease.proxyHost);
+      if (curSub) avoidSubnetsSet.add(curSub);
+      for (const qs of (lastCentralHealthSummary?.quarantinedSubnets || [])) {
+        const sName = typeof qs === 'string' ? qs : qs?.subnet;
+        if (sName) avoidSubnetsSet.add(sName);
+      }
+
       let rotatedOk = false;
+      let customGroupProtected = false;
       try {
         if (!settings.enabled && isSignupOnly) {
           const rotSignup = await acquireForSignupOnly(profileId, { debugPort, forceRotate: true });
           rotatedOk = Boolean(rotSignup && rotSignup.proxyServerUrl && rotSignup.lease);
         } else {
           const rotRes = await rotateIp({
-            scope: isCustom ? 'custom_group' : 'auto_block',
+            scope: (isCustom && !singleScreenOnly) ? 'custom_group' : 'single_screen',
             ...(customGroupId ? { customGroupId } : {}),
+            profileId,
             profileIds: [profileId],
+            allGroupMembersStuck: Boolean(allGroupMembersStuck),
+            avoidSubnets: Array.from(avoidSubnetsSet),
             ...(lease.proxyId ? { currentProxyId: lease.proxyId } : {}),
             ...(prevIp ? { currentIp: prevIp } : {})
           });
           rotatedOk = Boolean(rotRes && rotRes.success);
+          if (rotRes && (rotRes.customGroupProtected || rotRes.code === 'CUSTOM_GROUP_PROTECTED')) {
+            customGroupProtected = true;
+          }
         }
       } catch (_) {}
       await syncDaemonState().catch(() => {});
@@ -2913,15 +3712,20 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       resetProfileSockets(profileId);
       const nextLease = activeLeases.get(profileId) || lease;
       const nextIp = nextLease?.ip || nextLease?.proxyHost || prevIp;
+      const actuallyRotated = Boolean(rotatedOk && (nextLease?.proxyId !== lease.proxyId || nextIp !== prevIp));
+      if (actuallyRotated) {
+        clearProfileHealthOnProxyChange(profileId, nextLease);
+      }
       return {
         ok: rotatedOk,
         mode: 'proxy',
-        rotated: Boolean(rotatedOk && (nextLease?.proxyId !== lease.proxyId || nextIp !== prevIp)),
+        rotated: actuallyRotated,
+        ...(customGroupProtected ? { customGroupProtected: true } : {}),
         previousIp: prevIp,
         ip: nextIp,
         tunnelPort: nextTunnel.port,
         proxyServerUrl: nextTunnel.proxyUrl,
-        probeError: probe.error || null
+        probeError: probe.ok ? null : (probe.error || null)
       };
     }
 
@@ -2929,7 +3733,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       ok: Boolean(probe.ok),
       mode: 'proxy',
       rotated: false,
-      ip: lease.ip || lease.proxyHost || '',
+      ip: prevIp,
       tunnelPort: tunnel.port,
       proxyServerUrl: tunnel.proxyUrl,
       probeError: probe.ok ? null : (probe.error || null)
@@ -3234,6 +4038,322 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     return Boolean(l && l.assigned && l.signupOnly && !l.useHomeIp && !l.directHomeIp && !isProxyBlocked(l));
   }
 
+  async function acquireTemporaryNetworkSwap(profileId, {
+    debugPort = 48876,
+    avoidProfileIds = [],
+    avoidIps = [],
+    avoidProxyIds = [],
+    avoidSubnets = []
+  } = {}) {
+    const pid = String(profileId || '').trim();
+    if (!pid) {
+      return { ok: false, code: 'INVALID_PROFILE', error: 'ไม่พบรหัสโปรไฟล์' };
+    }
+    const settings = loadSettings();
+    if (!settings.enabled) {
+      return { ok: false, code: 'PROXY_DISABLED', error: 'ระบบ Proxy IP ปิดอยู่ — ไม่สามารถย้ายเครือข่ายชั่วคราวได้' };
+    }
+
+    if (tempMarketSwapBackups.has(pid)) {
+      await restoreTemporaryNetworkSwap(pid).catch(() => {});
+    }
+
+    const origLease = activeLeases.get(pid) || null;
+    const avoidProxyIdSet = new Set();
+    const avoidIpSet = new Set();
+    const avoidHostPortSet = new Set();
+    const avoidSubnetSet = new Set();
+
+    const addAvoidMeta = (meta) => {
+      if (!meta || typeof meta !== 'object') return;
+      if (meta.useHomeIp || meta.directHomeIp) return;
+      const pId = String(meta.proxyId || '').trim();
+      if (pId) avoidProxyIdSet.add(pId);
+      const rawIp = String(meta.labelIp || meta.ip || '').trim().toLowerCase();
+      if (rawIp) {
+        avoidIpSet.add(rawIp);
+        const sn = getIpv4Subnet24(rawIp);
+        if (sn) avoidSubnetSet.add(sn);
+      }
+      const rawHost = String(meta.proxyHost || meta.host || '').trim().toLowerCase();
+      if (rawHost) {
+        avoidIpSet.add(rawHost);
+        const sn = getIpv4Subnet24(rawHost);
+        if (sn) avoidSubnetSet.add(sn);
+        const prt = Number(meta.proxyPort || meta.port || 0);
+        if (prt > 0) avoidHostPortSet.add(`${rawHost}:${prt}`);
+      }
+    };
+
+    for (const id of (Array.isArray(avoidProxyIds) ? avoidProxyIds : [])) {
+      const s = String(id || '').trim();
+      if (s) avoidProxyIdSet.add(s);
+    }
+    for (const ip of (Array.isArray(avoidIps) ? avoidIps : [])) {
+      const s = String(ip || '').trim().toLowerCase();
+      if (s) {
+        avoidIpSet.add(s);
+        const sn = getIpv4Subnet24(s);
+        if (sn) avoidSubnetSet.add(sn);
+      }
+    }
+    for (const sn of (Array.isArray(avoidSubnets) ? avoidSubnets : [])) {
+      const s = String(sn || '').trim();
+      if (s) avoidSubnetSet.add(s);
+    }
+    for (const apid of (Array.isArray(avoidProfileIds) ? avoidProfileIds : [])) {
+      const cleanApid = String(apid || '').trim();
+      if (!cleanApid) continue;
+      addAvoidMeta(activeLeases.get(cleanApid) || lastKnownLeases.get(cleanApid) || null);
+    }
+    if (origLease && !origLease.useHomeIp && !origLease.directHomeIp) {
+      addAvoidMeta(origLease);
+    }
+
+    const baseEx = getExcludedProxyFilters();
+    for (const exId of (baseEx.excludeProxyIds || [])) avoidProxyIdSet.add(String(exId));
+    for (const exH of (baseEx.excludeHosts || [])) {
+      const low = String(exH || '').trim().toLowerCase();
+      if (!low) continue;
+      avoidIpSet.add(low);
+      avoidHostPortSet.add(low);
+    }
+
+    const normalizeCand = (raw) => {
+      if (!raw || typeof raw !== 'object') return null;
+      if (raw.useHomeIp || raw.directHomeIp) return null;
+      const host = String(raw.proxyHost || raw.host || '').trim();
+      const port = Number(raw.proxyPort || raw.port || 0);
+      if (!host || !Number.isFinite(port) || port <= 0) return null;
+      const ip = String(raw.labelIp || raw.ip || host).trim();
+      const proxyId = String(raw.proxyId || `${host}:${port}`).trim();
+      return {
+        proxyId,
+        ip,
+        host,
+        port,
+        user: String(raw.proxyUser ?? raw.user ?? ''),
+        pass: String(raw.proxyPass ?? raw.pass ?? ''),
+        scheme: String(raw.scheme || 'http'),
+        maxScreens: Number(raw.maxScreens || settings.maxScreensPerIp || DEFAULT_MAX_SCREENS_PER_IP),
+        tempBrokerProfileId: String(raw.tempBrokerProfileId || '')
+      };
+    };
+
+    const isCandidateAllowed = (cand) => {
+      if (!cand || !cand.host || !cand.port) return false;
+      if (isProxyBlocked(cand) || isProxyOnJailCooldown(cand)) return false;
+      if (cand.proxyId && avoidProxyIdSet.has(cand.proxyId)) return false;
+      const ipLow = String(cand.ip || '').trim().toLowerCase();
+      const hostLow = String(cand.host || '').trim().toLowerCase();
+      const hp = `${hostLow}:${cand.port}`;
+      if ((ipLow && avoidIpSet.has(ipLow)) || (hostLow && avoidIpSet.has(hostLow)) || avoidHostPortSet.has(hp)) {
+        return false;
+      }
+      return true;
+    };
+
+    const usageCount = new Map();
+    for (const [leasePid, l] of activeLeases.entries()) {
+      if (leasePid === pid || !l || !l.assigned || !l.proxyId || l.useHomeIp || l.directHomeIp) continue;
+      usageCount.set(l.proxyId, (usageCount.get(l.proxyId) || 0) + 1);
+    }
+
+    const pickBestCandidate = (candidates, requireDiffSubnet = false) => {
+      const valid = [];
+      const seenKey = new Set();
+      for (const raw of (Array.isArray(candidates) ? candidates : [])) {
+        const c = normalizeCand(raw);
+        if (!c || !isCandidateAllowed(c)) continue;
+        const dedupeKey = `${c.proxyId}::${c.host.toLowerCase()}:${c.port}`;
+        if (seenKey.has(dedupeKey)) continue;
+        seenKey.add(dedupeKey);
+        valid.push(c);
+      }
+      if (valid.length === 0) return null;
+      const diffSubnet = [];
+      const sameSubnet = [];
+      for (const c of valid) {
+        const sn = getIpv4Subnet24(c.ip) || getIpv4Subnet24(c.host);
+        if (sn && avoidSubnetSet.has(sn)) sameSubnet.push(c);
+        else diffSubnet.push(c);
+      }
+      const byUsage = (a, b) => (usageCount.get(a.proxyId) || 0) - (usageCount.get(b.proxyId) || 0);
+      diffSubnet.sort(byUsage);
+      sameSubnet.sort(byUsage);
+      if (requireDiffSubnet) return diffSubnet[0] || null;
+      return diffSubnet[0] || sameSubnet[0] || null;
+    };
+
+    const collectPoolCands = () => {
+      const { proxies } = loadPool();
+      return (Array.isArray(proxies) ? proxies : []).filter(p => p && p.enabled !== false);
+    };
+
+    const collectHealthyActiveLeaseCands = () => {
+      const out = [];
+      for (const [lPid, l] of activeLeases.entries()) {
+        if (!l || lPid === pid || !l.assigned || l.tempMarketSwap || l.useHomeIp || l.directHomeIp) continue;
+        const th = lastDaemonHealthByProfile.get(lPid) || null;
+        if (Number(th?.consecutiveErrors || 0) >= 2) continue;
+        out.push(l);
+      }
+      return out;
+    };
+
+    let chosen = null;
+    let source = '';
+    const tempBrokerProfileId = 'temp_mkt_' + pid.replace(/[^a-zA-Z0-9_-]/g, '').slice(-24);
+
+    if (settings.mode === 'local-pool') {
+      chosen = pickBestCandidate(collectPoolCands(), true);
+      if (chosen) source = 'temp-local-pool';
+      if (!chosen) {
+        chosen = pickBestCandidate(collectHealthyActiveLeaseCands(), false);
+        if (chosen) source = 'temp-active-lease';
+      }
+      if (!chosen) {
+        chosen = pickBestCandidate(collectPoolCands(), false);
+        if (chosen) source = 'temp-local-pool';
+      }
+    } else {
+      // owner-queue: 1) prefer instant different-/24 lease already in activeLeases
+      chosen = pickBestCandidate(collectHealthyActiveLeaseCands(), true);
+      if (chosen) source = 'temp-active-lease';
+
+      // 2) ask central broker for an isolated temporary lease
+      if (!chosen && typeof solver?.serviceRequest === 'function') {
+        try {
+          const exclIds = Array.from(avoidProxyIdSet).filter(id => /^[A-Za-z0-9_.:-]{1,128}$/.test(id));
+          const exclHosts = Array.from(new Set([...avoidIpSet, ...avoidHostPortSet])).slice(0, 64);
+          const res = await solver.serviceRequest('/v1/aetheria/pmheenc/proxy/screen-lease', {
+            machineId: getMachineId(),
+            maxScreensPerIp: 1,
+            profiles: [{ profileId: tempBrokerProfileId, ipGroupKey: 'auto', groupCap: 1 }],
+            purpose: 'market_temp_swap',
+            ...(exclIds.length > 0 ? { excludeProxyIds: exclIds } : {}),
+            ...(exclHosts.length > 0 ? { excludeHosts: exclHosts } : {})
+          });
+          if (res && typeof res === 'object') ingestServerCustomMeta(res);
+          const list = Array.isArray(res?.leases) ? res.leases : [];
+          const candRaw = list.find(l => l && l.profileId === tempBrokerProfileId && l.assigned) || list.find(l => l && l.assigned);
+          const candNorm = candRaw ? normalizeCand({ ...candRaw, tempBrokerProfileId }) : null;
+          if (candNorm && isCandidateAllowed(candNorm)) {
+            chosen = candNorm;
+            source = 'temp-broker';
+          } else if (candRaw && candRaw.assigned) {
+            solver.serviceRequest('/v1/aetheria/pmheenc/proxy/screen-release', {
+              machineId: getMachineId(),
+              profileIds: [tempBrokerProfileId]
+            }).catch(() => {});
+          }
+        } catch (_) {}
+      }
+
+      // 3) fallback to any distinct-IP active lease or local pool entry
+      if (!chosen) {
+        chosen = pickBestCandidate(collectHealthyActiveLeaseCands(), false);
+        if (chosen) source = 'temp-active-lease';
+      }
+      if (!chosen) {
+        chosen = pickBestCandidate(collectPoolCands(), false);
+        if (chosen) source = 'temp-local-pool';
+      }
+    }
+
+    if (!chosen) {
+      return {
+        ok: false,
+        code: 'NO_ALTERNATE_PROXY',
+        error: 'ไม่พบ Proxy IP อื่นที่ว่างและคนละเครือข่ายกับตัวรับสำหรับสลับชั่วคราว'
+      };
+    }
+
+    const tempLease = {
+      assigned: true,
+      tempMarketSwap: true,
+      tempMarketSwapSource: source,
+      useHomeIp: false,
+      directHomeIp: false,
+      ipMode: 'proxy',
+      profileId: pid,
+      proxyId: chosen.proxyId,
+      ip: chosen.ip || chosen.host,
+      proxyHost: chosen.host,
+      proxyPort: Number(chosen.port),
+      proxyUser: chosen.user || '',
+      proxyPass: chosen.pass || '',
+      scheme: chosen.scheme || 'http',
+      slotNo: 1,
+      maxScreens: chosen.maxScreens || settings.maxScreensPerIp || DEFAULT_MAX_SCREENS_PER_IP,
+      ipGroupKey: origLease?.ipGroupKey || 'auto',
+      renewedAt: now(),
+      expiresAt: now() + LEASE_TTL_MS
+    };
+
+    tempMarketSwapBackups.set(pid, {
+      originalLease: origLease ? { ...origLease } : null,
+      tempLease,
+      tempBrokerProfileId: chosen.tempBrokerProfileId || '',
+      source,
+      startedAt: now()
+    });
+    activeLeases.set(pid, tempLease);
+    await syncDaemonState().catch(() => {});
+    const tunnel = await ensureProfileTunnel(pid, debugPort).catch(() => null);
+    resetProfileSockets(pid);
+
+    const prevIpLabel = (origLease && (origLease.useHomeIp || origLease.directHomeIp))
+      ? 'IP บ้าน'
+      : (origLease?.ip || origLease?.proxyHost || '');
+    return {
+      ok: true,
+      swapped: true,
+      source,
+      previousIp: prevIpLabel,
+      newIp: tempLease.ip || tempLease.proxyHost,
+      newProxyId: tempLease.proxyId,
+      newSubnet24: getIpv4Subnet24(tempLease.ip || tempLease.proxyHost || '') || null,
+      tunnelPort: tunnel?.port || null,
+      lease: tempLease
+    };
+  }
+
+  async function restoreTemporaryNetworkSwap(profileId) {
+    const pid = String(profileId || '').trim();
+    if (!pid) return { ok: true, restored: false };
+    const bak = tempMarketSwapBackups.get(pid);
+    if (!bak) return { ok: true, restored: false };
+    tempMarketSwapBackups.delete(pid);
+
+    const cur = activeLeases.get(pid) || null;
+    if (!cur || cur.tempMarketSwap === true) {
+      if (bak.originalLease) {
+        activeLeases.set(pid, bak.originalLease);
+      } else {
+        activeLeases.delete(pid);
+      }
+    }
+    await syncDaemonState().catch(() => {});
+    resetProfileSockets(pid);
+    if (bak.tempBrokerProfileId && typeof solver?.serviceRequest === 'function') {
+      solver.serviceRequest('/v1/aetheria/pmheenc/proxy/screen-release', {
+        machineId: getMachineId(),
+        profileIds: [bak.tempBrokerProfileId]
+      }).catch(() => {});
+    }
+
+    const restoredIp = (bak.originalLease && (bak.originalLease.useHomeIp || bak.originalLease.directHomeIp))
+      ? 'IP บ้าน'
+      : (bak.originalLease?.ip || bak.originalLease?.proxyHost || 'direct');
+    return {
+      ok: true,
+      restored: true,
+      restoredIp,
+      previousTempIp: bak.tempLease?.ip || bak.tempLease?.proxyHost || ''
+    };
+  }
+
   async function rotateProfileForSignup(profileId, { debugPort = 48876, localProxySettings = null } = {}) {
     if (!profileId) {
       return { enabled: false, error: 'INVALID_PROFILE' };
@@ -3286,30 +4406,38 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
   }
 
   async function releaseProfile(profileId) {
+    const swapBak = tempMarketSwapBackups.get(profileId) || null;
+    if (swapBak) tempMarketSwapBackups.delete(profileId);
     const hadLease = activeLeases.has(profileId);
-    const oldLease = activeLeases.get(profileId);
-    if (oldLease && (oldLease.proxyId || oldLease.ip || oldLease.proxyHost) && !oldLease.useHomeIp) {
+    const oldLease = swapBak?.originalLease || activeLeases.get(profileId);
+    if (oldLease && !oldLease.tempMarketSwap && (oldLease.proxyId || oldLease.ip || oldLease.proxyHost) && !oldLease.useHomeIp) {
       lastKnownLeases.set(profileId, { ...oldLease, releasedAt: now() });
     }
     activeLeases.delete(profileId);
     saveStickyHistory();
     syncDaemonState().catch(() => {});
     resetProfileSockets(profileId);
-    if (hadLease && typeof solver?.serviceRequest === 'function') {
+    const releaseIds = [];
+    if (hadLease) releaseIds.push(profileId);
+    if (swapBak?.tempBrokerProfileId) releaseIds.push(swapBak.tempBrokerProfileId);
+    if (releaseIds.length > 0 && typeof solver?.serviceRequest === 'function') {
       solver.serviceRequest('/v1/aetheria/pmheenc/proxy/screen-release', {
         machineId: getMachineId(),
-        profileIds: [profileId]
+        profileIds: releaseIds
       }).catch(() => {});
     }
     return { success: true };
   }
 
   async function releaseAll() {
-    for (const [pid, oldLease] of activeLeases.entries()) {
-      if (oldLease && (oldLease.proxyId || oldLease.ip || oldLease.proxyHost) && !oldLease.useHomeIp) {
+    for (const [pid, activeLease] of activeLeases.entries()) {
+      const swapBak = tempMarketSwapBackups.get(pid) || null;
+      const oldLease = swapBak?.originalLease || activeLease;
+      if (oldLease && !oldLease.tempMarketSwap && (oldLease.proxyId || oldLease.ip || oldLease.proxyHost) && !oldLease.useHomeIp) {
         lastKnownLeases.set(pid, { ...oldLease, releasedAt: now() });
       }
     }
+    tempMarketSwapBackups.clear();
     activeLeases.clear();
     saveStickyHistory();
     syncDaemonState().catch(() => {});
@@ -3577,7 +4705,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
                 const proxyChanged = Boolean(prev && prev.proxyId && prev.proxyId !== rl.proxyId);
                 const metaChanged = Boolean(!prev || proxyChanged || prev.slotNo !== rl.slotNo || prev.activeOnIp !== rl.activeOnIp || (prev.ipGroupKey || 'auto') !== effGroupKey);
                 if (metaChanged) {
-                  activeLeases.set(rl.profileId, {
+                  const nextLease = {
                     ...prev,
                     ...rl,
                     ipGroupKey: effGroupKey,
@@ -3585,17 +4713,28 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
                     assigned: true,
                     source: 'owner-queue',
                     renewedAt: prev?.renewedAt || now()
-                  });
+                  };
+                  activeLeases.set(rl.profileId, nextLease);
                   stickyHistory.set(rl.profileId, rl.proxyId);
                   syncedChanged = true;
                   if (proxyChanged) {
+                    clearProfileHealthOnProxyChange(rl.profileId, nextLease);
                     resetProfileSockets(rl.profileId);
                   }
+                } else if (prev) {
+                  prev.degraded = Boolean(rl.degraded);
+                  prev.subnetQuarantined = Boolean(rl.subnetQuarantined);
+                  prev.quarantinedUntilMs = Number(rl.quarantinedUntilMs || 0);
+                  prev.quarantineReason = rl.quarantineReason || null;
                 }
               } else if (prev) {
                 prev.slotNo = rl.slotNo || prev.slotNo;
                 prev.activeOnIp = rl.activeOnIp || prev.activeOnIp;
                 prev.maxScreens = rl.maxScreens || maxPerIp;
+                prev.degraded = Boolean(rl.degraded);
+                prev.subnetQuarantined = Boolean(rl.subnetQuarantined);
+                prev.quarantinedUntilMs = Number(rl.quarantinedUntilMs || 0);
+                prev.quarantineReason = rl.quarantineReason || null;
               }
             }
             if (syncedChanged) {
@@ -3620,6 +4759,17 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       const tunnel = tunnels.get(l.profileId) || null;
       const pTraffic = trafficState.byProfile[l.profileId] || { proxyRxBytes: 0, proxyTxBytes: 0 };
       const pBill = billing.byProfile?.[l.profileId] || null;
+      const thRaw = lastDaemonHealthByProfile.get(l.profileId) || null;
+      let thClean = null;
+      if (thRaw) {
+        thClean = { ...thRaw };
+        delete thClean._recentFailTimestamps;
+      }
+      const centralMeta = isProxyInCentralSummary(l);
+      const isDegraded = Boolean(
+        centralMeta.degraded ||
+        (thClean && (Number(thClean.consecutiveErrors || 0) >= 2 || Number(thClean.recentFails || 0) >= 3))
+      );
       return {
         profileId: l.profileId,
         proxyId: l.proxyId,
@@ -3639,7 +4789,12 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
         proxyTxBytes: pTraffic.proxyTxBytes || 0,
         proxyTotalBytes: (pTraffic.proxyRxBytes || 0) + (pTraffic.proxyTxBytes || 0),
         meritTotal: pBill?.totalMerit || 0,
-        meritToday: pBill?.todayMerit || 0
+        meritToday: pBill?.todayMerit || 0,
+        tunnelHealth: thClean,
+        degraded: isDegraded,
+        subnetQuarantined: Boolean(centralMeta.subnetQuarantined),
+        quarantinedUntilMs: centralMeta.quarantinedUntilMs || 0,
+        quarantineReason: centralMeta.quarantineReason || null
       };
     });
 
@@ -3719,7 +4874,10 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       traffic,
       assetCache: traffic.assetCache,
       surchargeConfig: getSurchargeConfig(),
-      customGroupLeases: getCustomGroupLeases()
+      customGroupLeases: getCustomGroupLeases(),
+      daemonVersion: lastDaemonVersion || EXPECTED_DAEMON_VERSION,
+      healthSummary: getCentralHealthSummary(),
+      autoRecovery: getAutoRecoveryHistory()
     };
   }
 
@@ -3735,7 +4893,9 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
 
     const scope = opts.scope === 'custom_group'
       ? 'custom_group'
-      : (opts.scope === 'all' ? 'all' : 'auto_block');
+      : (opts.scope === 'single_screen'
+        ? 'single_screen'
+        : (opts.scope === 'all' ? 'all' : 'auto_block'));
     const maxPerIp = settings.maxScreensPerIp || DEFAULT_MAX_SCREENS_PER_IP;
     const { customIpGroups, profileGroupMap } = readCustomIpGroupsState();
     overlayHomeCustomGroupLeases(customIpGroups);
@@ -3745,7 +4905,17 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       .map(p => p && p.id)
       .filter(pid => pid && !profileGroupMap.get(pid)?.useHomeIp);
 
-    const customGroupId = String(opts.customGroupId || opts.ipGroupId || '').trim();
+    const singleProfileId = String(
+      opts.profileId ||
+      (Array.isArray(opts.profileIds) && opts.profileIds.length > 0 ? opts.profileIds[0] : '') ||
+      ''
+    ).trim();
+    const allGroupMembersStuck = opts.allGroupMembersStuck === true;
+    const avoidSubnets = Array.isArray(opts.avoidSubnets)
+      ? Array.from(new Set(opts.avoidSubnets.map(s => String(s || '').trim()).filter(Boolean)))
+      : [];
+
+    let customGroupId = String(opts.customGroupId || opts.ipGroupId || '').trim();
     if (scope === 'custom_group') {
       if (!customGroupId) {
         return { success: false, code: 'INVALID_CUSTOM_GROUP_ID', error: 'ไม่พบรหัสวง IP พิเศษที่ต้องการเปลี่ยน IP' };
@@ -3756,10 +4926,37 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       }
     }
 
+    if (scope === 'single_screen') {
+      if (!singleProfileId) {
+        return { success: false, code: 'INVALID_PROFILE_ID', error: 'ไม่พบรหัสจอที่ต้องการสลับ IP' };
+      }
+      const cm = profileGroupMap.get(singleProfileId);
+      const curLease = activeLeases.get(singleProfileId) || null;
+      if ((cm && cm.useHomeIp) || curLease?.useHomeIp || curLease?.directHomeIp) {
+        return { success: false, code: 'HOME_IP_GROUP', error: 'จอนี้อยู่ในโหมดใช้ IP บ้าน (ไม่ได้ใช้ Proxy IP)' };
+      }
+      const isCustom = Boolean(cm || curLease?.isCustomIp || (curLease?.ipGroupKey && String(curLease.ipGroupKey).startsWith('custom:')));
+      if (isCustom) {
+        if (!customGroupId) {
+          customGroupId = cm?.ipGroupId || String(curLease?.ipGroupKey || '').replace(/^custom:/, '');
+        }
+        if (!allGroupMembersStuck) {
+          return {
+            success: false,
+            code: 'CUSTOM_GROUP_PROTECTED',
+            customGroupProtected: true,
+            error: 'จออยู่ในกลุ่ม Custom IP และยังมีจออื่นในกลุ่มทำงานปกติ — ไม่แยกกลุ่มอัตโนมัติ'
+          };
+        }
+      }
+    }
+
     const ipIndex = Number.isFinite(Number(opts.ipIndex)) && Number(opts.ipIndex) > 0 ? Math.floor(Number(opts.ipIndex)) : null;
     const scopeKey = scope === 'custom_group'
       ? `custom:${customGroupId}`
-      : (scope === 'all' ? 'all' : `auto:${ipIndex || 1}`);
+      : (scope === 'single_screen'
+        ? (customGroupId ? `custom:${customGroupId}` : `single:${singleProfileId}`)
+        : (scope === 'all' ? 'all' : `auto:${ipIndex || 1}`));
     const { avoidProxyIds, avoidIps } = getAvoidRotatedFilters(scopeKey);
 
     let currentProxyId = String(opts.currentProxyId || '').trim();
@@ -3768,6 +4965,12 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       const existingCl = customGroupLeasesMap.get(customGroupId);
       if (!currentProxyId && existingCl?.proxyId) currentProxyId = String(existingCl.proxyId);
       if (!currentIp && existingCl?.ip) currentIp = String(existingCl.ip);
+    } else if (scope === 'single_screen') {
+      const l = activeLeases.get(singleProfileId);
+      if (l && l.assigned && !l.useHomeIp) {
+        if (!currentProxyId && l.proxyId) currentProxyId = String(l.proxyId);
+        if (!currentIp && (l.ip || l.proxyHost)) currentIp = String(l.ip || l.proxyHost);
+      }
     } else if (scope === 'auto_block' && Array.isArray(opts.profileIds)) {
       for (const pid of opts.profileIds) {
         const l = activeLeases.get(pid);
@@ -3805,14 +5008,20 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
 
       try {
         const excludedFilters = getExcludedProxyFilters();
+        const reqProfileIds = Array.isArray(opts.profileIds) && opts.profileIds.length > 0
+          ? opts.profileIds
+          : (scope === 'single_screen' && singleProfileId ? [singleProfileId] : []);
         const res = await solver.serviceRequest('/v1/aetheria/pmheenc/proxy/screen-rotate', {
           machineId: getMachineId(),
           maxScreensPerIp: maxPerIp,
           customIpGroups: proxyCustomIpGroups,
           validProfileIds: validProfileIds.length > 0 ? validProfileIds : undefined,
           scope,
+          ...(scope === 'single_screen' && singleProfileId ? { profileId: singleProfileId } : {}),
+          ...(avoidSubnets.length > 0 ? { avoidSubnets } : {}),
+          ...(allGroupMembersStuck ? { allGroupMembersStuck: true } : {}),
           ...(ipIndex ? { ipIndex } : {}),
-          ...(Array.isArray(opts.profileIds) && opts.profileIds.length > 0 ? { profileIds: opts.profileIds } : {}),
+          ...(reqProfileIds.length > 0 ? { profileIds: reqProfileIds } : {}),
           ...(customGroupId ? { customGroupId } : {}),
           ...(currentProxyId ? { currentProxyId } : {}),
           ...(currentIp ? { currentIp } : {}),
@@ -3827,6 +5036,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
           return {
             success: false,
             code: res?.code || 'ROTATE_FAILED',
+            ...(res?.code === 'CUSTOM_GROUP_PROTECTED' ? { customGroupProtected: true } : {}),
             error: res?.error || 'ไม่สามารถเปลี่ยนเป็น IP ใหม่ได้ในขณะนี้',
             freeIpsRemaining: res?.freeIpsRemaining ?? lastRemoteFreeIps
           };
@@ -3836,37 +5046,46 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
         for (const r of rotatedList) {
           const itemScope = r.scope === 'custom_group'
             ? `custom:${r.customGroupId}`
-            : `auto:${r.ipIndex || ipIndex || 1}`;
+            : (r.scope === 'single_screen' ? `single:${r.profileId || singleProfileId}` : `auto:${r.ipIndex || ipIndex || 1}`);
           if (r.oldProxyId || r.oldIp) {
             recordRotatedProxy(itemScope, r.oldProxyId, r.oldIp);
             recordRotatedProxy('global', r.oldProxyId, r.oldIp);
           }
         }
+        if (rotatedList.length === 0 && scope === 'single_screen' && (res.previousProxyId || res.previousIp || currentProxyId || currentIp)) {
+          recordRotatedProxy(scopeKey, res.previousProxyId || currentProxyId, res.previousIp || currentIp);
+          recordRotatedProxy('global', res.previousProxyId || currentProxyId, res.previousIp || currentIp);
+        }
 
         const changedProfileIds = [];
-        if (Array.isArray(res.leases)) {
-          for (const l of res.leases) {
-            if (!l || !l.assigned || isProxyBlocked(l)) continue;
-            const cm = profileGroupMap.get(l.profileId);
-            if (cm && cm.useHomeIp) continue;
-            const prev = activeLeases.get(l.profileId);
-            const effGroupKey = cm ? cm.ipGroupKey : (l.ipGroupKey || 'auto');
-            const isCustomIp = Boolean(cm || (effGroupKey && String(effGroupKey).startsWith('custom:')));
-            const changed = !prev || prev.useHomeIp || prev.proxyId !== l.proxyId || prev.ip !== l.ip;
-            activeLeases.set(l.profileId, {
-              ...prev,
-              ...l,
-              useHomeIp: false,
-              directHomeIp: false,
-              ipMode: 'proxy',
-              ipGroupKey: effGroupKey,
-              isCustomIp,
-              groupCap: cm ? cm.groupCap : (l.maxScreens || maxPerIp),
-              source: 'owner-queue',
-              renewedAt: now()
-            });
-            stickyHistory.set(l.profileId, l.proxyId);
-            if (changed) changedProfileIds.push(l.profileId);
+        const incomingLeases = Array.isArray(res.leases)
+          ? res.leases
+          : (res.lease && typeof res.lease === 'object' ? [res.lease] : []);
+        for (const l of incomingLeases) {
+          if (!l || !l.assigned || isProxyBlocked(l)) continue;
+          const cm = profileGroupMap.get(l.profileId);
+          if (cm && cm.useHomeIp) continue;
+          const prev = activeLeases.get(l.profileId);
+          const effGroupKey = cm ? cm.ipGroupKey : (l.ipGroupKey || 'auto');
+          const isCustomIp = Boolean(cm || (effGroupKey && String(effGroupKey).startsWith('custom:')));
+          const changed = !prev || prev.useHomeIp || prev.proxyId !== l.proxyId || prev.ip !== l.ip;
+          const nextLease = {
+            ...prev,
+            ...l,
+            useHomeIp: false,
+            directHomeIp: false,
+            ipMode: 'proxy',
+            ipGroupKey: effGroupKey,
+            isCustomIp,
+            groupCap: cm ? cm.groupCap : (l.maxScreens || maxPerIp),
+            source: 'owner-queue',
+            renewedAt: now()
+          };
+          activeLeases.set(l.profileId, nextLease);
+          stickyHistory.set(l.profileId, l.proxyId);
+          if (changed) {
+            changedProfileIds.push(l.profileId);
+            clearProfileHealthOnProxyChange(l.profileId, nextLease);
           }
         }
 
@@ -3878,6 +5097,12 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
 
         return {
           success: true,
+          scope,
+          rotatedCount: res.rotatedCount ?? (rotatedList.length || changedProfileIds.length),
+          previousProxyId: res.previousProxyId || currentProxyId || null,
+          previousIp: res.previousIp || currentIp || null,
+          lease: (scope === 'single_screen' && singleProfileId) ? (activeLeases.get(singleProfileId) || res.lease || null) : (res.lease || null),
+          leases: incomingLeases,
           rotated: rotatedList,
           changedProfileIds,
           freeIpsRemaining: res.freeIpsRemaining ?? lastRemoteFreeIps,
@@ -3902,14 +5127,19 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     syncLocalCustomGroupReservations(enabledPool, poolMap, customIpGroups);
 
     const occupiedIds = new Set();
+    const usedSlotsByProxy = new Map();
     for (const l of activeLeases.values()) {
-      if (l && l.assigned && !l.useHomeIp && l.proxyId) occupiedIds.add(l.proxyId);
+      if (l && l.assigned && !l.useHomeIp && l.proxyId) {
+        occupiedIds.add(l.proxyId);
+        if (!usedSlotsByProxy.has(l.proxyId)) usedSlotsByProxy.set(l.proxyId, new Set());
+        usedSlotsByProxy.get(l.proxyId).add(Number(l.slotNo) || 1);
+      }
     }
     for (const cl of customGroupLeasesMap.values()) {
       if (cl && cl.assigned && !cl.useHomeIp && cl.proxyId) occupiedIds.add(cl.proxyId);
     }
     const cleanFreePool = enabledPool.filter(p => !occupiedIds.has(p.proxyId) && !isProxyOnJailCooldown(p));
-    if (cleanFreePool.length === 0) {
+    if (cleanFreePool.length === 0 && scope !== 'single_screen') {
       return {
         success: false,
         code: enabledPool.length === 0 ? 'IP_POOL_EMPTY' : 'NO_FREE_IP_AVAILABLE',
@@ -3922,6 +5152,10 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
 
     const avoidIdSet = new Set(avoidProxyIds);
     const avoidIpLowerSet = new Set(avoidIps);
+    const avoidSubnetSet = new Set(avoidSubnets);
+    const curSub = getIpv4Subnet24(currentIp) || (currentProxyId && poolMap.get(currentProxyId) ? getIpv4Subnet24(poolMap.get(currentProxyId).host) : null);
+    if (scope === 'single_screen' && curSub) avoidSubnetSet.add(curSub);
+
     const claimedLocalIds = new Set();
     const pickLocalFree = (curId, curIpRaw) => {
       const curIpLower = String(curIpRaw || '').trim().toLowerCase();
@@ -3941,6 +5175,48 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       }
       if (cand) claimedLocalIds.add(cand.proxyId);
       return cand || null;
+    };
+
+    const pickLocalForSingleScreen = (curId, curIpRaw) => {
+      const curIpLower = String(curIpRaw || '').trim().toLowerCase();
+      const nonCustomPool = enabledPool.filter(p => {
+        if (p.proxyId === curId) return false;
+        if (isProxyOnJailCooldown(p)) return false;
+        // Do not pile onto an IP reserved exclusively for a custom group
+        for (const cl of customGroupLeasesMap.values()) {
+          if (cl && !cl.useHomeIp && cl.proxyId === p.proxyId) return false;
+        }
+        return true;
+      });
+      const isDistinctIp = p => !curIpLower || String(p.labelIp || '').toLowerCase() !== curIpLower;
+      const isFree = p => !occupiedIds.has(p.proxyId);
+      const isUnderCap = p => (usedSlotsByProxy.get(p.proxyId)?.size || 0) < (p.maxScreens || maxPerIp);
+      const isNotAvoidedSubnet = p => {
+        const sub = getIpv4Subnet24(p.labelIp || p.host);
+        return !sub || !avoidSubnetSet.has(sub);
+      };
+      const isNotAvoidedId = p => !avoidIdSet.has(p.proxyId) && !avoidIpLowerSet.has(String(p.labelIp || '').toLowerCase());
+
+      // Priority:
+      // 1. Distinct IP + Free + outside avoidSubnets/avoidIds
+      // 2. Distinct IP + Free + outside avoidSubnets
+      // 3. Distinct IP + Under-cap + outside avoidSubnets/avoidIds
+      // 4. Distinct IP + Under-cap + outside avoidSubnets
+      // 5. Distinct IP + Free any subnet
+      // 6. Distinct IP + Under-cap any subnet
+      // 7. Fallback to any other proxyId (e.g. different port on same gateway)
+      return (
+        nonCustomPool.find(p => isDistinctIp(p) && isFree(p) && isNotAvoidedSubnet(p) && isNotAvoidedId(p)) ||
+        nonCustomPool.find(p => isDistinctIp(p) && isFree(p) && isNotAvoidedSubnet(p)) ||
+        nonCustomPool.find(p => isDistinctIp(p) && isUnderCap(p) && isNotAvoidedSubnet(p) && isNotAvoidedId(p)) ||
+        nonCustomPool.find(p => isDistinctIp(p) && isUnderCap(p) && isNotAvoidedSubnet(p)) ||
+        nonCustomPool.find(p => isDistinctIp(p) && isFree(p)) ||
+        nonCustomPool.find(p => isDistinctIp(p) && isUnderCap(p)) ||
+        nonCustomPool.find(p => isFree(p) && isNotAvoidedId(p)) ||
+        nonCustomPool.find(p => isFree(p)) ||
+        nonCustomPool.find(p => isUnderCap(p)) ||
+        null
+      );
     };
 
     const rotated = [];
@@ -4059,6 +5335,58 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       };
     };
 
+    const rotateLocalSingleScreen = (pid, hintId = '', hintIp = '') => {
+      const prev = activeLeases.get(pid) || null;
+      const oldId = prev?.proxyId || hintId || '';
+      const oldIp = prev?.ip || (oldId && poolMap.get(oldId)?.labelIp) || hintIp || '';
+      const cand = pickLocalForSingleScreen(oldId, oldIp);
+      if (!cand) return null;
+      const usedSet = usedSlotsByProxy.get(cand.proxyId) || new Set();
+      let chosenSlot = 1;
+      const cap = cand.maxScreens || maxPerIp;
+      for (let s = 1; s <= cap; s++) {
+        if (!usedSet.has(s)) { chosenSlot = s; break; }
+      }
+      usedSet.add(chosenSlot);
+      usedSlotsByProxy.set(cand.proxyId, usedSet);
+      const nextLease = {
+        assigned: true,
+        profileId: pid,
+        proxyId: cand.proxyId,
+        ip: cand.labelIp,
+        scheme: cand.scheme,
+        proxyHost: cand.host,
+        proxyPort: cand.port,
+        proxyUser: cand.user,
+        proxyPass: cand.pass,
+        slotNo: chosenSlot,
+        maxScreens: cap,
+        activeOnIp: usedSet.size,
+        ipGroupKey: 'auto',
+        isCustomIp: false,
+        source: 'local-pool',
+        expiresAt: now() + LEASE_TTL_MS
+      };
+      activeLeases.set(pid, nextLease);
+      stickyHistory.set(pid, cand.proxyId);
+      rotatedStickyOverrides.add(pid);
+      changedProfileIds.push(pid);
+      clearProfileHealthOnProxyChange(pid, nextLease);
+      if (oldId || oldIp) {
+        recordRotatedProxy(`single:${pid}`, oldId, oldIp);
+        recordRotatedProxy('global', oldId, oldIp);
+      }
+      return {
+        scope: 'single_screen',
+        profileId: pid,
+        oldProxyId: oldId || null,
+        oldIp: oldIp || null,
+        newProxyId: cand.proxyId,
+        newIp: cand.labelIp,
+        profileIds: [pid]
+      };
+    };
+
     if (scope === 'custom_group') {
       const r = rotateLocalCustom(customGroupId, currentProxyId, currentIp);
       if (!r) {
@@ -4070,6 +5398,30 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
         };
       }
       rotated.push(r);
+    } else if (scope === 'single_screen') {
+      if (customGroupId && allGroupMembersStuck) {
+        const r = rotateLocalCustom(customGroupId, currentProxyId, currentIp);
+        if (!r) {
+          return {
+            success: false,
+            code: 'NO_FREE_IP_AVAILABLE',
+            error: 'ขณะนี้ไม่มี IP ว่างอื่นในคิว Proxy ให้เปลี่ยนใหม่ — ระบบคง IP เดิมไว้ให้เพื่อไม่ให้จอหลุด',
+            freeIpsRemaining: 0
+          };
+        }
+        rotated.push(r);
+      } else {
+        const r = rotateLocalSingleScreen(singleProfileId, currentProxyId, currentIp);
+        if (!r) {
+          return {
+            success: false,
+            code: 'NO_FREE_IP_AVAILABLE',
+            error: 'ขณะนี้ไม่มี IP ว่างอื่นในคิว Proxy ให้เปลี่ยนใหม่ — ระบบคง IP เดิมไว้ให้เพื่อไม่ให้จอหลุด',
+            freeIpsRemaining: 0
+          };
+        }
+        rotated.push(r);
+      }
     } else if (scope === 'auto_block') {
       const r = rotateLocalAuto(opts.profileIds, ipIndex, currentProxyId, currentIp);
       if (!r) {
@@ -4115,11 +5467,18 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     saveStickyHistory();
     await syncDaemonState().catch(() => {});
     for (const pid of changedProfileIds) {
+      clearProfileHealthOnProxyChange(pid, activeLeases.get(pid) || null);
       resetProfileSockets(pid);
     }
 
     return {
       success: true,
+      scope,
+      rotatedCount: rotated.length,
+      previousProxyId: currentProxyId || null,
+      previousIp: currentIp || null,
+      lease: (scope === 'single_screen' && singleProfileId) ? (activeLeases.get(singleProfileId) || null) : null,
+      leases: changedProfileIds.map(pid => activeLeases.get(pid)).filter(Boolean),
       rotated,
       changedProfileIds,
       freeIpsRemaining: computeLocalFreeIpCount(enabledPool),
@@ -4183,13 +5542,20 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     if (!settings.enabled && !l.signupOnly) return { active: false };
     const maxS = l.maxScreens || settings.maxScreensPerIp || DEFAULT_MAX_SCREENS_PER_IP;
     const pTraffic = trafficState.byProfile[profileId] || { proxyRxBytes: 0, proxyTxBytes: 0 };
+    const th = lastDaemonHealthByProfile.get(profileId) || null;
+    const centralMeta = isProxyInCentralSummary(l);
+    const consecutiveErrors = Number(th?.consecutiveErrors || 0);
+    const recentFails = Number(th?.recentFails || 0);
+    const degraded = Boolean(centralMeta.degraded || consecutiveErrors >= 2 || recentFails >= 3);
     return {
       active: true,
       signupOnly: Boolean(l.signupOnly),
+      tempMarketSwap: Boolean(l.tempMarketSwap),
       proxyId: l.proxyId || null,
       ip: l.ip,
       proxyHost: l.proxyHost,
       proxyPort: l.proxyPort,
+      subnet24: (!l.useHomeIp && !l.directHomeIp) ? (getIpv4Subnet24(l.ip || l.proxyHost || '') || null) : null,
       slotNo: l.slotNo,
       slotIndex: l.slotNo,
       maxScreens: maxS,
@@ -4200,11 +5566,32 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
       useHomeIp: Boolean(l.useHomeIp || l.directHomeIp),
       directHomeIp: Boolean(l.directHomeIp || l.useHomeIp),
       isCustomIp: Boolean(l.isCustomIp || (l.ipGroupKey && String(l.ipGroupKey).startsWith('custom:'))),
-      proxyTotalBytes: (pTraffic.proxyRxBytes || 0) + (pTraffic.proxyTxBytes || 0)
+      proxyTotalBytes: (pTraffic.proxyRxBytes || 0) + (pTraffic.proxyTxBytes || 0),
+      degraded,
+      subnetQuarantined: Boolean(centralMeta.subnetQuarantined),
+      consecutiveErrors,
+      lastError: th?.lastError || null,
+      lastAutoRecoverAt: lastAutoRecoverAtByProfile.get(profileId) || 0
     };
   }
 
   function dispose() {
+    for (const [pid, bak] of tempMarketSwapBackups.entries()) {
+      tempMarketSwapBackups.delete(pid);
+      const cur = activeLeases.get(pid);
+      if (cur && cur.tempMarketSwap === true) {
+        if (bak?.originalLease) activeLeases.set(pid, bak.originalLease);
+        else activeLeases.delete(pid);
+      }
+      if (bak?.tempBrokerProfileId && typeof solver?.serviceRequest === 'function') {
+        solver.serviceRequest('/v1/aetheria/pmheenc/proxy/screen-release', {
+          machineId: getMachineId(),
+          profileIds: [bak.tempBrokerProfileId]
+        }).catch(() => {});
+      }
+    }
+    if (daemonDrainTimer) { clearInterval(daemonDrainTimer); daemonDrainTimer = null; }
+    if (healthReportTimer) { clearInterval(healthReportTimer); healthReportTimer = null; }
     for (const t of tunnels.values()) {
       for (const s of t.sockets) { try { s.destroy(); } catch (_) {} }
       try { t.server.close(); } catch (_) {}
@@ -4235,12 +5622,17 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     hasSignupOnlyLease,
     rotateProfileForSignup,
     acquireLeasesForProfiles,
+    acquireTemporaryNetworkSwap,
+    restoreTemporaryNetworkSwap,
+    hasTemporaryNetworkSwap: (pid) => tempMarketSwapBackups.has(String(pid || '').trim()),
     rotateIp,
     releaseProfile,
     releaseAll,
     stopAllTunnels,
     ensureProfileTunnel,
     resetProfileSockets,
+    setDirectChallengeProfile,
+    isDirectChallengeProfile: (pid) => directChallengeProfiles.has(String(pid || '').trim()),
     probeProfileUpstream,
     verifyOrRepairProfileProxy,
     testConnection,
@@ -4248,6 +5640,11 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     getStatus,
     getQueueStatus,
     getProfileLeaseSnapshot,
+    getTunnelHealthSnapshot,
+    getCentralHealthSummary,
+    reportDegradedProxiesToCentral,
+    recordAutoRecoveryEvent,
+    getAutoRecoveryHistory,
     setCustomIpGroupsProvider,
     reserveCustomIpGroupsNow,
     getCustomGroupLeases,
@@ -4274,5 +5671,18 @@ module.exports = {
   createScreenProxyManager,
   parseProxyPoolText,
   parseProxyPoolLines: parseProxyPoolText,
-  isGameOrIpCheckHost
+  isGameOrIpCheckHost,
+  DEAD_NIGHTCAMP_CLOUDFRONT_HOSTS,
+  DIRECT_STATIC_NIGHTCAMP_HOSTS,
+  CORE_LIVE_HOSTS,
+  isDeadCloudfrontHost,
+  isCoreLiveHost,
+  isChallengeVerificationHost,
+  parseConnectAuthority,
+  bridgeTunnelSockets,
+  connectUpstream,
+  normalizeTimeoutsMs,
+  normalizeRetryDelaysMs,
+  classifyUpstreamErrorCode,
+  getIpv4Subnet24
 };
