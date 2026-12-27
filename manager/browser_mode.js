@@ -3752,14 +3752,17 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             if (k === 'nightcamp.online.device' || k === 'pelican_' + pid + '__nc__nightcamp.online.device') {
               return;
             }
-            if (!__isTransientStorageKey(k)) {
-              window.__pmStorageDirtyAt = Date.now();
-            }
             if (k === 'aetheria.device' || k === 'pelican_' + pid + '__aetheria_device') {
               const incoming = String(v || '').trim();
               const dev = (incoming && incoming.length >= 16 && incoming !== 'unknown-device') ? incoming : (window.__pmDeviceId || __mintUuid());
               window.__pmDeviceId = dev;
               const targetKey = 'pelican_' + pid + '__aetheria_device';
+              let __prevDev;
+              try { __prevDev = __rawGet.call(this, targetKey); } catch (_) {}
+              if (__prevDev === dev) return;
+              if (!__isTransientStorageKey(k)) {
+                window.__pmStorageDirtyAt = Date.now();
+              }
               try {
                 return __rawSet.call(this, targetKey, dev);
               } catch (_) {
@@ -3772,6 +3775,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
               const mach = (incoming && incoming.length === 64) ? incoming : (window.__pmMachineId || __mintMachineId());
               window.__pmMachineId = mach;
               const targetKey = 'pelican_' + pid + '__aetheria_machine';
+              let __prevMach;
+              try { __prevMach = __rawGet.call(this, targetKey); } catch (_) {}
+              if (__prevMach === mach) return;
+              if (!__isTransientStorageKey(k)) {
+                window.__pmStorageDirtyAt = Date.now();
+              }
               try {
                 return __rawSet.call(this, targetKey, mach);
               } catch (_) {
@@ -3796,6 +3805,14 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
                   }
                 }
               } catch (_) {}
+            }
+            let __prevVal;
+            try { __prevVal = __rawGet.call(this, mk); } catch (_) {}
+            if (__prevVal === String(finalVal)) {
+              return;
+            }
+            if (!__isTransientStorageKey(k)) {
+              window.__pmStorageDirtyAt = Date.now();
             }
             try {
               return __rawSet.call(this, mk, finalVal);
@@ -4033,16 +4050,34 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         document.addEventListener('change', onAuthInput, true);
       }
     } catch (_) {}`;
-    const cacheFlag = Boolean(effectiveAssetCache && effectiveAssetCache.isEnabled());
+    const cacheFlag = shouldUseAssetCacheForProfile(profileId);
     const tabTitleSyncJs = `try { if (window.localStorage && window.localStorage.getItem('pelican_nc_flee_default_off_v2') !== 'true') { try { const __rawAuto = window.localStorage.getItem('nightcamp.auto.v1'); const __parsedAuto = __rawAuto ? JSON.parse(__rawAuto) : {}; if (__parsedAuto && typeof __parsedAuto === 'object') { __parsedAuto.flee = false; window.localStorage.setItem('nightcamp.auto.v1', JSON.stringify(__parsedAuto)); } } catch (_) {} } if (window.localStorage && window.localStorage.getItem('pelican_nc_draw_old_default_v1') !== 'true') { try { if (!window.localStorage.getItem('nightcamp.draw.v1')) window.localStorage.setItem('nightcamp.draw.v1', 'old'); window.localStorage.setItem('pelican_nc_draw_old_default_v1', 'true'); } catch (_) {} } if (window.localStorage && window.localStorage.getItem('pelican_nc_music_mute_default_v1') !== 'true') { try { if (window.localStorage.getItem('nightcamp.music.vol') === null) window.localStorage.setItem('nightcamp.music.vol', '0'); window.localStorage.setItem('pelican_nc_music_mute_default_v1', 'true'); } catch (_) {} } if (window.__pmLocalAssetCacheEnabled && typeof navigator !== 'undefined' && navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') { navigator.serviceWorker.getRegistrations().then(function(rs) { for (var i = 0; i < rs.length; i++) { try { rs[i].unregister().catch(function(){}); } catch (_) {} } }).catch(function(){}); } window.__pmProfileName = ${JSON.stringify(profileName)}; window.__pmSyncTabTitle = function(nextName) { try { if (typeof nextName === 'string' && nextName.trim()) window.__pmProfileName = nextName.trim(); const pName = String(window.__pmProfileName || '').trim(); if (!pName) return; const cName = String((window.NC && window.NC.game && window.NC.game.player && window.NC.game.player.name) || '').trim(); const want = (cName && cName.toLowerCase() !== pName.toLowerCase()) ? (pName + ' · ' + cName) : pName; if (typeof document !== 'undefined' && document.title !== want) document.title = want; } catch (_) {} }; window.__pmSyncTabTitle(); if (typeof document !== 'undefined') { document.addEventListener('DOMContentLoaded', function() { window.__pmSyncTabTitle && window.__pmSyncTabTitle(); }); } setInterval(function() { if (typeof document !== 'undefined' && document.hidden) return; if (window.__pmDeepMinimized) return; window.__pmSyncTabTitle && window.__pmSyncTabTitle(); }, 10000); } catch (_) {}`;
     const hidePmPropsJs = `try { const __pmKeys = Object.getOwnPropertyNames(window); for (let i = 0; i < __pmKeys.length; i++) { const k = __pmKeys[i]; if (k.indexOf('__pm') === 0) { const d = Object.getOwnPropertyDescriptor(window, k); if (d && d.configurable && d.enumerable) { Object.defineProperty(window, k, Object.assign({}, d, { enumerable: false })); } } } } catch (_) {}`;
     return `(function(){ var __pmHn = ''; try { __pmHn = String((typeof location !== 'undefined' && location.hostname) || '').toLowerCase(); } catch (_) {} if (__pmHn !== 'nightcamp.app' && __pmHn.slice(-14) !== '.nightcamp.app') return; window.__pmProfileId = ${JSON.stringify(profileId)}; window.__pmProfileName = ${JSON.stringify(profileName)}; window.__pmManagedDeviceGroup = true; window.__pmDeviceId = ${JSON.stringify(deviceId)}; window.__pmMachineId = ${JSON.stringify(machineId)}; window.__pmDeviceSpec = ${JSON.stringify(deviceSpec)}; window.__pmLocalAssetCacheEnabled = ${cacheFlag}; window.__pmBetaMode = ${betaOn ? 'true' : 'false'}; try { window.sessionStorage && window.sessionStorage.setItem('__pmProfileId', ${JSON.stringify(profileId)}); } catch (_) {} ${deviceHookJs} ${restoreJs} ${tabTitleSyncJs} ${hidePmPropsJs} })();`;
   };
 
+  function shouldUseAssetCacheForProfile(profileId = null) {
+    if (!effectiveAssetCache || !effectiveAssetCache.isEnabled()) return false;
+    if (!screenProxy || typeof screenProxy.isEnabled !== 'function' || !screenProxy.isEnabled()) return false;
+    if (profileId && typeof screenProxy.getProfileLeaseSnapshot === 'function') {
+      try {
+        const lease = screenProxy.getProfileLeaseSnapshot(profileId);
+        if (lease && (lease.useHomeIp || lease.directHomeIp)) return false;
+      } catch (_) {}
+    }
+    return true;
+  }
+
   async function configureSessionAssetCache(sessionId, opts = {}) {
     if (!sessionId) return;
     const forceDisable = Boolean(opts && opts.forceDisable);
-    const shouldEnable = !forceDisable && Boolean(effectiveAssetCache && effectiveAssetCache.isEnabled());
+    let resolvedProfileId = opts && opts.profileId ? opts.profileId : null;
+    if (!resolvedProfileId) {
+      for (const cl of clients.values()) {
+        if (cl && cl.sessionId === sessionId) { resolvedProfileId = cl.profileId; break; }
+      }
+    }
+    const shouldEnable = !forceDisable && shouldUseAssetCacheForProfile(resolvedProfileId);
     const patterns = (shouldEnable && Array.isArray(effectiveAssetCache.CDP_ASSET_FETCH_PATTERNS))
       ? effectiveAssetCache.CDP_ASSET_FETCH_PATTERNS
       : [];
@@ -4202,7 +4237,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   async function ensureSessionHooks(sessionId, profileId, clientObj = null, hookOpts = null) {
     const betaOn = (hookOpts && typeof hookOpts.betaOverride === 'boolean') ? hookOpts.betaOverride : isBetaModeEnabled();
     await send('Page.enable', {}, sessionId, 5000).catch(() => {});
-    await configureSessionAssetCache(sessionId);
+    await configureSessionAssetCache(sessionId, { profileId });
     const spec = ensureProfileDeviceSpec(profileId);
     await applyCdpDeviceEmulation(sessionId, spec).catch(() => {});
     const c = clientObj || clients.get(profileId) || null;
@@ -4666,7 +4701,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     if (!c || !c.sessionId || c.framePacerHealInFlight) return;
     if (!c.cdpAssetCacheSynced) {
       c.cdpAssetCacheSynced = true;
-      configureSessionAssetCache(c.sessionId).catch(() => {});
+      configureSessionAssetCache(c.sessionId, { profileId: c.profileId }).catch(() => {});
     }
     if (c.framePacerHealedDocId && c.framePacerHealedDocId === c.documentId && c.deepMinimizeHealedVer === DEEP_MINIMIZE_VERSION) return;
     if (!c.lastGoodState && !deepMinimizeActive) return;
@@ -4828,7 +4863,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     const initScript = profileInitScript(profileId);
     const hookTimeout = isRealSession ? 8000 : 3500;
     await send('Page.enable', {}, sessionId, hookTimeout).catch(() => {});
-    await configureSessionAssetCache(sessionId);
+    await configureSessionAssetCache(sessionId, { profileId });
     // Register profileInitScript BEFORE DEEP_MINIMIZE_BOOTSTRAP_JS so Storage.prototype mapper hooks always wrap first
     const addedInit = await send('Page.addScriptToEvaluateOnNewDocument', { source: initScript }, sessionId, hookTimeout).catch(() => null);
     const addedDeepInit = await send('Page.addScriptToEvaluateOnNewDocument', { source: DEEP_MINIMIZE_BOOTSTRAP_JS }, sessionId, hookTimeout).catch(() => null);
@@ -5043,7 +5078,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
                     let liveChar = null;
                     try {
                       if (typeof window.__getClientLiveState === 'function') {
-                        const ls = window.__getClientLiveState();
+                        const ls = window.__getClientLiveState({ compact: true });
                         if (ls && typeof ls.charName === 'string' && ls.charName.trim()) liveChar = ls.charName.trim();
                       }
                     } catch (_) {}
@@ -5164,7 +5199,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
               if (cur.fast) {
                 await Promise.all([
                   send('Page.enable', {}, cur.c.sessionId, 2500).catch(() => {}),
-                  configureSessionAssetCache(cur.c.sessionId)
+                  configureSessionAssetCache(cur.c.sessionId, { profileId: cur.c.profileId })
                 ]);
               }
               await injectBot(cur.c).catch(() => {});
@@ -7086,7 +7121,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           try {
             let evalRes;
             if (isLiveStateProbe) {
-              const liveStateCacheTtlMs = deepMinimizeActive ? 3500 : 1800;
+              const liveStateCacheTtlMs = deepMinimizeActive ? 9000 : 1800;
               if (isRealSession && isLiveStateCacheFresh(c, liveStateCacheTtlMs, nowReq)) {
                 return reply(200, { success: true, result: c.lastGoodState, cached: true });
               }
@@ -7800,21 +7835,36 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
   }
 
-  async function recreateProxyContextForClient(c, profile, tunnelInfo, reason = 'proxy-recover') {
+  async function isClientRendererResponsive(c, timeoutMs = 2000) {
+    if (!c || !c.sessionId) return false;
+    try {
+      await send('Page.getFrameTree', {}, c.sessionId, timeoutMs);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function recreateProxyContextForClient(c, profile, tunnelInfo, reason = 'proxy-recover', opts = {}) {
     if (!c || !c.profileId || !tunnelInfo || !tunnelInfo.proxyServerUrl) {
       return { ok: false, error: 'Missing client or tunnelInfo' };
     }
     const pid = c.profileId;
     const oldTargetId = c.targetId;
     const oldCtxId = c.browserContextId || null;
+    const isHung = Boolean(opts?.isHung || /hung/i.test(String(reason || '')));
     let newTargetId = null;
     let browserContextId = null;
     try {
-      await syncClientStorage(c).catch(() => {});
+      if (isHung) {
+        await Promise.race([syncClientStorage(c).catch(() => {}), new Promise(r => setTimeout(r, 1200))]);
+      } else {
+        await syncClientStorage(c).catch(() => {});
+      }
       let savedBounds = null;
       let savedCookies = [];
       try {
-        const liveOld = await getLiveWindowBounds(oldTargetId, c.windowId, 3000);
+        const liveOld = await getLiveWindowBounds(oldTargetId, c.windowId, isHung ? 1500 : 3000);
         if (liveOld && liveOld.bounds) savedBounds = liveOld.bounds;
       } catch (_) {}
       const priorSavedState = String(savedBounds?.windowState || '').toLowerCase();
@@ -7830,14 +7880,17 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       const priorLastNonMinimizedState = priorWasMaximized
         ? 'maximized'
         : (c.lastNonMinimizedState === 'maximized' ? 'maximized' : 'normal');
-      const priorOsWindowState = priorWasMinimized
-        ? 'minimized'
-        : (priorWasMaximized ? 'maximized' : (priorSavedState === 'fullscreen' ? 'fullscreen' : (c.osWindowState || 'normal')));
+      const priorOsWindowState = priorWasMaximized
+        ? 'maximized'
+        : (priorWasMinimized ? 'minimized' : (priorSavedState === 'fullscreen' ? 'fullscreen' : (c.osWindowState || 'normal')));
       const priorUserWokeAt = Number(c.userWokeAt) || 0;
       const priorDeepMinimized = Boolean(c.deepMinimized);
 
       try {
-        const cookieRes = await send('Network.getCookies', { urls: [gameUrl] }, c.sessionId, 3000);
+        const cookiePromise = send('Network.getCookies', { urls: [gameUrl] }, c.sessionId, isHung ? 1200 : 3000).catch(() => null);
+        const cookieRes = isHung
+          ? await Promise.race([cookiePromise, new Promise(r => setTimeout(() => r(null), 1200))])
+          : await cookiePromise;
         if (Array.isArray(cookieRes?.cookies)) savedCookies = cookieRes.cookies;
       } catch (_) {}
       const ctxRes = await send('Target.createBrowserContext', {
@@ -7973,12 +8026,149 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
   }
 
+  async function recreateDirectTabForClient(c, profile, reason = 'direct-recover', opts = {}) {
+    if (!c || !c.profileId) {
+      return { ok: false, error: 'Missing client' };
+    }
+    const pid = c.profileId;
+    const oldTargetId = c.targetId;
+    const isHung = Boolean(opts?.isHung || /hung/i.test(String(reason || '')));
+    let newTargetId = null;
+    try {
+      if (isHung) {
+        await Promise.race([syncClientStorage(c).catch(() => {}), new Promise(r => setTimeout(r, 1200))]);
+      } else {
+        await syncClientStorage(c).catch(() => {});
+      }
+      let savedBounds = null;
+      try {
+        const liveOld = await getLiveWindowBounds(oldTargetId, c.windowId, isHung ? 1500 : 2000);
+        if (liveOld && liveOld.bounds) savedBounds = liveOld.bounds;
+      } catch (_) {}
+      const priorSavedState = String(savedBounds?.windowState || '').toLowerCase();
+      const priorWasMinimized = Boolean(
+        priorSavedState === 'minimized' ||
+        c.osWindowState === 'minimized' ||
+        c.deepMinimized
+      );
+      const priorWasMaximized = Boolean(
+        !priorWasMinimized &&
+        (priorSavedState === 'maximized' || c.osWindowState === 'maximized')
+      );
+      const priorLastNonMinimizedState = priorWasMaximized
+        ? 'maximized'
+        : (c.lastNonMinimizedState === 'maximized' ? 'maximized' : 'normal');
+      const priorOsWindowState = priorWasMinimized
+        ? 'minimized'
+        : (priorWasMaximized ? 'maximized' : (priorSavedState === 'fullscreen' ? 'fullscreen' : (c.osWindowState || 'normal')));
+      const priorUserWokeAt = Number(c.userWokeAt) || 0;
+      const priorDeepMinimized = Boolean(c.deepMinimized);
+
+      let created = null;
+      if (priorWasMinimized) {
+        created = await send('Target.createTarget', {
+          url: 'about:blank',
+          newWindow: true,
+          windowState: 'minimized',
+          background: true,
+          focus: false
+        }).catch(async () => {
+          return await send('Target.createTarget', {
+            url: 'about:blank',
+            newWindow: true,
+            background: true
+          }).catch(async () => {
+            return await send('Target.createTarget', { url: 'about:blank', newWindow: true });
+          });
+        });
+      } else {
+        created = await send('Target.createTarget', { url: 'about:blank', newWindow: true });
+      }
+      newTargetId = created?.targetId || null;
+      if (!newTargetId) throw new Error('CREATE_TARGET_FAILED');
+      let newWinId = null;
+      if (priorWasMinimized) {
+        try {
+          const winRes = await send('Browser.getWindowForTarget', { targetId: newTargetId }, undefined, 3000).catch(() => null);
+          if (winRes && winRes.windowId !== undefined) {
+            newWinId = winRes.windowId;
+            if (winRes.bounds?.windowState !== 'minimized') {
+              await send('Browser.setWindowBounds', { windowId: newWinId, bounds: { windowState: 'minimized' } }, undefined, 3000).catch(() => {});
+            }
+          }
+        } catch (_) {}
+      }
+      stopProxy(c);
+      await new Promise(r => setTimeout(r, 80));
+      const newClient = await attach(pid, newTargetId, false, null);
+      newClient.proxyServerUrl = null;
+      newClient.proxyReloadFailStreak = 0;
+      newClient.osWindowState = priorOsWindowState;
+      newClient.lastNonMinimizedState = priorLastNonMinimizedState;
+      newClient.userWokeAt = priorUserWokeAt;
+      newClient.deepMinimized = priorDeepMinimized;
+      if (newWinId !== null) newClient.windowId = newWinId;
+      c.generation++;
+      clearTimeout(c.retryTimer);
+      c.retryTimer = null;
+      startProxy(newClient, profile.debugPort);
+      try {
+        const winRes = (newWinId !== null)
+          ? { windowId: newWinId }
+          : await send('Browser.getWindowForTarget', { targetId: newTargetId }, undefined, 3000).catch(() => null);
+        const resolvedWinId = winRes?.windowId;
+        if (resolvedWinId !== undefined && resolvedWinId !== null) {
+          newClient.windowId = resolvedWinId;
+          if (priorWasMinimized) {
+            await send('Browser.setWindowBounds', { windowId: resolvedWinId, bounds: { windowState: 'minimized' } }, undefined, 3000).catch(() => {});
+          } else if (priorWasMaximized) {
+            await send('Browser.setWindowBounds', { windowId: resolvedWinId, bounds: { windowState: 'maximized' } }, undefined, 3000).catch(() => {});
+          } else if (savedBounds && isValidRestorableBounds(savedBounds)) {
+            await send('Browser.setWindowBounds', { windowId: resolvedWinId, bounds: { windowState: 'normal' } }, undefined, 3000).catch(() => {});
+            await send('Browser.setWindowBounds', {
+              windowId: resolvedWinId,
+              bounds: {
+                left: savedBounds.left,
+                top: savedBounds.top,
+                width: savedBounds.width,
+                height: savedBounds.height
+              }
+            }, undefined, 3000).catch(() => {});
+          }
+        }
+      } catch (_) {}
+      if (isRealSession) {
+        const navPromise = send('Page.navigate', { url: gameUrl }, newClient.sessionId, 25000).catch(() => {});
+        await Promise.race([navPromise, new Promise(r => setTimeout(r, 2000))]);
+      } else {
+        await send('Page.navigate', { url: gameUrl }, newClient.sessionId);
+      }
+      if (oldTargetId && knownProxyContexts.delete(oldTargetId)) saveKnownProxyContexts();
+      await send('Target.closeTarget', { targetId: oldTargetId }).catch(() => {});
+      return {
+        ok: true,
+        reason,
+        newClient,
+        newTargetId,
+        browserContextId: null,
+        proxyHost: null
+      };
+    } catch (e) {
+      if (newTargetId) await send('Target.closeTarget', { targetId: newTargetId }).catch(() => {});
+      if (clients.get(pid) === c && !c.server) {
+        startProxy(c, profile.debugPort);
+      }
+      return { ok: false, error: e.message || String(e) };
+    }
+  }
+
   async function reloadProfilePage(profileId, opts = {}) {
     const c = clients.get(profileId);
     if (!c || stoppedProfiles.has(profileId)) {
       return { success: false, error: 'หน้าต่างเกมนี้ยังไม่ได้เปิดอยู่' };
     }
-    if (opts && opts.autoRecover === true && c.lastGoodState && c.lastGoodState.screenPhase === 'in_game') {
+    const lastGoodAgeMs = c.lastGoodStateAt ? Math.max(0, Date.now() - Number(c.lastGoodStateAt)) : Infinity;
+    if (opts && opts.autoRecover === true && !opts.forceRecreateTab && c.lastGoodState && c.lastGoodState.screenPhase === 'in_game' && lastGoodAgeMs < 90000) {
       return { success: false, skipped: 'in_game_immune', error: 'จออยู่ในเกม (in_game) — ข้ามการกู้จออัตโนมัติ' };
     }
     const allProfiles = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
@@ -7993,7 +8183,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
 
     let isNetErrorPage = !targetUrl || /^(chrome-error:\/\/|about:blank|data:)/i.test(targetUrl);
     let isInGame = false;
-    if (!isNetErrorPage) {
+    let probeTimedOut = false;
+    let isRendererHung = Boolean(opts && opts.forceRecreateTab === true);
+    if (!isNetErrorPage && !isRendererHung) {
       try {
         const probe = await evaluate(c, `(() => {
           const href = String(window.location?.href || '');
@@ -8022,7 +8214,14 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           }
           isInGame = Boolean(!isNetErrorPage && (probe.inWorld || probe.livePhase === 'in_game'));
         }
-      } catch (_) {}
+      } catch (_) {
+        probeTimedOut = true;
+      }
+    }
+
+    if (!isRendererHung && !isNetErrorPage && probeTimedOut) {
+      const responsive = await isClientRendererResponsive(c, 2000);
+      if (!responsive) isRendererHung = true;
     }
 
     if (opts && opts.autoRecover === true && isInGame) {
@@ -8044,42 +8243,73 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
 
     const proxyIsActive = Boolean(repair && repair.proxyServerUrl && repair.mode !== 'direct' && repair.mode !== 'home-ip');
-    const portMismatched = Boolean(c.browserContextId && c.proxyServerUrl && repair?.proxyServerUrl && c.proxyServerUrl !== repair.proxyServerUrl);
+    const hasExistingProxyCtx = Boolean(c.browserContextId && c.proxyServerUrl);
+    const portMismatched = Boolean(hasExistingProxyCtx && repair?.proxyServerUrl && c.proxyServerUrl !== repair.proxyServerUrl);
     const needRecreateContext = Boolean(
-      proxyIsActive && (
-        isNetErrorPage ||
-        repair.rotated === true ||
-        portMismatched ||
-        opts?.forceRecreateContext === true ||
-        (Number(c.proxyReloadFailStreak || 0) >= 1 && !isInGame)
+      isRendererHung || (
+        proxyIsActive && (
+          isNetErrorPage ||
+          repair.rotated === true ||
+          portMismatched ||
+          opts?.forceRecreateContext === true ||
+          (Number(c.proxyReloadFailStreak || 0) >= 1 && !isInGame)
+        )
       )
     );
 
     if (needRecreateContext && !migratingProxyProfiles.has(profileId)) {
       migratingProxyProfiles.add(profileId);
       try {
-        const leaseSnap = typeof screenProxy?.getProfileLeaseSnapshot === 'function'
-          ? screenProxy.getProfileLeaseSnapshot(profileId)
-          : null;
-        const recRes = await recreateProxyContextForClient(
-          c,
-          profile,
-          { proxyServerUrl: repair.proxyServerUrl, lease: leaseSnap },
-          opts?.autoRecover ? 'auto-recover-proxy' : 'reload-proxy-recover'
-        );
-        if (recRes && recRes.ok) {
-          return {
-            success: true,
-            recreatedContext: true,
-            rotated: Boolean(repair.rotated),
-            rotatedIp: repair.rotated ? (repair.ip || null) : null,
-            previousIp: repair.previousIp || null,
-            ip: repair.ip || null,
-            customGroupProtected: Boolean(repair.customGroupProtected),
-            message: repair.rotated
-              ? `🔄 เปลี่ยน Proxy IP ใหม่ (${repair.ip}) และสร้างช่องทางเชื่อมต่อจอใหม่แล้ว`
-              : '🔄 รีเซ็ตช่องทาง Proxy และรีเฟรชหน้าจอใหม่แล้ว'
-          };
+        if (proxyIsActive || hasExistingProxyCtx) {
+          const leaseSnap = typeof screenProxy?.getProfileLeaseSnapshot === 'function'
+            ? screenProxy.getProfileLeaseSnapshot(profileId)
+            : null;
+          const recRes = await recreateProxyContextForClient(
+            c,
+            profile,
+            { proxyServerUrl: repair?.proxyServerUrl || c.proxyServerUrl, lease: leaseSnap },
+            isRendererHung ? 'auto-recover-hung-proxy' : (opts?.autoRecover ? 'auto-recover-proxy' : 'reload-proxy-recover'),
+            { isHung: isRendererHung }
+          );
+          if (recRes && recRes.ok) {
+            return {
+              success: true,
+              recreatedContext: true,
+              recreatedTab: true,
+              rendererHung: isRendererHung,
+              rotated: Boolean(repair?.rotated),
+              rotatedIp: repair?.rotated ? (repair.ip || null) : null,
+              previousIp: repair?.previousIp || null,
+              ip: repair?.ip || leaseSnap?.ip || null,
+              customGroupProtected: Boolean(repair?.customGroupProtected),
+              message: repair?.rotated
+                ? `🔄 เปลี่ยน Proxy IP ใหม่ (${repair.ip}) และสร้างแท็บเกมใหม่แล้ว`
+                : (isRendererHung
+                    ? '🔄 ตรวจพบแท็บเกมค้างไม่ตอบสนอง — ปิดและสร้างแท็บใหม่บน IP เดิมแล้ว'
+                    : '🔄 รีเซ็ตช่องทาง Proxy และรีเฟรชหน้าจอใหม่แล้ว')
+            };
+          }
+        } else {
+          const recRes = await recreateDirectTabForClient(
+            c,
+            profile,
+            isRendererHung ? 'auto-recover-hung-direct' : 'reload-direct-recover',
+            { isHung: isRendererHung }
+          );
+          if (recRes && recRes.ok) {
+            return {
+              success: true,
+              recreatedContext: false,
+              recreatedTab: true,
+              rendererHung: isRendererHung,
+              rotated: false,
+              rotatedIp: null,
+              previousIp: null,
+              ip: null,
+              customGroupProtected: false,
+              message: '🔄 ตรวจพบแท็บเกมค้างไม่ตอบสนอง — ปิดและสร้างแท็บใหม่แล้ว'
+            };
+          }
         }
       } finally {
         migratingProxyProfiles.delete(profileId);
@@ -8096,17 +8326,77 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
 
     await ensureSessionHooks(c.sessionId, profileId, c).catch(() => {});
     let navigated = false;
+    let reloadFailed = false;
     if (isNetErrorPage || (targetUrl && !isGameUrl(targetUrl))) {
-      await send('Page.navigate', { url: gameUrl }, c.sessionId, isRealSession ? 8000 : 12000).catch(() => {});
-      navigated = true;
+      try {
+        await send('Page.navigate', { url: gameUrl }, c.sessionId, isRealSession ? 8000 : 12000);
+        navigated = true;
+      } catch (_) {
+        reloadFailed = true;
+      }
     } else {
       try {
         await send('Page.reload', { ignoreCache: true }, c.sessionId, isRealSession ? 5000 : 10000);
         navigated = true;
       } catch (_) {
-        await send('Page.navigate', { url: gameUrl }, c.sessionId, isRealSession ? 8000 : 12000).catch(() => {});
-        navigated = true;
+        try {
+          await send('Page.navigate', { url: gameUrl }, c.sessionId, isRealSession ? 8000 : 12000);
+          navigated = true;
+        } catch (__) {
+          reloadFailed = true;
+        }
       }
+    }
+
+    if (reloadFailed && !migratingProxyProfiles.has(profileId)) {
+      migratingProxyProfiles.add(profileId);
+      try {
+        if (proxyIsActive || hasExistingProxyCtx) {
+          const leaseSnap = typeof screenProxy?.getProfileLeaseSnapshot === 'function'
+            ? screenProxy.getProfileLeaseSnapshot(profileId)
+            : null;
+          const recRes = await recreateProxyContextForClient(
+            c,
+            profile,
+            { proxyServerUrl: repair?.proxyServerUrl || c.proxyServerUrl, lease: leaseSnap },
+            'reload-fallback-hung-proxy',
+            { isHung: true }
+          );
+          if (recRes && recRes.ok) {
+            return {
+              success: true,
+              recreatedContext: true,
+              recreatedTab: true,
+              rendererHung: true,
+              rotated: Boolean(repair?.rotated),
+              rotatedIp: repair?.rotated ? (repair.ip || null) : null,
+              previousIp: repair?.previousIp || null,
+              ip: repair?.ip || leaseSnap?.ip || null,
+              customGroupProtected: Boolean(repair?.customGroupProtected),
+              message: '🔄 รีโหลดไม่ตอบสนอง — ปิดและสร้างแท็บใหม่บน IP เดิมแล้ว'
+            };
+          }
+        } else {
+          const recRes = await recreateDirectTabForClient(c, profile, 'reload-fallback-hung-direct', { isHung: true });
+          if (recRes && recRes.ok) {
+            return {
+              success: true,
+              recreatedContext: false,
+              recreatedTab: true,
+              rendererHung: true,
+              rotated: false,
+              rotatedIp: null,
+              previousIp: null,
+              ip: null,
+              customGroupProtected: false,
+              message: '🔄 รีโหลดไม่ตอบสนอง — ปิดและสร้างแท็บใหม่แล้ว'
+            };
+          }
+        }
+      } finally {
+        migratingProxyProfiles.delete(profileId);
+      }
+      return { success: false, error: 'รีเฟรชหน้าจอไม่สำเร็จ (แท็บไม่ตอบสนอง)' };
     }
 
     if (navigated) {
@@ -8210,8 +8500,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     for (const c of Array.from(clients.values())) {
       if (!c.sessionId) continue;
       try {
-        await configureSessionAssetCache(c.sessionId);
-        await evaluate(c, `window.__pmLocalAssetCacheEnabled = ${Boolean(enabled)};`, 2500).catch(() => {});
+        const cacheOn = shouldUseAssetCacheForProfile(c.profileId);
+        await configureSessionAssetCache(c.sessionId, { profileId: c.profileId });
+        await evaluate(c, `window.__pmLocalAssetCacheEnabled = ${Boolean(cacheOn)};`, 2500).catch(() => {});
         synced++;
       } catch (_) {}
     }
@@ -8356,9 +8647,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     }
     proxyAutoRecoveryInFlight = true;
     try {
-      if (!screenProxy || typeof screenProxy.isEnabled !== 'function' || !screenProxy.isEnabled()) {
-        return { ran: false, skipped: 'proxy_disabled', recovered: [] };
-      }
+      const proxyEnabled = Boolean(screenProxy && typeof screenProxy.isEnabled === 'function' && screenProxy.isEnabled());
       if (clients.size === 0) {
         return { ran: true, recovered: [] };
       }
@@ -8386,10 +8675,10 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         }
       }
 
-      const tunnelHealthSnap = (typeof screenProxy.getTunnelHealthSnapshot === 'function'
+      const tunnelHealthSnap = (proxyEnabled && typeof screenProxy.getTunnelHealthSnapshot === 'function'
         ? screenProxy.getTunnelHealthSnapshot()
         : null) || {};
-      const trafficByProfile = (typeof screenProxy.getTrafficStats === 'function'
+      const trafficByProfile = (proxyEnabled && typeof screenProxy.getTrafficStats === 'function'
         ? screenProxy.getTrafficStats()?.byProfile
         : null) || {};
       const getProfileProxyBytes = (pid) => {
@@ -8417,10 +8706,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         const extLs = (liveStateByProfile && typeof liveStateByProfile.get === 'function')
           ? liveStateByProfile.get(pid)
           : (liveStateByProfile && typeof liveStateByProfile === 'object' ? liveStateByProfile[pid] : null);
-        const ls = c.lastGoodState || extLs || null;
+        const lastGoodAgeMs = c.lastGoodStateAt ? Math.max(0, nowMs - Number(c.lastGoodStateAt)) : Infinity;
+        const ls = (c.lastGoodState && lastGoodAgeMs < 90000) ? c.lastGoodState : (extLs || null);
         if (ls && ls.screenPhase === 'in_game') {
           inGameProfiles.add(pid);
           stuckSinceByProfile.delete(pid);
+          c.consecutiveDomProbeNulls = 0;
           continue;
         }
 
@@ -8451,18 +8742,30 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
               let livePhase = '';
               try {
                 if (typeof window.__getClientLiveState === 'function') {
-                  livePhase = String(window.__getClientLiveState()?.screenPhase || '');
+                  livePhase = String(window.__getClientLiveState({ compact: true })?.screenPhase || '');
                 }
               } catch (_) {}
-              return { inWorld, href, text, modal, authText, hasToken, crashedIframe, livePhase };
+              return { inWorld, href, text, modal, authText, hasToken, crashedIframe, livePhase, hasCanvas: Boolean(document.querySelector('canvas')), bodyLen: (document.body?.innerHTML || '').length };
             } catch (_) { return null; }
           })()`, 2500, true).catch(() => null);
+        }
+
+        if (domProbe) {
+          c.consecutiveDomProbeNulls = 0;
+        } else if (!isUrlError && c.sessionId) {
+          c.consecutiveDomProbeNulls = (c.consecutiveDomProbeNulls || 0) + 1;
         }
 
         if (domProbe && (domProbe.inWorld || domProbe.livePhase === 'in_game')) {
           inGameProfiles.add(pid);
           stuckSinceByProfile.delete(pid);
           continue;
+        }
+
+        let isRendererHung = false;
+        if (!isUrlError && !domProbe && c.sessionId) {
+          const rendererResponsive = await isClientRendererResponsive(c, 2000);
+          isRendererHung = !rendererResponsive;
         }
 
         const isHrefError = Boolean(domProbe?.href && /^(chrome-error:\/\/|about:blank|data:)/i.test(domProbe.href));
@@ -8478,15 +8781,23 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             reasonThai: 'หน้าเกมโหลดไม่เข้า/Proxy หลุด — กู้จออัตโนมัติ',
             detail: targetUrl || domProbe?.href || 'NET_ERROR'
           };
-        } else if (screenPhase === 'loading') {
+        } else if (isRendererHung || (!domProbe && (c.consecutiveDomProbeNulls || 0) >= 2 && lastGoodAgeMs >= 60000)) {
+          candidateCase = {
+            caseType: 'R',
+            thresholdMs: isRendererHung ? 20000 : 50000,
+            reasonCode: 'RENDERER_HUNG',
+            reasonThai: 'แท็บเกมค้างไม่ตอบสนอง (จอดำ) — สร้างแท็บใหม่กู้จออัตโนมัติ',
+            detail: isRendererHung ? 'CDP Page.getFrameTree+Runtime.evaluate timeout' : ('domProbe=null x' + c.consecutiveDomProbeNulls)
+          };
+        } else if (screenPhase === 'loading' || (domProbe && !domProbe.inWorld && !domProbe.modal && !domProbe.livePhase && !domProbe.hasCanvas && String(domProbe.text || '').trim().length < 20)) {
           candidateCase = {
             caseType: 'A',
             thresholdMs: 60000,
             reasonCode: 'LOADING_STUCK',
             reasonThai: 'หน้าโหลดเกมค้างเกิน 60 วิ — กู้จออัตโนมัติ',
-            detail: 'screenPhase=loading'
+            detail: screenPhase === 'loading' ? 'screenPhase=loading' : 'blank_dom_loading'
           };
-        } else if (screenPhase !== 'in_game') {
+        } else if (proxyEnabled && screenPhase !== 'in_game') {
           const combinedErrText = [
             domProbe?.text || '',
             domProbe?.authText || '',
@@ -8576,7 +8887,8 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         if (!entry || (nowMs - entry.since) < entry.thresholdMs) continue;
         const c = clients.get(pid);
         if (!c || stoppedProfiles.has(pid) || migratingProxyProfiles.has(pid)) continue;
-        if (inGameProfiles.has(pid) || c.lastGoodState?.screenPhase === 'in_game') continue;
+        const freshInGame = Boolean(inGameProfiles.has(pid) || (c.lastGoodState?.screenPhase === 'in_game' && c.lastGoodStateAt && (nowMs - Number(c.lastGoodStateAt)) < 90000));
+        if (freshInGame) continue;
 
         const lastRec = lastAutoRecoverAtByProfile.get(pid) || 0;
         if (lastRec > 0 && (nowMs - lastRec) < 180000) continue;
@@ -8614,14 +8926,23 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
 
         stuckSinceByProfile.delete(pid);
 
-        const beforeSnap = typeof screenProxy.getProfileLeaseSnapshot === 'function'
+        const isHungCase = entry.reasonCode === 'RENDERER_HUNG';
+        const beforeSnap = (proxyEnabled && typeof screenProxy?.getProfileLeaseSnapshot === 'function')
           ? screenProxy.getProfileLeaseSnapshot(pid)
           : null;
+        if (isHungCase) {
+          c.lastGoodState = null;
+          c.lastGoodStateAt = 0;
+          c.consecutiveDomProbeNulls = 0;
+          console.warn(`[BrowserMode] 🔄 Auto-recovering hung tab ${pid} (${entry.detail}) -> recreating tab`);
+        }
         const reloadRes = await reloadProfilePage(pid, {
           autoRecover: true,
           singleScreenOnly: true,
-          forceRotateIfDegraded: true,
-          forceRotate,
+          forceRotateIfDegraded: !isHungCase,
+          forceRotate: isHungCase ? false : forceRotate,
+          forceRecreateTab: isHungCase,
+          allowAutoRotate: isHungCase ? (loadingHrList.length >= 2) : true,
           allGroupMembersStuck
         }).catch(e => ({ success: false, error: e?.message || 'AUTO_RECOVER_FAILED' }));
         if (reloadRes && reloadRes.skipped === 'in_game_immune') {
@@ -8632,11 +8953,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         lastAutoRecoverAtByProfile.set(pid, nowMs);
         hrList.push(nowMs);
         autoRecoverTimestampsByProfile.set(pid, hrList);
-        if (entry.reasonCode === 'LOADING_STUCK') {
+        if (entry.reasonCode === 'LOADING_STUCK' || isHungCase) {
           loadingHrList.push(nowMs);
           loadingStuckTimestampsByProfile.set(pid, loadingHrList);
         }
-        const afterSnap = typeof screenProxy.getProfileLeaseSnapshot === 'function'
+        const afterSnap = (proxyEnabled && typeof screenProxy?.getProfileLeaseSnapshot === 'function')
           ? screenProxy.getProfileLeaseSnapshot(pid)
           : null;
 
@@ -8644,7 +8965,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         const eventDetail = (stuckProxyDeltaBytes >= 25 * 1024 * 1024)
           ? `${entry.detail}|forceRotate=${forceRotate}|proxyMB=${(stuckProxyDeltaBytes / (1024 * 1024)).toFixed(1)}`
           : (forceRotate ? `${entry.detail}|forceRotate=true` : entry.detail);
-        screenProxy.recordAutoRecoveryEvent?.({
+        screenProxy?.recordAutoRecoveryEvent?.({
           ts: nowMs,
           profileId: pid,
           profileName: prof?.name || pid,
@@ -13868,6 +14189,36 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     '[data-sitekey]'
   ];
 
+  // The ดำเนินการต่อ button got reach verification in v2.3.296, after CDP clicks were proven to
+  // land outside a 500x151 viewport while still reporting success. The checkbox tick never got the
+  // same treatment, so it has been firing blind ever since: compute a point from the widget box,
+  // click it, count it as done. On the small windows users actually run, the widget can sit below
+  // the fold and every one of those clicks hits nothing while the counter climbs to its limit.
+  // Check the point really lands on the challenge before spending a click on it.
+  function buildTickReachJs(x, y) {
+    return `(function(){
+      var x = ${Math.round(x)}, y = ${Math.round(y)};
+      var vw = window.innerWidth, vh = window.innerHeight;
+      var inView = (x >= 0 && y >= 0 && x < vw && y < vh);
+      var hit = inView ? document.elementFromPoint(x, y) : null;
+      var src = (hit && hit.tagName === 'IFRAME') ? String(hit.src || '') : '';
+      var onWidget = !!(hit && (src.indexOf('challenges.cloudflare.com') !== -1
+        || (hit.closest && hit.closest('.ncc-widget'))));
+      var scrolled = false, rect = null;
+      if (!onWidget) {
+        var w = document.querySelector('body > .ncc-root .ncc-widget') || document.querySelector('.ncc-widget');
+        if (w) {
+          try { w.scrollIntoView({ block: 'center', inline: 'center' }); scrolled = true; } catch (_) {}
+          var r = w.getBoundingClientRect();
+          rect = { x: r.left, y: r.top, width: r.width, height: r.height };
+        }
+      }
+      return { inView: inView, tag: hit ? hit.tagName : null, onWidget: onWidget,
+               scrolled: scrolled, rect: rect, vw: vw, vh: vh };
+    })()`;
+  }
+  const tickUnreachableLoggedAt = new Map();
+
   async function cdpFindTurnstileBox(sessionId) {
     try {
       await send('DOM.enable', {}, sessionId, 3000).catch(() => {});
@@ -14807,12 +15158,35 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           }
           if (state.clickCount >= 15) continue;
 
-          const box = (await cdpFindTurnstileBox(c.sessionId).catch(() => null)) || probe.widget;
+          let box = (await cdpFindTurnstileBox(c.sessionId).catch(() => null)) || probe.widget;
           if (!box) continue;
           // Cloudflare anchors the checkbox at the LEFT of the widget, vertically centred. For a
           // 300x65 widget the box centre sits near (29, 32) from the widget's top-left.
-          const clickX = Math.round(box.x + Math.min(32, Math.max(22, box.width * 0.1)));
-          const clickY = Math.round(box.y + box.height / 2);
+          const tickPoint = (b) => ({
+            x: Math.round(b.x + Math.min(32, Math.max(22, b.width * 0.1))),
+            y: Math.round(b.y + b.height / 2),
+          });
+          let pt = tickPoint(box);
+          let reach = await evaluate(c, buildTickReachJs(pt.x, pt.y), 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+          if (reach && !reach.onWidget) {
+            // The probe scrolls the widget into view as it reports, so a second look often lands.
+            if (reach.rect && reach.rect.width > 20) {
+              box = reach.rect;
+              pt = tickPoint(box);
+              reach = await evaluate(c, buildTickReachJs(pt.x, pt.y), 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
+            }
+            if (!reach || !reach.onWidget) {
+              const lastLog = tickUnreachableLoggedAt.get(c.profileId) || 0;
+              if (Date.now() - lastLog > 60000) {
+                tickUnreachableLoggedAt.set(c.profileId, Date.now());
+                console.log('[captcha] cannot reach the checkbox on', c.profileId,
+                  'point', pt.x + ',' + pt.y, 'viewport', reach ? reach.vw + 'x' + reach.vh : '?',
+                  'hit', reach ? reach.tag : '?', '— not spending a click on it');
+              }
+              continue;
+            }
+          }
+          const clickX = pt.x, clickY = pt.y;
           if (clickX <= 0 || clickY <= 0) continue;
 
           const clicked = await cdpMouseClick(c.sessionId, clickX, clickY, 18, 18).catch(() => false);
