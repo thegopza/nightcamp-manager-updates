@@ -59,7 +59,7 @@ const CORE_LIVE_HOSTS = new Set([
 function isCoreLiveHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '').trim();
   if (!h) return false;
-  return CORE_LIVE_HOSTS.has(h) || h.endsWith('.nightcamp.app');
+  return CORE_LIVE_HOSTS.has(h) || h.endsWith('.nightcamp.app') || isChallengeVerificationHost(h) || h.endsWith('.gstatic.com');
 }
 
 function isChallengeVerificationHost(hostname) {
@@ -2772,7 +2772,7 @@ function createScreenProxyManager({ dataDir, solver, loadProfiles, assetCache: p
     };
   }
 
-  const EXPECTED_DAEMON_VERSION = 20;
+  const EXPECTED_DAEMON_VERSION = 21;
   let daemonVerifiedAt = 0;
 
   async function ensureDaemonRunning(forcePing = false) {

@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { createAssetCache } = require('./asset_cache');
 
-const DAEMON_VERSION = 20;
+const DAEMON_VERSION = 21;
 const TUNNEL_PORT_BASE = 53000;
 const DEFAULT_CONTROL_PORT = Number(process.env.NIGHTCAMP_TUNNEL_DAEMON_PORT || process.env.PELICAN_TUNNEL_DAEMON_PORT) || 18991;
 const DEFAULT_TUNNEL_CONNECT_TIMEOUTS_MS = [8000, 11000];
@@ -60,7 +60,7 @@ const CORE_LIVE_HOSTS = new Set([
 function isCoreLiveHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/:\d+$/, '').trim();
   if (!h) return false;
-  return CORE_LIVE_HOSTS.has(h) || h.endsWith('.nightcamp.app');
+  return CORE_LIVE_HOSTS.has(h) || h.endsWith('.nightcamp.app') || isChallengeVerificationHost(h) || h.endsWith('.gstatic.com');
 }
 
 function isChallengeVerificationHost(hostname) {

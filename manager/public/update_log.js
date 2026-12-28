@@ -9,6 +9,118 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.336',
+      date: '2026-12-29 01:10',
+      type: 'patch',
+      title: 'แก้ปัญหายืนยันตัวตน (Captcha) ค้างนานหลายจอและแผงบอทลอยบังกล่องยืนยัน',
+      badge: 'แก้ไข · ยืนยันตัวตนไม่โดนบล็อกและไม่โดนบัง',
+      features: [
+        'จัดลำดับการแสดงผลให้หน้าต่างยืนยันตัวตนอยู่ด้านหน้าแผงบอทและแถบพักหน้าจอเสมอ แม้เปิดหน้าต่างเกมขนาดเล็กก็ยังมองเห็นและคลิกยืนยันได้ทันที (รวมถึงจอที่เปิดค้างอยู่ด้วย)',
+        'ปรับการทำงานเมื่อยืนยันตัวตนแบบแยกทราฟฟิกไม่ผ่าน: จอล็อกอินจะสลับไปใช้วงเน็ตบ้านชั่วคราวแล้วกลับเน็ตเดิมให้อัตโนมัติ ส่วนจอสมัครสมาชิกจะหมุน IP ใหม่และลองซ้ำไวขึ้นโดยไม่รอนานเป็นนาที'
+      ],
+      fixes: [
+        'แก้สาเหตุหลักที่ระบบเผลอบล็อกซับโดเมนของตัวตรวจบอทนาน 6 ชั่วโมงเมื่อ Proxy ตอบกลับผิดพลาด ทำให้ทุกจอเชื่อมต่อหน้าต่างยืนยันตัวตนไม่ได้ต่อเนื่องแม้สลับออกเน็ตบ้านแล้ว',
+        'แก้ปัญหาแผงบอทลอยทับกล่องติ๊กยืนยันบนหน้าต่างเกมขนาดเล็ก จนระบบตรวจตำแหน่งคลิกไม่เจอและปล่อยค้างไว้หลายนาที'
+      ],
+      uiPreviews: [
+        {
+          label: 'อัปเดต · หน้าต่างยืนยันตัวตนอยู่ด้านหน้าเสมอ',
+          title: 'แผงบอทไม่บังกล่องยืนยันตัวตน และเชื่อมต่อได้ต่อเนื่อง',
+          desc: 'เมื่อเกมเปิดหน้าต่างยืนยันว่าไม่ใช่บอท แผงบอทจะถอยลงไปด้านหลังอัตโนมัติเพื่อให้มองเห็นและคลิกยืนยันได้สะดวกบนทุกขนาดหน้าต่าง',
+          img: 'assets/updates/captcha_deadhost_hud_fix_v23336.svg',
+          mockupHtml: "<div style=\"font-family:'Segoe UI',Tahoma,sans-serif;background:#0b1220;border:1px solid #24334d;border-radius:14px;padding:14px;color:#e2e8f0\"><div style=\"display:flex;align-items:center;gap:8px;margin-bottom:10px\"><span style=\"background:rgba(16,185,129,.2);border:1px solid rgba(16,185,129,.55);color:#6ee7b7;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:999px\">v2.3.336</span><span style=\"font-size:13px;font-weight:700;color:#f8fafc\">แก้ Captcha ค้างนานและแผงบอทบังกล่องยืนยัน</span></div><div style=\"display:flex;gap:8px;flex-wrap:wrap\"><div style=\"flex:1;min-width:190px;background:#1a1624;border:1px solid rgba(239,68,68,.45);border-radius:10px;padding:10px\"><div style=\"font-size:10.5px;font-weight:700;color:#fca5a5;margin-bottom:5px\">ก่อนแก้ไข</div><div style=\"font-size:10px;color:#fecaca\">✕ ซับโดเมนตรวจบอทโดนบล็อก 6 ชม.</div><div style=\"font-size:10px;color:#fecaca;margin-top:3px\">✕ แผงบอทลอยบังกล่องติ๊กยืนยัน</div><div style=\"font-size:10px;color:#fecaca;margin-top:3px\">✕ ค้างรอคูลดาวน์นานหลายนาที</div></div><div style=\"flex:1;min-width:190px;background:#0c2620;border:1px solid rgba(16,185,129,.55);border-radius:10px;padding:10px\"><div style=\"font-size:10.5px;font-weight:700;color:#6ee7b7;margin-bottom:5px\">หลังอัปเดต</div><div style=\"font-size:10px;color:#d1fae5\">✓ ยกเว้นโดเมนยืนยันตัวทุกซับโดเมน</div><div style=\"font-size:10px;color:#d1fae5;margin-top:3px\">✓ กล่องยืนยันอยู่หน้าแผงบอทเสมอ</div><div style=\"font-size:10px;color:#d1fae5;margin-top:3px\">✓ สลับกู้จอและลองซ้ำไวขึ้น</div></div></div></div>"
+        }
+      ]
+    },
+    {
+      version: 'v2.3.335',
+      date: '2026-12-28 14:10',
+      type: 'patch',
+      title: 'แก้ไขปัญหาตั้งค่าหน้าขายย้อนกลับเอง โดยเฉพาะไอดีที่นำเข้าจากไฟล์สำรอง',
+      badge: 'แก้ไข · ล็อกค่าหน้าขายล่าสุดไม่ให้ย้อนกลับ',
+      features: [
+        'จดจำเวลาที่ผู้ใช้บันทึกค่าหน้าขายล่าสุดทุกครั้ง เพื่อให้ค่าที่ตั้งใหม่มีลำดับความสำคัญเหนือข้อมูลเก่าในทุกจังหวะการรีโหลดหรือสลับจอ',
+        'รองรับตัวเลือกน้ำหนักกลับไปขายครบทุกระดับตั้งแต่ 40% ถึง 85% และบันทึกค่าช่องรายการห้ามขาย / บังคับขาย / เหรียญที่เก็บติดตัวให้อัตโนมัติขณะพิมพ์โดยไม่ต้องรอคลิกออกจากช่อง',
+        'แสดงข้อความแจ้งเตือนทันทีเมื่อส่งคำสั่งเปลี่ยนค่าหน้าขายจากตัวจัดการไปยังจอเกมไม่สำเร็จ แทนการเด้งกลับค่าเดิมแบบเงียบ ๆ'
+      ],
+      fixes: [
+        'แก้ปัญหาไอดีที่นำเข้าจากไฟล์สำรองถูกเขียนทับค่าหน้าขายกลับเป็นค่าที่นำเข้ามาเมื่อรีเฟรชหน้าจอหรือเปิดจอใหม่',
+        'แก้ปัญหาข้อมูลเก่าที่ค้างอยู่ในเครื่องหรือประวัติเก่าถูกดึงกลับมาทับค่าหน้าขายล่าสุดโดยไม่ได้ตั้งใจ',
+        'แก้ปัญหาการเปลี่ยนค่าอื่นในหน้าขายทำให้ค่าน้ำหนักที่อยู่นอกรายการเดิมเด้งกลับเป็น 65% และแก้ปัญหาการฝากวัตถุดิบ/ฝากเหรียญถูกปิดเองในบางไอดีเก่า',
+        'แก้ปัญหาค่าตั้งตลาดกลางในเมนูส่วนกลางแสดงย้อนค่าเดิมชั่วคราว และแก้ปัญหาหน้าข้อมูลตัวละครดึงรายการตลาดกลางเก่ากลับมาทับทั้งที่ผู้ใช้กดล้างรายการไว้แล้ว'
+      ],
+      uiPreviews: [
+        {
+          label: 'อัปเดต · ล็อกค่าหน้าขายไม่ให้ย้อนกลับ',
+          title: 'ตั้งค่าหน้าขายแม่นยำทั้งไอดีปกติและไอดีที่นำเข้า',
+          desc: 'ระบบจดจำค่าล่าสุดที่คุณตั้งไว้ ป้องกันข้อมูลเก่าหรือไฟล์นำเข้าดึงค่าย้อนกลับ รองรับน้ำหนัก 40%-85% และแจ้งเตือนทันทีหากส่งคำสั่งไม่สำเร็จ',
+          img: 'assets/updates/sell_config_revert_fix_v23335.svg',
+          mockupHtml: "<div style=\"font-family:'Segoe UI',Tahoma,sans-serif;background:#0b1220;border:1px solid #24334d;border-radius:14px;padding:14px;color:#e2e8f0\"><div style=\"display:flex;align-items:center;gap:8px;margin-bottom:10px\"><span style=\"background:rgba(16,185,129,.2);border:1px solid rgba(16,185,129,.55);color:#6ee7b7;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:999px\">v2.3.335</span><span style=\"font-size:13px;font-weight:700;color:#f8fafc\">ล็อกค่าหน้าขายไม่ให้ย้อนกลับ (รองรับไอดีที่นำเข้า)</span></div><div style=\"display:flex;gap:8px;flex-wrap:wrap\"><div style=\"flex:1;min-width:190px;background:#1a1624;border:1px solid rgba(239,68,68,.45);border-radius:10px;padding:10px\"><div style=\"font-size:10.5px;font-weight:700;color:#fca5a5;margin-bottom:5px\">ก่อนแก้ไข</div><div style=\"font-size:10px;color:#fecaca\">✕ ไอดีที่นำเข้าถูกทับกลับหลังรีเฟรช</div><div style=\"font-size:10px;color:#fecaca;margin-top:3px\">✕ ข้อมูลเก่าค้างทับค่าหน้าขายใหม่</div><div style=\"font-size:10px;color:#fecaca;margin-top:3px\">✕ น้ำหนัก 40%/85% เด้งกลับ 65%</div></div><div style=\"flex:1;min-width:190px;background:#0c2620;border:1px solid rgba(16,185,129,.55);border-radius:10px;padding:10px\"><div style=\"font-size:10.5px;font-weight:700;color:#6ee7b7;margin-bottom:5px\">หลังอัปเดต</div><div style=\"font-size:10px;color:#d1fae5\">✓ จำค่าที่เพิ่งตั้งล่าสุดทุกครั้ง</div><div style=\"font-size:10px;color:#d1fae5;margin-top:3px\">✓ กันข้อมูลเก่าทับค่าใหม่ทุกจังหวะ</div><div style=\"font-size:10px;color:#d1fae5;margin-top:3px\">✓ พิมพ์รายการบันทึกอัตโนมัติ + แจ้งเตือนหากส่งพลาด</div></div></div></div>"
+        }
+      ]
+    },
+    {
+      version: 'v2.3.334',
+      date: '2026-12-28 07:15',
+      type: 'patch',
+      title: 'แก้ไขปัญหาเปิด Target Santa (ล่าซานต้าต้องสาป) ไม่ได้ และซิงค์ปุ่มเปิด-ปิดทุกช่องทางให้ตรงกัน',
+      badge: 'แก้ไข · เปิดล่าซานต้าได้ปกติทุกจุด',
+      features: [
+        'รองรับการกดเปิดหรือปิด "ตีซานต้าต้องสาปก่อน" จากหน้าตั้งค่า Auto ของตัวเกมโดยตรง โดยจะซิงค์สถานะกับเมนูบอทและตัวจัดการให้ตรงกันอัตโนมัติ (ค่าเริ่มต้นยังคงปิดไว้เหมือนเดิมสำหรับตัวที่ยังไม่อยากตี)'
+      ],
+      fixes: [
+        'แก้ปัญหาติ๊กเปิด Target Santa แล้วเด้งปิดกลับเอง ทั้งจากการกดเปิดในหน้าตั้งค่าเกมและการกดเปิดผ่านเมนูตัวจัดการรายจอ',
+        'แก้ปัญหาคำสั่งเปิดใช้งาน Target Santa และตัวเลือกในหมวด Upgrade BOT AI ไม่ทำงานในบางจังหวะขณะเชื่อมต่อสิทธิ์การใช้งาน'
+      ],
+      uiPreviews: [
+        {
+          label: 'อัปเดต · ซิงค์ปุ่ม Target Santa',
+          title: 'เปิด-ปิด Target Santa ซิงค์ตรงกันทั้ง 3 จุด',
+          desc: 'กดเปิดหรือปิดจากหน้าตั้งค่าเกม เมนูบอท หรือตัวจัดการรายจอได้ทันทีโดยไม่เด้งปิดกลับเอง และค่าเริ่มต้นยังคงปิดไว้เหมือนเดิม',
+          img: 'assets/updates/target_santa_toggle_fix_v23334.svg',
+          mockupHtml: "<div style=\"font-family:'Segoe UI',Tahoma,sans-serif;background:#0b1220;border:1px solid #24334d;border-radius:14px;padding:14px;color:#e2e8f0\"><div style=\"display:flex;align-items:center;gap:8px;margin-bottom:10px\"><span style=\"background:rgba(239,68,68,.2);border:1px solid rgba(239,68,68,.55);color:#fecaca;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:999px\">v2.3.334</span><span style=\"font-size:13px;font-weight:700;color:#f8fafc\">เปิด-ปิด Target Santa ซิงค์ตรงกันทั้ง 3 จุด</span></div><div style=\"display:flex;gap:8px;flex-wrap:wrap\"><div style=\"flex:1;min-width:140px;background:#0f172a;border:1px solid rgba(56,189,248,.45);border-radius:9px;padding:9px;text-align:center\"><div style=\"font-size:10.5px;font-weight:700;color:#7dd3fc\">1. หน้าตั้งค่าเกม</div><div style=\"font-size:10px;color:#bae6fd;margin-top:4px\">ตีซานต้าต้องสาปก่อน</div><div style=\"font-size:9.5px;color:#86efac;margin-top:4px\">✓ ไม่เด้งปิดกลับ</div></div><div style=\"flex:1;min-width:140px;background:#0f172a;border:1px solid rgba(239,68,68,.5);border-radius:9px;padding:9px;text-align:center\"><div style=\"font-size:10.5px;font-weight:700;color:#fca5a5\">2. เมนูบอทในเกม</div><div style=\"font-size:10px;color:#fecaca;margin-top:4px\">☑ Target Santa</div><div style=\"font-size:9.5px;color:#86efac;margin-top:4px\">✓ ซิงค์อัตโนมัติ</div></div><div style=\"flex:1;min-width:140px;background:#0f172a;border:1px solid rgba(16,185,129,.5);border-radius:9px;padding:9px;text-align:center\"><div style=\"font-size:10.5px;font-weight:700;color:#6ee7b7\">3. ตัวจัดการรายจอ</div><div style=\"font-size:10px;color:#d1fae5;margin-top:4px\">☑ Target Santa</div><div style=\"font-size:9.5px;color:#86efac;margin-top:4px\">✓ ไม่เด้งย้อนค่าเก่า</div></div></div><div style=\"font-size:10px;color:#94a3b8;margin-top:9px\">ค่าเริ่มต้นยังคงปิดไว้เหมือนเดิม สำหรับตัวที่ยังไม่อยากไปตีซานต้าต้องสาป</div></div>"
+        }
+      ]
+    },
+    {
+      version: 'v2.3.333',
+      date: '2026-12-27 23:05',
+      type: 'patch',
+      title: 'ปรับเกณฑ์เลเวลระบบฟาร์มตามขยะแพง (×1.5) ไม่ส่งตัวละครไปแมพที่มอนเลเวลสูงกว่าตัว',
+      badge: 'ปรับปรุง · เลือกแมพขยะแพงปลอดภัยตามเลเวล',
+      features: [],
+      fixes: [
+        'ปรับเงื่อนไขเลือกแมพฟาร์มตามขยะแพง (ลุงโกโก้ ×1.5) ให้เลือกเฉพาะแมพที่มอนสเตอร์เลเวลสูงสุดไม่เกินเลเวลตัวละคร (เช่น ตัวละคร Lv.93 จะไปฟาร์มแนวหินโสโครก Lv.84-92 แทนที่จะข้ามไปป่ายางอำพัน Lv.88-98)',
+        'กรณีสัปดาห์นั้นยังไม่มีแมพขยะแพงที่มอนสเตอร์เลเวลสูงสุดอยู่ในระดับที่ตัวละครรับไหว ระบบจะพักและให้ฟาร์มแมพปกติหรือแมพตามแผนเดิมชั่วคราวแทนการส่งไปตาย'
+      ]
+    },
+    {
+      version: 'v2.3.332',
+      date: '2026-12-27 23:00',
+      type: 'patch',
+      title: 'แก้ปัญหารีโหลดหน้าจอไม่หยุด เปิดจอซ้ำ และจอเด้งขึ้นมาระหว่างเริ่มเกม',
+      badge: 'แก้ไข · กันเปิดจอซ้ำและรีโหลดวน',
+      features: [
+        'ล็อกคำสั่งเปิดจอต่อโปรไฟล์ชั่วคราวระหว่างกำลังเริ่มเปิดเกมทั้งจากการกดเปิดเดี่ยว เปิดหลายจอพร้อมกัน และคิวเปิดอัตโนมัติ ป้องกันการเปิดหน้าต่างซ้ำซ้อนโดยไม่ตั้งใจ',
+        'ยืนยันให้แน่ใจว่าหน้าจอเกมค้างจริงติดต่อกันก่อนสั่งกู้คืนหรือรีเฟรชจอ และคงหน้าต่างที่พับเก็บไว้ให้อยู่ด้านหลังต่อไปโดยไม่เด้งมารบกวน',
+        'จดจำการเชื่อมต่อเน็ตของแต่ละจอได้ต่อเนื่องแม้รีสตาร์ทโปรแกรม เพื่อให้การยืนยันตัวตนยังใช้ช่องทางแยกได้อย่างราบรื่นโดยไม่ต้องปิดเปิดหน้าต่างใหม่หลายรอบ'
+      ],
+      fixes: [
+        'แก้สาเหตุหลักที่ผู้ใช้โหมดต่อตรงและเน็ตบ้านเจอหน้าต่างใหม่เด้งขึ้นมาแล้วปิดวนซ้ำ พร้อมทิ้งหน้าต่างเก่าค้างไว้จนดูเหมือนเปิดจอซ้ำและรีโหลดไม่หยุด',
+        'แก้ปัญหาระบบเข้าใจผิดว่าหน้าจอที่กำลังโหลดหรือกำลังเล่นเกมปกติค้างอยู่ แล้วสั่งปิดเปิดหน้าต่างใหม่กลางคัน',
+        'แก้ปุ่มเปิดจอให้ปิดรับการกดซ้ำระหว่างรอเปิดเกม ลดโอกาสกดรัวแล้วเกิดหน้าต่างซ้อนกัน'
+      ],
+      uiPreviews: [
+        {
+          label: 'อัปเดตความเสถียร · กันเปิดจอซ้ำและรีโหลดวน',
+          title: 'เปิดจอเดียวเสถียร ไม่รีโหลดวน และไม่เด้งขึ้นมาเอง',
+          desc: 'ระบบล็อกการเปิดจอซ้ำระหว่างเริ่มเกม ตรวจสอบอาการค้างจริงก่อนสั่งรีเฟรช และคงสถานะหน้าต่างที่พับเก็บไว้ให้อยู่ด้านหลังอย่างเรียบร้อย',
+          img: 'assets/updates/reload_duplicate_fix_v23332.svg',
+          mockupHtml: "<div style=\"font-family:'Segoe UI',Tahoma,sans-serif;background:#0b1220;border:1px solid #24334d;border-radius:14px;padding:16px;color:#e2e8f0\"><div style=\"display:flex;align-items:center;gap:8px;margin-bottom:12px\"><span style=\"background:rgba(16,185,129,.18);border:1px solid rgba(16,185,129,.55);color:#6ee7b7;font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px\">v2.3.332</span><span style=\"font-size:13.5px;font-weight:700;color:#f8fafc\">ความเสถียรการเปิดจอและการกู้คืนหน้าจอ</span></div><div style=\"display:flex;gap:12px;flex-wrap:wrap\"><div style=\"flex:1;min-width:210px;background:#1a1724;border:1px solid rgba(239,68,68,.45);border-radius:11px;padding:12px\"><div style=\"font-size:11px;font-weight:700;color:#fca5a5;margin-bottom:8px\">ก่อนหน้านี้</div><div style=\"font-size:12px;color:#fecaca;font-weight:600\">เปิดจอซ้ำ · รีโหลดวนไม่หยุด</div><div style=\"font-size:11px;color:#94a3b8;margin-top:6px\">✕ กดเปิดซ้ำแล้วเด้งหน้าต่างเพิ่ม</div><div style=\"font-size:11px;color:#94a3b8;margin-top:4px\">✕ จอที่ไม่ได้ค้างถูกสั่งรีเฟรชซ้ำ</div></div><div style=\"flex:1;min-width:210px;background:#102428;border:1px solid rgba(16,185,129,.55);border-radius:11px;padding:12px\"><div style=\"font-size:11px;font-weight:700;color:#6ee7b7;margin-bottom:8px\">หลังอัปเดต</div><div style=\"font-size:12px;color:#a7f3d0;font-weight:600\">จอเดียวเสถียร · ไม่เด้งไม่รีโหลดวน</div><div style=\"font-size:11px;color:#d1fae5;margin-top:6px\">✓ ล็อกปุ่มเปิดจอกันเปิดซ้ำระหว่างเริ่มเกม</div><div style=\"font-size:11px;color:#d1fae5;margin-top:4px\">✓ ยืนยันอาการค้างจริงก่อนสั่งรีเฟรช</div><div style=\"font-size:11px;color:#d1fae5;margin-top:4px\">✓ หน้าต่างที่พับเก็บไว้ไม่เด้งขึ้นมาเอง</div></div></div></div>"
+        }
+      ]
+    },
+    {
       version: 'v2.3.331',
       date: '2026-12-27 22:00',
       type: 'major',

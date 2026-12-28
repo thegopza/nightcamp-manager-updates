@@ -327,6 +327,26 @@ function isStubSellWhitelist(wl) {
   return !s || s === 'Halloween Candy, Golden Pumpkin' || s === 'Phracon, Rough Elunium, Enchant Rune, Composite Bow, Crossbow, Gakkung, Hunter Bow';
 }
 
+function isSellStorageKey(k) {
+  return typeof k === 'string' && (
+    k.endsWith('__sell_cfg') ||
+    k === 'pelican_sell_cfg' ||
+    k.endsWith('__nc_sell_cfg') ||
+    k === 'pelican_nc_sell_cfg'
+  );
+}
+
+function getSellCfgUserSavedAt(rawOrObj) {
+  try {
+    const obj = typeof rawOrObj === 'string' ? JSON.parse(rawOrObj) : rawOrObj;
+    if (!obj || typeof obj !== 'object') return 0;
+    const n = Number(obj.__userSavedAt);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
 function mergeSellConfigString(existingRaw, incomingRaw) {
   if (!existingRaw) return incomingRaw;
   if (!incomingRaw) return existingRaw;
@@ -335,6 +355,14 @@ function mergeSellConfigString(existingRaw, incomingRaw) {
     const b = JSON.parse(incomingRaw);
     if (!a || typeof a !== 'object') return incomingRaw;
     if (!b || typeof b !== 'object') return existingRaw;
+    const aTs = getSellCfgUserSavedAt(a);
+    const bTs = getSellCfgUserSavedAt(b);
+    if (aTs > 0 && (bTs === 0 || bTs < aTs)) {
+      return existingRaw;
+    }
+    if (bTs > 0 && bTs >= aTs) {
+      return incomingRaw;
+    }
     const aComplete = typeof a.weaponRarity === 'string' && typeof a.armorRarity === 'string' && Object.keys(a).length >= 8;
     const bComplete = typeof b.weaponRarity === 'string' && typeof b.armorRarity === 'string' && Object.keys(b).length >= 8;
     if (aComplete && !bComplete) {
@@ -477,7 +505,7 @@ function extractPelicanStorageFromLevelDb(levelDbDir, fallbackProfileId = null) 
   const recordEntry = (kStr, vStr) => {
     if (!kStr || typeof vStr !== 'string' || !kStr.startsWith('pelican_')) return;
     const isAuth = kStr.endsWith('__auth_cfg') || kStr === 'pelican_auth_cfg';
-    const isSell = kStr.endsWith('__sell_cfg') || kStr === 'pelican_sell_cfg';
+    const isSell = isSellStorageKey(kStr);
     const m = kStr.match(/^pelican_((?:profile|af)_[a-zA-Z0-9_]+)__/);
     if (m && m[1]) {
       const pid = m[1];
@@ -1021,7 +1049,15 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       const f = path.join(storageDir, `${profileId}.json`);
       const pfx = `pelican_${profileId}__`;
       const isFullHarvest = Boolean(opts && opts.fullHarvest);
+      const fillMissingOnly = Boolean(opts && opts.fillMissingOnly);
+      const consumeImportStamp = Boolean(opts && opts.consumeImportStamp);
       const rawExisting = loadProfileStorage(profileId);
+      const impKey = `${pfx}pm_import_stamp`;
+      const ncSellKey = `${pfx}nc_sell_cfg`;
+      const existingImpStamp = Number(rawExisting && rawExisting[impKey] || 0);
+      const liveImpStamp = Number(entries && entries[impKey] || 0);
+      const liveSellSavedAt = getSellCfgUserSavedAt(entries && entries[ncSellKey]);
+      const shouldConsumeImpStamp = consumeImportStamp && existingImpStamp > 0 && (liveImpStamp >= existingImpStamp || liveSellSavedAt > existingImpStamp);
       const merged = {};
       for (const [k, v] of Object.entries(rawExisting || {})) {
         if (v === null || v === undefined || isTransientStorageKey(k)) continue;
@@ -1062,13 +1098,17 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         }
         if (targetKey.endsWith('__auth_cfg') && isForeignAuthCfgString(profileId, v)) continue;
         if (isForeignOrStaleNightcampAcct(profileId, targetKey, v)) continue;
+        if (fillMissingOnly && merged[targetKey] !== undefined) continue;
         if (targetKey.endsWith('__auth_cfg') && merged[targetKey]) {
           merged[targetKey] = mergeAuthConfigString(merged[targetKey], v);
-        } else if ((targetKey.endsWith('__sell_cfg') || targetKey === 'pelican_sell_cfg') && merged[targetKey]) {
+        } else if (isSellStorageKey(targetKey) && merged[targetKey]) {
           merged[targetKey] = mergeSellConfigString(merged[targetKey], v);
         } else {
           merged[targetKey] = v;
         }
+      }
+      if (shouldConsumeImpStamp) {
+        delete merged[impKey];
       }
       const devKey = `pelican_${profileId}__aetheria_device`;
       const ncDevKey = `pelican_${profileId}__nc__nightcamp.online.device`;
@@ -3372,9 +3412,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       saved['nightcamp.lang'] = 'th';
     }
     const orderedSaved = {};
-    const isPriorityStorageKey = k => k.endsWith('_cfg') || k.endsWith('_config') || k.endsWith('__script_plan') || k.endsWith('__plan_script_enabled') || k.endsWith('__auto_loop') || k.endsWith('__bot_running') || k.endsWith('__bot_run_mode') || k.endsWith('__bot_running_at') || k.endsWith('__farm_map') || k.endsWith('__target_map') || k.endsWith('__aetheria_device') || k.endsWith('__aetheria_machine') || k.indexOf('__nc__') !== -1 || k.startsWith('__ss:');
+    const impSavedKey = profileId ? `pelican_${profileId}__pm_import_stamp` : '';
+    if (impSavedKey && typeof saved[impSavedKey] === 'string') {
+      orderedSaved[impSavedKey] = saved[impSavedKey];
+    }
+    const isPriorityStorageKey = k => k.endsWith('__pm_import_stamp') || k.endsWith('_cfg') || k.endsWith('_config') || k.endsWith('__script_plan') || k.endsWith('__plan_script_enabled') || k.endsWith('__auto_loop') || k.endsWith('__bot_running') || k.endsWith('__bot_run_mode') || k.endsWith('__bot_running_at') || k.endsWith('__farm_map') || k.endsWith('__target_map') || k.endsWith('__aetheria_device') || k.endsWith('__aetheria_machine') || k.indexOf('__nc__') !== -1 || k.startsWith('__ss:');
     for (const [k, v] of Object.entries(saved)) {
-      if (isPriorityStorageKey(k)) orderedSaved[k] = v;
+      if (!Object.prototype.hasOwnProperty.call(orderedSaved, k) && isPriorityStorageKey(k)) orderedSaved[k] = v;
     }
     for (const [k, v] of Object.entries(saved)) {
       if (!Object.prototype.hasOwnProperty.call(orderedSaved, k)) orderedSaved[k] = v;
@@ -3384,7 +3428,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       ? `try { const __rawGetG = (window.__pmRawStorage && window.__pmRawStorage.get) || Storage.prototype.getItem; const __rawDelG = (window.__pmRawStorage && window.__pmRawStorage.del) || Storage.prototype.removeItem; const __tgtTokens = ${JSON.stringify(__srvMatchTokens[targetServerName.toLowerCase()] || [targetServerName.toLowerCase()])}; const __srvMatches = function(val) { const s = String(val || '').trim().toLowerCase(); if (!s) return true; if (s.indexOf('.cloudfront.net') !== -1) return false; for (let i = 0; i < __tgtTokens.length; i++) { if (s.indexOf(__tgtTokens[i]) !== -1) return true; } return false; }; const __lsKeys = ['nightcamp.online.server']; if (window.__pmProfileId) __lsKeys.push('pelican_' + window.__pmProfileId + '__nc__nightcamp.online.server'); let __badCachedSrv = false; for (let i = 0; i < __lsKeys.length; i++) { const v = window.localStorage ? __rawGetG.call(window.localStorage, __lsKeys[i]) : null; if (v && !__srvMatches(v)) { __badCachedSrv = true; break; } } if (!__badCachedSrv && window.sessionStorage) { const __ts = __rawGetG.call(window.sessionStorage, 'nightcamp.online.tabserver'); if (__ts && !__srvMatches(__ts)) __badCachedSrv = true; } if (__badCachedSrv) { try { __rawDelG.call(window.localStorage, 'nightcamp.online.server'); __rawDelG.call(window.localStorage, 'nightcamp.online.lastPlayed'); if (window.__pmProfileId) { __rawDelG.call(window.localStorage, 'pelican_' + window.__pmProfileId + '__nc__nightcamp.online.server'); __rawDelG.call(window.localStorage, 'pelican_' + window.__pmProfileId + '__nc__nightcamp.online.lastPlayed'); } } catch (_) {} try { if (window.sessionStorage) { __rawDelG.call(window.sessionStorage, 'aetheria.session'); __rawDelG.call(window.sessionStorage, 'nightcamp.online.tabserver'); __rawDelG.call(window.sessionStorage, 'nightcamp.online.srvpicked'); __rawDelG.call(window.sessionStorage, 'nightcamp.online.resume'); } } catch (_) {} } } catch (_) {}`
       : `try { const __rawGetG = (window.__pmRawStorage && window.__pmRawStorage.get) || Storage.prototype.getItem; const __rawDelG = (window.__pmRawStorage && window.__pmRawStorage.del) || Storage.prototype.removeItem; const __lsKeys = ['nightcamp.online.server']; if (window.__pmProfileId) __lsKeys.push('pelican_' + window.__pmProfileId + '__nc__nightcamp.online.server'); for (let i = 0; i < __lsKeys.length; i++) { const v = window.localStorage ? __rawGetG.call(window.localStorage, __lsKeys[i]) : null; if (v && String(v).toLowerCase().indexOf('.cloudfront.net') !== -1) __rawDelG.call(window.localStorage, __lsKeys[i]); } if (window.sessionStorage) { const __ts = __rawGetG.call(window.sessionStorage, 'nightcamp.online.tabserver'); if (__ts && String(__ts).toLowerCase().indexOf('.cloudfront.net') !== -1) __rawDelG.call(window.sessionStorage, 'nightcamp.online.tabserver'); } } catch (_) {}`;
     const restoreJs = hasSaved
-      ? `try { ${preBootServerGuardJs} const __s = ${JSON.stringify(orderedSaved)}; const __rawGet = (window.__pmRawStorage && window.__pmRawStorage.get) || Storage.prototype.getItem; const __rawSet = (window.__pmRawStorage && window.__pmRawStorage.set) || Storage.prototype.setItem; const __rawDel = (window.__pmRawStorage && window.__pmRawStorage.del) || Storage.prototype.removeItem; if (window.localStorage && window.__pmProfileId && __rawGet.call(window.localStorage, 'pelican_auth_cfg') !== null) { const __rm = []; for (let i = 0; i < window.localStorage.length; i++) { const lk = window.localStorage.key(i); if (lk && lk.startsWith('pelican_') && lk.indexOf('__') === -1 && lk !== 'pelican_icon_manifest' && lk !== 'pelican_item_catalog') __rm.push(lk); } for (const lk of __rm) { try { __rawDel.call(window.localStorage, lk); } catch (_) {} } } const __impKey = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__pm_import_stamp') : ''; const __forceImportRestore = Boolean(window.localStorage && __impKey && typeof __s[__impKey] === 'string' && __rawGet.call(window.localStorage, __impKey) !== __s[__impKey]); const __botAtKey = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__bot_running_at') : ''; const __savedBotAt = Number(__botAtKey && __s[__botAtKey] || 0); const __curBotAt = Number(window.localStorage && __botAtKey && __rawGet.call(window.localStorage, __botAtKey) || 0); const __preferSavedBotState = __savedBotAt > 0 && __savedBotAt >= __curBotAt; const __isPhChar = function(n) { const st = String(n || '').trim(); if (!st) return true; const lo = st.toLowerCase(); return lo === 'traveler' || lo === 'guest' || lo === 'player' || lo === 'unnamed' || lo === 'loading' || st === 'ผู้มาเยือน' || st === 'กำลังโหลด' || st === 'ไม่ทราบ' || st === '...' || st === '…'; }; let __liveRn = null; let __liveCharLock = null; if (window.localStorage) { try { const __rnK = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__char_renew_state_v1') : 'pelican_char_renew_state_v1'; const __rnRaw = __rawGet.call(window.localStorage, __rnK) || __rawGet.call(window.localStorage, 'pelican_char_renew_state_v1'); if (__rnRaw) __liveRn = JSON.parse(__rnRaw); } catch (_) {} try { const __lkK = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__autologin_char_lock') : 'pelican_autologin_char_lock'; const __lkRaw = __rawGet.call(window.localStorage, __lkK) || __rawGet.call(window.localStorage, 'pelican_autologin_char_lock'); if (__lkRaw) __liveCharLock = JSON.parse(__lkRaw); } catch (_) {} } const __rnPhase = String((__liveRn && __liveRn.phase) || '').trim(); const __rnErrCode = String((__liveRn && __liveRn.errorCode) || '').trim(); const __rnNewChar = String((__liveRn && __liveRn.newCharName) || '').trim(); const __rnUpdatedAt = Number((__liveRn && __liveRn.updatedAt) || 0) || 0; const __renewBlocksLastPlayed = Boolean(__liveRn && (__liveRn.active || __rnPhase === 'entering_new_char' || __rnPhase === 'post_renew_withdraw' || __rnPhase === 'slots_full_undeletable' || (__rnPhase === 'error' && __rnErrCode === 'slots_full_undeletable') || (__rnNewChar && !__isPhChar(__rnNewChar) && (Date.now() - __rnUpdatedAt < 3600000)))); const __guardAuthChar = function(targetObj, curObj, savedObj) { const __soTs = savedObj ? Math.max(Number(savedObj.charEditedAt) || 0, Number(savedObj.charClearedAt) || 0) : 0; const __coTs = curObj ? Math.max(Number(curObj.charEditedAt) || 0, Number(curObj.charClearedAt) || 0) : 0; if (curObj && savedObj) { if (__coTs > __soTs) { targetObj.charName = String(curObj.charName || ''); targetObj.charEditedAt = Number(curObj.charEditedAt) || 0; targetObj.charClearedAt = Number(curObj.charClearedAt) || 0; } else if (__soTs > __coTs) { targetObj.charName = String(savedObj.charName || ''); targetObj.charEditedAt = Number(savedObj.charEditedAt) || 0; targetObj.charClearedAt = Number(savedObj.charClearedAt) || 0; } } let __curCharTs = Math.max(Number(targetObj.charEditedAt) || 0, Number(targetObj.charClearedAt) || 0); const __lkAt = Number((__liveCharLock && (__liveCharLock.updatedAt || __liveCharLock.ts)) || 0) || 0; if (__liveCharLock && __lkAt > 0 && __lkAt >= __curCharTs) { targetObj.charName = String(__liveCharLock.charName || ''); targetObj.charEditedAt = __lkAt; targetObj.charClearedAt = __liveCharLock.cleared ? __lkAt : 0; __curCharTs = __lkAt; } if (__rnNewChar && !__isPhChar(__rnNewChar) && __rnUpdatedAt >= __curCharTs) { targetObj.charName = __rnNewChar; targetObj.charEditedAt = Math.max(__rnUpdatedAt, Number(targetObj.charEditedAt) || 0); targetObj.charClearedAt = 0; } return targetObj; }; for (const [k, v] of Object.entries(__s)) { if (typeof v !== 'string' || k === 'aetheria.device' || k === 'aetheria.machine') continue; if (__renewBlocksLastPlayed && (k === 'nightcamp.online.lastPlayed' || k.endsWith('__nc__nightcamp.online.lastPlayed'))) continue; if (k.startsWith('__ss:')) { const sk = k.slice(5); if (window.sessionStorage && __rawGet.call(window.sessionStorage, sk) === null) { try { __rawSet.call(window.sessionStorage, sk, v); } catch (_) {} } } else if (window.localStorage) { const curV = __rawGet.call(window.localStorage, k); const isClobberedSell = (k.endsWith('__sell_cfg') || k === 'pelican_sell_cfg') && curV !== null && curV.indexOf('"weaponRarity"') === -1 && v.indexOf('"weaponRarity"') !== -1; const isBotStateKey = k.endsWith('__bot_running') || k.endsWith('__bot_run_mode') || k.endsWith('__bot_running_at'); if (k.endsWith('__auth_cfg')) { if (curV !== null && !__forceImportRestore) { try { const __co = JSON.parse(curV) || {}; const __so = JSON.parse(v) || {}; const __merged = Object.assign({}, __so, __co); if (__so.serverName && (!__co.serverName || (Number(__so.lastManagerPushAt) || 0) >= (Number(__co.serverEditedAt) || 0))) { __merged.serverName = __so.serverName; __merged.serverEditedAt = 0; } if (__co.enabled === false || __co.userDisabledAutoLogin) { __merged.enabled = false; __merged.userDisabledAutoLogin = true; } __guardAuthChar(__merged, __co, __so); __rawSet.call(window.localStorage, k, JSON.stringify(__merged)); } catch (_) {} } else if (__forceImportRestore || curV === null) { try { const __so = JSON.parse(v) || {}; const __co = curV !== null ? (JSON.parse(curV) || null) : null; __guardAuthChar(__so, __co, __so); const __safeV = JSON.stringify(__so); try { __rawSet.call(window.localStorage, k, __safeV); } catch (_) { if (typeof __freeStorageQuota === 'function') __freeStorageQuota(window.localStorage, __rawDel); try { __rawSet.call(window.localStorage, k, __safeV); } catch (__) {} } } catch (_) {} } } else if (k.endsWith('__autologin_char_lock') || k.endsWith('__char_renew_state_v1')) { let __allowWriteLock = curV === null; if (!__allowWriteLock && __forceImportRestore) { try { const __cObj = JSON.parse(curV) || {}; const __sObj = JSON.parse(v) || {}; __allowWriteLock = (Number(__sObj.updatedAt || __sObj.ts || 0) > Number(__cObj.updatedAt || __cObj.ts || 0)); } catch (_) {} } if (__allowWriteLock) { try { __rawSet.call(window.localStorage, k, v); } catch (_) {} } } else if (__forceImportRestore || k.endsWith('__aetheria_device') || k.endsWith('__aetheria_machine') || curV === null || isClobberedSell || (isBotStateKey && __preferSavedBotState)) { try { __rawSet.call(window.localStorage, k, v); } catch (_) { if (typeof __freeStorageQuota === 'function') __freeStorageQuota(window.localStorage, __rawDel); try { __rawSet.call(window.localStorage, k, v); } catch (__) {} } } } } window.__pmStorageRestored = true; if (typeof window.reloadBotConfigsFromLocalStorage === 'function') { try { window.reloadBotConfigsFromLocalStorage(); } catch (_) {} } } catch (_) { window.__pmStorageRestored = true; }`
+      ? `try { ${preBootServerGuardJs} const __s = ${JSON.stringify(orderedSaved)}; const __rawGet = (window.__pmRawStorage && window.__pmRawStorage.get) || Storage.prototype.getItem; const __rawSet = (window.__pmRawStorage && window.__pmRawStorage.set) || Storage.prototype.setItem; const __rawDel = (window.__pmRawStorage && window.__pmRawStorage.del) || Storage.prototype.removeItem; if (window.localStorage && window.__pmProfileId && __rawGet.call(window.localStorage, 'pelican_auth_cfg') !== null) { const __rm = []; for (let i = 0; i < window.localStorage.length; i++) { const lk = window.localStorage.key(i); if (lk && lk.startsWith('pelican_') && lk.indexOf('__') === -1 && lk !== 'pelican_icon_manifest' && lk !== 'pelican_item_catalog') __rm.push(lk); } for (const lk of __rm) { try { __rawDel.call(window.localStorage, lk); } catch (_) {} } } const __impKey = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__pm_import_stamp') : ''; const __impStampNum = Number(__impKey && __s[__impKey] || 0) || 0; const __forceImportRestore = Boolean(window.localStorage && __impKey && typeof __s[__impKey] === 'string' && __rawGet.call(window.localStorage, __impKey) !== __s[__impKey]); if (__forceImportRestore && __impKey) { try { __rawSet.call(window.localStorage, __impKey, __s[__impKey]); } catch (_) { if (typeof __freeStorageQuota === 'function') __freeStorageQuota(window.localStorage, __rawDel); try { __rawSet.call(window.localStorage, __impKey, __s[__impKey]); } catch (__) {} } } const __isSellK = function(sk) { return sk.endsWith('__sell_cfg') || sk === 'pelican_sell_cfg' || sk.endsWith('__nc_sell_cfg') || sk === 'pelican_nc_sell_cfg'; }; const __sellSavedAt = function(raw) { if (typeof raw !== 'string' || !raw) return 0; try { const o = JSON.parse(raw); const t = Number(o && o.__userSavedAt); return isFinite(t) && t > 0 ? t : 0; } catch (_) { return 0; } }; const __botAtKey = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__bot_running_at') : ''; const __savedBotAt = Number(__botAtKey && __s[__botAtKey] || 0); const __curBotAt = Number(window.localStorage && __botAtKey && __rawGet.call(window.localStorage, __botAtKey) || 0); const __preferSavedBotState = __savedBotAt > 0 && __savedBotAt >= __curBotAt; const __isPhChar = function(n) { const st = String(n || '').trim(); if (!st) return true; const lo = st.toLowerCase(); return lo === 'traveler' || lo === 'guest' || lo === 'player' || lo === 'unnamed' || lo === 'loading' || st === 'ผู้มาเยือน' || st === 'กำลังโหลด' || st === 'ไม่ทราบ' || st === '...' || st === '…'; }; let __liveRn = null; let __liveCharLock = null; if (window.localStorage) { try { const __rnK = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__char_renew_state_v1') : 'pelican_char_renew_state_v1'; const __rnRaw = __rawGet.call(window.localStorage, __rnK) || __rawGet.call(window.localStorage, 'pelican_char_renew_state_v1'); if (__rnRaw) __liveRn = JSON.parse(__rnRaw); } catch (_) {} try { const __lkK = window.__pmProfileId ? ('pelican_' + window.__pmProfileId + '__autologin_char_lock') : 'pelican_autologin_char_lock'; const __lkRaw = __rawGet.call(window.localStorage, __lkK) || __rawGet.call(window.localStorage, 'pelican_autologin_char_lock'); if (__lkRaw) __liveCharLock = JSON.parse(__lkRaw); } catch (_) {} } const __rnPhase = String((__liveRn && __liveRn.phase) || '').trim(); const __rnErrCode = String((__liveRn && __liveRn.errorCode) || '').trim(); const __rnNewChar = String((__liveRn && __liveRn.newCharName) || '').trim(); const __rnUpdatedAt = Number((__liveRn && __liveRn.updatedAt) || 0) || 0; const __renewBlocksLastPlayed = Boolean(__liveRn && (__liveRn.active || __rnPhase === 'entering_new_char' || __rnPhase === 'post_renew_withdraw' || __rnPhase === 'slots_full_undeletable' || (__rnPhase === 'error' && __rnErrCode === 'slots_full_undeletable') || (__rnNewChar && !__isPhChar(__rnNewChar) && (Date.now() - __rnUpdatedAt < 3600000)))); const __guardAuthChar = function(targetObj, curObj, savedObj) { const __soTs = savedObj ? Math.max(Number(savedObj.charEditedAt) || 0, Number(savedObj.charClearedAt) || 0) : 0; const __coTs = curObj ? Math.max(Number(curObj.charEditedAt) || 0, Number(curObj.charClearedAt) || 0) : 0; if (curObj && savedObj) { if (__coTs > __soTs) { targetObj.charName = String(curObj.charName || ''); targetObj.charEditedAt = Number(curObj.charEditedAt) || 0; targetObj.charClearedAt = Number(curObj.charClearedAt) || 0; } else if (__soTs > __coTs) { targetObj.charName = String(savedObj.charName || ''); targetObj.charEditedAt = Number(savedObj.charEditedAt) || 0; targetObj.charClearedAt = Number(savedObj.charClearedAt) || 0; } } let __curCharTs = Math.max(Number(targetObj.charEditedAt) || 0, Number(targetObj.charClearedAt) || 0); const __lkAt = Number((__liveCharLock && (__liveCharLock.updatedAt || __liveCharLock.ts)) || 0) || 0; if (__liveCharLock && __lkAt > 0 && __lkAt >= __curCharTs) { targetObj.charName = String(__liveCharLock.charName || ''); targetObj.charEditedAt = __lkAt; targetObj.charClearedAt = __liveCharLock.cleared ? __lkAt : 0; __curCharTs = __lkAt; } if (__rnNewChar && !__isPhChar(__rnNewChar) && __rnUpdatedAt >= __curCharTs) { targetObj.charName = __rnNewChar; targetObj.charEditedAt = Math.max(__rnUpdatedAt, Number(targetObj.charEditedAt) || 0); targetObj.charClearedAt = 0; } return targetObj; }; for (const [k, v] of Object.entries(__s)) { if (typeof v !== 'string' || k === 'aetheria.device' || k === 'aetheria.machine' || k === __impKey) continue; if (__renewBlocksLastPlayed && (k === 'nightcamp.online.lastPlayed' || k.endsWith('__nc__nightcamp.online.lastPlayed'))) continue; if (k.startsWith('__ss:')) { const sk = k.slice(5); if (window.sessionStorage && __rawGet.call(window.sessionStorage, sk) === null) { try { __rawSet.call(window.sessionStorage, sk, v); } catch (_) {} } } else if (window.localStorage) { const curV = __rawGet.call(window.localStorage, k); const isSellKey = __isSellK(k); const curSellTs = isSellKey ? __sellSavedAt(curV) : 0; const valSellTs = isSellKey ? __sellSavedAt(v) : 0; const blockStaleSell = isSellKey && curV !== null && curSellTs > 0 && (curSellTs > __impStampNum || valSellTs === 0 || valSellTs < curSellTs); const isNewerSell = isSellKey && curV !== null && valSellTs > curSellTs; const isClobberedSell = ((k.endsWith('__sell_cfg') || k === 'pelican_sell_cfg') && curV !== null && curV.indexOf('"weaponRarity"') === -1 && v.indexOf('"weaponRarity"') !== -1) || isNewerSell; const isBotStateKey = k.endsWith('__bot_running') || k.endsWith('__bot_run_mode') || k.endsWith('__bot_running_at'); if (k.endsWith('__auth_cfg')) { if (curV !== null && !__forceImportRestore) { try { const __co = JSON.parse(curV) || {}; const __so = JSON.parse(v) || {}; const __merged = Object.assign({}, __so, __co); if (__so.serverName && (!__co.serverName || (Number(__so.lastManagerPushAt) || 0) >= (Number(__co.serverEditedAt) || 0))) { __merged.serverName = __so.serverName; __merged.serverEditedAt = 0; } if (__co.enabled === false || __co.userDisabledAutoLogin) { __merged.enabled = false; __merged.userDisabledAutoLogin = true; } __guardAuthChar(__merged, __co, __so); __rawSet.call(window.localStorage, k, JSON.stringify(__merged)); } catch (_) {} } else if (__forceImportRestore || curV === null) { try { const __so = JSON.parse(v) || {}; const __co = curV !== null ? (JSON.parse(curV) || null) : null; __guardAuthChar(__so, __co, __so); const __safeV = JSON.stringify(__so); try { __rawSet.call(window.localStorage, k, __safeV); } catch (_) { if (typeof __freeStorageQuota === 'function') __freeStorageQuota(window.localStorage, __rawDel); try { __rawSet.call(window.localStorage, k, __safeV); } catch (__) {} } } catch (_) {} } } else if (k.endsWith('__autologin_char_lock') || k.endsWith('__char_renew_state_v1')) { let __allowWriteLock = curV === null; if (!__allowWriteLock && __forceImportRestore) { try { const __cObj = JSON.parse(curV) || {}; const __sObj = JSON.parse(v) || {}; __allowWriteLock = (Number(__sObj.updatedAt || __sObj.ts || 0) > Number(__cObj.updatedAt || __cObj.ts || 0)); } catch (_) {} } if (__allowWriteLock) { try { __rawSet.call(window.localStorage, k, v); } catch (_) {} } } else if (!blockStaleSell && (__forceImportRestore || k.endsWith('__aetheria_device') || k.endsWith('__aetheria_machine') || curV === null || isClobberedSell || (isBotStateKey && __preferSavedBotState))) { try { __rawSet.call(window.localStorage, k, v); } catch (_) { if (typeof __freeStorageQuota === 'function') __freeStorageQuota(window.localStorage, __rawDel); try { __rawSet.call(window.localStorage, k, v); } catch (__) {} } } } } window.__pmStorageRestored = true; if (typeof window.reloadBotConfigsFromLocalStorage === 'function') { try { window.reloadBotConfigsFromLocalStorage({ force: __forceImportRestore }); } catch (_) {} } } catch (_) { window.__pmStorageRestored = true; }`
       : `${preBootServerGuardJs} window.__pmStorageRestored = true;`;
     // IMPORTANT: Do NOT use regex literals (/.../) inside this template string, because \/ unescapes to / and // becomes a JS line comment!
     const deviceHookJs = `try {
@@ -3820,18 +3864,28 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             }
             const mk = __mapKey(this, k);
             let finalVal = v;
-            if ((mk.endsWith('__sell_cfg') || mk === 'pelican_sell_cfg') && typeof v === 'string' && v.indexOf('"weaponRarity"') === -1) {
+            const __isSellMk = mk.endsWith('__sell_cfg') || mk === 'pelican_sell_cfg' || mk.endsWith('__nc_sell_cfg') || mk === 'pelican_nc_sell_cfg';
+            if (__isSellMk && typeof v === 'string') {
               try {
                 const prevSell = __rawGet.call(this, mk);
-                if (prevSell && prevSell.indexOf('"weaponRarity"') !== -1) {
+                if (prevSell) {
                   const pa = JSON.parse(prevSell);
                   const pb = JSON.parse(v);
                   if (pa && pb && typeof pa === 'object' && typeof pb === 'object') {
-                    const mergedSell = Object.assign({}, pa, pb);
-                    if (pa.whitelist && String(pa.whitelist).length > 50 && (!pb.whitelist || String(pb.whitelist).trim() === 'Halloween Candy, Golden Pumpkin')) {
-                      mergedSell.whitelist = pa.whitelist;
+                    const aTs = Number(pa.__userSavedAt);
+                    const bTs = Number(pb.__userSavedAt);
+                    const aValidTs = isFinite(aTs) && aTs > 0 ? aTs : 0;
+                    const bValidTs = isFinite(bTs) && bTs > 0 ? bTs : 0;
+                    if (aValidTs > 0 && (bValidTs === 0 || bValidTs < aValidTs)) {
+                      return;
                     }
-                    finalVal = JSON.stringify(mergedSell);
+                    if ((mk.endsWith('__sell_cfg') || mk === 'pelican_sell_cfg') && v.indexOf('"weaponRarity"') === -1 && prevSell.indexOf('"weaponRarity"') !== -1 && bValidTs === 0) {
+                      const mergedSell = Object.assign({}, pa, pb);
+                      if (pa.whitelist && String(pa.whitelist).length > 50 && (!pb.whitelist || String(pb.whitelist).trim() === 'Halloween Candy, Golden Pumpkin')) {
+                        mergedSell.whitelist = pa.whitelist;
+                      }
+                      finalVal = JSON.stringify(mergedSell);
+                    }
                   }
                 }
               } catch (_) {}
@@ -4191,10 +4245,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       if (stoppedProfiles.has(c.profileId) || clients.get(c.profileId) !== c) return;
       const entries = res && res.out ? res.out : res;
       if (entries && typeof entries === 'object' && Object.keys(entries).length > 0) {
-        saveProfileStorage(c.profileId, entries, { fullHarvest: Object.keys(entries).some(k => k.startsWith(prefix)) });
+        saveProfileStorage(c.profileId, entries, {
+          fullHarvest: Object.keys(entries).some(k => k.startsWith(prefix)),
+          consumeImportStamp: true
+        });
         if (res && res.dirtyAt && res.dirtyAt !== c.lastSyncedDirtyAt) {
           c.lastSyncedDirtyAt = res.dirtyAt;
-          if (forceHarvest && (!isRealSession || !c.initScriptId || Date.now() - (c.lastSessionHooksAt || 0) > 5000)) {
+          if (!isRealSession || !c.initScriptId || Date.now() - (c.lastSessionHooksAt || 0) > 5000) {
             c.lastSessionHooksAt = Date.now();
             await ensureSessionHooks(c.sessionId, c.profileId, c).catch(() => {});
           }
@@ -4204,9 +4261,11 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         let harvestedNew = false;
         for (const [otherId, map] of Object.entries(res.other)) {
           if (!map || typeof map !== 'object' || Object.keys(map).length === 0) continue;
+          const activeOther = clients.get(otherId);
+          if (activeOther && activeOther.browserContextId) continue;
           const existing = loadProfileStorage(otherId);
           if (!existing || Object.keys(existing).length === 0) harvestedNew = true;
-          saveProfileStorage(otherId, map, { fullHarvest: true });
+          saveProfileStorage(otherId, map, { fillMissingOnly: true });
         }
         if (harvestedNew && typeof loadProfiles === 'function') {
           try { loadProfiles(); } catch (_) {}
@@ -4379,6 +4438,10 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       t.unref?.();
     };
     try {
+      const responsiveBeforeCrashReload = await isClientRendererResponsive(c, 1200).catch(() => false);
+      if (responsiveBeforeCrashReload) {
+        await Promise.race([syncClientStorage(c, true).catch(() => {}), new Promise(r => setTimeout(r, 2000))]);
+      }
       await ensureSessionHooks(c.sessionId, c.profileId, c).catch(() => {});
       await send('Page.reload', { ignoreCache: false }, c.sessionId, isRealSession ? 3000 : 8000);
       schedulePostReloadInject();
@@ -4871,7 +4934,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           c.deepMinimizeHealedVer = DEEP_MINIMIZE_VERSION;
         }
         if (res.storageRepaired) {
-          syncLiveStorage(c, false, true).catch(() => {});
+          syncClientStorage(c, false, true).catch(() => {});
         }
         if (shouldEngageDeepMin && res.deepApplied && !stoppedProfiles.has(c.profileId)) {
           if (osMinimizedOk || c.osWindowState === 'minimized') {
@@ -4916,7 +4979,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     const initScriptId = (addedInit && addedInit.identifier) ? addedInit.identifier : null;
     const deepMinimizeInitScriptId = (addedDeepInit && addedDeepInit.identifier) ? addedDeepInit.identifier : null;
     const knownDirect = Boolean(browserContextId && knownDirectContexts.get(targetId) === browserContextId);
-    const c = { profileId, targetId, sessionId, browserContextId: browserContextId || null, isDirectContext: knownDirect, proxyServerUrl: null, proxyReloadFailStreak: 0, createdAt: Date.now(), generation:0,documentId:null,attempts:0,injectionInFlight:null,injectionInFlightPromise:null,retryTimer:null,crashReloadCount:0,lastCrashReloadAt:0,crashReloadInFlight:false,stateFailCount:0,firstStateFailAt:0,lastStorageSyncAt:0,initScriptId,initScriptIds:initScriptId?[initScriptId]:[],deepMinimizeInitScriptId,liveStateEvalPromise:null,rawStateEvalPromise:null,inFlightEvals:new Map(),lastGoodState:null,lastGoodStateAt:0,liveStateCacheBustedAt:0,lastPortraitKey:'',lastPortraitDataUrl:'',windowId:null,initialHealthChecked:!fastRediscover,evalInFlightCount:0,evalWaiters:[],evalTimeouts:0,evalCooldownUntil:0,probeFailCount:0,deepMinimized:false,osWindowState:'normal',lastNonMinimizedState:'normal',userWokeAt:0,deepMinimizeHealedVer:deepHealedVerOnAttach };
+    const c = { profileId, targetId, sessionId, browserContextId: browserContextId || null, isDirectContext: knownDirect, proxyServerUrl: null, proxyReloadFailStreak: 0, consecutiveDomProbeNulls: 0, consecutiveRendererHungTicks: 0, createdAt: Date.now(), generation:0,documentId:null,attempts:0,injectionInFlight:null,injectionInFlightPromise:null,retryTimer:null,crashReloadCount:0,lastCrashReloadAt:0,crashReloadInFlight:false,stateFailCount:0,firstStateFailAt:0,lastStorageSyncAt:0,initScriptId,initScriptIds:initScriptId?[initScriptId]:[],deepMinimizeInitScriptId,liveStateEvalPromise:null,rawStateEvalPromise:null,inFlightEvals:new Map(),lastGoodState:null,lastGoodStateAt:0,liveStateCacheBustedAt:0,lastPortraitKey:'',lastPortraitDataUrl:'',windowId:null,initialHealthChecked:!fastRediscover,evalInFlightCount:0,evalWaiters:[],evalTimeouts:0,evalCooldownUntil:0,probeFailCount:0,deepMinimized:false,osWindowState:'normal',lastNonMinimizedState:'normal',userWokeAt:0,deepMinimizeHealedVer:deepHealedVerOnAttach };
     clients.set(profileId, c);
     knownTargets.set(profileId,targetId);saveKnownTargets();
     if (browserContextId && !knownDirect) {
@@ -4948,7 +5011,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         const diskHarvest = extractPelicanStorageFromLevelDb(levelDbDir);
         if (diskHarvest && diskHarvest.byProfile) {
           for (const [pid, map] of Object.entries(diskHarvest.byProfile)) {
-            saveProfileStorage(pid, map);
+            saveProfileStorage(pid, map, { fillMissingOnly: true });
           }
         }
       } catch (_) {}
@@ -4968,7 +5031,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         return out;
       })()`, 3000);
       if (entries && typeof entries === 'object' && Object.keys(entries).length > 0) {
-        saveProfileStorage(profileId, entries);
+        saveProfileStorage(profileId, entries, { fillMissingOnly: true });
       }
     } catch (_) {}
   }
@@ -5041,14 +5104,23 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           try {
             if (stoppedProfiles.has(knownMatch.id)) stoppedProfiles.delete(knownMatch.id);
             const isCustomCtx = isKnownProxyTargetContext(t, customContexts);
+            let proxyHydratePromise = null;
             if (screenProxy && (screenProxy.isEnabled() || isCustomCtx)) {
               if (typeof screenProxy.ensureProfileTunnel === 'function') {
-                screenProxy.ensureProfileTunnel(knownMatch.id, knownMatch.debugPort).catch(() => {});
+                proxyHydratePromise = screenProxy.ensureProfileTunnel(knownMatch.id, knownMatch.debugPort).catch(() => null);
               } else if (screenProxy.isEnabled()) {
-                screenProxy.acquireForProfile(knownMatch.id, { debugPort: knownMatch.debugPort }).catch(() => {});
+                proxyHydratePromise = screenProxy.acquireForProfile(knownMatch.id, { debugPort: knownMatch.debugPort }).catch(() => null);
               }
             }
             const c = await attach(knownMatch.id, t.targetId, true, isCustomCtx ? t.browserContextId : null, true);
+            if (proxyHydratePromise && isCustomCtx && !isDirectContextClient(c)) {
+              proxyHydratePromise.then(res => {
+                const url = res && (res.proxyServerUrl || res.proxyUrl || (res.port ? `http://127.0.0.1:${res.port}` : null));
+                if (url && clients.get(knownMatch.id) === c && c.browserContextId && !isDirectContextClient(c) && !c.proxyServerUrl) {
+                  c.proxyServerUrl = url;
+                }
+              }).catch(() => {});
+            }
             startProxy(c, knownMatch.debugPort);
             newlyAttached.push({ c, fast: true });
           } catch (_) {}
@@ -5195,13 +5267,28 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             const profile = identified && !stoppedProfiles.has(identified) && allProfiles.find(p => p.id === identified);
             const isCustomCtx = isKnownProxyTargetContext(t, customContexts);
             if (profile && !clients.has(profile.id)) {
+              let pRes = null;
+              let pTask = null;
               if (screenProxy && (screenProxy.isEnabled() || isCustomCtx)) {
-                const pTask = screenProxy.isEnabled()
-                  ? screenProxy.acquireForProfile(profile.id, { debugPort: profile.debugPort }).catch(() => {})
-                  : (typeof screenProxy.ensureProfileTunnel === 'function' ? screenProxy.ensureProfileTunnel(profile.id, profile.debugPort).catch(() => {}) : Promise.resolve());
-                if (!knownMatch) await pTask;
+                pTask = screenProxy.isEnabled()
+                  ? screenProxy.acquireForProfile(profile.id, { debugPort: profile.debugPort }).catch(() => null)
+                  : (typeof screenProxy.ensureProfileTunnel === 'function' ? screenProxy.ensureProfileTunnel(profile.id, profile.debugPort).catch(() => null) : Promise.resolve(null));
+                if (!knownMatch) pRes = await pTask;
               }
               const c = await attach(profile.id, t.targetId, Boolean(knownMatch || probeFailed), isCustomCtx ? t.browserContextId : null, Boolean(knownMatch));
+              if (isCustomCtx && !isDirectContextClient(c)) {
+                const pUrl = pRes && (pRes.proxyServerUrl || pRes.proxyUrl || (pRes.port ? `http://127.0.0.1:${pRes.port}` : null));
+                if (pUrl) {
+                  c.proxyServerUrl = pUrl;
+                } else if (pTask) {
+                  pTask.then(res => {
+                    const url = res && (res.proxyServerUrl || res.proxyUrl || (res.port ? `http://127.0.0.1:${res.port}` : null));
+                    if (url && clients.get(profile.id) === c && c.browserContextId && !isDirectContextClient(c) && !c.proxyServerUrl) {
+                      c.proxyServerUrl = url;
+                    }
+                  }).catch(() => {});
+                }
+              }
               startProxy(c, profile.debugPort);
               newlyAttached.push({ c, fast: Boolean(knownMatch) });
             }
@@ -7462,32 +7549,48 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   }
 
   // ---------- public ----------
-  async function launch(profile, opts = {}) {
-    try {
-      return await launchOnce(profile, false, opts);
-    } catch (e) {
-      const msg = String(e && e.message || e);
-      const isTransportDead = /CDP closed|CDP not connected|CDP connect|CDP not available|เปิดเบราว์เซอร์ไม่สำเร็จ/i.test(msg);
-      const isTargetGone = isGoneError(e);
-      if (isTransportDead) {
-        // NEVER kill a healthy shared CDP WebSocket if other windows are connected and ws is still OPEN
-        if (ws && ws.readyState !== 1) {
-          try { ws.close(); } catch (_) {}
-          ws = null;
-        } else if (ws && clients.size === 0) {
-          try { ws.close(); } catch (_) {}
-          ws = null;
-        }
-        await new Promise(r => setTimeout(r, 400));
-        const aliveNow = clients.size > 0 || await browserAlive();
-        return await launchOnce(profile, !aliveNow && clients.size === 0, opts);
-      }
-      if (isTargetGone) {
-        await new Promise(r => setTimeout(r, 250));
-        return await launchOnce(profile, false, { ...opts, skipRediscover: false });
-      }
-      throw e;
+  const launchingProfiles = new Map(); // profileId -> in-flight Promise
+  function launch(profile, opts = {}) {
+    const pid = profile && profile.id ? String(profile.id) : '';
+    if (pid && launchingProfiles.has(pid)) {
+      return launchingProfiles.get(pid);
     }
+    const task = (async () => {
+      try {
+        return await launchOnce(profile, false, opts);
+      } catch (e) {
+        const msg = String(e && e.message || e);
+        const isTransportDead = /CDP closed|CDP not connected|CDP connect|CDP not available|เปิดเบราว์เซอร์ไม่สำเร็จ/i.test(msg);
+        const isTargetGone = isGoneError(e);
+        if (isTransportDead) {
+          // NEVER kill a healthy shared CDP WebSocket if other windows are connected and ws is still OPEN
+          if (ws && ws.readyState !== 1) {
+            try { ws.close(); } catch (_) {}
+            ws = null;
+          } else if (ws && clients.size === 0) {
+            try { ws.close(); } catch (_) {}
+            ws = null;
+          }
+          await new Promise(r => setTimeout(r, 400));
+          const aliveNow = clients.size > 0 || await browserAlive();
+          return await launchOnce(profile, !aliveNow && clients.size === 0, opts);
+        }
+        if (isTargetGone) {
+          await new Promise(r => setTimeout(r, 250));
+          return await launchOnce(profile, false, { ...opts, skipRediscover: false });
+        }
+        throw e;
+      }
+    })();
+    if (pid) {
+      launchingProfiles.set(pid, task);
+      task.finally(() => {
+        if (launchingProfiles.get(pid) === task) {
+          launchingProfiles.delete(pid);
+        }
+      }).catch(() => {});
+    }
+    return task;
   }
 
   async function launchOnce(profile, forceCleanBrowser = false, opts = {}) {
@@ -7952,12 +8055,42 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         await send('Storage.setCookies', { cookies: savedCookies, browserContextId }, undefined, 3000).catch(() => {});
       }
       let created = null;
+      const wantBg = !(opts && opts.bringToFront === true);
       if (priorWasMinimized) {
         created = await send('Target.createTarget', {
           url: 'about:blank',
           newWindow: true,
           browserContextId,
           windowState: 'minimized',
+          background: true,
+          focus: false
+        }).catch(async () => {
+          return await send('Target.createTarget', {
+            url: 'about:blank',
+            newWindow: true,
+            browserContextId,
+            background: true,
+            focus: false
+          }).catch(async () => {
+            return await send('Target.createTarget', {
+              url: 'about:blank',
+              newWindow: true,
+              browserContextId,
+              background: true
+            }).catch(async () => {
+              return await send('Target.createTarget', {
+                url: 'about:blank',
+                newWindow: true,
+                browserContextId
+              });
+            });
+          });
+        });
+      } else if (wantBg) {
+        created = await send('Target.createTarget', {
+          url: 'about:blank',
+          newWindow: true,
+          browserContextId,
           background: true,
           focus: false
         }).catch(async () => {
@@ -8099,6 +8232,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     const oldTargetId = c.targetId;
     const isHung = Boolean(opts?.isHung || /hung/i.test(String(reason || '')));
     let newTargetId = null;
+    let newClient = null;
     try {
       if (isHung) {
         await Promise.race([syncClientStorage(c).catch(() => {}), new Promise(r => setTimeout(r, 1200))]);
@@ -8130,11 +8264,34 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       const priorDeepMinimized = Boolean(c.deepMinimized);
 
       let created = null;
+      const wantBg = !(opts && opts.bringToFront === true);
       if (priorWasMinimized) {
         created = await send('Target.createTarget', {
           url: 'about:blank',
           newWindow: true,
           windowState: 'minimized',
+          background: true,
+          focus: false
+        }).catch(async () => {
+          return await send('Target.createTarget', {
+            url: 'about:blank',
+            newWindow: true,
+            background: true,
+            focus: false
+          }).catch(async () => {
+            return await send('Target.createTarget', {
+              url: 'about:blank',
+              newWindow: true,
+              background: true
+            }).catch(async () => {
+              return await send('Target.createTarget', { url: 'about:blank', newWindow: true });
+            });
+          });
+        });
+      } else if (wantBg) {
+        created = await send('Target.createTarget', {
+          url: 'about:blank',
+          newWindow: true,
           background: true,
           focus: false
         }).catch(async () => {
@@ -8165,7 +8322,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       }
       stopProxy(c);
       await new Promise(r => setTimeout(r, 80));
-      const newClient = await attach(pid, newTargetId, false, null);
+      newClient = await attach(pid, newTargetId, false, null);
       newClient.proxyServerUrl = null;
       newClient.proxyReloadFailStreak = 0;
       newClient.osWindowState = priorOsWindowState;
@@ -8216,8 +8373,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       postNavTimer.unref?.();
       let proxyCtxChanged = false;
       if (oldTargetId && knownProxyContexts.delete(oldTargetId)) proxyCtxChanged = true;
-      if (goDirect && knownProxyContexts.delete(newTargetId)) proxyCtxChanged = true;
+      if (newTargetId && knownProxyContexts.delete(newTargetId)) proxyCtxChanged = true;
       if (proxyCtxChanged) saveKnownProxyContexts();
+      let directCtxChanged = false;
+      if (oldTargetId && knownDirectContexts.delete(oldTargetId)) directCtxChanged = true;
+      if (newTargetId && knownDirectContexts.delete(newTargetId)) directCtxChanged = true;
+      if (directCtxChanged) saveKnownDirectContexts();
       await send('Target.closeTarget', { targetId: oldTargetId }).catch(() => {});
       return {
         ok: true,
@@ -8228,10 +8389,17 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         proxyHost: null
       };
     } catch (e) {
-      if (newTargetId) await send('Target.closeTarget', { targetId: newTargetId }).catch(() => {});
-      if (clients.get(pid) === c && !c.server) {
+      if ((newClient && clients.get(pid) === newClient) || (newTargetId && knownTargets.get(pid) === newTargetId)) {
+        clients.set(pid, c);
+        if (oldTargetId) {
+          knownTargets.set(pid, oldTargetId);
+          saveKnownTargets();
+        }
+      }
+      if (clients.get(pid) === c && !c.server && profile?.debugPort) {
         startProxy(c, profile.debugPort);
       }
+      if (newTargetId) await send('Target.closeTarget', { targetId: newTargetId }).catch(() => {});
       return { ok: false, error: e.message || String(e) };
     }
   }
@@ -8242,8 +8410,16 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       return { success: false, error: 'หน้าต่างเกมนี้ยังไม่ได้เปิดอยู่' };
     }
     const lastGoodAgeMs = c.lastGoodStateAt ? Math.max(0, Date.now() - Number(c.lastGoodStateAt)) : Infinity;
-    if (opts && opts.autoRecover === true && !opts.forceRecreateTab && c.lastGoodState && c.lastGoodState.screenPhase === 'in_game' && lastGoodAgeMs < 90000) {
-      return { success: false, skipped: 'in_game_immune', error: 'จออยู่ในเกม (in_game) — ข้ามการกู้จออัตโนมัติ' };
+    let verifiedUnresponsiveForForce = false;
+    if (opts && opts.autoRecover === true && c.lastGoodState && c.lastGoodState.screenPhase === 'in_game' && lastGoodAgeMs < 90000) {
+      if (!opts.forceRecreateTab) {
+        return { success: false, skipped: 'in_game_immune', error: 'จออยู่ในเกม (in_game) — ข้ามการกู้จออัตโนมัติ' };
+      }
+      const responsiveNow = await isClientRendererResponsive(c, 3000);
+      if (responsiveNow) {
+        return { success: false, skipped: 'in_game_immune', error: 'จออยู่ในเกม (in_game) และยังตอบสนองปกติ — ข้ามการกู้จออัตโนมัติ' };
+      }
+      verifiedUnresponsiveForForce = true;
     }
     const allProfiles = (typeof loadProfiles === 'function' ? loadProfiles() : []) || [];
     const profile = allProfiles.find(p => p && p.id === profileId) || { id: profileId, debugPort: c.port || 48876 };
@@ -8258,7 +8434,10 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     let isNetErrorPage = !targetUrl || /^(chrome-error:\/\/|about:blank|data:)/i.test(targetUrl);
     let isInGame = false;
     let probeTimedOut = false;
-    let isRendererHung = Boolean(opts && opts.forceRecreateTab === true);
+    let isRendererHung = false;
+    if (opts && opts.forceRecreateTab === true && !isNetErrorPage) {
+      isRendererHung = verifiedUnresponsiveForForce ? true : !(await isClientRendererResponsive(c, 3000));
+    }
     if (!isNetErrorPage && !isRendererHung) {
       try {
         const probe = await evaluate(c, `(() => {
@@ -8398,6 +8577,9 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     clearTimeout(c.retryTimer);
     c.retryTimer = null;
 
+    if (!isNetErrorPage && !isRendererHung && !probeTimedOut) {
+      await Promise.race([syncClientStorage(c, true).catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
+    }
     await ensureSessionHooks(c.sessionId, profileId, c).catch(() => {});
     let navigated = false;
     let reloadFailed = false;
@@ -8671,7 +8853,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             }
           }
           for (const [pid, map] of Object.entries(byProfile)) {
-            saveProfileStorage(pid, map);
+            saveProfileStorage(pid, map, { fillMissingOnly: true });
           }
         }
         const donor = Array.from(clients.values()).find(x => !x.browserContextId && x.sessionId) || Array.from(clients.values()).find(x => x.sessionId);
@@ -8704,7 +8886,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
                 }
               }
               for (const [pid, map] of Object.entries(byProfile)) {
-                saveProfileStorage(pid, map);
+                saveProfileStorage(pid, map, { fillMissingOnly: true });
               }
             }
           } catch (_) {}
@@ -8795,10 +8977,14 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           continue;
         }
         if (c.createdAt && (nowMs - Number(c.createdAt)) < 45000) {
+          c.consecutiveRendererHungTicks = 0;
+          c.consecutiveDomProbeNulls = 0;
           stuckSinceByProfile.delete(pid);
           continue;
         }
         if (c.lastPageNavigatedAt && (nowMs - Number(c.lastPageNavigatedAt)) < 45000) {
+          c.consecutiveRendererHungTicks = 0;
+          c.consecutiveDomProbeNulls = 0;
           stuckSinceByProfile.delete(pid);
           continue;
         }
@@ -8812,6 +8998,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           inGameProfiles.add(pid);
           stuckSinceByProfile.delete(pid);
           c.consecutiveDomProbeNulls = 0;
+          c.consecutiveRendererHungTicks = 0;
           continue;
         }
         if (c.injectionInFlight) {
@@ -8881,6 +9068,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
 
         if (domProbe) {
           c.consecutiveDomProbeNulls = 0;
+          c.consecutiveRendererHungTicks = 0;
         } else if (!isUrlError && c.sessionId) {
           c.consecutiveDomProbeNulls = (c.consecutiveDomProbeNulls || 0) + 1;
         }
@@ -8892,9 +9080,14 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         }
 
         let isRendererHung = false;
-        if (!isUrlError && !domProbe && c.sessionId && (!c.evalCooldownUntil || nowMs >= Number(c.evalCooldownUntil))) {
+        if (!isUrlError && !domProbe && c.sessionId) {
           const rendererResponsive = await isClientRendererResponsive(c, 4500);
-          isRendererHung = !rendererResponsive;
+          if (!rendererResponsive) {
+            c.consecutiveRendererHungTicks = (c.consecutiveRendererHungTicks || 0) + 1;
+            isRendererHung = c.consecutiveRendererHungTicks >= 2;
+          } else {
+            c.consecutiveRendererHungTicks = 0;
+          }
         }
 
         const isHrefError = Boolean(domProbe?.href && /^(chrome-error:\/\/|about:blank|data:)/i.test(domProbe.href));
@@ -8910,22 +9103,25 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             reasonThai: 'หน้าเกมโหลดไม่เข้า/Proxy หลุด — กู้จออัตโนมัติ',
             detail: targetUrl || domProbe?.href || 'NET_ERROR'
           };
-        } else if (isRendererHung || (!domProbe && (c.consecutiveDomProbeNulls || 0) >= 2 && lastGoodAgeMs >= 60000)) {
+        } else if (isRendererHung) {
           candidateCase = {
             caseType: 'R',
             thresholdMs: 60000,
             reasonCode: 'RENDERER_HUNG',
             reasonThai: 'แท็บเกมค้างไม่ตอบสนอง (จอดำ) — สร้างแท็บใหม่กู้จออัตโนมัติ',
-            detail: isRendererHung ? 'CDP Page.getFrameTree+Runtime.evaluate timeout' : ('domProbe=null x' + c.consecutiveDomProbeNulls)
+            detail: `CDP Page.getFrameTree timeout x${c.consecutiveRendererHungTicks}`
           };
         } else if (screenPhase === 'loading' || domProbe?.preloadVisible || (domProbe && !domProbe.inWorld && !domProbe.modal && !domProbe.livePhase && !domProbe.hasCanvas && String(domProbe.text || '').trim().length < 20)) {
-          candidateCase = {
-            caseType: 'A',
-            thresholdMs: domProbe?.preloadVisible ? 120000 : 60000,
-            reasonCode: 'LOADING_STUCK',
-            reasonThai: 'หน้าโหลดเกมค้าง — กู้จออัตโนมัติ',
-            detail: domProbe?.preloadVisible ? 'preload_loading' : (screenPhase === 'loading' ? 'screenPhase=loading' : 'blank_dom_loading')
-          };
+          const isFreshStartup = Boolean(!c.lastGoodStateAt && c.createdAt && (nowMs - Number(c.createdAt)) < 90000);
+          if (!isFreshStartup) {
+            candidateCase = {
+              caseType: 'A',
+              thresholdMs: domProbe?.preloadVisible ? 120000 : (!proxyEnabled ? 90000 : 60000),
+              reasonCode: 'LOADING_STUCK',
+              reasonThai: 'หน้าโหลดเกมค้าง — กู้จออัตโนมัติ',
+              detail: domProbe?.preloadVisible ? 'preload_loading' : (screenPhase === 'loading' ? 'screenPhase=loading' : 'blank_dom_loading')
+            };
+          }
         } else if (proxyEnabled && screenPhase !== 'in_game') {
           const combinedErrText = [
             domProbe?.text || '',
@@ -9080,9 +9276,6 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           ? screenProxy.getProfileLeaseSnapshot(pid)
           : null;
         if (isHungCase) {
-          c.lastGoodState = null;
-          c.lastGoodStateAt = 0;
-          c.consecutiveDomProbeNulls = 0;
           console.warn(`[BrowserMode] 🔄 Auto-recovering hung tab ${pid} (${entry.detail}) -> recreating tab`);
         }
         const reloadRes = await reloadProfilePage(pid, {
@@ -9095,9 +9288,22 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           allGroupMembersStuck
         }).catch(e => ({ success: false, error: e?.message || 'AUTO_RECOVER_FAILED' }));
         if (reloadRes && reloadRes.skipped === 'in_game_immune') {
+          c.consecutiveDomProbeNulls = 0;
+          c.consecutiveRendererHungTicks = 0;
           stuckSinceByProfile.delete(pid);
           inGameProfiles.add(pid);
           continue;
+        }
+        if (isHungCase && reloadRes && reloadRes.success === true) {
+          const postClient = clients.get(pid);
+          if (postClient) {
+            postClient.consecutiveDomProbeNulls = 0;
+            postClient.consecutiveRendererHungTicks = 0;
+            if (postClient === c) {
+              postClient.lastGoodState = null;
+              postClient.lastGoodStateAt = 0;
+            }
+          }
         }
         lastAutoRecoverAtByProfile.set(pid, nowMs);
         hrList.push(nowMs);
@@ -14347,6 +14553,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   function buildTickReachJs(x, y) {
     return `(function(){
       var x = ${Math.round(x)}, y = ${Math.round(y)};
+      try {
+        var _hud = document.getElementById('nightcamp-hud');
+        if (_hud && Number(window.getComputedStyle(_hud).zIndex) >= 1000000000) _hud.style.zIndex = '99999000';
+        var _zrb = document.getElementById('pm-zero-render-banner');
+        if (_zrb && Number(window.getComputedStyle(_zrb).zIndex) >= 1000000000) _zrb.style.zIndex = '99999005';
+      } catch (_) {}
       var vw = window.innerWidth, vh = window.innerHeight;
       var inView = (x >= 0 && y >= 0 && x < vw && y < vh);
       var hit = inView ? document.elementFromPoint(x, y) : null;
@@ -14485,6 +14697,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     try {
       var root = document.querySelector('body > .ncc-root');
       if (!root) return null;
+      try {
+        var _hud = document.getElementById('nightcamp-hud');
+        if (_hud && Number(window.getComputedStyle(_hud).zIndex) >= 1000000000) _hud.style.zIndex = '99999000';
+        var _zrb = document.getElementById('pm-zero-render-banner');
+        if (_zrb && Number(window.getComputedStyle(_zrb).zIndex) >= 1000000000) _zrb.style.zIndex = '99999005';
+      } catch (_) {}
       var fed = false;
       var ins = document.querySelectorAll('input[name="cf-turnstile-response"]');
       for (var i = 0; i < ins.length; i++) { var v = ins[i].value; if (v && v.length > 40) { fed = true; break; } }
@@ -14723,6 +14941,12 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   const CAPTCHA_CONTINUE_REACH_JS = `(function(){
     var r = document.querySelector('body > .ncc-root');
     if (!r) return { noModal: true };
+    try {
+      var _hud = document.getElementById('nightcamp-hud');
+      if (_hud && Number(window.getComputedStyle(_hud).zIndex) >= 1000000000) _hud.style.zIndex = '99999000';
+      var _zrb = document.getElementById('pm-zero-render-banner');
+      if (_zrb && Number(window.getComputedStyle(_zrb).zIndex) >= 1000000000) _zrb.style.zIndex = '99999005';
+    } catch (_) {}
     var btn = r.querySelector('.ncc-go');
     if (!btn) {
       var bs = r.querySelectorAll('button');
@@ -14914,6 +15138,8 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   // timer stops queueing, with nothing left to ever clear the flag. The early returns used to do
   // exactly that, which is why a tab that was briefly in the home ring never escaped again.
   const captchaEscapeFailStreak = new Map(); // profileId -> consecutive escapes that did not verify
+  const captchaReloadCooldownByProfile = new Map(); // profileId -> timestamp ms
+  const CAPTCHA_RELOAD_COOLDOWN_MS = 180000;
   // A fixed 2 minute cooldown meant a profile the home IP cannot rescue either went round the same
   // loop every few minutes forever, and each lap changes its address twice. From outside that reads
   // as the screen fixing itself and breaking again on a timer. Back off instead: if the home IP did
@@ -15205,15 +15431,21 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       console.log('[captcha-escape] click window ended for', profileId, 'with a healthy widget — leaving the page alone');
     }
     if (!reachedInGame && !modalCleared && !crossIpTokenRejected && !sawHealthyWidget) {
-      // Clicking is not always enough: Cloudflare sometimes never builds its widget iframe at all on
-      // this page (script loads, turnstile.render() returns an id, iframes to CF load fine, timers are
-      // normal — but no challenge iframe and the token input stays empty), so the game keeps answering
-      // "ยังต้องยืนยันก่อนเข้าเกม" no matter how often the button is pressed. A fresh page load is the
-      // only lever that re-bootstraps the widget; it recovered a profile stuck 111 minutes in exactly
-      // this state. v2.3.290 removed the reload that used to run BEFORE clicking, which threw away a
-      // live session for nothing — this one runs only after the whole click window has failed.
-      console.log('[captcha-escape] no in_game after click window for', profileId, '— reloading page to rebuild the captcha widget');
-      await reloadProfilePage(profileId, { singleScreenOnly: true }).catch(() => {});
+      const lastCapReload = captchaReloadCooldownByProfile.get(profileId) || 0;
+      if (Date.now() - lastCapReload < CAPTCHA_RELOAD_COOLDOWN_MS) {
+        console.log('[captcha-escape] skipping reload for', profileId, '— reload cooldown active');
+      } else {
+        // Clicking is not always enough: Cloudflare sometimes never builds its widget iframe at all on
+        // this page (script loads, turnstile.render() returns an id, iframes to CF load fine, timers are
+        // normal — but no challenge iframe and the token input stays empty), so the game keeps answering
+        // "ยังต้องยืนยันก่อนเข้าเกม" no matter how often the button is pressed. A fresh page load is the
+        // only lever that re-bootstraps the widget; it recovered a profile stuck 111 minutes in exactly
+        // this state. v2.3.290 removed the reload that used to run BEFORE clicking, which threw away a
+        // live session for nothing — this one runs only after the whole click window has failed.
+        captchaReloadCooldownByProfile.set(profileId, Date.now());
+        console.log('[captcha-escape] no in_game after click window for', profileId, '— reloading page to rebuild the captcha widget');
+        await reloadProfilePage(profileId, { singleScreenOnly: true }).catch(() => {});
+      }
     }
     return { reachedInGame, modalCleared, alreadySignedIn, crossIpTokenRejected };
   }
@@ -15254,6 +15486,23 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     const started = Date.now();
     const initialProbe = await evaluate(c, CF_ESCAPE_PAGE_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
     const isSignupPhase = Boolean(initialProbe?.phase === 'register' || c.lastGoodState?.screenPhase === 'register');
+    if (
+      screenProxy &&
+      typeof screenProxy.setDirectChallengeProfile === 'function' &&
+      c.browserContextId &&
+      !isDirectContextClient(c) &&
+      !c.proxyServerUrl
+    ) {
+      const hydrated = (typeof screenProxy.ensureProfileTunnel === 'function'
+        ? await screenProxy.ensureProfileTunnel(profileId, c.port).catch(() => null)
+        : null) || (typeof screenProxy.acquireForProfile === 'function'
+        ? await screenProxy.acquireForProfile(profileId, { debugPort: c.port }).catch(() => null)
+        : null);
+      const hydratedUrl = hydrated && (hydrated.proxyServerUrl || hydrated.proxyUrl || (hydrated.port ? `http://127.0.0.1:${hydrated.port}` : null));
+      if (hydratedUrl && clients.get(profileId) === c && !isDirectContextClient(c)) {
+        c.proxyServerUrl = hydratedUrl;
+      }
+    }
     const canSplitTunnel = Boolean(
       screenProxy &&
       typeof screenProxy.setDirectChallengeProfile === 'function' &&
@@ -15268,6 +15517,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         '— challenges.cloudflare.com via Home IP');
       let splitOutcome = 'failed';
       let allowFullHomeFallback = false;
+      let rotatedFreshSignupProxy = false;
       try {
         await screenProxy.setDirectChallengeProfile(profileId, true, { resetChallengeSockets: true }).catch(() => {});
         const loop = await runCaptchaContinueClickLoop(profileId, started, { tabRecreated: false, splitTunnel: true });
@@ -15284,13 +15534,15 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           console.log('[captcha-escape] signup cross-IP token rejected for', profileId,
             '— NOT falling back to full Home IP (would hit signup IP limit); rotating signup Proxy IP if available');
           if (typeof screenProxy.rotateProfileForSignup === 'function') {
-            await screenProxy.rotateProfileForSignup(profileId, { debugPort: c.port }).catch(() => {});
+            const rotRes = await screenProxy.rotateProfileForSignup(profileId, { debugPort: c.port }).catch(() => null);
+            if (rotRes && rotRes.rotated) rotatedFreshSignupProxy = true;
           }
           return;
         }
-        if (loop.crossIpTokenRejected && !isSignupPhase) {
+        if (!isSignupPhase) {
           allowFullHomeFallback = true;
-          console.log('[captcha-escape] login/entry cross-IP token rejected for', profileId,
+          console.log('[captcha-escape] login/entry split-tunnel did not clear for', profileId,
+            loop.crossIpTokenRejected ? '(cross-IP rejected)' : '(NO_PASS)',
             '— falling back to full Home-IP escape');
         } else {
           console.log('[captcha-escape] NO_PASS split-tunnel', profileId, 'after', Date.now() - started, 'ms');
@@ -15299,7 +15551,13 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       } finally {
         await screenProxy.setDirectChallengeProfile(profileId, false, { resetChallengeSockets: true }).catch(() => {});
         if (!allowFullHomeFallback) {
-          releaseCaptchaEscapeState(profileId, splitOutcome);
+          if (rotatedFreshSignupProxy) {
+            captchaEscapeFailStreak.delete(profileId);
+            releaseCaptchaEscapeState(profileId);
+            captchaEscapeCooldown.set(profileId, Date.now() + 10000);
+          } else {
+            releaseCaptchaEscapeState(profileId, splitOutcome);
+          }
         }
       }
     }

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceCommit": "046ccd9c83c401621bb05615779a04766854108b",
+  "sourceCommit": "9c8b02b7e7282277ea40e7f24d2476fffdc3882b",
   "files": [
     {
       "path": "manager/asset_cache.js",
@@ -19,8 +19,8 @@
     },
     {
       "path": "manager/browser_mode.js",
-      "sha": "c818d68c7d09b32ebbcc784b1a16e8383d818a1a",
-      "sha256": "3ce3ce2a38011ab6d034dca7b153deea36024e0c419023f28acd25aeaf041511"
+      "sha": "ecaffd22fd39b453d37c0f2904f8e7e28b795b39",
+      "sha256": "ff95eb08c2c10ade608198b4ae4ec21a9cb1909b58208bbde886c88144ff9dbc"
     },
     {
       "path": "manager/captcha_stats.js",
@@ -214,8 +214,8 @@
     },
     {
       "path": "manager/proxy_tunnel_daemon.js",
-      "sha": "fbb564decb3694c1dc3fb67e37fbde56f3db384c",
-      "sha256": "6146182cd1cca736cf4a2bc9442d2bf810a86dc510dd8a96ba61943930df5c52"
+      "sha": "3023acdb0997247ebb0f9fd419f9178061785b6a",
+      "sha256": "c8174624c8fec63eed7143bdc46d287f686b746d946255b1791f687f37385ff8"
     },
     {
       "path": "manager/renew_market_transfer.js",
@@ -959,8 +959,8 @@
     },
     {
       "path": "manager/public/update_log.js",
-      "sha": "4cbe1a2bf60cf5ffce6094c44454d14b85643cf5",
-      "sha256": "28fb7b2dbd811402397222cd2c85a6c8a886305b7fd99fb456391026052a1280"
+      "sha": "ddfa95cba373e4560563d75212716e5824af7d3f",
+      "sha256": "00136710b27d2960c069f845491d2124ed9fa6dcba51bb3a824011b55e56ad47"
     },
     {
       "path": "manager/public/wiki/atlases/wiki_hats128.webp",
@@ -1019,8 +1019,8 @@
     },
     {
       "path": "manager/screen_proxy_manager.js",
-      "sha": "801956fd2b3a2a92a6677875f736eb4413ba0887",
-      "sha256": "0dc86ff8fa46cfc1397fd715c66e31037c258634b5f50abc93929a04188f6ed0"
+      "sha": "1bef6da62e7e83de62f80e93e27297f2df5e3149",
+      "sha256": "2a073dfecebbef25e0c49e0992891ea4a27a773af9a15bf469b79f76732fb0d7"
     },
     {
       "path": "manager/script_bootstrap.js",
