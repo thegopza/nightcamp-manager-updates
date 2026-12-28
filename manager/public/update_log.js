@@ -9,6 +9,31 @@
 (function () {
   const UPDATE_LOGS = [
     {
+      version: 'v2.3.337',
+      date: '2026-12-29 06:18',
+      type: 'patch',
+      title: 'แก้จอค้าง "กำลังโหลดโลก…" ทั้งที่มีหน้าต่างยืนยันตัวตนเปิดอยู่ และช่วยให้กดติ๊กยืนยันได้ตรงจุด',
+      badge: 'แก้ไข · กดติ๊กยืนยันตัวตนแม่นยำและแสดงสถานะตรงจริง',
+      features: [
+        'ปรับตัวช่วยยืนยันตัวตนให้ตรวจจับตำแหน่งช่องติ๊กบนหน้าต่างเกมได้แม่นยำขึ้นและเลื่อนหน้าต่างให้เห็นชัดเจนก่อนกดยืนยัน',
+        'ลดเวลารอหลังสลับเชื่อมต่อแบบแยกทราฟฟิกเพื่อให้สลับกู้คืนจอที่ค้างได้รวดเร็วขึ้น และแสดงป้ายสถานะยืนยันตัวตนตรงกับความจริง'
+      ],
+      fixes: [
+        'แก้ปัญหาตัวช่วยกดยืนยันตัวตนมองไม่เห็นช่องติ๊กของระบบป้องกันบอท จึงไม่ยอมกดยืนยันให้แม้หน้าต่างยืนยันเปิดอยู่กลางจอ',
+        'แก้ปัญหาตัวช่วยคิดว่าจออยู่ในเกมแล้วทั้งที่หน้าต่างยืนยันตัวตนยังเปิดค้างอยู่ระหว่างต่อกลับเข้าเกม ทำให้จบงานก่อนเวลายืนยันจริง',
+        'แก้ปัญหาข้อความ "กำลังโหลดโลก…" แสดงทับสถานะยืนยันตัวตนบนการ์ดจอในหน้าตัวจัดการ'
+      ],
+      uiPreviews: [
+        {
+          label: 'อัปเดต · แสดงสถานะยืนยันตัวตนตรงจริง',
+          title: 'ตรวจพบกล่องยืนยันทันทีและไม่แสดงป้าย "กำลังโหลดโลก…" ทับ',
+          desc: 'การ์ดจอจะแสดงสถานะยืนยันตัวตนอย่างถูกต้องขณะที่หน้าต่างยืนยันเปิดอยู่ พร้อมกดติ๊กและกู้คืนจอเข้าเกมได้ไวขึ้น',
+          img: 'assets/updates/captcha_shadow_slot_fix_v23337.svg',
+          mockupHtml: "<div style=\"font-family:'Segoe UI',Tahoma,sans-serif;background:#0b1220;border:1px solid #24334d;border-radius:14px;padding:14px;color:#e2e8f0\"><div style=\"display:flex;align-items:center;gap:8px;margin-bottom:10px\"><span style=\"background:rgba(16,185,129,.2);border:1px solid rgba(16,185,129,.55);color:#6ee7b7;font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:999px\">v2.3.337</span><span style=\"font-size:13px;font-weight:700;color:#f8fafc\">แก้จอค้าง \"กำลังโหลดโลก…\" และกดติ๊กยืนยันอัตโนมัติ</span></div><div style=\"display:flex;gap:8px;flex-wrap:wrap\"><div style=\"flex:1;min-width:190px;background:#1a1624;border:1px solid rgba(239,68,68,.45);border-radius:10px;padding:10px\"><div style=\"font-size:10.5px;font-weight:700;color:#fca5a5;margin-bottom:5px\">ก่อนแก้ไข</div><div style=\"font-size:10px;color:#fecaca\">✕ ป้ายขึ้น \"กำลังโหลดโลก…\" ทับ</div><div style=\"font-size:10px;color:#fecaca;margin-top:3px\">✕ หาช่องติ๊กยืนยันไม่เจอ ไม่กดให้</div><div style=\"font-size:10px;color:#fecaca;margin-top:3px\">✕ จบการกู้จอเร็วทั้งที่ยังติดยืนยัน</div></div><div style=\"flex:1;min-width:190px;background:#0c2620;border:1px solid rgba(16,185,129,.55);border-radius:10px;padding:10px\"><div style=\"font-size:10.5px;font-weight:700;color:#6ee7b7;margin-bottom:5px\">หลังอัปเดต</div><div style=\"font-size:10px;color:#d1fae5\">✓ ตรวจเจอช่องติ๊กและกดยืนยันให้</div><div style=\"font-size:10px;color:#d1fae5;margin-top:3px\">✓ รอจนผ่านยืนยันจริงก่อนจบงาน</div><div style=\"font-size:10px;color:#d1fae5;margin-top:3px\">✓ แสดงสถานะ Captcha ตรงกับหน้าจอ</div></div></div></div>"
+        }
+      ]
+    },
+    {
       version: 'v2.3.336',
       date: '2026-12-29 01:10',
       type: 'patch',

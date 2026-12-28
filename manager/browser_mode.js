@@ -14564,13 +14564,20 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       var hit = inView ? document.elementFromPoint(x, y) : null;
       var src = (hit && hit.tagName === 'IFRAME') ? String(hit.src || '') : '';
       var onWidget = !!(hit && (src.indexOf('challenges.cloudflare.com') !== -1
-        || (hit.closest && hit.closest('.ncc-widget'))));
+        || (hit.closest && hit.closest('.ncc-slot, .ncc-widget'))));
       var scrolled = false, rect = null;
       if (!onWidget) {
-        var w = document.querySelector('body > .ncc-root .ncc-widget') || document.querySelector('.ncc-widget');
+        var w = document.querySelector('body > .ncc-root .ncc-slot, body > .ncc-root .ncc-widget, .ncc-slot, .ncc-widget');
         if (w) {
           try { w.scrollIntoView({ block: 'center', inline: 'center' }); scrolled = true; } catch (_) {}
-          var r = w.getBoundingClientRect();
+          var targetEl = w;
+          if (w.children && w.children.length) {
+            for (var ci = 0; ci < w.children.length; ci++) {
+              var cr = w.children[ci].getBoundingClientRect();
+              if (cr && cr.width >= 40 && cr.height >= 25) { targetEl = w.children[ci]; break; }
+            }
+          }
+          var r = targetEl.getBoundingClientRect();
           rect = { x: r.left, y: r.top, width: r.width, height: r.height };
         }
       }
@@ -14720,6 +14727,21 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         out.widget = { x: rr.left, y: rr.top, width: rr.width, height: rr.height };
         break;
       }
+      if (!out.widget) {
+        var slot = root.querySelector('.ncc-slot, .ncc-widget');
+        if (slot && slot.children && slot.children.length) {
+          for (var sk = 0; sk < slot.children.length; sk++) {
+            var ch = slot.children[sk];
+            if (!ch || ch.tagName === 'BUTTON') continue;
+            var cs = window.getComputedStyle(ch);
+            if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0)) continue;
+            var sr = ch.getBoundingClientRect();
+            if (!sr || sr.width < 40 || sr.height < 25) continue;
+            out.widget = { x: sr.left, y: sr.top, width: sr.width, height: sr.height };
+            break;
+          }
+        }
+      }
       var errEl = root.querySelector('.ncc-err');
       var errText = String((errEl ? errEl.textContent : '') || '');
       // Fall back to the whole modal's text so a renamed error element can never silently kill retry.
@@ -14773,6 +14795,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   const CAPTCHA_ESCAPE_HOME_RING_ID = 'cig_82249b8d';
   const CAPTCHA_ESCAPE_SLOT_IDS = ['cdg_a36f9542', 'cdg_25ff6fef'];
   const CAPTCHA_ESCAPE_WAIT_PASS_MS = 120000;
+  const CAPTCHA_SPLIT_TUNNEL_WAIT_MS = 35000;
   const CAPTCHA_ESCAPE_SETTLE_MS = 2500;
   const CAPTCHA_ESCAPE_POST_PASS_SETTLE_MS = 20000;
   // The global queue is what protects the home IP: one escape at a time with an 8s gap between
@@ -15208,7 +15231,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
   async function runCaptchaContinueClickLoop(profileId, started, opts = {}) {
     const tabRecreated = Boolean(opts && opts.tabRecreated);
     const splitTunnel = Boolean(opts && opts.splitTunnel);
-    const deadline = Date.now() + CAPTCHA_ESCAPE_WAIT_PASS_MS;
+    const deadline = Date.now() + (splitTunnel ? CAPTCHA_SPLIT_TUNNEL_WAIT_MS : CAPTCHA_ESCAPE_WAIT_PASS_MS);
     let reachedInGame = false;
     let modalCleared = false;
     let alreadySignedIn = false;
@@ -15225,6 +15248,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
     let tickAttempts = 0;
     let retryClicks = 0;
     let lastActionAt = 0;
+    let resetWaitUntil = 0;
     let clickedContinueAt = 0;
     let sawHealthyWidget = false;
     while (Date.now() < deadline) {
@@ -15232,7 +15256,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
       await new Promise(r => setTimeout(r, stepWaitMs));
       const liveClient = clients.get(profileId);
       const s = liveClient && liveClient.lastGoodState;
-      if (s && s.screenPhase === 'in_game') {
+      if (s && s.screenPhase === 'in_game' && s.captchaModalOpen !== true) {
         reachedInGame = true;
         console.log('[captcha-escape] IN_GAME', profileId, 'at', Date.now() - started, 'ms');
         break;
@@ -15245,7 +15269,7 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
           sawTokenFilled = true;
         }
         const page = await evaluate(liveClient, CF_ESCAPE_PAGE_PROBE_JS, 2500, { priority: 'high', bypassCooldown: true }).catch(() => null);
-        if (page && (page.inWorld || page.phase === 'in_game')) {
+        if (page && !page.hasNcc && (page.inWorld || page.phase === 'in_game')) {
           reachedInGame = true;
           console.log('[captcha-escape] IN_GAME', profileId, 'at', Date.now() - started, 'ms');
           break;
@@ -15357,18 +15381,18 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
         splitWidgetResetOnce = true;
         const didReset = await evaluate(liveClient, `(() => { try { if (window.turnstile && typeof window.turnstile.reset === 'function') { window.turnstile.reset(); return true; } } catch (_) {} return false; })()`, 2000, { priority: 'high', bypassCooldown: true }).catch(() => false);
         if (didReset) {
-          lastActionAt = Date.now();
+          resetWaitUntil = Date.now() + 2500;
           console.log('[captcha-escape] split-tunnel reset Turnstile widget onto Home IP for', profileId);
           continue;
         }
       }
-      if (Date.now() - lastActionAt < 6000) continue;
+      if (Date.now() < resetWaitUntil || Date.now() - lastActionAt < 6000) continue;
 
-      if (probe.needsTick === true && probe.widget && (!probe.retry || tickAttempts < 2)) {
-        tickAttempts++;
-        sawHealthyWidget = true;
+      if (probe.needsTick === true && (!probe.retry || tickAttempts < 2)) {
         let box = (await cdpFindTurnstileBox(liveClient.sessionId).catch(() => null)) || probe.widget;
         if (box) {
+          tickAttempts++;
+          sawHealthyWidget = true;
           const tickPt = (b) => ({
             x: Math.round(b.x + Math.min(32, Math.max(22, b.width * 0.1))),
             y: Math.round(b.y + b.height / 2)
@@ -15388,8 +15412,8 @@ function createBrowserMode({ rootDir, sessionsDir, dataDir: dataDirArg = null, g
             console.log('[captcha-escape] checkbox unreachable for', profileId,
               reach ? ('point ' + pt.x + ',' + pt.y + ' vw=' + reach.vw + 'x' + reach.vh + ' hit=' + reach.tag) : 'probe=null');
           }
+          continue;
         }
-        continue;
       }
       // Widget load failed ("โหลดตัวตรวจบอทไม่ได้"): try ลองใหม่ first (up to 3x) so Turnstile redraws
       // cleanly inside the Home-IP tab rather than immediately closing the modal via ดำเนินการต่อ.
